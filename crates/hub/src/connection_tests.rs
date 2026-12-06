@@ -6084,6 +6084,7 @@ mod session_refusal_tests {
             .filter(|line: &Value| line["code"] == "caller_walk_incomplete")
             .collect();
         assert_eq!(diagnostics.len(), 1, "{log}");
+        assert_eq!(diagnostics[0]["level"], "error");
         let message = diagnostics[0]["message"].as_str().unwrap();
         for field in [
             format!("pid={unreadable}"),
