@@ -1541,11 +1541,13 @@ fn tool_done_script() -> Vec<Answer> {
     vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)]
 }
 
+type SetupTweaker<'a> = Box<dyn FnOnce(&mut Setup) + 'a>;
+
 struct Arrangement<'a> {
     tools: Vec<Arc<ProbeTool>>,
     script: Vec<Answer>,
     prompt_text: Option<String>,
-    configure: Option<Box<dyn FnOnce(&mut Setup) + 'a>>,
+    configure: Option<SetupTweaker<'a>>,
 }
 
 impl<'a> Arrangement<'a> {
