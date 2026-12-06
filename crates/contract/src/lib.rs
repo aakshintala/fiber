@@ -63,6 +63,9 @@ pub mod rules;
 pub mod search;
 mod secret;
 mod session_refusal;
+#[cfg(test)]
+#[path = "session_refusal_tests.rs"]
+mod session_refusal_tests;
 pub use session_refusal::{
     FromSessionAttribution, FromSessionRefusal, from_session_message, unreadable_target_message,
 };
