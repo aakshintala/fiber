@@ -635,8 +635,6 @@ fn cautious_model(mut model: ModelData) -> ModelData {
     model.context_window = Some(128_000);
     model.max_output_tokens = Some(8_192);
     model.cost = None;
-    model.thinking_levels.clear();
-    model.thinking_default = None;
     model
 }
 
