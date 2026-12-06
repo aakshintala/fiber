@@ -3,7 +3,6 @@ crates/main/tests/support/mod.rs	fiber-5629	grant	2026-12-06T05:34:57Z	roundhous
 crates/main/tests/support/pty.rs	fiber-5629	grant	2026-12-06T05:34:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
 docs/ci.md	fiber-5629	grant	2026-12-06T05:34:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
 crates/main/tests/hub_daemon/keeper.rs	fiber-5629	grant	2026-12-06T05:45:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
-crates/tui/src/event_loop.rs	fiber-5271	plan	2026-12-06T05:50:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 crates/main/tests/commands/clear.rs	fiber-4503	grant	2026-12-06T07:01:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4503-refused-clear-flake	
 crates/tui/src/view/home.rs	fiber-4834	plan	2026-12-06T09:28:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
 crates/main/examples/review_sweep.rs	fiber-5606	plan	2026-12-06T09:47:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
