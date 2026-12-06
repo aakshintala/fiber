@@ -29,15 +29,10 @@ crates/loop/src/before_tool_tests.rs	fiber-5157	plan	2026-12-06T03:41:16Z	roundh
 crates/loop/src/reviewer_tests.rs	fiber-5157	plan	2026-12-06T03:41:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5157-loop-src-segments	
 crates/loop/src/tool_timing_tests.rs	fiber-5157	plan	2026-12-06T03:41:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5157-loop-src-segments	
 crates/loop/src/jobs_tests.rs	fiber-5157	plan	2026-12-06T03:41:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5157-loop-src-segments	
-xtask/tests/models_dev.rs	fiber-5627	grant	2026-12-06T05:33:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5627-go-subq-savant-thinking	
-xtask/src/models_dev_table.rs	fiber-5627	grant	2026-12-06T05:33:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5627-go-subq-savant-thinking	
-providers/opencode/providers/opencode-go.json	fiber-5627	grant	2026-12-06T05:33:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5627-go-subq-savant-thinking	
-docs/model-routing.md	fiber-5627	grant	2026-12-06T05:33:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5627-go-subq-savant-thinking	
 .github/workflows/release.yml	fiber-5629	grant	2026-12-06T05:34:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
 crates/main/tests/support/mod.rs	fiber-5629	grant	2026-12-06T05:34:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
 crates/main/tests/support/pty.rs	fiber-5629	grant	2026-12-06T05:34:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
 docs/ci.md	fiber-5629	grant	2026-12-06T05:34:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
-xtask/tests/models-dev.json	fiber-5627	grant	2026-12-06T05:44:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5627-go-subq-savant-thinking	
 crates/main/tests/hub_daemon/keeper.rs	fiber-5629	grant	2026-12-06T05:45:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
 crates/tui/src/event_loop.rs	fiber-5271	plan	2026-12-06T05:50:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 crates/tui/src/app.rs:2539-2543	fiber-5153	plan	2026-12-06T06:02:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
