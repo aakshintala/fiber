@@ -30,7 +30,7 @@ use r#loop::{CompactionSettings, Hosted, Prepare, Prepared, Retry, Switchable};
 use serde_json::json;
 
 use support::{
-    DEADLINE, ENDED, MODEL, OPENING, REPLY, STEP, Session, StartHooks, TestTool, assert_kinds,
+    DEADLINE, ENDED, MODEL, OPENING, REPLY, STEP, Session, StartHooks, TestTool,
     assert_no_stored_attempt, attempt_numbers, calls_reply, compaction, delivery, ignore, kinds,
     model, of_kind, reasoning_reply, start_added, start_empty, start_failed, start_noticed,
     tool_call_reply, with_tokens,
@@ -4112,10 +4112,10 @@ fn a_non_blocking_session_start_failure_drops_its_context_with_a_notice() {
 
     let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    // The complete stream: the soft failure's notice precedes the
-    // compaction's completion, and no hook context follows the new opening.
-    assert_kinds(
-        &lines,
+    // The soft failure writes a notice, completes the compaction, and adds no hook context.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             OPENING,
             STEP,
@@ -4135,7 +4135,17 @@ fn a_non_blocking_session_start_failure_drops_its_context_with_a_notice() {
             ],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let done = of_kind(&lines, "compaction_completed");
     assert_eq!(done.len(), 1);

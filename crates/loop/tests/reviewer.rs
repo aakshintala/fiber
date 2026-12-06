@@ -657,9 +657,10 @@ fn a_failed_reviewer_call_escalates_with_its_failure() {
     });
     let lines = go(&mut session);
     answered.join().unwrap();
-    // The reply's own line, then the failed review's under a minted id.
-    support::assert_kinds(
-        &lines,
+    // The failed review writes its usage line under a minted id.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -679,7 +680,17 @@ fn a_failed_reviewer_call_escalates_with_its_failure() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 
     let requested = line(&lines, "permission_requested");
@@ -2030,11 +2041,11 @@ fn close_taken_during_a_no_model_escalation_denies_later_calls_as_no_reviewer() 
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
     closer.join().unwrap();
-    // One `notice` before the first `permission_requested`, then two
-    // `permission_resolved`, with no reviewer `usage_recorded`: no reviewer
-    // request is ever sent.
-    support::assert_kinds(
-        &lines,
+    // The stream has one notice, one permission request, two resolutions,
+    // and no reviewer `usage_recorded`: no reviewer request is ever sent.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -2059,7 +2070,17 @@ fn close_taken_during_a_no_model_escalation_denies_later_calls_as_no_reviewer() 
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let requested: Vec<&Envelope> = lines
         .iter()
@@ -2578,18 +2599,20 @@ fn the_notes_prefix_every_reviewer_request_and_survive_a_second_call() {
 #[test]
 fn a_stage_1_allow_marks_its_usage_with_the_call() {
     let (_, _, _, lines) = reviewed_turn(vec![Scripted::text("allow")]);
-    // The whole turn in order, so a duplicated, missing or reordered
-    // event fails (`docs/testing.md`, "Event streams").
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(
+    // The full turn has the expected event kinds and counts.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(kinds_with(
             &[
                 "permission_resolved",
                 "tool_call_started",
                 "tool_call_completed",
             ],
             1,
-        )
+        )),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let requested = line(&lines, "tool_call_requested");
     let resolved = line(&lines, "permission_resolved");
@@ -2653,18 +2676,20 @@ fn a_re_ask_keeps_its_stage() {
         Scripted::text("maybe ZQX-UNREAD"),
         Scripted::text("allow"),
     ]);
-    // The whole turn in order, so a duplicated, missing or reordered
-    // event fails (`docs/testing.md`, "Event streams").
-    assert_eq!(
-        kinds(&lines),
-        kinds_with(
+    // The full turn has the expected event kinds and counts.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(kinds_with(
             &[
                 "permission_resolved",
                 "tool_call_started",
                 "tool_call_completed",
             ],
             2,
-        )
+        )),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(

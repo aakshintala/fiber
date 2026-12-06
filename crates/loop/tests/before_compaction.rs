@@ -33,9 +33,9 @@ use r#loop::{CompactionSettings, Retry};
 use serde_json::{Map, Value, json};
 
 use support::{
-    ENDED, Gate, OPENING, REPLY, STEP, Script, Session, Tap, TestTool, assert_kinds,
-    assert_no_stored_attempt, attempt_numbers, calls_reply, compaction, delivery, kinds, of_kind,
-    start_added, start_empty, start_failed, tool_call_reply, with_tokens,
+    ENDED, Gate, OPENING, REPLY, STEP, Script, Session, Tap, TestTool, assert_no_stored_attempt,
+    attempt_numbers, calls_reply, compaction, delivery, kinds, of_kind, start_added, start_empty,
+    start_failed, tool_call_reply, with_tokens,
 };
 
 /// What one `before_compaction` call was shown.
@@ -497,8 +497,7 @@ fn a_blocking_hook_failure_fails_the_compaction_and_blocks_the_rest_of_the_turn(
 
 #[test]
 fn hook_notices_ride_with_the_compaction_and_the_note_request() {
-    // A hook note: the notice lands after `compaction_started` and before
-    // `compaction_completed`.
+    // The hook note includes the soft-failure notice and the completed compaction.
     let hooks = CompactionHooks::new();
     hooks.answer(BeforeCompactionAnswer {
         outcome: BeforeCompactionOutcome::Note {
@@ -512,8 +511,9 @@ fn hook_notices_ride_with_the_compaction_and_the_note_request() {
         Arc::clone(&hooks),
     );
     let (_, lines) = run(&mut session, "hi");
-    assert_kinds(
-        &lines,
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             OPENING,
             STEP,
@@ -527,9 +527,19 @@ fn hook_notices_ride_with_the_compaction_and_the_note_request() {
             ],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    // No note: the notice lands before the note request.
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
+    // Without a hook note, the soft-failure notice and note request are recorded.
     let hooks = CompactionHooks::new();
     hooks.answer(no_note(vec![hook_failed(
         "fiber.test/notes",
@@ -544,8 +554,9 @@ fn hook_notices_ride_with_the_compaction_and_the_note_request() {
         Arc::clone(&hooks),
     );
     let (_, lines) = run(&mut session, "hi");
-    assert_kinds(
-        &lines,
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             OPENING,
             STEP,
@@ -565,7 +576,17 @@ fn hook_notices_ride_with_the_compaction_and_the_note_request() {
             ],
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 }
 

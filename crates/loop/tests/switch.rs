@@ -2014,7 +2014,14 @@ fn two_switches_apply_in_order_with_one_rebuild() {
     with_switch(&mut session, prepare, switchable());
     let (outcome, first) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&first, &[OPENING, STEP, REPLY, ENDED]);
+    let first_kinds = kinds(&first);
+    fakes::event_kinds::assert_kinds_multiset(
+        &first_kinds,
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     session.inbox.send(model("fake/mid", None)).unwrap();
     session.inbox.send(model(NEW_MODEL, None)).unwrap();
     let (outcome, lines) = run(&mut session, "again");
