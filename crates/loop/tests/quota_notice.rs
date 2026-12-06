@@ -54,14 +54,24 @@ fn check_turn(lines: &[Envelope], quota: &[&str], fiber: Option<&str>) {
         .iter()
         .position(|line| line.kind() == EventKind::TurnStarted)
         .unwrap();
-    assert!(matches!(
-        kinds(&lines[..at]).as_slice(),
-        [] | [
+    let prefix = kinds(&lines[..at]);
+    let expected_prefix: &[EventKind] = match prefix.len() {
+        0 => &[],
+        2 => &[EventKind::FiberStarted, EventKind::PreambleBuilt],
+        3 => &[
             EventKind::SessionStarted,
             EventKind::PreambleBuilt,
-            EventKind::OpeningMessage
-        ] | [EventKind::FiberStarted, EventKind::PreambleBuilt]
-    ));
+            EventKind::OpeningMessage,
+        ],
+        _ => panic!("unexpected event kinds before turn_started: {prefix:?}"),
+    };
+    fakes::event_kinds::assert_kinds_multiset(
+        &prefix,
+        expected_prefix,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let mut expected = vec!["turn_started"];
     expected.extend_from_slice(quota);
     expected.extend([

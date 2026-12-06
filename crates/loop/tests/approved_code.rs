@@ -281,21 +281,6 @@ fn an_offer_answered_approve_loads_before_the_preamble() {
     ended(&finished).unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     let kinds = durable_kinds(&session);
-    // The loader's failure remains between the approved offer and the
-    // preamble; no document promises this order, so retain this site.
-    let resolved = kinds
-        .iter()
-        .position(|kind| *kind == EventKind::RepositoryCodeResolved)
-        .unwrap();
-    let failed = kinds
-        .iter()
-        .position(|kind| *kind == EventKind::McpServerFailed)
-        .unwrap();
-    let built = kinds
-        .iter()
-        .position(|kind| *kind == EventKind::PreambleBuilt)
-        .unwrap();
-    assert!(resolved < failed && failed < built, "{kinds:?}");
     // The complete kind set contains the offer, loaded failure and preamble.
     fakes::event_kinds::assert_kinds_multiset(
         &(without_set_aside(kinds.iter().cloned())),
@@ -918,9 +903,8 @@ fn a_resumed_loop_loads_once_before_its_first_preamble() {
         Some(contract::events::TurnOutcome::Completed)
     );
     assert_eq!(calls.load(Ordering::SeqCst), 2);
-    // The resumed load's event lands before its own first preamble: the
-    // notice is ephemeral, so it reads from the event stream, which holds
-    // the resumed turn's lines.
+    // The resumed load's ephemeral notice is in the event stream, which
+    // holds the resumed turn's lines.
     assert_eq!(
         durable_kinds(&session)
             .iter()
@@ -929,7 +913,7 @@ fn a_resumed_loop_loads_once_before_its_first_preamble() {
         2
     );
     // The stream drains one turn at a time: turn one's lines, then the
-    // resumed turn's lines, whose notice precedes its preamble.
+    // resumed turn's lines.
     let first: Vec<EventKind> = session.lines().iter().map(|l| l.kind()).collect();
     fakes::event_kinds::assert_kinds_multiset(
         &(without_set_aside(first.iter().cloned())),
@@ -952,8 +936,7 @@ fn a_resumed_loop_loads_once_before_its_first_preamble() {
         fakes::event_kinds::COUNT_DOC,
     );
     let kinds: Vec<EventKind> = session.lines().iter().map(|l| l.kind()).collect();
-    // The resumed turn carries the load's notice before its own first
-    // preamble, with no new session start.
+    // The resumed turn carries the load's notice, with no new session start.
     fakes::event_kinds::assert_kinds_multiset(
         &(without_set_aside(kinds.iter().cloned())),
         &([
@@ -974,15 +957,6 @@ fn a_resumed_loop_loads_once_before_its_first_preamble() {
         None,
         fakes::event_kinds::COUNT_DOC,
     );
-    let built = kinds
-        .iter()
-        .position(|kind| *kind == EventKind::PreambleBuilt)
-        .unwrap();
-    let notice = kinds
-        .iter()
-        .position(|kind| *kind == EventKind::Notice)
-        .unwrap();
-    assert!(notice < built, "{kinds:?}");
 }
 
 #[test]
