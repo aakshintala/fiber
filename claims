@@ -103,7 +103,6 @@ docs/tui.md:3849-3853	fiber-5274	plan	2026-12-06T06:30:45Z	roundhouse-7010-plus-
 docs/tui.md:3856-3857	fiber-5274	plan	2026-12-06T06:30:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
 docs/tui.md:4026-4030	fiber-5274	plan	2026-12-06T06:30:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
 research/tui-vm-hop/README.md	fiber-5274	plan	2026-12-06T06:30:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
-crates/main/tests/tool_calls/tools.rs	fiber-4829	grant	2026-12-06T06:31:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4829-peak-rss-flake	
 crates/main/tests/commands/clear.rs	fiber-4503	grant	2026-12-06T07:01:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4503-refused-clear-flake	
 crates/extensions/src/lib.rs:146-147	fiber-5271	plan	2026-12-06T07:48:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 crates/extensions/src/tui_vm.rs:152-153	fiber-5271	plan	2026-12-06T07:48:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
