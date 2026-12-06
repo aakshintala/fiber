@@ -178,7 +178,7 @@ fn p7_named_gate_retry_preserves_the_session_route() {
 
 #[test]
 fn p7_named_gate_lookup_is_not_an_unseen_brief() {
-    let second = sections().second;
+    let second = sections().second.replace('\n', " ");
     assert!(second.contains(
         "Rerunning the same named gate with only the session environment needed to inspect command lookup or PATH is still that gate."
     ));
