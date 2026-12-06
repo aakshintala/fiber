@@ -340,12 +340,13 @@ fn renderer_timeout_switches_off_with_one_extension_notice() {
     );
     let mut run = turn(&setup);
     run.wait_screen("timeout fallback", |grid| {
+        let timeout_notices = grid.contents.matches("extension_failed").count()
+            + grid.contents.matches("extension_abandoned").count();
         grid.contents.contains("builtin-marker")
-            && grid.contents.contains("extension_failed")
             && grid.contents.contains("slow")
             && !grid.contents.contains("hook_failed")
             // `docs/tui.md`, "When an extension fails": a timeout switches the extension off with one notice.
-            && grid.contents.matches("extension_failed").count() == 1
+            && timeout_notices == 1
     });
     quit(run);
 }
@@ -386,7 +387,11 @@ fn reload_rebuilds_a_timed_out_vm_from_changed_source() {
     );
     let mut run = turn(&setup);
     run.wait_screen("disabled VM notice", |grid| {
-        grid.contents.contains("extension_failed") && grid.contents.contains("builtin-marker")
+        let timeout_notices = grid.contents.matches("extension_failed").count()
+            + grid.contents.matches("extension_abandoned").count();
+        grid.contents.contains("builtin-marker")
+            && grid.contents.contains("slow")
+            && timeout_notices == 1
     });
     std::fs::write(
         config::extensions_dir(&setup.home()).join("slow/tui/init.lua"),

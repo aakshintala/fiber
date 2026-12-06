@@ -4028,9 +4028,10 @@ Not built yet (focused-slot key handlers): see #2720.
   extension off until `/reload` (the terminal command; the `reload` driver
   command acts on the session only), with one `extension_failed` notice. If
   the VM does not answer by the deadline, the terminal draws the built-in,
-  disconnects from the VM and shows one `extension_abandoned` notice. Every
-  slot it replaced goes back to its built-in. An abandoned VM may keep using
-  CPU until Fiber exits; `/reload` and exit do not wait for its thread.
+  disconnects from the VM and shows one `extension_abandoned` notice.
+  A callback the hook stops at its deadline can still reach the terminal after it, so at the deadline either notice may show; both switch the extension off.
+  Every slot it replaced goes back to its built-in. An abandoned VM may keep
+  using CPU until Fiber exits; `/reload` and exit do not wait for its thread.
 
 **Not built yet (replaced input box): see #688.**
 

@@ -2392,23 +2392,25 @@ fn click_timeout_abandons_worker() {
     };
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
-    let origin = FakeClock::new();
-    let clock = std::sync::Arc::new(JumpClock {
-        origin: origin.now(),
-        step: std::time::Duration::from_millis(200),
-        calls: std::sync::atomic::AtomicU64::new(0),
-    });
-    let loader = Loader::new(sources, clock.clone());
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+        origin,
+        std::time::Duration::from_millis(200),
+    ));
+    let loader = Loader::new(sources, clock);
     package(
         &loader,
         "slow",
         None,
-        Some(&clickable_notice("return true")),
+        Some(&clickable_notice(concat!(
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); return true",
+        ))),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
-    // The jump clock moves past the deadline before the worker answers, so
-    // the terminal abandons it and switches the extension off.
+    // The terminal-side clock is past the deadline while the worker remains
+    // frozen in the C-bound match, so it cannot answer before abandonment.
     assert_eq!(
         renderer.on_click(&ctx(None), "notice", "badge"),
         KeyOutcome::NotHandled
@@ -3023,58 +3025,6 @@ impl contract::clock::Clock for FrozenWorkerDeadlineClock {
         wait: &mut dyn FnMut(Option<std::time::Duration>),
     ) {
         wait(until.map(|at| at.saturating_duration_since(self.now())));
-    }
-
-    fn subscribe(&self, _waker: std::sync::Weak<dyn contract::clock::Wake>) {}
-}
-
-/// A clock that jumps 200 ms on every read: any callback spanning two
-/// reads outlasts a 100 ms deadline, pinning the timeout mapping with no
-/// host seam and no real-clock wait.
-struct JumpClock {
-    origin: std::time::Instant,
-    step: std::time::Duration,
-    calls: std::sync::atomic::AtomicU64,
-}
-
-impl JumpClock {
-    fn at(&self, n: u64) -> std::time::Instant {
-        let steps = u32::try_from(n).unwrap_or(u32::MAX);
-        self.origin
-            + self
-                .step
-                .checked_mul(steps)
-                .unwrap_or(std::time::Duration::MAX)
-    }
-}
-
-impl contract::clock::Clock for JumpClock {
-    fn now(&self) -> std::time::Instant {
-        let n = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.at(n)
-    }
-
-    fn wall(&self) -> std::time::SystemTime {
-        std::time::SystemTime::UNIX_EPOCH
-    }
-
-    fn sleep(&self, d: std::time::Duration) {
-        let steps =
-            u64::try_from(d.as_millis().div_ceil(self.step.as_millis().max(1))).unwrap_or(u64::MAX);
-        self.calls
-            .fetch_add(steps, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    fn wait_until(
-        &self,
-        until: Option<std::time::Instant>,
-        wait: &mut dyn FnMut(Option<std::time::Duration>),
-    ) {
-        let now = self.at(self.calls.load(std::sync::atomic::Ordering::SeqCst));
-        match until {
-            Some(at) if at > now => wait(None),
-            _ => wait(Some(std::time::Duration::ZERO)),
-        }
     }
 
     fn subscribe(&self, _waker: std::sync::Weak<dyn contract::clock::Wake>) {}
