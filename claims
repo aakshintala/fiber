@@ -3,7 +3,6 @@ crates/main/tests/support/mod.rs	fiber-5629	grant	2026-12-06T05:34:57Z	roundhous
 crates/main/tests/support/pty.rs	fiber-5629	grant	2026-12-06T05:34:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
 docs/ci.md	fiber-5629	grant	2026-12-06T05:34:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
 crates/main/tests/hub_daemon/keeper.rs	fiber-5629	grant	2026-12-06T05:45:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
-crates/contract/src/	fiber-5162	grant	2026-12-06T17:56:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
 crates/extensions/src/lib.rs:146-147	fiber-5271	plan	2026-12-06T18:29:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 crates/extensions/src/tui_vm.rs:152-153	fiber-5271	plan	2026-12-06T18:29:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 crates/extensions/src/tui_vm.rs:170-170	fiber-5271	plan	2026-12-06T18:29:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
@@ -78,15 +77,6 @@ crates/tui/src/event_loop.rs:900-901	fiber-5564	plan	2026-12-06T19:41:05Z	roundh
 crates/tui/src/event_loop.rs:982-982	fiber-5564	plan	2026-12-06T19:41:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake	
 crates/tui/src/event_loop.rs:984-997	fiber-5564	plan	2026-12-06T19:41:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake	
 crates/tui/src/event_loop.rs:2672-2673	fiber-5564	plan	2026-12-06T19:41:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake	
-crates/doors/src/client.rs:27-28	fiber-5162	plan	2026-12-06T19:41:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
-crates/doors/src/client.rs:1177-1182	fiber-5162	plan	2026-12-06T19:41:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
-crates/doors/src/client.rs:1187-1219	fiber-5162	plan	2026-12-06T19:41:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
-crates/doors/src/client.rs:1224-1232	fiber-5162	plan	2026-12-06T19:41:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
-crates/hub/src/relay.rs:43-44	fiber-5162	plan	2026-12-06T19:41:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
-crates/hub/src/relay.rs:175-181	fiber-5162	plan	2026-12-06T19:41:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
-crates/hub/src/relay.rs:186-207	fiber-5162	plan	2026-12-06T19:41:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
-crates/hub/src/relay.rs:209-227	fiber-5162	plan	2026-12-06T19:41:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
-crates/hub/src/relay.rs:232-240	fiber-5162	plan	2026-12-06T19:41:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
 crates/tui/src/settings_view.rs	fiber-4834	plan	2026-12-06T19:51:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
 crates/tui/src/tools_view.rs	fiber-4834	plan	2026-12-06T19:51:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
 crates/tui/src/skills_view.rs	fiber-4834	plan	2026-12-06T19:51:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
