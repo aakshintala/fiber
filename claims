@@ -85,3 +85,5 @@ crates/main/tests/providers/scripted.rs	fiber-5157	grant	2026-12-05T22:13:41Z	ro
 crates/main/tests/providers/vertex.rs	fiber-5157	grant	2026-12-05T22:13:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-providers-kinds	
 crates/main/tests/providers/web_search.rs	fiber-5157	grant	2026-12-05T22:13:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-providers-kinds	
 docs/dependencies.md	fiber-5383	grant	2026-12-05T23:04:27Z	roundhouse-7010-plus-1:/home/aakshintala	
+crates/loop/prompt/reviewer.md	fiber-5606	grant	2026-12-06T00:45:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
+crates/loop/src/reviewer_tests.rs	fiber-5606	grant	2026-12-06T00:45:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
