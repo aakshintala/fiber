@@ -97,8 +97,6 @@ crates/main/tests/support/review_sweep.rs:477-478	fiber-5606	plan	2026-12-06T18:
 crates/main/tests/support/review_sweep.rs:483-483	fiber-5606	plan	2026-12-06T18:55:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
 docs/workflow.md:245-247	fiber-5606	plan	2026-12-06T18:55:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
 crates/tui/src/event_loop_tests.rs	fiber-5564	plan	2026-12-06T19:14:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake	
-crates/tui/src/pages.rs	fiber-5154	grant	2026-12-06T19:19:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
-crates/tui/src/pages_tests.rs	fiber-5154	grant	2026-12-06T19:19:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
 crates/main/tests/screen_looks/compaction_look.rs:17-18	fiber-5675	plan	2026-12-06T19:24:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5675-screen-row-helpers	
 crates/main/tests/screen_looks/compaction_look.rs:62-62	fiber-5675	plan	2026-12-06T19:24:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5675-screen-row-helpers	
 crates/main/tests/screen_looks/compaction_look.rs:67-67	fiber-5675	plan	2026-12-06T19:24:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5675-screen-row-helpers	
@@ -207,3 +205,12 @@ crates/tui/src/rebind.rs	fiber-4834	plan	2026-12-06T19:51:54Z	roundhouse-7010-pl
 crates/main/src/tui_extensions.rs	fiber-5690	grant	2026-12-06T19:54:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
 crates/main/src/tui_extensions_tests.rs	fiber-5690	grant	2026-12-06T19:54:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
 crates/main/tests/extension_host/tui_extensions.rs	fiber-5690	grant	2026-12-06T19:54:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
+crates/tui/src/pages.rs:9-9	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
+crates/tui/src/pages.rs:225-226	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
+crates/tui/src/pages.rs:237-238	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
+crates/tui/src/pages.rs:245-245	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
+crates/tui/src/pages.rs:250-250	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
+crates/tui/src/pages.rs:257-342	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
+crates/tui/src/pages.rs:344-344	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
+crates/tui/src/pages.rs:351-418	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
+crates/tui/src/pages_tests.rs:47-48	fiber-5154	plan	2026-12-06T19:57:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5154-tui-eventkind-section	
