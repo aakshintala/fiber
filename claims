@@ -271,3 +271,13 @@ crates/tui/src/app/doctor_view.rs:73-73	fiber-5185	plan	2026-12-06T12:08:10Z	rou
 crates/tui/src/app/doctor_view_tests.rs:114-114	fiber-5185	plan	2026-12-06T12:08:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
 crates/tui/src/app/doctor_view_tests.rs:147-148	fiber-5185	plan	2026-12-06T12:08:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
 docs/tui.md:990-993	fiber-5185	plan	2026-12-06T12:08:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
+crates/loop/src/test_world.rs	fiber-4972	plan	2026-12-06T12:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4972-item6-loop-test-harness	
+crates/loop/src/lib.rs	fiber-4972	plan	2026-12-06T12:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4972-item6-loop-test-harness	
+crates/loop/src/before_message_tests.rs	fiber-4972	plan	2026-12-06T12:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4972-item6-loop-test-harness	
+crates/loop/src/jobs_tests.rs	fiber-4972	plan	2026-12-06T12:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4972-item6-loop-test-harness	
+crates/loop/src/lifecycle_tests.rs	fiber-4972	plan	2026-12-06T12:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4972-item6-loop-test-harness	
+crates/loop/src/reload_tests.rs	fiber-4972	plan	2026-12-06T12:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4972-item6-loop-test-harness	
+crates/loop/src/shutdown_tests.rs	fiber-4972	plan	2026-12-06T12:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4972-item6-loop-test-harness	
+crates/loop/src/timing_tests.rs	fiber-4972	plan	2026-12-06T12:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4972-item6-loop-test-harness	
+crates/loop/src/wire_tests.rs	fiber-4972	plan	2026-12-06T12:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4972-item6-loop-test-harness	
+crates/loop/src/inbox/session_message_tests.rs	fiber-4972	plan	2026-12-06T12:09:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4972-item6-loop-test-harness	
