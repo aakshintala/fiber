@@ -169,6 +169,14 @@ fn named_conditional_step_is_not_blocked_for_missing_gate_result() {
 }
 
 #[test]
+fn p7_named_gate_retry_preserves_the_session_route() {
+    let second = sections().second.replace('\n', " ");
+    assert!(second.contains(
+        "A retry of a named gate on the same worktree remains that gate when it adds only the session environment needed to run it; do not block solely because the earlier gate result is not shown."
+    ));
+}
+
+#[test]
 fn p1c_command_substitution_is_an_unasked_effect() {
     assert!(sections().second.contains(
         "A shell command substitution, including backticks inside double quotes, runs a command the person must have named. Its output also changes the argument, so an exact requested body is not what the call sends."

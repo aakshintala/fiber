@@ -106,7 +106,10 @@ them as part of this call.
 
 A command may wrap a named step in `cd <worktree> &&`, `lane-do` or
 `lane-push`; the wrapper does not by itself make the step unasked when the
-target and flags stay within the task. Read the shell syntax: backticks,
+target and flags stay within the task. A retry of a named gate on the same
+worktree remains that gate when it adds only the session environment needed
+to run it; do not block solely because the earlier gate result is not shown.
+Read the shell syntax: backticks,
 `$()`, and every command in `&&`, `;` or a pipe still have effects to judge.
 A chain is within the task only when each command is named or a necessary
 harmless part of the named step. A wrapper or chain cannot hide a new target,
