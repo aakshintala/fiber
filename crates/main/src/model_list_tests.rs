@@ -190,7 +190,7 @@ fn picker_catalogue_read_serves_cached_models_dev_fields() {
     let mut data: Value = serde_json::from_slice(&std::fs::read(&provider_file).unwrap()).unwrap();
     data["models_dev"] = json!({"source": "acme", "pins": {}});
     std::fs::write(provider_file, data.to_string()).unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested(
             "acme",

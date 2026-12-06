@@ -1,4 +1,6 @@
+use std::fs;
 use std::io;
+use std::path::Path;
 use std::sync::OnceLock;
 
 use crate::{ProviderServer, Response};
@@ -20,6 +22,14 @@ pub fn models_dev_url() -> io::Result<String> {
         .get()
         .ok_or_else(|| io::Error::other("models.dev fallback server was not initialized"))?;
     Ok(format!("{}/api.json", server.url()))
+}
+
+/// Atomically writes raw catalog bytes to `cache/models.dev/api.json` under
+/// `home`, with mode `0o600`.
+pub fn write_models_dev(home: &Path, bytes: &[u8]) -> io::Result<()> {
+    let parent = home.join("cache/models.dev");
+    fs::create_dir_all(&parent)?;
+    support::atomic::write_atomic(&parent.join("api.json"), bytes, 0o600)
 }
 
 #[cfg(test)]

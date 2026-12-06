@@ -135,7 +135,7 @@ fn admission_clears_the_new_marker_for_generated_and_fetched_models() {
             }]
         })],
     );
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("fake", json!({"catalog-known":{"limit":{"context":8192,"output":256},"modalities":{"input":["text"]}}})),
     )
@@ -208,7 +208,7 @@ fn a_later_catalog_replaces_stale_cautious_values() {
     assert_eq!(cautious[0].max_output_tokens, Some(8_192));
     assert_eq!(cautious[0].input, ["text"]);
 
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("fake", json!({"vendor-only":{"limit":{"context":4096},"modalities":{"input":["text","image"]}}})),
     )
@@ -250,7 +250,7 @@ fn flat_catalog_misses_while_nested_hits() {
         "m": {"limit": {"context": 4096}, "modalities": {"input": ["text", "image"]}}
     });
 
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::flat("fake", rows.clone()),
     )
@@ -267,7 +267,7 @@ fn flat_catalog_misses_while_nested_hits() {
     assert_eq!(flat[0].context_window, Some(128_000));
     assert_eq!(flat[0].input, ["text"]);
 
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("fake", rows),
     )
@@ -338,7 +338,7 @@ fn a_real_snapshot_row_enriches_a_discovered_model() {
         "id": model_id.clone(), "protocol": "openai-responses", "base_url": "http://127.0.0.1:1/v1"
     }))
     .unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("openai", rows),
     )
@@ -373,7 +373,7 @@ fn admission_capability_filter_drops_catalog_non_text_models() {
             "models": []
         })],
     );
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("fake", json!({"m":{"modalities":{"output":["image"]},"tool_call":true},"kept":{"modalities":{"output":["text"]},"tool_call":true}})),
     )
@@ -411,7 +411,7 @@ fn admission_capability_filter_drops_catalog_tool_call_false_models() {
             "models": []
         })],
     );
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("fake", json!({"m":{"modalities":{"output":["text"]},"tool_call":false},"kept":{"modalities":{"output":["text"]},"tool_call":true}})),
     )
@@ -449,7 +449,7 @@ fn admission_capability_filter_keeps_unknown_models_new() {
             "models": []
         })],
     );
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("fake", json!({})),
     )
@@ -569,7 +569,7 @@ fn admission_muse_rows_follow_catalog_capabilities() {
         "muse-spark-1.3-contributor": {"limit":{"context":1048576,"output":131072},"modalities":{"output":["text"]},"tool_call":true},
         "sam-3.1": {"modalities":{"output":["text"]},"tool_call":false}
     });
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("meta", rows),
     )
@@ -620,7 +620,7 @@ fn admission_capability_filter_keeps_models_with_text_and_tool_call() {
             "models": []
         })],
     );
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested(
             "fake",
@@ -654,7 +654,7 @@ fn admission_capability_filter_drops_openai_audio_and_image_models() {
             "models": []
         })],
     );
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("openai", json!({"audio":{"modalities":{"output":["audio"]},"tool_call":false},"image":{"modalities":{"output":["image"]},"tool_call":false},"chat":{"modalities":{"output":["text"]},"tool_call":true}})),
     )
@@ -693,7 +693,7 @@ fn admission_capability_filter_drops_anthropic_non_tool_rows() {
             "models": []
         })],
     );
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("anthropic", json!({"m":{"modalities":{"output":["text"]},"tool_call":false},"kept":{"modalities":{"output":["text"]},"tool_call":true}})),
     )
@@ -735,7 +735,7 @@ fn admission_retain_listed_hides_vendor_active_catalog_deprecated_models() {
         })],
     );
     install(&setup.home(), &package, "0.1.0").unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested(
             "fake",
@@ -920,7 +920,7 @@ fn models_dev_apply_returns_only_fresh_catalog_deprecated_references() {
     install(&setup.home(), &source, "0.1.0").unwrap();
     let config = config(&setup, &["model_lists.models_dev=true"]);
     let now = fakes::clock::FakeClock::new().wall();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested(
             "acme",
@@ -969,7 +969,7 @@ fn models_dev_apply_returns_only_fresh_catalog_deprecated_references() {
         );
     }
 
-    config::write_models_dev(&setup.home(), b"{").unwrap();
+    fakes::write_models_dev(&setup.home(), b"{").unwrap();
     let mut invalid_providers = Providers::load_enabled(&setup.home(), &config).unwrap().0;
     let invalid =
         extensions::models_dev::apply(&setup.home(), true, None, now, &mut invalid_providers);
@@ -993,7 +993,7 @@ fn models_dev_catalog_rewritten_after_provider_load_is_projected_for_application
     let source = setup.source("acme", &manifest("acme"), &[data]);
     install(&setup.home(), &source, "0.1.0").unwrap();
     let enabled = config(&setup, &["model_lists.models_dev=true"]);
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("acme", json!({"m":{"name":"Initial catalog","limit":{"context":8192},"modalities":{"output":["text"]},"tool_call":true}})),
     )
@@ -1010,7 +1010,7 @@ fn models_dev_catalog_rewritten_after_provider_load_is_projected_for_application
         Some("Initial catalog")
     );
 
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("acme", json!({"m":{"name":"Latest catalog","limit":{"context":16384},"status":"deprecated","modalities":{"output":["text"]},"tool_call":true}})),
     )
@@ -1040,7 +1040,7 @@ fn provider_set_changes_invalidate_the_prepared_models_dev_projection() {
     data["models_dev"] = json!({"source": "acme"});
     let source = setup.source("acme", &manifest("acme"), &[data]);
     install(&setup.home(), &source, "0.1.0").unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("acme", json!({"initial":{"name":"Initial catalog","limit":{"context":8192}},"replacement":{"name":"Replacement catalog","limit":{"context":16384}}})),
     )
@@ -1141,7 +1141,7 @@ fn models_dev_fills_vendor_context_before_load_admission() {
     data["models_dev"] = json!({"source": "acme", "pins": {}});
     let source = setup.source("acme", &manifest("acme"), &[data]);
     install(&setup.home(), &source, "0.1.0").unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("acme", json!({"m":{"limit":{"context":200}}})),
     )
@@ -1209,7 +1209,7 @@ fn models_dev_refresh_keeps_cache_and_cleans_temp_for_failed_or_invalid_fetches(
         let setup = Setup::new();
         let home = setup.workspace().join(label);
         let original = fakes::models_dev_catalog::nested("old", json!({}));
-        config::write_models_dev(&home, &original).unwrap();
+        fakes::write_models_dev(&home, &original).unwrap();
         let response = body.to_vec();
         let fetch: extensions::models_dev::Fetch = std::sync::Arc::new(move |_, writer| {
             std::io::Write::write_all(writer, &response).map_err(|error| error.to_string())?;
@@ -1336,7 +1336,7 @@ fn models_dev_fetch_decision_respects_switch_and_missing_cache() {
         Some(Duration::from_secs(60)),
         now
     ));
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("fake", json!({})),
     )
@@ -5165,7 +5165,7 @@ fn shared_projection_preserves_admission_and_application() {
         &json!(cached_rows(&["beta-static", "beta-dynamic"])),
     )
     .unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &nested_catalog_bytes(&[("alpha-catalog", json!({"generated":{"name":"Fetched generated","limit":{"context":8192,"output":512},"modalities":{"input":["text","image"],"output":["text"]},"status":"active"},"catalog":{"name":"Catalog from first pass","limit":{"context":16384,"output":128},"modalities":{"input":["text"],"output":["text"]},"status":"active","tool_call":true},"blocked":{"modalities":{"output":["image"]},"tool_call":true}})), ("beta-catalog", json!({"beta-static":{"modalities":{"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Beta from first pass","limit":{"context":8192,"output":512},"modalities":{"input":["text"],"output":["text"]},"tool_call":true}}))]),
     )
@@ -5280,7 +5280,7 @@ fn shared_projection_preserves_admission_and_application() {
         Some("Beta from first pass")
     );
 
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &nested_catalog_bytes(&[("alpha-catalog", json!({"generated":{"name":"Changed generated","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated"},"catalog":{"name":"Changed after load","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true},"blocked":{"modalities":{"output":["text"]},"tool_call":true}})), ("beta-catalog", json!({"beta-static":{"name":"Changed beta","limit":{"context":99999},"modalities":{"input":["image"],"output":["text"]},"tool_call":true},"beta-dynamic":{"name":"Changed beta dynamic","limit":{"context":99999,"output":999},"modalities":{"input":["image"],"output":["text"]},"status":"deprecated","tool_call":true}}))]),
     )
@@ -5445,7 +5445,7 @@ fn models_dev_catalog_created_after_provider_load_is_projected_for_application()
 
     let models = providers.get("acme").unwrap().models.clone();
     providers.set_models("acme", models);
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested(
             "acme",
