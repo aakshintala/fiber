@@ -180,6 +180,79 @@ fn view_builtin_rows_invalidate_only_decorating_renders() {
 }
 
 #[test]
+fn view_count_rejects_short_and_long_outputs_and_caches_failure() {
+    for (label, builtin_count, returned_count) in [("short", 3, 2), ("long", 3, 4)] {
+        let cache = Cache::default();
+        let slot = format!("view:{label}");
+        let input = Input::View(ValueInput::new(
+            serde_json::json!({"version": "1", "flat": false}),
+            false,
+        ));
+        let builtin_rows = vec![vec![raw("built in")]; builtin_count];
+        let returned = vec![vec![raw("replacement")]; returned_count];
+        let draw = || {
+            cache.view_lines(
+                page(0),
+                &slot,
+                "test",
+                None,
+                &input,
+                20,
+                &builtin_rows,
+                |_| Decision::Draw {
+                    extension: "test".into(),
+                    lines: returned.clone(),
+                },
+            )
+        };
+
+        crate::work::take();
+        assert!(draw().is_none(), "a {label} view must fall back");
+        assert_eq!(crate::work::take().renderer_calls, 1);
+        let failures = cache.take_failures();
+        assert_eq!(failures.len(), 1, "one failure notice for a {label} view");
+        assert_eq!(failures[0].0, slot);
+        assert_eq!(failures[0].1.extension, "test");
+        assert_eq!(
+            failures[0].1.message,
+            "view returned the wrong number of lines"
+        );
+
+        assert!(draw().is_none(), "the cached failure still falls back");
+        assert_eq!(crate::work::take().renderer_calls, 0);
+        assert!(cache.take_failures().is_empty());
+    }
+}
+
+#[test]
+fn view_count_accepts_equal_line_count() {
+    let cache = Cache::default();
+    let input = Input::View(ValueInput::new(
+        serde_json::json!({"version": "1", "flat": false}),
+        false,
+    ));
+    let builtin_rows = vec![vec![raw("built in")]; 3];
+    let returned = vec![vec![raw("replacement")]; 3];
+    crate::work::take();
+    let lines = cache.view_lines(
+        page(0),
+        "view:count",
+        "test",
+        None,
+        &input,
+        20,
+        &builtin_rows,
+        |_| Decision::Draw {
+            extension: "test".into(),
+            lines: returned,
+        },
+    );
+    assert_eq!(lines.expect("matching count draws").len(), 3);
+    assert_eq!(crate::work::take().renderer_calls, 1);
+    assert!(cache.take_failures().is_empty());
+}
+
+#[test]
 fn failed_home_render_is_cached_by_its_projected_input() {
     let cache = Cache::default();
     let calls = Cell::new(0usize);

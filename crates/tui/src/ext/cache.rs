@@ -401,6 +401,17 @@ impl Cache {
                 if actual != extension {
                     return None;
                 }
+                if lines.len() != builtin_rows.len() {
+                    self.fail(
+                        key,
+                        Failure {
+                            kind: FailureKind::HookFailed,
+                            extension: actual,
+                            message: "view returned the wrong number of lines".to_owned(),
+                        },
+                    );
+                    return None;
+                }
                 match spans::fit(&lines, width, flat) {
                     Ok(mut lines) => {
                         self.associate_clicks(&mut lines, &key.0.session, extension, slot);
