@@ -242,3 +242,7 @@ crates/tools/src/skill_tests.rs	fiber-4972	plan	2026-12-06T23:51:08Z	Amoghs-MacB
 crates/tools/src/reviewer_notes_save_tests.rs	fiber-4972	plan	2026-12-06T23:51:08Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4972-fakes-scaffold	
 crates/tools/src/read_tests.rs	fiber-4972	plan	2026-12-06T23:51:08Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4972-fakes-scaffold	
 crates/tools/tests/shell.rs	fiber-4972	plan	2026-12-06T23:51:08Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4972-fakes-scaffold	
+crates/main/src/tui_extensions_tests.rs	fiber-5690	grant	2026-12-06T23:53:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
+crates/main/tests/extension_host/tui_extensions.rs	fiber-5690	grant	2026-12-06T23:53:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
+crates/tui/src/app_focus_tests.rs	fiber-5690	grant	2026-12-06T23:53:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
+crates/tui/src/event_loop_loop_tests.rs	fiber-5690	grant	2026-12-06T23:53:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
