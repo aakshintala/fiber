@@ -10,8 +10,7 @@ use contract::events::{EventKind, PreambleReason};
 use contract::inbox::Answer;
 use contract::rules::{Rules, RulesError, StandingRules};
 use contract::{ErrorCode, SessionId, TurnId};
-use fakes::clock::FakeClock;
-use fakes::{Deadline, Scripted, ScriptedProvider};
+use fakes::{Deadline, Scripted};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, mpsc};
 
@@ -160,44 +159,16 @@ struct World {
     _home: fakes::TempDir,
 }
 fn world() -> World {
-    let home = fakes::TempDir::new("fiber-reload");
-    let clock = FakeClock::new();
-    let log = Arc::new(
-        log::Log::create(home.path(), SessionId("s_reload".into()), clock.clone()).unwrap(),
-    );
-    let (sender, inbox) = mpsc::channel();
-    let looped = Loop::start(
-        crate::Session {
-            log,
-            inbox,
-            provider: Arc::new(ScriptedProvider::new([Scripted::text("done")])),
-            model: crate::Model {
-                reference: "fake/model".into(),
-                cost: None,
-                subscription: false,
-            },
-            prompt: crate::PromptInputs::new(
-                home.path().into(),
-                "/bin/sh".into(),
-                "events.jsonl".into(),
-                clock,
-                fakes::CONTEXT_WINDOW,
-            ),
-            tools: Vec::new(),
-            permissions: crate::Permissions {
-                workspace: home.path().display().to_string(),
-                credentials: home.path().join("credentials"),
-                credential_files: Vec::new(),
-                rules: Arc::new(EmptyRules),
-            },
-        },
-        None,
-    )
-    .unwrap();
+    let started = crate::test_world::Builder::new(vec![Scripted::text("done")])
+        .session_id("s_reload")
+        .events_path("events.jsonl")
+        .workspace_at_home()
+        .rules(Arc::new(EmptyRules))
+        .build();
     World {
-        looped,
-        inbox: sender,
-        _home: home,
+        looped: started.looped,
+        inbox: started.inbox,
+        _home: started.home,
     }
 }
 fn prepared() -> ReloadPrepared {

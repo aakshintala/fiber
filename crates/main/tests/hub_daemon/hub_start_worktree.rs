@@ -577,7 +577,33 @@ fn a_hub_resume_of_a_kept_worktree_runs_in_it_and_never_removes_it() {
         "command_accepted",
         "fiber_exited",
     ]);
-    support::assert_kinds_multiset(&stream, &expected, &["clients"], None, COUNT_DOC);
+    // `attention` is best effort, so force one into the captured stream on
+    // every run to exercise the hub-kind exclusion below.
+    stream.push(json!({
+        "kind": "attention",
+        "ts": 0,
+        "schema_version": contract::SCHEMA_VERSION,
+        "payload": {
+            "name": "fixture",
+            "reason": "finished",
+            "session_id": first.id,
+            "workspace": first.path.to_string_lossy(),
+        },
+    }));
+    let mut session_events = Vec::with_capacity(stream.len());
+    for line in &stream {
+        let hub_line: contract::HubLine =
+            serde_json::from_value(line.clone()).expect("the stream line has a typed kind");
+        if hub_line.kind() == contract::HubEventKind::Attention {
+            // `attention` is best effort, and a session can exit before the
+            // hub sees it idle (`docs/invocation.md`, "Attention"). Set it
+            // aside unless it is the line under test (`docs/testing.md`,
+            // "Event streams").
+            continue;
+        }
+        session_events.push(line.clone());
+    }
+    support::assert_kinds_multiset(&session_events, &expected, &["clients"], None, COUNT_DOC);
     path_guard.wait_gone();
     // A resumed process of a kept worktree never removes it.
     assert!(first.path.exists());

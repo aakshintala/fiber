@@ -290,58 +290,21 @@ struct Held {
 
 impl World {
     fn new(jobs: Arc<dyn Jobs>) -> Self {
-        let home = fakes::TempDir::new("fiber-shutdown");
-        let workspace = home.path().join("workspace");
-        std::fs::create_dir_all(&workspace).unwrap();
-        let fake = FakeClock::new();
-        let clock: Arc<dyn contract::clock::Clock> = fake.clone();
-        let log = Arc::new(
-            Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap(),
-        );
-        let (inbox, rx) = mpsc::channel();
         let cancel = Arc::new(TurnCancel::default());
-        let looped = Loop::start(
-            crate::Session {
-                log,
-                provider: Arc::new(fakes::ScriptedProvider::new(Vec::new())),
-                model: Model {
-                    reference: "fake/model".into(),
-                    cost: None,
-                    subscription: false,
-                },
-                prompt: crate::prompt::PromptInputs::new(
-                    home.path().to_path_buf(),
-                    "/bin/sh".into(),
-                    home.path()
-                        .join("s_test/events.jsonl")
-                        .display()
-                        .to_string(),
-                    clock,
-                    fakes::CONTEXT_WINDOW,
-                ),
-                inbox: rx,
-                tools: Vec::new(),
-                permissions: crate::Permissions {
-                    workspace: workspace.display().to_string(),
-                    credentials: home.path().join("credentials"),
-                    credential_files: Vec::new(),
-                    rules: Arc::new(NoRules),
-                },
-            },
-            None,
-        )
-        .unwrap()
-        .cancelled_by(Arc::clone(&cancel))
-        .jobs(jobs);
+        let wire_cancel = Arc::clone(&cancel);
+        let started = crate::test_world::Builder::new(Vec::new())
+            .wire(move |looped| looped.cancelled_by(wire_cancel).jobs(jobs))
+            .build();
+        let dir = started.home.path().join("s_test");
         Self {
             held: Held {
-                dir: home.path().join("s_test"),
-                _home: home,
+                _home: started.home,
+                dir,
             },
-            clock: fake,
-            inbox,
+            clock: started.clock,
+            inbox: started.inbox,
             cancel,
-            looped,
+            looped: started.looped,
         }
     }
 

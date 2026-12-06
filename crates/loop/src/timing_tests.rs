@@ -698,22 +698,9 @@ fn count_op(path: &std::path::Path, op: &str) -> usize {
 }
 
 fn build(mut opts: Build) -> World {
-    let home = fakes::TempDir::new("fiber-timing");
-    let workspace = home.path().join("workspace");
-    let credentials = home.path().join("credentials");
-    std::fs::create_dir_all(&workspace).unwrap();
-    std::fs::create_dir_all(&credentials).unwrap();
     let clock = FakeClock::new();
     let origin = clock.origin();
     let dyn_clock = Arc::clone(&clock) as Arc<dyn Clock>;
-    let log = Arc::new(
-        Log::create(
-            home.path(),
-            SessionId("s_test".into()),
-            Arc::clone(&dyn_clock),
-        )
-        .unwrap(),
-    );
     let (entered_tx, _) = mpsc::channel();
     let cancel = Arc::new(crate::TurnCancel::default());
     let mut world_attempts = Arc::new(Mutex::new(Vec::new()));
@@ -738,39 +725,19 @@ fn build(mut opts: Build) -> World {
     };
     let (inbox_tx, inbox_rx) = mpsc::channel();
     let rules: Arc<dyn Rules> = Arc::new(EmptyRules);
-    let mut looped = Loop::start(
-        crate::Session {
-            log: Arc::clone(&log),
-            provider: provider_for_loop,
-            model: model(),
-            prompt: crate::PromptInputs::new(
-                home.path().to_path_buf(),
-                "/bin/sh".into(),
-                home.path()
-                    .join("s_test/events.jsonl")
-                    .display()
-                    .to_string(),
-                Arc::clone(&dyn_clock),
-                fakes::CONTEXT_WINDOW,
-            ),
-            inbox: inbox_rx,
-            tools: opts
-                .tools
-                .into_iter()
-                .map(|tool| ("builtin".to_owned(), tool))
-                .collect(),
-            permissions: crate::Permissions {
-                workspace: workspace.display().to_string(),
-                credentials,
-                credential_files: Vec::new(),
-                rules,
-            },
-        },
-        None,
-    )
-    .unwrap()
-    .cancelled_by(Arc::clone(&cancel))
-    .answerable(opts.answerable);
+    let wire_cancel = Arc::clone(&cancel);
+    let started = crate::test_world::Builder::new(Vec::new())
+        .clock(Arc::clone(&clock))
+        .provider(provider_for_loop)
+        .tools(opts.tools)
+        .rules(rules)
+        .inbox(inbox_tx.clone(), inbox_rx)
+        .wire(move |looped| looped.cancelled_by(wire_cancel).answerable(opts.answerable))
+        .build();
+    let home = started.home;
+    let log = started.log;
+    let inbox_tx = started.inbox;
+    let mut looped = started.looped;
     if opts.debug {
         let diag = log::diag::Diag::new(
             home.path(),
