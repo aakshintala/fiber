@@ -1143,6 +1143,8 @@ pub(crate) enum Attribution {
         /// The peer-credential read's error text, when the credential
         /// itself could not be read; the refusal names it.
         peer_error: Option<String>,
+        /// The failed process read and its position in the caller walk.
+        walk: Option<support::peer::IncompleteWalk>,
     },
 }
 
@@ -1272,6 +1274,7 @@ pub(crate) fn attribute_peer(
             peer_pid: None,
             pid: None,
             peer_error: Some(error.to_string()),
+            walk: None,
         },
         Ok(peer_pid) => match support::peer::walk_ancestors(
             peer_pid,
@@ -1287,6 +1290,7 @@ pub(crate) fn attribute_peer(
                 peer_pid: Some(peer_pid),
                 pid: Some(incomplete.pid),
                 peer_error: None,
+                walk: Some(incomplete),
             },
         },
     }
@@ -1302,6 +1306,7 @@ pub(crate) fn attribute_peer_until(
             peer_pid: None,
             pid: None,
             peer_error: Some(error.to_string()),
+            walk: None,
         },
         Ok(peer_pid) => {
             let Some(boundary) = boundary else {
@@ -1309,6 +1314,7 @@ pub(crate) fn attribute_peer_until(
                     peer_pid: Some(peer_pid),
                     pid: None,
                     peer_error: Some("the session hub pid was not recorded at startup".to_owned()),
+                    walk: None,
                 };
             };
             match support::peer::walk_ancestors_until(
@@ -1330,6 +1336,7 @@ pub(crate) fn attribute_peer_until(
                     peer_pid: Some(peer_pid),
                     pid: Some(incomplete.pid),
                     peer_error: None,
+                    walk: Some(incomplete),
                 },
             }
         }

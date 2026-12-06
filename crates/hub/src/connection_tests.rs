@@ -4578,6 +4578,7 @@ mod session_refusal_tests {
             peer_pid: Some(PEER),
             pid: Some(UNREADABLE),
             peer_error: None,
+            walk: None,
         }
     }
 
@@ -5412,6 +5413,7 @@ mod session_refusal_tests {
             peer_pid: None,
             pid: None,
             peer_error: Some("injected credential failure".to_owned()),
+            walk: None,
         };
         rig.relay(
             "c_1",
@@ -6098,6 +6100,7 @@ mod session_refusal_tests {
             peer_pid: None,
             pid: None,
             peer_error: Some("credential denied".to_owned()),
+            walk: None,
         };
         let target = contract::SessionId(OTHER.to_owned());
         let message = crate::relay::from_session_message(

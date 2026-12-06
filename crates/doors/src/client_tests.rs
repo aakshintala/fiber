@@ -1128,6 +1128,7 @@ mod attribution_tests {
             peer_pid: None,
             pid: None,
             peer_error: Some("credential failed".to_owned()),
+            walk: None,
         };
         assert_eq!(
             command_attribution(&gate, Some(&incomplete), "prompt"),
@@ -1461,6 +1462,14 @@ mod attribution_tests {
                 peer_pid: Some(support::peer::Pid(10)),
                 pid: Some(support::peer::Pid(20)),
                 peer_error: None,
+                walk: Some(support::peer::IncompleteWalk {
+                    pid: support::peer::Pid(20),
+                    what: "euid",
+                    error_kind: std::io::ErrorKind::Other,
+                    raw_os_error: None,
+                    depth: 1,
+                    child: support::peer::Pid(10),
+                }),
             }
         );
         let unreadable = PeerScript {
@@ -1493,6 +1502,14 @@ mod attribution_tests {
                 peer_pid: Some(support::peer::Pid(10)),
                 pid: Some(support::peer::Pid(20)),
                 peer_error: None,
+                walk: Some(support::peer::IncompleteWalk {
+                    pid: support::peer::Pid(20),
+                    what: "argv",
+                    error_kind: std::io::ErrorKind::Other,
+                    raw_os_error: None,
+                    depth: 1,
+                    child: support::peer::Pid(10),
+                }),
             }
         );
     }
@@ -1529,6 +1546,7 @@ mod attribution_tests {
             peer_pid: Some(support::peer::Pid(555)),
             pid: Some(support::peer::Pid(999)),
             peer_error: None,
+            walk: None,
         };
         let incomplete = from_session_message(
             &incomplete,
@@ -1539,6 +1557,7 @@ mod attribution_tests {
             peer_pid: None,
             pid: None,
             peer_error: Some("injected credential failure".to_owned()),
+            walk: None,
         };
         let unknown = from_session_message(
             &unknown,
@@ -1782,6 +1801,7 @@ mod refusal_tests {
             peer_pid: peer,
             pid,
             peer_error: None,
+            walk: None,
         }
     }
 
@@ -2310,6 +2330,7 @@ mod refusal_tests {
             peer_pid: None,
             pid: None,
             peer_error: Some("injected credential failure".to_owned()),
+            walk: None,
         };
         let script = plain_target();
         let refused = refused(&attribution, &steer(), &other_id(), &script)
@@ -2495,6 +2516,14 @@ mod refusal_tests {
                 peer_pid: Some(PEER),
                 pid: Some(UNREADABLE),
                 peer_error: None,
+                walk: Some(support::peer::IncompleteWalk {
+                    pid: UNREADABLE,
+                    what: "euid",
+                    error_kind: std::io::ErrorKind::Other,
+                    raw_os_error: None,
+                    depth: 1,
+                    child: PEER,
+                }),
             }
         );
         let error = support::peer::PeerCredentialError::Unavailable(std::io::Error::new(
@@ -2508,6 +2537,7 @@ mod refusal_tests {
                 peer_pid: None,
                 pid: None,
                 peer_error: Some(kept),
+                walk: None,
             }
         );
     }

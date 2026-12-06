@@ -916,6 +916,8 @@ pub(crate) enum Attribution {
         /// The peer-credential read's error text, when the credential
         /// itself could not be read; the refusal names it.
         peer_error: Option<String>,
+        /// The failed process read and its position in the caller walk.
+        walk: Option<support::peer::IncompleteWalk>,
     },
     /// A websocket or port connection: unchanged behavior.
     Remote,
@@ -979,6 +981,7 @@ pub(crate) fn attribute_peer_at_boundary(
             peer_pid: None,
             pid: None,
             peer_error: Some(error.to_string()),
+            walk: None,
         },
         Ok(peer_pid) => {
             match support::peer::walk_ancestors_until(
@@ -1000,6 +1003,7 @@ pub(crate) fn attribute_peer_at_boundary(
                     peer_pid: Some(peer_pid),
                     pid: Some(incomplete.pid),
                     peer_error: None,
+                    walk: Some(incomplete),
                 },
             }
         }
