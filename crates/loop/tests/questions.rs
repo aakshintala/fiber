@@ -358,13 +358,12 @@ fn a_compaction_in_the_same_step_applies_before_the_questions_end_the_turn() {
         None,
         fakes::event_kinds::COUNT_DOC,
     );
-    let at = |kind: &str| {
-        lines
-            .iter()
-            .position(|line| line.kind() == EventKind::from_name(kind))
-            .unwrap()
-    };
-    assert!(at("compaction_completed") < at("turn_completed"));
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("compaction_completed", "turn_completed"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "turn_completed": `turn_completed` means settled. Retries and compactions happen inside the turn and appear as actions, so there is never a second "really finished" event."#,
+    );
     assert_eq!(turn_completed(&lines)["questions"], asked(&["Which?"]));
     assert_eq!(session.requests().len(), 1);
 }
