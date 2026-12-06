@@ -417,3 +417,6 @@ crates/doors/tests/socket.rs:6486-6487	fiber-5656	plan	2026-12-06T12:21:57Z	roun
 crates/doors/tests/support/mod.rs:13-13	fiber-5656	plan	2026-12-06T12:21:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5656-doors-test-skeleton	
 crates/doors/tests/support/mod.rs:388-391	fiber-5656	plan	2026-12-06T12:21:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5656-doors-test-skeleton	
 crates/doors/tests/support/mod.rs:404-405	fiber-5656	plan	2026-12-06T12:21:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5656-doors-test-skeleton	
+crates/doors/src/sessions_tests.rs	fiber-5656	plan	2026-12-06T12:26:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5656-doors-test-skeleton	
+crates/doors/tests/sessions.rs	fiber-5656	plan	2026-12-06T12:26:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5656-doors-test-skeleton	
+crates/doors/tests/attach.rs	fiber-5656	plan	2026-12-06T12:26:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5656-doors-test-skeleton	
