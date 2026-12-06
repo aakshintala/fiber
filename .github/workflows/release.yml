@@ -9,7 +9,8 @@ name: Release
 # release; arm64 and macOS measurements are advisory.
 # No tag is created until every earlier job passes. The publish job creates
 # a draft after those jobs and deletes it, including its tag, if an upload
-# fails. The release-lower job runs after publication and cannot roll a
+# fails. The release-lower job runs after publication, writes any ceiling
+# lowering as a patch artifact plus a job summary, and cannot roll a
 # release back. Re-run a failed run from the Actions tab on the same commit.
 # A failed nightly's pause ends only when a later nightly re-executes that
 # scope; a green run that skips it does not end the pause. The preflight job
@@ -765,98 +766,50 @@ jobs:
 
   release-lower:
     name: Lower performance ceilings from the release commit
-    needs: [preflight, publish]
+    needs: [preflight, publish, linux-x86_64-benchmarks]
     if: needs.preflight.outputs.version-changed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read
-    env:
-      VERSION: ${{ needs.preflight.outputs.version }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Install the toolchain
         run: rustup toolchain install
-      - name: Find the successful backstop report for this exact commit
-        id: report
-        env:
-          TOOLCHAIN_BUMP_TOKEN: ${{ secrets.TOOLCHAIN_BUMP_TOKEN }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: benchmarks-release-workflow-${{ github.sha }}
+          path: ${{ runner.temp }}/release-lower/report
+      - name: Lower ceilings and write the patch
+        id: lower
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/release-lower"
-          name="benchmarks-$GITHUB_SHA"
-          export BENCHMARK_ARTIFACT_NAME=$name
-          mkdir -p "$out/report"
+          mkdir -p "$out"
           report_args=()
-          lookup_message=
-          if runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&per_page=100" 2>"$out/runs-error"); then
-            run_id=$(jq -r '
-              [.workflow_runs[]? | select(.head_sha == env.GITHUB_SHA and .head_branch == "main" and
-                .event == "push" and .status == "completed" and .conclusion == "success")][0].id // empty' \
-              <<<"$runs")
-            if [ -z "$run_id" ]; then
-              lookup_message="No successful backstop run for $GITHUB_SHA; no ceilings will be lowered."
-            fi
-          else
-            run_id=
-            lookup_message="Could not list backstop runs for $GITHUB_SHA; no ceilings will be lowered."
-          fi
-          if [ -n "${run_id:-}" ]; then
-            if artifacts=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/artifacts?per_page=100" 2>"$out/artifacts-error"); then
-              artifact=$(jq -r '
-                [.artifacts[]? | select(.name == env.BENCHMARK_ARTIFACT_NAME and .expired == false)][0].id // empty' \
-                <<<"$artifacts")
-            else
-              artifact=
-            fi
-            if [ -n "${artifact:-}" ] && \
-              gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "$out/report" \
-                >"$out/download.log" 2>&1 && [ -s "$out/report/head.json" ]; then
-              printf '%s\n' "$GITHUB_SHA" > "$out/report/commit"
-              report_args=(--report "$out/report/head.json")
-              echo "Found the successful backstop report for $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "No downloadable backstop report for $GITHUB_SHA; no ceilings will be lowered." >> "$GITHUB_STEP_SUMMARY"
-            fi
-          else
-            echo "$lookup_message" >> "$GITHUB_STEP_SUMMARY"
+          if [ -s "$out/report/head.json" ]; then
+            printf '%s\n' "$GITHUB_SHA" > "$out/report/commit"
+            report_args=(--report "$out/report/head.json")
           fi
           cargo xtask release-lower --commit "$GITHUB_SHA" --doc docs/performance.md \
-            "${report_args[@]}" --output "$out/performance.md"
+            "${report_args[@]}" --output "$out/performance.md" | tee "$out/summary.txt"
+          cat "$out/summary.txt" >> "$GITHUB_STEP_SUMMARY"
           if cmp -s docs/performance.md "$out/performance.md"; then
-            echo "No performance ceilings changed; no follow-up pull request." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          branch=release-lower
-          git switch -c "$branch"
           cp "$out/performance.md" docs/performance.md
-          git add docs/performance.md
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "perf: lower release ceilings after $VERSION"
-          expected=$(git ls-remote origin "refs/heads/$branch" | awk 'NR == 1 { print $1 }')
-          token=$TOOLCHAIN_BUMP_TOKEN
-          [ -n "$token" ] || { printf 'release: %s\n' "TOOLCHAIN_BUMP_TOKEN is not set; the follow-up pull request would not run CI." >&2; exit 1; }
-          auth=$(printf 'x-access-token:%s' "$token" | base64 | tr -d '\n')
-          export GH_TOKEN=$token
-          git -c http.extraheader="AUTHORIZATION: basic $auth" push \
-            --force-with-lease="refs/heads/$branch:$expected" origin "HEAD:refs/heads/$branch"
-          title="Lower performance ceilings from release $VERSION"
-          # shellcheck disable=SC2016 # the backticks are literal Markdown; printf expands the %s.
-          body=$(printf 'The release workflow lowered numeric ceilings only where the release-commit backstop measured less than half the current ceiling.\n\nRelease commit: `%s`\nRun: %s/%s/actions/runs/%s' \
-            "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
-          pr=$(gh pr list --state open --head "$GITHUB_REPOSITORY_OWNER:$branch" --json number --jq '.[0].number // empty')
-          if [ -n "$pr" ]; then
-            gh pr edit "$pr" --title "$title" --body "$body"
-          else
-            gh pr create --base main --head "$branch" --title "$title" --body "$body"
-          fi
+          git diff -- docs/performance.md > "$out/ceilings.patch"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.lower.outputs.changed == 'true'
+        with:
+          name: ceilings-patch-${{ github.sha }}
+          path: ${{ runner.temp }}/release-lower/ceilings.patch
+          retention-days: 90
 
   # debt: site and nightly-site duplicate their five steps (two jobs); upgrade trigger: a third Pages deploy job appears, extract the shared steps into a composite action.
   site:
