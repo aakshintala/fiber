@@ -1161,7 +1161,7 @@ impl Wake for Gate {
 
 /// The kernel peer pid from a connection to this Fiber home's hub socket.
 pub(super) fn connected_hub_pid(home: &Path) -> Option<support::peer::Pid> {
-    let stream = std::os::unix::net::UnixStream::connect(home.join("run/hub")).ok()?;
+    let stream = std::os::unix::net::UnixStream::connect(config::run_dir(home).join("hub")).ok()?;
     support::peer::peer_pid(&stream).ok()
 }
 
@@ -1171,8 +1171,8 @@ fn recorded_hub_pid(_home: &Path) -> Option<support::peer::Pid> {
 }
 
 #[cfg(not(test))]
-fn recorded_hub_pid(home: &Path) -> Option<support::peer::Pid> {
-    connected_hub_pid(home)
+fn recorded_hub_pid(_home: &Path) -> Option<support::peer::Pid> {
+    None
 }
 
 fn open_in(

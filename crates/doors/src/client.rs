@@ -346,12 +346,23 @@ fn dispatch_with_attribution(
     // the inbox. The in-process driver carries no attribution, so its
     // commands are never refused here.
     if let Some(attribution) = attribution {
-        let boundary =
-            (*lock(&conn.gate.hub_pid)).map_or(TargetBoundary::Missing, TargetBoundary::Known);
         let read = read_for(&conn.gate);
+        let mut caller = attribution.clone();
+        let mut boundary = TargetBoundary::Unbounded;
+        if contract::commands::is_from_session_command(name) {
+            let recorded = *lock(&conn.gate.hub_pid);
+            let hub_pid = recorded.or_else(|| session::connected_hub_pid(&conn.gate.home));
+            if let Some(hub_pid) = hub_pid {
+                *lock(&conn.gate.hub_pid) = Some(hub_pid);
+                boundary = TargetBoundary::Known(hub_pid);
+                if let Some(peer_pid) = attribution.peer_pid() {
+                    caller = attribute_peer_until(Ok(peer_pid), Some(hub_pid), read.as_ref());
+                }
+            }
+        }
         let handover_peers = conn.gate.handover_peers();
         if let Some(refused) = session_command_refusal_at_boundary(
-            attribution,
+            &caller,
             &line.command,
             SessionRefusalContext {
                 target: &conn.gate.session_id,
@@ -1314,12 +1325,12 @@ fn is_approval_reply(command: &Command) -> bool {
 }
 
 enum TargetBoundary {
-    /// Tests of the ancestry rule without a hub process boundary.
-    #[cfg(test)]
+    /// Tests or a session without a reachable hub have no process boundary.
     Unbounded,
     /// The target walk must reach the hub process authenticated by this session.
     Known(support::peer::Pid),
-    /// The session has no kernel-authenticated hub process to bound the walk.
+    /// Tests that exercise a missing hub boundary must fail closed.
+    #[cfg(test)]
     Missing,
 }
 
@@ -1470,13 +1481,13 @@ fn session_command_refusal_at_boundary(
                 });
             }
         },
+        #[cfg(test)]
         TargetBoundary::Missing => {
             return Some(Refused {
                 code: ErrorCode::FromSession,
                 message: unreadable_target_message(target, command_name),
             });
         }
-        #[cfg(test)]
         TargetBoundary::Unbounded => match support::peer::walk_ancestors(
             target_pid,
             read,
