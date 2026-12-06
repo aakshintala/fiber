@@ -7,6 +7,9 @@ use crate::theme::Role;
 use contract::SessionId;
 use contract::clock::Clock;
 use contract::{HubEventKind, events::EventKind};
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::Modifier;
 use serde_json::{Value, json};
 
 use super::*;
@@ -230,6 +233,12 @@ fn delegates_frame_lists_two_rows_per_delegate_in_start_order() {
     start_delegate(&mut app, "j_2", "s_eeeeeeeeeeeeeeee");
     let frame = delegates_frame(&app, List::default());
     assert_eq!(frame.title, "Running delegates");
+    assert_eq!(frame.command, "/delegates");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+    );
+    assert!(frame.footer_action);
     assert_eq!(frame.rows.len(), 7);
     assert_eq!(
         frame.rows[0],
@@ -250,7 +259,6 @@ fn delegates_frame_lists_two_rows_per_delegate_in_start_order() {
         frame.rows[6],
         [("a row opens that item's view".to_owned(), None, Ink::Muted)]
     );
-    assert!(frame.footer.is_empty());
 }
 
 #[test]
@@ -262,6 +270,12 @@ fn jobs_frame_lists_one_row_per_job_and_no_delegate() {
     start_job(&mut app, "j_3");
     let frame = jobs_frame(&app, List::default());
     assert_eq!(frame.title, "Running jobs");
+    assert_eq!(frame.command, "/jobs");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+    );
+    assert!(frame.footer_action);
     assert_eq!(frame.rows.len(), 5);
     assert_eq!(
         frame.rows[0],
@@ -276,7 +290,123 @@ fn jobs_frame_lists_one_row_per_job_and_no_delegate() {
     assert_eq!(serials(&frame), [first, third]);
     assert!(frame.rows[1][0].0.contains("task j_1"));
     assert!(frame.rows[2][0].0.contains("task j_3"));
-    assert!(frame.footer.is_empty());
+}
+
+fn jobs_focus_is_drawn_on_an_action_row(app: &App, expected: usize) {
+    let frame = app.session_view_screen(80).unwrap();
+    assert_eq!(frame.list.selected(), expected);
+    let area = Rect::new(0, 0, 80, 8);
+    let mut buffer = Buffer::empty(area);
+    crate::swapped::render(&frame, area, &mut buffer, &mut Vec::new());
+    assert_eq!(
+        (0..area.width)
+            .map(|x| buffer[(x, 1)].symbol())
+            .collect::<String>()
+            .trim(),
+        "Jobs · 2 running"
+    );
+    assert!(buffer[(0, 1)].modifier.contains(Modifier::BOLD));
+    assert!(!buffer[(0, 1)].modifier.contains(Modifier::REVERSED));
+    assert!(
+        buffer[(0, u16::try_from(expected).unwrap() + 1)]
+            .modifier
+            .contains(Modifier::REVERSED)
+    );
+}
+
+#[test]
+fn jobs_screen_has_a_title_only_header_and_a_clickable_footer_close() {
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = home();
+    opened(&mut app);
+    start_job(&mut app, "j_1");
+    start_job(&mut app, "j_2");
+    assert_eq!(
+        app.open_session_view(crate::app::SessionView::Jobs),
+        crate::app::Effect::None
+    );
+    jobs_focus_is_drawn_on_an_action_row(&app, 1);
+    app.on_key(crate::keys::Key::Up, clock.now());
+    jobs_focus_is_drawn_on_an_action_row(&app, 1);
+    app.on_key(crate::keys::Key::PageDown, clock.now());
+    assert!([1, 2].contains(&app.session_view_screen(80).unwrap().list.selected()));
+    jobs_focus_is_drawn_on_an_action_row(
+        &app,
+        app.session_view_screen(80).unwrap().list.selected(),
+    );
+    app.on_key(crate::keys::Key::Down, clock.now());
+    jobs_focus_is_drawn_on_an_action_row(&app, 2);
+    app.on_key(crate::keys::Key::Down, clock.now());
+    jobs_focus_is_drawn_on_an_action_row(&app, 2);
+    app.on_key(crate::keys::Key::PageUp, clock.now());
+    jobs_focus_is_drawn_on_an_action_row(&app, 1);
+    app.on_wheel(&crate::keys::Mouse {
+        kind: crate::keys::MouseKind::WheelDown,
+        col: 10,
+        row: 5,
+    });
+    assert!([1, 2].contains(&app.session_view_screen(80).unwrap().list.selected()));
+    jobs_focus_is_drawn_on_an_action_row(
+        &app,
+        app.session_view_screen(80).unwrap().list.selected(),
+    );
+    app.on_wheel(&crate::keys::Mouse {
+        kind: crate::keys::MouseKind::WheelUp,
+        col: 10,
+        row: 5,
+    });
+    assert!([1, 2].contains(&app.session_view_screen(80).unwrap().list.selected()));
+    jobs_focus_is_drawn_on_an_action_row(
+        &app,
+        app.session_view_screen(80).unwrap().list.selected(),
+    );
+    for (row, expected) in [(0, 1), (3, 2), (4, 2), (0, 1)] {
+        app.on_click(crate::mouse::TargetId::View(Spot::Row(row)));
+        jobs_focus_is_drawn_on_an_action_row(&app, expected);
+    }
+    let frame = app.session_view_screen(80).unwrap();
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+    );
+
+    let area = Rect::new(0, 0, 80, 8);
+    let mut buffer = Buffer::empty(area);
+    let mut targets = Vec::new();
+    crate::swapped::render(&frame, area, &mut buffer, &mut targets);
+    let row_text = |y| {
+        (0..area.width)
+            .map(|x| buffer[(x, y)].symbol())
+            .collect::<String>()
+            .trim_end()
+            .to_owned()
+    };
+    let title = row_text(0);
+    assert!(title.starts_with(" Running jobs  /jobs"), "{title:?}");
+    assert!(!title.contains("Esc"), "{title:?}");
+    assert_eq!(row_text(7), frame.footer);
+    assert_eq!(row_text(1).trim(), "Jobs · 2 running");
+    assert!(buffer[(0, 1)].modifier.contains(Modifier::BOLD));
+    assert!(!buffer[(0, 1)].modifier.contains(Modifier::REVERSED));
+
+    let close_targets: Vec<_> = targets
+        .iter()
+        .filter(|target| target.id == crate::mouse::TargetId::View(Spot::Close))
+        .collect();
+    assert_eq!(close_targets.len(), 1, "{close_targets:?}");
+    let close = close_targets.first().expect("footer Esc close target");
+    assert_eq!(close.rect.y, 7);
+    assert_eq!(close.rect.height, 1);
+    let close_text = (close.rect.x..close.rect.right())
+        .map(|x| buffer[(x, close.rect.y)].symbol())
+        .collect::<String>();
+    assert_eq!(close_text, "Esc close");
+    assert!(buffer[(close.rect.x, 7)].modifier.contains(Modifier::BOLD));
+    assert!(
+        buffer[(close.rect.x + 4, 7)]
+            .modifier
+            .contains(Modifier::DIM)
+    );
 }
 
 fn text(cells: &[(String, Option<Spot>, Ink)]) -> String {
@@ -436,7 +566,7 @@ fn the_jobs_frame_matches_the_doc() {
 }
 
 #[test]
-fn enter_on_the_heading_opens_nothing_and_on_an_item_row_opens_it() {
+fn jobs_focus_the_first_job_and_enter_opens_it() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = home();
     opened(&mut app);
@@ -444,10 +574,11 @@ fn enter_on_the_heading_opens_nothing_and_on_an_item_row_opens_it() {
     app.on_click(crate::mouse::TargetId::Panel(
         crate::app::panel::Spot::JobList,
     ));
-    app.on_key(crate::keys::Key::Enter, clock.now());
-    assert!(!app.item_open());
-    assert!(app.session_view_screen(80).is_some());
+    assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
+    app.on_key(crate::keys::Key::Up, clock.now());
+    assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
     app.on_key(crate::keys::Key::Down, clock.now());
+    assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
     app.on_key(crate::keys::Key::Enter, clock.now());
     assert!(app.item_open());
     assert!(app.session_view_screen(80).is_none());
@@ -492,6 +623,11 @@ fn all_delegates_frame_lists_running_then_finished_with_two_rows_each() {
     let frame = all_delegates_frame(&app, List::default());
     assert_eq!(frame.title, "Delegates");
     assert_eq!(frame.command, "/delegates");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+    );
+    assert!(frame.footer_action);
     // Two rows per delegate (`docs/tui.md`, "The panel"): four delegates
     // draw eight data rows, then the blank and hint footer rows.
     assert_eq!(frame.rows.len(), 10);
@@ -569,7 +705,6 @@ fn all_delegates_frame_lists_running_then_finished_with_two_rows_each() {
             .flatten()
             .all(|(_, _, ink)| *ink != Ink::Role(Role::Attention))
     );
-    assert!(frame.footer.is_empty());
 }
 
 #[test]
@@ -696,6 +831,11 @@ fn the_all_delegates_frame_with_no_delegates_says_no_delegates() {
     let frame = all_delegates_frame(&app, List::default());
     assert_eq!(frame.title, "Delegates");
     assert_eq!(frame.command, "/delegates");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+    );
+    assert!(frame.footer_action);
     assert!(frame.rows.is_empty());
     assert_eq!(frame.below, ["No delegates."]);
 }

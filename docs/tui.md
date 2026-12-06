@@ -761,9 +761,12 @@ instead.
   a 10-cell bar of how full its context is and the percentage. The bar is ▆
   in `accent` for the share used and in `rule` for the rest, the fill turning
   the warning colour from 60% and the error colour from 85%, as a rail
-  card's does. "Jobs · N running" bold heads the jobs, one row each: "◆
-  <command> · <elapsed> · <id>". The last row is "a row opens that item's
-  view", dim.
+  card's does. The `/jobs` top row reads "Running jobs /jobs". Its "Jobs · N running"
+  heading is bold on the page colour, not a row you can act on; the first job
+  row takes focus, and ↑ on the first and ↓ on the last stay put. Its footer
+  reads "↑↓/PgUp/PgDn move · Enter/Space open · Esc close". Jobs have one row
+  each: "◆ <command> · <elapsed> · <id>". The last row is "a row opens that
+  item's view", dim.
 - **Every delegate,** from `/delegates` (`/agents` runs the same
   command): running delegates in the order they started first, then
   finished ones in the order they started, two rows for each delegate
