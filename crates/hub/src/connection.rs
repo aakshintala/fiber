@@ -924,12 +924,26 @@ pub(crate) enum Attribution {
 impl Attribution {
     /// Whether the connection may belong to a session: an owned local
     /// connection, or an incomplete local one, failing closed.
-    fn session_owned(&self) -> bool {
+    fn session_owned(&self, read: &dyn support::peer::ProcessRead) -> bool {
         match self {
             Attribution::Local {
+                peer_pid,
                 session_process_pids,
-                ..
-            } => !session_process_pids.is_empty(),
+            } => {
+                if !session_process_pids.is_empty() {
+                    return true;
+                }
+                // `pairing_code` is refusal 3, which stays out of #5398.
+                // Keep its existing whole-tree check while session-targeted
+                // refusals use the receiving-hub boundary.
+                support::peer::walk_ancestors(
+                    *peer_pid,
+                    read,
+                    contract::session_process::is_session_process,
+                    contract::session_process::is_keeper_process,
+                )
+                .map_or(true, |walk| !walk.matched_pids.is_empty())
+            }
             Attribution::Incomplete { .. } => true,
             Attribution::Remote => false,
         }
@@ -950,8 +964,28 @@ impl Attribution {
 /// credential or walk reads as [`Attribution::Incomplete`], never as
 /// remote. The accepted socket peer's own arguments are never read: only
 /// strict ancestors are walked.
+pub(crate) fn process_boundary_pid() -> support::peer::Pid {
+    #[cfg(test)]
+    {
+        // Unit-test hubs use PID 1 as their scripted process-tree boundary.
+        support::peer::Pid(1)
+    }
+    #[cfg(not(test))]
+    {
+        support::peer::Pid(std::process::id())
+    }
+}
+
 pub(crate) fn attribute_peer(
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
+    read: &dyn support::peer::ProcessRead,
+) -> Attribution {
+    attribute_peer_at_boundary(peer, process_boundary_pid(), read)
+}
+
+pub(crate) fn attribute_peer_at_boundary(
+    peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
+    boundary: support::peer::Pid,
     read: &dyn support::peer::ProcessRead,
 ) -> Attribution {
     match peer {
@@ -961,15 +995,20 @@ pub(crate) fn attribute_peer(
             peer_error: Some(error.to_string()),
         },
         Ok(peer_pid) => {
-            match support::peer::walk_ancestors(
+            match support::peer::walk_ancestors_until(
                 peer_pid,
+                boundary,
                 read,
                 contract::session_process::is_session_process,
                 contract::session_process::is_keeper_process,
             ) {
                 Ok(walk) => Attribution::Local {
                     peer_pid,
-                    session_process_pids: walk.matched_pids,
+                    session_process_pids: if walk.reached_boundary {
+                        walk.walk.matched_pids
+                    } else {
+                        Vec::new()
+                    },
                 },
                 Err(incomplete) => Attribution::Incomplete {
                     peer_pid: Some(peer_pid),
@@ -1097,7 +1136,8 @@ fn on_command(
             crate::machine::on_write_workspace_file(hub, &line.args),
         ),
         "pairing_code" => {
-            if attribution.session_owned() {
+            let read = read_for(hub);
+            if attribution.session_owned(read.as_ref()) {
                 reject(
                     writer,
                     hub,

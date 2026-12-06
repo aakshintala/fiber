@@ -1,4 +1,6 @@
 use super::*;
+use std::os::unix::process::CommandExt as _;
+use std::process::Stdio;
 
 #[test]
 fn changed_test_diff_contains_tracked_and_untracked_changes() {
@@ -104,5 +106,115 @@ fn only_a_test_target_declaring_test_false_is_unrun() {
     assert_eq!(
         members["main"].unrun_tests,
         vec!["crates/main/tests/journeys.rs".to_owned()]
+    );
+}
+
+const MUTANTS_INPUT_PROBE: &str = "XTASK_MUTANTS_INPUT_PROBE";
+
+fn run_mutants_input_probe(
+    temp: &fakes::TempDir,
+    case: &str,
+    touched_failed: bool,
+) -> std::process::Output {
+    let mut command = Command::new(std::env::current_exe().expect("test executable"));
+    command
+        .args(["--exact", "tests::mutants_input_probe", "--nocapture"])
+        .env(MUTANTS_INPUT_PROBE, case)
+        .env("HEAD_FAILURES", temp.path().join("head-failures"))
+        .env("BASE_LIST", temp.path().join("base-list"))
+        .env("BASE_FAILED", temp.path().join("base-failed"))
+        .env("BASE_EXECUTED", temp.path().join("base-executed"))
+        .env("MUTANTS_FILTER_OUT", temp.path().join("filter.toml"));
+    if touched_failed {
+        command.env("TOUCHED_FAILED", "true");
+    } else {
+        command.env_remove("TOUCHED_FAILED");
+    }
+    let child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .expect("mutants-input probe starts");
+    fakes::wait_output(child, "mutants-input probe")
+}
+
+fn write_base_red_mutants_input(temp: &fakes::TempDir) {
+    let id = "main::suite base_red_case\n";
+    temp.write("head-failures", id);
+    temp.write("base-list", id);
+    temp.write("base-failed", id);
+    temp.write("base-executed", id);
+}
+
+#[test]
+fn mutants_input_probe() {
+    let Some(case) = std::env::var_os(MUTANTS_INPUT_PROBE) else {
+        return;
+    };
+    assert_eq!(
+        run(&["verdict".to_owned(), "--mutants-input".to_owned()]),
+        Ok(true)
+    );
+    let filter = std::env::var_os("MUTANTS_FILTER_OUT").expect("filter path");
+    let filter = std::path::PathBuf::from(filter);
+    match case.to_str().expect("probe case is UTF-8") {
+        "base-red" => assert!(
+            fs::read_to_string(filter)
+                .expect("eligible input writes a filter")
+                .contains("base_red_case"),
+            "base-red failure must be excluded from mutant execution"
+        ),
+        "touched-retry" => assert!(
+            !filter.exists(),
+            "a touched test passing only on retry must not enable mutant execution"
+        ),
+        other => panic!("unknown mutants-input probe case {other}"),
+    }
+}
+
+#[test]
+fn mutants_input_allows_base_red_only_failures() {
+    let temp = fakes::TempDir::new("xtask-mutants-input-base-red");
+    write_base_red_mutants_input(&temp);
+    let output = run_mutants_input_probe(&temp, "base-red", false);
+    assert!(
+        output.status.success(),
+        "base-red mutants-input probe failed:\n{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("eligible=true"),
+        "base-red-only failures must be eligible: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(
+        fs::read_to_string(temp.path().join("filter.toml"))
+            .expect("eligible input writes a filter")
+            .contains("base_red_case")
+    );
+}
+
+#[test]
+fn mutants_input_rejects_touched_retry_failures() {
+    let temp = fakes::TempDir::new("xtask-mutants-input-touched-retry");
+    write_base_red_mutants_input(&temp);
+    let output = run_mutants_input_probe(&temp, "touched-retry", true);
+    assert!(
+        output.status.success(),
+        "touched-retry mutants-input probe failed:\n{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("eligible=false"),
+        "touched retry must keep mutant eligibility closed: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(
+        !temp.path().join("filter.toml").exists(),
+        "ineligible input must not write a filter"
     );
 }

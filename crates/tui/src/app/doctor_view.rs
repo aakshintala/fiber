@@ -51,12 +51,12 @@ impl Doctor {
     }
 
     /// The view's frame: the title and the command that opened it, one
-    /// plain row per snapshot line, no lines below, no field, and no
-    /// footer keys, like the status view. Each row's target comes from
-    /// the shared renderer, and a click on one stays.
+    /// plain row per snapshot line, no lines below or field, and the
+    /// list keys and close action in the footer. Each row's target comes
+    /// from the shared renderer, and a click on one stays.
     pub(crate) fn frame(&self) -> Frame {
         Frame {
-            footer_action: false,
+            footer_action: true,
             joins: Vec::new(),
             chrome: None,
             title: "Doctor".to_owned(),
@@ -70,7 +70,7 @@ impl Doctor {
             gutter_mark: ratatui::style::Style::default(),
             below: Vec::new(),
             field: None,
-            footer: String::new(),
+            footer: "↑↓/PgUp/PgDn move · Esc close".to_owned(),
         }
     }
 }

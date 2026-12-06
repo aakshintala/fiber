@@ -96,6 +96,11 @@ pub(crate) struct Gate {
     pub(crate) log: Weak<Log>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) session_id: SessionId,
+    /// The kernel peer pid from `home/run/hub`. It bounds attribution and
+    /// is the only peer allowed to forward a caller pid. If the hub did not
+    /// exist at startup, a relayed command records it only when both socket
+    /// peers match.
+    pub(crate) hub_pid: Mutex<Option<support::peer::Pid>>,
     /// What the `tools` command answers with; a `model` switch changes it
     /// through [`Session::declarer`].
     pub(crate) tools: Mutex<Vec<ToolInfo>>,
@@ -1154,6 +1159,22 @@ impl Wake for Gate {
     }
 }
 
+/// The kernel peer pid from a connection to this Fiber home's hub socket.
+pub(super) fn connected_hub_pid(home: &Path) -> Option<support::peer::Pid> {
+    let stream = std::os::unix::net::UnixStream::connect(config::run_dir(home).join("hub")).ok()?;
+    support::peer::peer_pid(&stream).ok()
+}
+
+#[cfg(test)]
+fn recorded_hub_pid(_home: &Path) -> Option<support::peer::Pid> {
+    Some(support::peer::Pid(1))
+}
+
+#[cfg(not(test))]
+fn recorded_hub_pid(_home: &Path) -> Option<support::peer::Pid> {
+    None
+}
+
 fn open_in(
     home: &Path,
     dir: &Path,
@@ -1190,6 +1211,7 @@ fn open_in(
         log: Arc::downgrade(log),
         clock: Arc::clone(&clock),
         session_id,
+        hub_pid: Mutex::new(recorded_hub_pid(home)),
         tools: Mutex::new(tools),
         rate,
         _feed: feed,

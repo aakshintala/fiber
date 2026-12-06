@@ -58,6 +58,9 @@ pub(crate) use ack::acknowledgement_and_seq;
 use ack::{Settled, Verdict, kept_has, muted, settle};
 pub(crate) use relays::Relays;
 
+/// Private metadata the hub adds after parsing a local client's command.
+const FORWARDED_PEER_PID: &str = "__fiber_caller_pid";
+
 /// The commands relayed on one session connection that the session has
 /// not acknowledged yet: each command id, its line without the
 /// `session_id`, and how far its write got, so a `closing`
@@ -305,14 +308,15 @@ pub(crate) fn session_command_refusal(
         }
         RelayTarget::Live { pid } => pid,
     };
-    let target_walk = match support::peer::walk_ancestors(
+    let target_walk = match support::peer::walk_ancestors_until(
         target_pid,
+        crate::connection::process_boundary_pid(),
         read,
         contract::session_process::is_session_process,
         contract::session_process::is_keeper_process,
     ) {
-        Ok(walk) => walk,
-        Err(_) => {
+        Ok(walk) if walk.reached_boundary => walk.walk,
+        Ok(_) | Err(_) => {
             return Some(Refused {
                 code: ErrorCode::FromSession,
                 message: unreadable_target_message(target, command),
@@ -386,8 +390,9 @@ fn startup_credential(stripped: &Map<String, Value>) -> Result<Option<String>, R
     if !is_subscribe || !names_credential {
         return Ok(None);
     }
-    match serde_json::from_value::<contract::commands::CommandLine>(Value::Object(stripped.clone()))
-    {
+    let mut command = stripped.clone();
+    command.remove(FORWARDED_PEER_PID);
+    match serde_json::from_value::<contract::commands::CommandLine>(Value::Object(command)) {
         Ok(line) => {
             if let contract::commands::Command::Subscribe(args) = line.command {
                 Ok(args.credential)
@@ -428,6 +433,19 @@ pub(crate) fn relay_command(
     };
     let mut stripped = object.clone();
     stripped.remove("session_id");
+    stripped.remove(FORWARDED_PEER_PID);
+    if let crate::connection::Attribution::Local {
+        peer_pid,
+        session_process_pids,
+    } = attribution
+        && session_process_pids.is_empty()
+        && stripped
+            .get("command")
+            .and_then(Value::as_str)
+            .is_some_and(contract::commands::is_from_session_command)
+    {
+        stripped.insert(FORWARDED_PEER_PID.to_owned(), Value::from(peer_pid.0));
+    }
     route(
         id,
         session,

@@ -136,6 +136,16 @@ pub struct ProcessWalk {
     pub matched_pids: Vec<Pid>,
 }
 
+/// A process walk stopped at a requested boundary, or completed without
+/// reaching it. A complete miss is distinct from an unreadable walk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundedProcessWalk {
+    /// The matching ancestors read before the boundary or end of the tree.
+    pub walk: ProcessWalk,
+    /// Whether the peer or one of its ancestors was the boundary pid.
+    pub reached_boundary: bool,
+}
+
 /// Every strict ancestor of `pid` through PID 1, nearest first. Reads each
 /// ancestor's effective uid and parent pid but never an argument vector.
 /// PID 1 is treated as root if its effective uid cannot be read. An
@@ -147,6 +157,17 @@ pub struct ProcessWalk {
 /// reparented (`docs/permissions.md`, "Sessions on the sockets"). PID 1
 /// itself always terminates the walk.
 pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, IncompleteWalk> {
+    ancestors_until(pid, read, None).map(|(ancestors, _)| ancestors)
+}
+
+fn ancestors_until(
+    pid: Pid,
+    read: &dyn ProcessRead,
+    boundary: Option<Pid>,
+) -> Result<(Vec<ProcessInfo>, bool), IncompleteWalk> {
+    if boundary == Some(pid) {
+        return Ok((Vec::new(), true));
+    }
     let mut ancestors = Vec::new();
     let mut seen = HashSet::new();
     seen.insert(pid);
@@ -183,7 +204,7 @@ pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, I
             }
         };
         if parent == Pid(0) {
-            return Ok(ancestors);
+            return Ok((ancestors, false));
         }
         if !seen.insert(parent) {
             return Err(IncompleteWalk { pid: parent });
@@ -203,7 +224,7 @@ pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, I
                 }
                 parent = reread;
                 if parent == Pid(0) {
-                    return Ok(ancestors);
+                    return Ok((ancestors, false));
                 }
                 if !seen.insert(parent) {
                     return Err(IncompleteWalk { pid: parent });
@@ -215,9 +236,12 @@ pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, I
                 }
             }
         };
+        if boundary == Some(parent) {
+            return Ok((ancestors, true));
+        }
         if parent == Pid(1) {
             ancestors.push(ProcessInfo { pid: parent, euid });
-            return Ok(ancestors);
+            return Ok((ancestors, false));
         }
         if ancestors.len() >= 4096 {
             return Err(IncompleteWalk { pid: parent });
@@ -238,19 +262,68 @@ pub fn ancestors(pid: Pid, read: &dyn ProcessRead) -> Result<Vec<ProcessInfo>, I
 pub fn walk_ancestors<F, K>(
     peer_pid: Pid,
     read: &dyn ProcessRead,
-    mut predicate: F,
-    mut is_keeper: K,
+    predicate: F,
+    is_keeper: K,
 ) -> Result<ProcessWalk, IncompleteWalk>
 where
     F: FnMut(&[Vec<u8>]) -> bool,
     K: FnMut(&[Vec<u8>]) -> bool,
 {
+    walk_ancestors_bounded(peer_pid, None, read, predicate, is_keeper).map(|walk| walk.walk)
+}
+
+/// Walks strict ancestors only through `boundary`, reporting a complete
+/// miss separately from unreadable process data. The peer itself counts as
+/// reaching the boundary without reading its arguments.
+pub fn walk_ancestors_until<F, K>(
+    peer_pid: Pid,
+    boundary: Pid,
+    read: &dyn ProcessRead,
+    predicate: F,
+    is_keeper: K,
+) -> Result<BoundedProcessWalk, IncompleteWalk>
+where
+    F: FnMut(&[Vec<u8>]) -> bool,
+    K: FnMut(&[Vec<u8>]) -> bool,
+{
+    walk_ancestors_bounded(peer_pid, Some(boundary), read, predicate, is_keeper)
+}
+
+fn walk_ancestors_bounded<F, K>(
+    peer_pid: Pid,
+    boundary: Option<Pid>,
+    read: &dyn ProcessRead,
+    mut predicate: F,
+    mut is_keeper: K,
+) -> Result<BoundedProcessWalk, IncompleteWalk>
+where
+    F: FnMut(&[Vec<u8>]) -> bool,
+    K: FnMut(&[Vec<u8>]) -> bool,
+{
+    if boundary == Some(peer_pid) {
+        return Ok(BoundedProcessWalk {
+            walk: ProcessWalk {
+                parent_pid: None,
+                grandparent_pid: None,
+                parent_is_keeper: false,
+                matched_pids: Vec::new(),
+            },
+            reached_boundary: true,
+        });
+    }
     let current = read
         .current_euid()
         .map_err(|_| IncompleteWalk { pid: peer_pid })?;
-    let ancestors = ancestors(peer_pid, read)?;
-    let parent_pid = ancestors.first().map(|ancestor| ancestor.pid);
-    let grandparent_pid = ancestors.get(1).map(|ancestor| ancestor.pid);
+    let (ancestors, reached_boundary) = ancestors_until(peer_pid, read, boundary)?;
+    let parent_pid = ancestors
+        .first()
+        .map(|ancestor| ancestor.pid)
+        .or_else(|| reached_boundary.then_some(boundary).flatten());
+    let grandparent_pid = ancestors.get(1).map(|ancestor| ancestor.pid).or_else(|| {
+        (reached_boundary && ancestors.len() == 1)
+            .then_some(boundary)
+            .flatten()
+    });
     let mut matched_pids = Vec::new();
     let mut parent_is_keeper = false;
     for (index, ancestor) in ancestors.into_iter().enumerate() {
@@ -267,11 +340,14 @@ where
             matched_pids.push(ancestor.pid);
         }
     }
-    Ok(ProcessWalk {
-        parent_pid,
-        grandparent_pid,
-        parent_is_keeper,
-        matched_pids,
+    Ok(BoundedProcessWalk {
+        walk: ProcessWalk {
+            parent_pid,
+            grandparent_pid,
+            parent_is_keeper,
+            matched_pids,
+        },
+        reached_boundary,
     })
 }
 

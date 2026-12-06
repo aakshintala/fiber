@@ -67,8 +67,9 @@ Every runner has a C compiler, which `mlua` needs to build Lua
 ## The merge gate
 
 One check is required to merge: `CI`. It passes only when every job the
-selection chose succeeded and every job it did not choose was skipped. If
-the selection itself fails, `CI` fails. On a draft pull request the verdict
+selection chose succeeded and every job it did not choose was skipped. A
+selected job that skips fails `CI`. If the selection itself fails, `CI`
+fails. On a draft pull request the verdict
 job reports as `CI (draft)`, so the required `CI` check stays pending. A
 draft selects the same jobs as a ready pull request, so marking it ready
 starts nothing new: the Linux jobs already ran, and the `bug_red` legs run
@@ -462,12 +463,16 @@ On Linux x86_64 alone:
   pull request mismatch, a shard naming a different base, partial, cancelled,
   or failed shards, count mismatch, or self-match starts the shards. A reused
   run still lists the diff's mutants in the selection
-  summary, and the label rule above is unchanged. Shards start once the Linux x86_64 test job, its own
-  job `test_linux` (a job can wait for another job, not one platform's leg of
-  it), passes on the head; the arm64 and macOS legs, the `test` job, run in
-  parallel and still gate `CI`. Each shard runs `cargo mutants --in-place
-  --baseline=skip --timeout 120`, since the tests it would rerun as a baseline
-  just passed on this head. Shards build the test fakes `scripts/check` builds
+  summary, and the label rule above is unchanged. Shards start when the Linux
+  x86_64 test job (`test_linux`) passes. They also start when every head test
+  failure is confirmed to fail at base. In that case, every shard's nextest
+  run excludes those exact test ids. A newly broken or unclassified head
+  failure keeps the shards skipped and fails `CI`; a selected shard that skips
+  also fails `CI`. The arm64 and macOS legs, the `test` job, run in parallel
+  and still gate `CI`. Each shard runs `cargo mutants --in-place
+  --baseline=skip --timeout 120`; `test_linux` already ran the head tests, and
+  the base-red filter above leaves only tests that pass on the head. Shards
+  build the test fakes `scripts/check` builds
   and fail if a scenario log shows a fake was missing. A systemd user scope caps the run at 12 GiB, leaving 4 GiB of the
   runner's 16 GiB for the host. `OOMPolicy=kill` kills the whole scope on an
   out-of-memory event, so the shard fails instead of counting a killed test as
@@ -477,8 +482,8 @@ On Linux x86_64 alone:
   if the run fails.
   Selection lists the diff's mutants (`cargo mutants --in-diff --list`) to its
   job summary on every code pull request event, draft or not, whether or not
-  shards will run. A run whose Linux x86_64 tests fail starts none, and a run that selects no tests
-  runs no mutants. The selection counts the diff's mutants
+  shards will run. A run that selects no tests runs no mutants. The selection
+  counts the diff's mutants
   (`cargo mutants --list`) and plans one shard per 15 of them, rounded up, at
   most 16; a diff with no mutants starts none. Recent runs (#1461, #1395)
   tested a mutant in 13 to 27 seconds on a runner and the unmutated baseline

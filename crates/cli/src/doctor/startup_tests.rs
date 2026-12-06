@@ -233,7 +233,7 @@ fn doctor_composition_parity() {
         json!({"host": "api"}).to_string(),
     )
     .unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested(
             "acme",
@@ -298,7 +298,7 @@ fn doctor_keeps_a_deprecated_model_resolvable() {
         "model": "fake/m",
         "model_lists": {"models_dev": true}
     }));
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("fake", json!({"m": {"status": "deprecated"}})),
     )

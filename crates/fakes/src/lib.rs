@@ -56,7 +56,7 @@ pub use hold::Hold;
 /// for integration tests, which reach only the public wrappers.
 #[doc(hidden)]
 pub use http_server::server::DropProbe;
-pub use models_dev::models_dev_url;
+pub use models_dev::{models_dev_url, write_models_dev};
 pub use oauth_server::{OauthReply, OauthRequest, OauthServer, jwt};
 pub use process_extension::ProcessFixture;
 pub use process_group::{
