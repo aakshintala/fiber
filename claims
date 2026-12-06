@@ -311,3 +311,6 @@ crates/main/tests/timings/tool_timing.rs:504-504	fiber-5157	plan	2026-12-06T02:4
 crates/main/tests/timings/tool_timing.rs:506-506	fiber-5157	plan	2026-12-06T02:45:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
 crates/main/tests/timings/tool_timing.rs:513-513	fiber-5157	plan	2026-12-06T02:45:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
 crates/main/tests/timings/tool_timing.rs:517-517	fiber-5157	plan	2026-12-06T02:45:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
+crates/tui/src/event_loop.rs	fiber-5564	plan	2026-12-06T02:47:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/diag/5564-macos-sighting	
+crates/main/tests/screens/steer_drawn.rs	fiber-5564	plan	2026-12-06T02:47:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/diag/5564-macos-sighting	
+crates/main/tests/support/	fiber-5564	plan	2026-12-06T02:47:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/diag/5564-macos-sighting	
