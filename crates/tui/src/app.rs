@@ -11,9 +11,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use contract::events::{
-    CommandAccepted, CommandRejected, CommandResult, EventKind, Notice, SessionNamed,
-    SessionStatus, ShellCommand, ShellCommandDelta, ShellCommandStarted, SteeringQueue,
-    TurnStarted,
+    ApprovalKind, CommandAccepted, CommandAcknowledgement, CommandRejected, CommandResult,
+    EventKind, Notice, Section, SessionNamed, SessionStatus, ShellCommand, ShellCommandDelta,
+    ShellCommandStarted, SteeringQueue, TurnStarted,
 };
 use contract::shapes::ContentPart;
 use contract::{CommandId, Envelope, ErrorCode, HubEventKind, HubLine, Seq, SessionId};
@@ -2267,109 +2267,50 @@ impl App {
         waiting: Option<&Waiting>,
     ) -> Vec<String> {
         let mut send = Vec::new();
-        match envelope.kind() {
-            EventKind::CommandAccepted => {
-                let accepted = read!(envelope, CommandAccepted);
-                if let Some(accepted) = accepted.as_ref() {
-                    self.mcp_progress_answer(&accepted.command_id.0, accepted.result.as_ref());
-                }
-                self.accepted_settled(envelope, accepted.as_ref());
-                if let Some(accepted) = accepted {
-                    send.extend(
-                        move_from
-                            .and_then(|(old, session)| {
-                                self.change_workspace_accepted(old, session, &accepted)
-                            })
-                            .unwrap_or_default(),
-                    );
-                }
-            }
-            EventKind::CommandRejected => {
-                if let Some(rejected) = read!(envelope, CommandRejected)
-                    && let Some(id) = rejected.command_id
-                {
-                    self.mcp_progress_answer(&id.0, None);
-                    if move_from.is_some() {
-                        self.change_workspace_refused(&id.0, &rejected.code);
+        match envelope.kind().section() {
+            Section::CommandAcknowledgements(kind) => match kind {
+                CommandAcknowledgement::CommandAccepted => {
+                    let accepted = read!(envelope, CommandAccepted);
+                    if let Some(accepted) = accepted.as_ref() {
+                        self.mcp_progress_answer(&accepted.command_id.0, accepted.result.as_ref());
                     }
-                    self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
+                    self.accepted_settled(envelope, accepted.as_ref());
+                    if let Some(accepted) = accepted {
+                        send.extend(
+                            move_from
+                                .and_then(|(old, session)| {
+                                    self.change_workspace_accepted(old, session, &accepted)
+                                })
+                                .unwrap_or_default(),
+                        );
+                    }
                 }
-            }
-            EventKind::FiberStarted
-            | EventKind::FiberExited
-            | EventKind::SessionStarted
-            | EventKind::Rewound
-            | EventKind::Moved
-            | EventKind::TurnStarted
-            | EventKind::StepStarted
-            | EventKind::TurnCompleted
-            | EventKind::SteeringApplied
-            | EventKind::SteeringQueue
-            | EventKind::ShellCommand
-            | EventKind::ShellCommandStarted
-            | EventKind::ShellCommandDelta
-            | EventKind::DirectoryAdded
-            | EventKind::SessionNamed
-            | EventKind::Archived
-            | EventKind::Clients
-            | EventKind::SessionStatus
-            | EventKind::ContextAdded
-            | EventKind::AssistantMessageStarted
-            | EventKind::AssistantMessageDelta
-            | EventKind::AssistantMessageCompleted
-            | EventKind::TextCompleted
-            | EventKind::ToolCallArgumentsDelta
-            | EventKind::ReasoningStarted
-            | EventKind::ReasoningDelta
-            | EventKind::ReasoningCompleted
-            | EventKind::ToolCallRequested
-            | EventKind::ToolCallStarted
-            | EventKind::ToolCallDelta
-            | EventKind::ToolCallCompleted
-            | EventKind::PermissionRequested
-            | EventKind::PermissionResolved
-            | EventKind::InteractionRequested
-            | EventKind::InteractionResolved
-            | EventKind::RepositoryCodeOffered
-            | EventKind::RepositoryCodeResolved
-            | EventKind::UsageRecorded
-            | EventKind::QuotaNoticed
-            | EventKind::QuotaRearmed
-            | EventKind::RetryScheduled
-            | EventKind::Notice
-            | EventKind::PreambleBuilt
-            | EventKind::ModelChanged
-            | EventKind::OpeningMessage
-            | EventKind::InstructionFile
-            | EventKind::DateChanged
-            | EventKind::SkillsChanged
-            | EventKind::CompactionStarted
-            | EventKind::CompactionCompleted
-            | EventKind::SkillsResent
-            | EventKind::ContextNudged
-            | EventKind::ReviewerKept
-            | EventKind::McpServerFailed
-            | EventKind::McpServerReady
-            | EventKind::Reloaded
-            | EventKind::ExtensionsLoaded
-            | EventKind::ExtensionStateSet
-            | EventKind::ExtensionStateUnset
-            | EventKind::ExtensionUi
-            | EventKind::ExtensionMessage
-            | EventKind::ExtensionLog
-            | EventKind::ExtensionExec
-            | EventKind::ExtensionHello
-            | EventKind::ExtensionRequest
-            | EventKind::JobStarted
-            | EventKind::DelegateStarted
-            | EventKind::JobDelta
-            | EventKind::JobLine
-            | EventKind::DelegateFinished
-            | EventKind::JobCompleted
-            | EventKind::JobsPendingNotified
-            | EventKind::KeeperStarted
-            | EventKind::KeeperBound
-            | EventKind::Unknown(_) => {}
+                CommandAcknowledgement::CommandRejected => {
+                    if let Some(rejected) = read!(envelope, CommandRejected)
+                        && let Some(id) = rejected.command_id
+                    {
+                        self.mcp_progress_answer(&id.0, None);
+                        if move_from.is_some() {
+                            self.change_workspace_refused(&id.0, &rejected.code);
+                        }
+                        self.refused(&id.0, &rejected.code, rejected.message, waiting.cloned());
+                    }
+                }
+            },
+            Section::ProcessBoundary(_)
+            | Section::SessionAndTurn(_)
+            | Section::Actions(_)
+            | Section::Approval(_)
+            | Section::Interactions(_)
+            | Section::RepositoryCode(_)
+            | Section::UsageAndNotices(_)
+            | Section::Preamble(_)
+            | Section::OpeningMessage(_)
+            | Section::Compaction(_)
+            | Section::McpServers(_)
+            | Section::Extensions(_)
+            | Section::Jobs(_)
+            | Section::Unknown => {}
         }
         send
     }
@@ -2881,102 +2822,43 @@ fn hub_code(payload: &Map<String, Value>) -> ErrorCode {
 fn is_block(envelope: &Envelope) -> bool {
     let payload = &envelope.payload;
     let word = |key: &str| payload.get(key).and_then(Value::as_str);
-    match envelope.kind() {
-        EventKind::PermissionResolved => {
-            word("decided_by") == Some("reviewer") && word("decision") == Some("deny")
-        }
-        EventKind::PermissionRequested => {
-            let escalation = payload.get("escalation");
-            let cause = escalation
-                .and_then(|escalation| escalation.get("cause"))
-                .and_then(Value::as_str);
-            // With no reviewer model no reviewer ran, so nothing was
-            // blocked: the `no_model` notice already says what to set.
-            let no_model = escalation
-                .and_then(|escalation| escalation.get("error"))
-                .and_then(Value::as_object)
-                .map(hub_code)
-                == Some(ErrorCode::NoModel);
-            matches!(
-                cause,
-                Some("consecutive_blocks" | "session_blocks" | "reviewer_failed")
-            ) && !no_model
-        }
-        EventKind::FiberStarted
-        | EventKind::FiberExited
-        | EventKind::SessionStarted
-        | EventKind::Rewound
-        | EventKind::Moved
-        | EventKind::TurnStarted
-        | EventKind::StepStarted
-        | EventKind::TurnCompleted
-        | EventKind::SteeringApplied
-        | EventKind::SteeringQueue
-        | EventKind::ShellCommand
-        | EventKind::ShellCommandStarted
-        | EventKind::ShellCommandDelta
-        | EventKind::DirectoryAdded
-        | EventKind::SessionNamed
-        | EventKind::Archived
-        | EventKind::Clients
-        | EventKind::SessionStatus
-        | EventKind::ContextAdded
-        | EventKind::AssistantMessageStarted
-        | EventKind::AssistantMessageDelta
-        | EventKind::AssistantMessageCompleted
-        | EventKind::TextCompleted
-        | EventKind::ToolCallArgumentsDelta
-        | EventKind::ReasoningStarted
-        | EventKind::ReasoningDelta
-        | EventKind::ReasoningCompleted
-        | EventKind::ToolCallRequested
-        | EventKind::ToolCallStarted
-        | EventKind::ToolCallDelta
-        | EventKind::ToolCallCompleted
-        | EventKind::InteractionRequested
-        | EventKind::InteractionResolved
-        | EventKind::RepositoryCodeOffered
-        | EventKind::RepositoryCodeResolved
-        | EventKind::UsageRecorded
-        | EventKind::QuotaNoticed
-        | EventKind::QuotaRearmed
-        | EventKind::RetryScheduled
-        | EventKind::Notice
-        | EventKind::PreambleBuilt
-        | EventKind::ModelChanged
-        | EventKind::OpeningMessage
-        | EventKind::InstructionFile
-        | EventKind::DateChanged
-        | EventKind::SkillsChanged
-        | EventKind::CompactionStarted
-        | EventKind::CompactionCompleted
-        | EventKind::SkillsResent
-        | EventKind::ContextNudged
-        | EventKind::ReviewerKept
-        | EventKind::McpServerFailed
-        | EventKind::McpServerReady
-        | EventKind::Reloaded
-        | EventKind::ExtensionsLoaded
-        | EventKind::ExtensionStateSet
-        | EventKind::ExtensionStateUnset
-        | EventKind::ExtensionUi
-        | EventKind::ExtensionMessage
-        | EventKind::ExtensionLog
-        | EventKind::ExtensionExec
-        | EventKind::ExtensionHello
-        | EventKind::ExtensionRequest
-        | EventKind::JobStarted
-        | EventKind::DelegateStarted
-        | EventKind::JobDelta
-        | EventKind::JobLine
-        | EventKind::DelegateFinished
-        | EventKind::JobCompleted
-        | EventKind::JobsPendingNotified
-        | EventKind::KeeperStarted
-        | EventKind::KeeperBound
-        | EventKind::CommandAccepted
-        | EventKind::CommandRejected
-        | EventKind::Unknown(_) => false,
+    match envelope.kind().section() {
+        Section::Approval(kind) => match kind {
+            ApprovalKind::PermissionResolved => {
+                word("decided_by") == Some("reviewer") && word("decision") == Some("deny")
+            }
+            ApprovalKind::PermissionRequested => {
+                let escalation = payload.get("escalation");
+                let cause = escalation
+                    .and_then(|escalation| escalation.get("cause"))
+                    .and_then(Value::as_str);
+                // With no reviewer model no reviewer ran, so nothing was
+                // blocked: the `no_model` notice already says what to set.
+                let no_model = escalation
+                    .and_then(|escalation| escalation.get("error"))
+                    .and_then(Value::as_object)
+                    .map(hub_code)
+                    == Some(ErrorCode::NoModel);
+                matches!(
+                    cause,
+                    Some("consecutive_blocks" | "session_blocks" | "reviewer_failed")
+                ) && !no_model
+            }
+        },
+        Section::ProcessBoundary(_)
+        | Section::SessionAndTurn(_)
+        | Section::Actions(_)
+        | Section::Interactions(_)
+        | Section::RepositoryCode(_)
+        | Section::UsageAndNotices(_)
+        | Section::Preamble(_)
+        | Section::OpeningMessage(_)
+        | Section::Compaction(_)
+        | Section::McpServers(_)
+        | Section::Extensions(_)
+        | Section::Jobs(_)
+        | Section::CommandAcknowledgements(_)
+        | Section::Unknown => false,
     }
 }
 
