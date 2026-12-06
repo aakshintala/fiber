@@ -3235,3 +3235,289 @@ fn row_text_drops_only_a_filling_cut_marker() {
         "abcd"
     );
 }
+
+/// The Jobs card's rows are replaced by its `card:jobs` renderer.
+#[test]
+fn card_slot_jobs_uses_replacement_lines() {
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    let mut app = attached_cards(160, 40, &["jobs"]);
+    fold_job(&mut app, "j_1", "build");
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:jobs"],
+        SlotScript::Replace(vec![vec![raw("replacement job row")]]),
+    ));
+    app.install_renderer(fake.clone());
+
+    let drawn = rows(&app, 40);
+    assert!(
+        drawn
+            .iter()
+            .any(|row| row.line.to_string().trim_end() == "replacement job row")
+    );
+    assert!(
+        !drawn
+            .iter()
+            .any(|row| row.line.to_string().starts_with("Jobs"))
+    );
+    assert_eq!(fake.calls.borrow().len(), 1);
+    assert_eq!(fake.calls.borrow()[0].1, "card:jobs");
+}
+
+/// A decorating card renderer receives the built-in card rows through `builtin()`.
+#[test]
+fn card_slot_builtin_rows_reach_a_decorator() {
+    use crate::app::panel::Spot;
+    use crate::ext::tests::{SlotRenderer, SlotScript};
+    use crate::mouse::TargetId;
+    let mut app = attached_cards(160, 40, &["jobs"]);
+    fold_job(&mut app, "j_1", "build");
+    let _ = app.on_click(TargetId::Panel(Spot::Jobs));
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:jobs"],
+        SlotScript::Decorate {
+            badge: Vec::new(),
+            trim: 0,
+        },
+    ));
+    app.install_renderer(fake.clone());
+
+    let drawn = rows(&app, 40);
+    let text: Vec<String> = drawn.iter().map(|row| row.line.to_string()).collect();
+    assert!(text.iter().any(|row| row.starts_with("Jobs")), "{text:?}");
+    assert!(text.iter().any(|row| row.contains("build")), "{text:?}");
+    assert_eq!(fake.builtins.borrow().len(), 1);
+}
+
+/// Each panel card uses its named slot once when its input is first drawn.
+#[test]
+fn card_slot_each_panel_card_uses_its_slot() {
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    use std::collections::BTreeSet;
+    let mut app = attached_cards(
+        160,
+        40,
+        &["session", "changed_files", "delegates", "jobs", "e/widget"],
+    );
+    fold_changes(&mut app, &[("src/main.rs", 1, 0)]);
+    fold_job(&mut app, "j_build", "build");
+    delegate_job(&mut app, "j_delegate", DELEGATE, "review", 0);
+    fold_widget(&mut app, "e", "widget", &["widget line"]);
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &[
+            "card:session",
+            "card:changed_files",
+            "card:delegates",
+            "card:jobs",
+            "card:e/widget",
+        ],
+        SlotScript::Replace(vec![vec![raw("replacement card row")]]),
+    ));
+    app.install_renderer(fake.clone());
+
+    let drawn = rows(&app, 40);
+    // `docs/tui.md`, "The slots": each listed card draws through its `card:<name>` slot.
+    let calls = fake.calls.borrow();
+    let slots: BTreeSet<String> = calls.iter().map(|(_, slot, _)| slot.clone()).collect();
+    assert_eq!(
+        slots,
+        BTreeSet::from([
+            "card:session".to_owned(),
+            "card:changed_files".to_owned(),
+            "card:delegates".to_owned(),
+            "card:jobs".to_owned(),
+            "card:e/widget".to_owned(),
+        ])
+    );
+    assert_eq!(calls.len(), 5);
+    assert_eq!(
+        drawn
+            .iter()
+            .filter(|row| row.line.to_string().trim_end() == "replacement card row")
+            .count(),
+        5
+    );
+}
+
+/// The Quota card remains built in and never calls a `card:quota` renderer.
+#[test]
+fn card_slot_quota_stays_builtin() {
+    use crate::app::items::testkit::{commands, hello};
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    let mut app = attached_cards(160, 40, &["quota"]);
+    app.on_line(hello());
+    let sent = commands(app.on_line(session_line("clients", serde_json::json!({"clients": []}))));
+    let id = sent
+        .iter()
+        .find(|value| value["command"] == "quota")
+        .and_then(|value| value["id"].as_str())
+        .expect("attach asks for quota")
+        .to_owned();
+    app.on_line(session_line(
+        "command_accepted",
+        serde_json::json!({"command_id": id, "result": {"quota": [
+            {"provider": "codex", "credential": "work", "credit": {"remaining": 4.2}}
+        ], "notice_at": 80.0}}),
+    ));
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:quota"],
+        SlotScript::Replace(vec![vec![raw("wrong quota replacement")]]),
+    ));
+    app.install_renderer(fake.clone());
+
+    let drawn = rows(&app, 40);
+    assert!(
+        drawn
+            .iter()
+            .any(|row| row.line.to_string().contains("codex"))
+    );
+    assert!(fake.calls.borrow().is_empty());
+}
+
+/// A card's one shared target stays on each replacement line.
+#[test]
+fn card_slot_target_keeps_the_shared_target_on_each_line() {
+    use crate::app::panel::Spot;
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    use crate::mouse::TargetId;
+    let mut app = attached_cards(160, 40, &["jobs"]);
+    fold_job(&mut app, "j_1", "build");
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:jobs"],
+        SlotScript::Replace(vec![vec![raw("first")], vec![raw("second")]]),
+    ));
+    app.install_renderer(fake);
+
+    let (_, targets) = draw_targets(&app);
+    let jobs: Vec<_> = targets
+        .iter()
+        .filter(|target| target.id == TargetId::Panel(Spot::Jobs))
+        .collect();
+    // `docs/tui.md`, "The slots": "a card keeps the one target shared by every row it draws, on each replacement line."
+    assert_eq!(jobs.len(), 2);
+    let _ = app.on_click(TargetId::Panel(Spot::Jobs));
+    assert!(app.panel_state().jobs_open());
+}
+
+/// Row-varying targets disappear, while keyboard commands still work.
+#[test]
+fn card_slot_target_drops_row_targets_but_keys_still_work() {
+    use crate::app::panel::Spot;
+    use crate::app::testkit::now;
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    use crate::keys::{Edit, Key};
+    use crate::mouse::TargetId;
+    let mut app = attached_cards(160, 40, &["jobs"]);
+    fold_job(&mut app, "j_1", "build");
+    fold_job(&mut app, "j_2", "test");
+    let _ = app.on_click(TargetId::Panel(Spot::Jobs));
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:jobs"],
+        SlotScript::Replace(vec![vec![raw("replacement")]]),
+    ));
+    app.install_renderer(fake);
+
+    let (_, targets) = draw_targets(&app);
+    assert!(
+        targets
+            .iter()
+            .all(|target| !matches!(target.id, TargetId::Panel(Spot::Jobs | Spot::Job(_))))
+    );
+    app.on_edit(Edit::Paste("/jobs".to_owned()));
+    let _ = app.on_key(Key::Enter, now());
+    assert!(app.session_view_open());
+}
+
+/// Click spans on a card replacement become terminal click targets.
+#[test]
+fn card_slot_target_paints_extension_click_ranges() {
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    use crate::mouse::TargetId;
+    let mut app = attached_cards(160, 40, &["session"]);
+    let mut clickable = raw("click me");
+    clickable.click = Some("details".to_owned());
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:session"],
+        SlotScript::Replace(vec![vec![clickable]]),
+    ));
+    app.install_renderer(fake);
+
+    let (_, targets) = draw_targets(&app);
+    assert!(
+        targets
+            .iter()
+            .any(|target| matches!(target.id, TargetId::Extension(_)))
+    );
+}
+
+/// Scrolling reuses the renderer result while the card input and width stay fixed.
+#[test]
+fn card_slot_scroll_reuses_cached_lines() {
+    use crate::ext::tests::{SlotRenderer, SlotScript};
+    let mut app = attached_cards(160, 40, &["plan/tasks"]);
+    big_widget(&mut app);
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:plan/tasks"],
+        SlotScript::Decorate {
+            badge: Vec::new(),
+            trim: 0,
+        },
+    ));
+    app.install_renderer(fake.clone());
+
+    let _ = screen(&app, 160, 40);
+    // `docs/tui.md`, "How a TUI extension runs": one call per cache miss or frame advance, none on a hit.
+    assert_eq!(crate::work::take().renderer_calls, 1);
+    wheel_down(&mut app);
+    let _ = screen(&app, 160, 40);
+    assert!(app.panel_state().scroll() > 0);
+    assert_eq!(crate::work::take().renderer_calls, 0);
+    assert_eq!(fake.calls.borrow().len(), 1);
+}
+
+/// Empty cards are omitted without calling their renderer.
+#[test]
+fn card_slot_empty_card_skips_renderer() {
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    let mut app = attached_cards(160, 40, &["jobs"]);
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:jobs"],
+        SlotScript::Replace(vec![vec![raw("should not draw")]]),
+    ));
+    app.install_renderer(fake.clone());
+
+    assert!(rows(&app, 40).is_empty());
+    assert!(fake.calls.borrow().is_empty());
+}
+
+/// A failed replacement draws the built-in and caches one failure notice.
+#[test]
+fn card_slot_fails_to_builtin_once() {
+    use crate::ext::FailureKind;
+    use crate::ext::tests::{SlotRenderer, SlotScript};
+    let mut app = attached_cards(160, 40, &["jobs"]);
+    fold_job(&mut app, "j_1", "build");
+    let fake = std::rc::Rc::new(SlotRenderer::filling(
+        &["card:jobs"],
+        SlotScript::Fail {
+            kind: FailureKind::HookFailed,
+            message: "card renderer failed".to_owned(),
+        },
+    ));
+    app.install_renderer(fake.clone());
+
+    let first = rows(&app, 40);
+    assert!(
+        first
+            .iter()
+            .any(|row| row.line.to_string().starts_with("Jobs"))
+    );
+    let bound = super::super::notice_rows::frame_bound(&app);
+    assert_eq!(bound.cache.take_failures().len(), 1);
+    assert!(
+        rows(&app, 40)
+            .iter()
+            .any(|row| row.line.to_string().starts_with("Jobs"))
+    );
+    assert_eq!(fake.calls.borrow().len(), 1);
+    assert!(bound.cache.take_failures().is_empty());
+}

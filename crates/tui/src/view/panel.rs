@@ -158,6 +158,19 @@ pub(crate) struct Row {
     pub(crate) edge: bool,
 }
 
+/// Card rows with the fitted lines whose extension click ranges need painting.
+struct CardRows {
+    rows: Vec<Row>,
+    fitted: Vec<Option<crate::ext::spans::FittedLine>>,
+}
+
+impl CardRows {
+    fn builtin(rows: Vec<Row>) -> Self {
+        let fitted = vec![None; rows.len()];
+        Self { rows, fitted }
+    }
+}
+
 /// Every card's rows, top to bottom, with one blank row between cards;
 /// `width` is the panel rect's.
 pub(crate) fn rows(app: &App, width: u16) -> Vec<Row> {
@@ -176,6 +189,20 @@ fn collect_rows(
     width: u16,
     countdown: &mut Option<(usize, usize)>,
 ) -> (Vec<Row>, Option<Range<usize>>) {
+    let (rows, span, _) = collect_rows_with_clicks(app, width, countdown);
+    (rows, span)
+}
+
+/// Builds rows and retains fitted replacement lines for click painting.
+fn collect_rows_with_clicks(
+    app: &App,
+    width: u16,
+    countdown: &mut Option<(usize, usize)>,
+) -> (
+    Vec<Row>,
+    Option<Range<usize>>,
+    Vec<Option<crate::ext::spans::FittedLine>>,
+) {
     let widgets = app.panel_state().widgets();
     let names: Vec<(&str, &str)> = widgets
         .iter()
@@ -185,10 +212,13 @@ fn collect_rows(
     // each, so the text fits two narrower (`docs/tui.md`, "Look").
     let text = card_text_width(width);
     let mut out = Vec::new();
+    let mut fitted = Vec::new();
     let mut span = None;
     for card in cards(app.panel_cards(), &names) {
         let mut local_countdown = None;
-        let drawn = fit_rows(card_rows(app, &card, text, &mut local_countdown), text);
+        let card_rows = card_rows(app, &card, text, &mut local_countdown);
+        let card_fitted = card_rows.fitted;
+        let drawn = fit_rows(card_rows.rows, text);
         if drawn.is_empty() {
             continue;
         }
@@ -199,6 +229,7 @@ fn collect_rows(
                 tint: None,
                 edge: false,
             });
+            fitted.push(None);
         }
         // Each card sits on its own surface tint with half-block edges
         // (`docs/tui.md`, "Look"); the blank row between cards stays
@@ -211,24 +242,27 @@ fn collect_rows(
             tint: None,
             edge: true,
         });
+        fitted.push(None);
         if card == Card::Delegates {
             span = Some(card_start..card_start + drawn.len() + 2);
         }
         if let Some((row, column)) = local_countdown {
             *countdown = Some((out.len() + row, column));
         }
-        out.extend(drawn.into_iter().map(|mut row| {
+        for (mut row, fitted_line) in drawn.into_iter().zip(card_fitted) {
             row.tint = Some(Role::Surface);
-            row
-        }));
+            out.push(row);
+            fitted.push(fitted_line);
+        }
         out.push(Row {
             line: surface::edge_row(edge, Role::Surface, false),
             spot: None,
             tint: None,
             edge: true,
         });
+        fitted.push(None);
     }
-    (out, span)
+    (out, span, fitted)
 }
 
 /// Draws every card's rows into the panel rect: each card on its surface
@@ -244,7 +278,7 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
     let text = card_text_width(area.width);
     let width = u16::try_from(text).unwrap_or(u16::MAX);
     let mut countdown = None;
-    let (rows, span) = collect_rows(app, area.width, &mut countdown);
+    let (rows, span, fitted) = collect_rows_with_clicks(app, area.width, &mut countdown);
     // A screen that grew never shows a gap: a scroll past the end clamps
     // when drawn.
     let height = usize::from(area.height.saturating_sub(1));
@@ -293,6 +327,14 @@ pub(crate) fn draw(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Ta
                     id: TargetId::Panel(spot),
                     rect: Rect::new(x, y, wide, 1),
                 });
+            }
+            if let Some(line) = fitted.get(index).and_then(Option::as_ref) {
+                super::marks::paint_fitted_clicks(
+                    &app.pages().ext.cache,
+                    line,
+                    Rect::new(x, y, width, 1),
+                    targets,
+                );
             }
         }
         y = y.saturating_add(1);
@@ -403,27 +445,47 @@ fn card_rows(
     card: &Card,
     text: usize,
     countdown: &mut Option<(usize, usize)>,
-) -> Vec<Row> {
+) -> CardRows {
+    let bound = super::notice_rows::frame_bound(app);
     match card {
-        Card::Session => session_rows(app, text, countdown),
+        Card::Session => {
+            let built_in = session_rows(app, text, countdown);
+            let files = super::status_rows::ranked_files(app.panel_state().changes());
+            let input = super::status_rows::status_input(app, &files, bound.flat).session;
+            card_slot_rows(
+                &bound,
+                "card:session",
+                crate::ext::Input::Card(crate::ext::Card::Session(input)),
+                text,
+                built_in,
+            )
+        }
         Card::ChangedFiles => {
             let content = changed_files_rows(app, text);
             if content.is_empty() {
-                return Vec::new();
+                return CardRows::builtin(Vec::new());
             }
             let count = app.panel_state().changes().len();
-            let mut out = vec![title_row(
+            let mut built_in = vec![title_row(
                 "Changed files",
                 vec![Span::styled(count.to_string(), style(Role::Muted))],
                 text,
             )];
-            out.extend(content);
-            out
+            built_in.extend(content);
+            let files = super::status_rows::ranked_files(app.panel_state().changes());
+            let input = super::status_rows::status_input(app, &files, bound.flat).changed_files;
+            card_slot_rows(
+                &bound,
+                "card:changed_files",
+                crate::ext::Input::Card(crate::ext::Card::ChangedFiles(input)),
+                text,
+                built_in,
+            )
         }
         Card::Jobs => {
             let running = app.panel_state().running_jobs();
             if running.is_empty() {
-                return Vec::new();
+                return CardRows::builtin(Vec::new());
             }
             let figure = running_figure(running.len());
             let mut title = title_row(
@@ -435,14 +497,26 @@ fn card_rows(
                 text,
             );
             title.spot = Some(Spot::Jobs);
-            let mut out = vec![title];
-            out.extend(jobs_rows(app));
-            out
+            let mut built_in = vec![title];
+            built_in.extend(jobs_rows(app));
+            let jobs: Vec<_> = running
+                .iter()
+                .map(|(id, description)| crate::ext::Job {
+                    job_id: id.0.as_str(),
+                    description,
+                })
+                .collect();
+            let input = crate::ext::Input::Card(crate::ext::Card::Jobs(crate::ext::JobsCard {
+                jobs: &jobs,
+                open: app.panel_state().jobs_open(),
+                flat: bound.flat,
+            }));
+            card_slot_rows(&bound, "card:jobs", input, text, built_in)
         }
         Card::Delegates => {
             let content = delegates::rows_with_done(app, text);
             if content.is_empty() {
-                return Vec::new();
+                return CardRows::builtin(Vec::new());
             }
             let running = app.panel_state().running_delegates().len();
             let figure = if running > 0 {
@@ -450,12 +524,135 @@ fn card_rows(
             } else {
                 Span::styled(running_figure(running), style(Role::Muted))
             };
-            let mut out = vec![title_row("Delegates", vec![figure], text)];
-            out.extend(content);
-            out
+            let mut built_in = vec![title_row("Delegates", vec![figure], text)];
+            built_in.extend(content);
+            let input = crate::ext::Input::Card(crate::ext::Card::Delegates(delegates_card_input(
+                app, bound.flat,
+            )));
+            card_slot_rows(&bound, "card:delegates", input, text, built_in)
         }
-        Card::Quota => quota::rows(app, text),
-        Card::Widget(at) => widget_rows(app, *at),
+        Card::Quota => CardRows::builtin(quota::rows(app, text)),
+        Card::Widget(at) => {
+            let built_in = widget_rows(app, *at);
+            let Some(widget) = widget_card_input(app, *at, bound.flat) else {
+                return CardRows::builtin(built_in);
+            };
+            let slot = format!("card:{}/{}", widget.extension, widget.widget);
+            card_slot_rows(
+                &bound,
+                &slot,
+                crate::ext::Input::Card(crate::ext::Card::Widget(widget)),
+                text,
+                built_in,
+            )
+        }
+    }
+}
+
+/// Draws a card through its slot, with the terminal's rows as `builtin()`.
+fn card_slot_rows(
+    bound: &crate::ext::Bound,
+    slot: &str,
+    input: crate::ext::Input<'_>,
+    text: usize,
+    built_in: Vec<Row>,
+) -> CardRows {
+    if built_in.is_empty() {
+        return CardRows::builtin(built_in);
+    }
+    let builtin = &|_: &crate::ext::Input<'_>, _width: u16| {
+        built_in
+            .iter()
+            .map(|row| crate::ext::spans::from_ratatui(&row.line.spans))
+            .collect()
+    };
+    let width = u16::try_from(text).unwrap_or(u16::MAX);
+    let Some(lines) = bound.slot_lines(crate::ext::SlotDraw::Paint, slot, &input, width, builtin)
+    else {
+        return CardRows::builtin(built_in);
+    };
+    let shared_spot = built_in.first().and_then(|first| {
+        first
+            .spot
+            .filter(|spot| built_in.iter().all(|row| row.spot == Some(*spot)))
+    });
+    CardRows {
+        rows: lines
+            .iter()
+            .map(|line| Row {
+                line: line.line.clone(),
+                spot: shared_spot,
+                tint: None,
+                edge: false,
+            })
+            .collect(),
+        fitted: lines.iter().cloned().map(Some).collect(),
+    }
+}
+
+/// The `card:<extension>/<widget>` input shared with narrow widget rows.
+pub(super) fn widget_card_input(
+    app: &App,
+    at: usize,
+    flat: bool,
+) -> Option<crate::ext::WidgetCard<'_>> {
+    let widget = app.panel_state().widgets().get(at)?;
+    Some(crate::ext::WidgetCard {
+        extension: &widget.extension,
+        widget: &widget.widget,
+        lines: &widget.lines,
+        open: app.widget_open(),
+        flat,
+    })
+}
+
+/// The `card:delegates` input shared with narrow running-delegate rows.
+pub(super) fn delegates_card_input(app: &App, flat: bool) -> crate::ext::DelegatesCard<'_> {
+    let mut delegates: Vec<_> = app
+        .panel_state()
+        .running_delegates()
+        .into_iter()
+        .map(|(started, description)| delegate_input(app, started, description, None))
+        .collect();
+    delegates.extend(app.panel_state().finished_delegates().into_iter().map(
+        |(started, description, outcome)| delegate_input(app, started, description, Some(outcome)),
+    ));
+    crate::ext::DelegatesCard { delegates, flat }
+}
+
+/// One delegate's source values for the `card:delegates` renderer.
+fn delegate_input<'a>(
+    app: &'a App,
+    started: &'a contract::events::DelegateStarted,
+    description: &'a str,
+    outcome: Option<contract::events::Outcome>,
+) -> crate::ext::Delegate<'a> {
+    let panel = app.panel_state();
+    let status = app
+        .delegate_row(&started.delegate_session_id)
+        .and_then(|row| row.status.as_ref());
+    let finished = panel.finished_figures(&started.job_id);
+    let calls = status
+        .map(|status| status.calls)
+        .or_else(|| finished.map(|(calls, _)| calls))
+        .unwrap_or_default();
+    let ended = outcome.and_then(|_| {
+        let status_started = status?.started;
+        finished.map(|(_, elapsed)| status_started.saturating_add(elapsed))
+    });
+    crate::ext::Delegate {
+        job_id: started.job_id.0.as_str(),
+        description,
+        harness: &started.harness,
+        model: &started.model,
+        calls,
+        step: status.and_then(|status| status.step.as_deref()),
+        started: status.map(|status| status.started),
+        outcome,
+        ended,
+        cost: status
+            .map(|status| (status.spend.cost, status.spend.subscription_cost))
+            .or_else(|| panel.finished_cost(&started.job_id)),
     }
 }
 /// The Session card's rows at `text` columns in `docs/tui.md` order:
