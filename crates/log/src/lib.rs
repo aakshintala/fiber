@@ -176,7 +176,7 @@ impl SessionDir {
 /// [`project_key`].
 pub fn sessions_dir(home: &Path, project: &Path) -> PathBuf {
     home.join("projects")
-        .join(project_key(project))
+        .join(support::project_key::project_key(project))
         .join("sessions")
 }
 
