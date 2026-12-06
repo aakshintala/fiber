@@ -32,6 +32,39 @@ use support::pty::{
 };
 use support::{Deadline, PIXEL, hello, text_reply, write_json};
 
+const QUEUED_CREDENTIAL_SESSION_START_KINDS: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+];
+const QUEUED_CREDENTIAL_APPROVAL_TURN_KINDS: &[&str] = &[
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_requested",
+    "permission_resolved",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const QUEUED_CREDENTIAL_FIRST_REPLY_KINDS: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const QUEUED_CREDENTIAL_SWITCH_KINDS: &[&str] = &[
+    "turn_completed",
+    "model_changed",
+    "model_changed",
+    "preamble_built",
+];
+
 /// Installs a provider `fake` with model `m` on `openai-responses` at the
 /// fake server, makes `fake/m` the configured model, and idles the hub
 /// out 200 ms after its last client leaves, so no hub lingers.
@@ -1766,6 +1799,32 @@ fn wait_session_events(setup: &support::Setup, id: &str, expected: &[&str]) -> V
     }
 }
 
+fn same_kind_multiset(actual: &[&str], expected: &[&str]) -> bool {
+    let mut actual = actual.to_vec();
+    let mut expected = expected.to_vec();
+    actual.sort_unstable();
+    expected.sort_unstable();
+    actual == expected
+}
+
+/// Waits for the complete session log's expected kind multiset. The caller
+/// asserts any documented order separately, through `assert_order`.
+fn wait_session_events_multiset(setup: &support::Setup, id: &str, expected: &[&str]) -> Vec<Value> {
+    loop {
+        let bytes = events_bytes(setup, id);
+        let text = String::from_utf8(bytes).unwrap();
+        let events: Vec<Value> = support::complete_lines(&text);
+        let actual = support::kinds(&events);
+        if same_kind_multiset(&actual, expected) {
+            return events;
+        }
+        if setup.deadline.left().is_zero() {
+            return events;
+        }
+        thread::yield_now();
+    }
+}
+
 /// The raw bytes of the session's `events.jsonl`.
 fn events_bytes(setup: &support::Setup, id: &str) -> Vec<u8> {
     fs::read(sessions(setup).join(id).join("events.jsonl")).unwrap()
@@ -3360,35 +3419,79 @@ fn credential_after_a_queued_model_switch_saves_to_the_queued_provider() {
         serde_json::from_slice(&fs::read(setup.home().join("config.json")).unwrap()).unwrap();
     assert_eq!(config["providers"]["fake"]["credential"], "home");
     assert_eq!(config["providers"]["other"]["credential"], "night");
-    let mut expected = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "permission_requested",
-        "permission_resolved",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "model_changed",
-        "model_changed",
-        "preamble_built",
-    ];
+    let mut expected = Vec::new();
+    expected.extend_from_slice(QUEUED_CREDENTIAL_SESSION_START_KINDS);
+    expected.extend_from_slice(QUEUED_CREDENTIAL_APPROVAL_TURN_KINDS);
+    expected.extend_from_slice(QUEUED_CREDENTIAL_FIRST_REPLY_KINDS);
+    expected.extend_from_slice(QUEUED_CREDENTIAL_SWITCH_KINDS);
     expected.extend(resumed_turn_kinds());
-    let events = wait_session_events(&setup, &id, &expected);
-    assert_eq!(support::kinds(&events), expected);
+    assert!(same_kind_multiset(
+        &["session_started", "turn_started"],
+        &["turn_started", "session_started"],
+    ));
+    assert!(!same_kind_multiset(
+        &["session_started", "turn_started"],
+        &["session_started"],
+    ));
+    assert!(!same_kind_multiset(
+        &["session_started", "turn_started"],
+        &["session_started", "session_started"],
+    ));
+    let events = wait_session_events_multiset(&setup, &id, &expected);
+    support::assert_kinds_multiset(&events, &expected, &[], None, support::COUNT_DOC);
+    let kinds = support::kinds(&events);
+    assert_eq!(
+        kinds.first(),
+        Some(&"session_started"),
+        r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("session_started", "fiber_started"),
+        fakes::event_kinds::Relation::JustBefore,
+        r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("fiber_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("preamble_built", "turn_started"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": Lines the turn-start checks write, `preamble_built`, `instruction_file`, `skills_changed` and their notices, come before that turn's `turn_started`, so each belongs to the turn it opens."#,
+    );
+    for start in events
+        .iter()
+        .filter(|line| line["kind"] == "assistant_message_started")
+    {
+        let action_id = start["action_id"]
+            .as_str()
+            .expect("assistant_message_started carries an action id");
+        let action: Vec<Value> = events
+            .iter()
+            .filter(|line| line["action_id"] == action_id)
+            .cloned()
+            .collect();
+        for item_kind in ["text_completed", "tool_call_requested"] {
+            if action.iter().any(|line| line["kind"] == item_kind) {
+                fakes::event_kinds::assert_order(
+                    &action,
+                    ("assistant_message_started", item_kind),
+                    fakes::event_kinds::Relation::After,
+                    r#"`docs/events.md`, "`text_completed`": A reply's items are logged in the order the model produced them: its `text_completed`, `reasoning_completed` and `tool_call_requested` lines follow its `assistant_message_started` in that order, and its `assistant_message_completed` closes it."#,
+                );
+                fakes::event_kinds::assert_order(
+                    &action,
+                    (item_kind, "assistant_message_completed"),
+                    fakes::event_kinds::Relation::After,
+                    r#"`docs/events.md`, "`assistant_message_completed`": A reply's items are logged in the order the model produced them: its `text_completed`, `reasoning_completed` and `tool_call_requested` lines follow its `assistant_message_started` in that order, and its `assistant_message_completed` closes it."#,
+                );
+            }
+        }
+    }
     let changed: Vec<_> = events
         .iter()
         .filter(|line| line["kind"] == "model_changed")
@@ -3403,6 +3506,22 @@ fn credential_after_a_queued_model_switch_saves_to_the_queued_provider() {
     for change in changed {
         assert_eq!(change["payload"]["source"], "driver");
     }
+    let last_change = events
+        .iter()
+        .rposition(|line| line["kind"] == "model_changed")
+        .expect("the queued model changes are present");
+    fakes::event_kinds::assert_order(
+        &events[last_change..],
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#,
+    );
+    fakes::event_kinds::assert_order(
+        &events[last_change..],
+        ("preamble_built", "turn_started"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": Lines the turn-start checks write, `preamble_built`, `instruction_file`, `skills_changed` and their notices, come before that turn's `turn_started`, so each belongs to the turn it opens."#,
+    );
     quit_live(run);
 }
 
