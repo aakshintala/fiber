@@ -3924,16 +3924,16 @@ The `deny` label includes the feedback prompt when empty, or the typed feedback.
 | Field | What it holds |
 |---|---|
 | `session` | The asking session's name, or its id when it has no name |
-| `place` | When more than one request waits, this request's one-based position and the total waiting |
+| `place` | When more than one request waits, its one-based `position` and the `total` waiting |
 | `question_count` | The number of questions, not counting Submit |
-| `tabs` | Each question's `header` and whether it has an answer, followed by Submit |
-| `question` | The shown question's text and whether it accepts several choices; absent on Submit |
-| `options` | The shown question's options in order, each with its label, optional `description` and `chosen` mark; absent on Submit |
-| `words` | The shown question's answer text and text-cursor position; an empty answer draws the built-in prompt |
+| `tabs` | Each question's `header` and `answered` flag, followed by Submit |
+| `question` | The shown question's `text` and whether it accepts several choices (`multi_select`); absent on Submit |
+| `options` | The shown question's options in order, each with its `label`, optional `description` and `chosen` mark; absent on Submit |
+| `words` | The shown question's answer `text` and text-cursor `cursor`; an empty answer draws the built-in prompt |
 | `next` | The row text, `Next →` or `Review →`, on a multi-choice question; absent otherwise |
-| `answers` | On Submit, each question's header and answer in order, including chosen labels, words or skipped state |
-| `note` | The note text and text-cursor position, on Submit |
-| `choices` | Each built-in target's id and exact target label, including tabs, options, words, next or review, note, Submit and Chat about this |
+| `answers` | On Submit, each question's `header` and `answer` in order; each `answer` has `choices` with chosen labels, a `skipped` flag and `words` for a free-text answer |
+| `note` | On Submit, the note's `text` and text-cursor `cursor` |
+| `choices` | Each built-in target's `id` and exact target `label`, including tabs, options, words, next or review, note, Submit and Chat about this |
 | `focus` | The focused choice id, never a row number |
 | `field` | The one-based line of the words row when its text cursor is active |
 | `flat` | Whether the screen reader drops every style |
@@ -3942,10 +3942,10 @@ The `deny` label includes the feedback prompt when empty, or the typed feedback.
 
 | Field | What it holds |
 |---|---|
-| `items` | The offered items in order, each with `kind`, `name`, `summary`, `files`, and optional `version` and `diff` |
+| `items` | The offered items in order, each with `kind` (`extension`, `hook` or `mcp_server`), `name`, `summary`, `files`, and optional `version` and `diff` |
 | `decisions` | One decision per item, in the same order: `approve`, `skip` or `never` |
 | `cursor` | The one-based item under the cursor, or `send` when the Send row is under it |
-| `choices` | Each built-in target's id and exact target label, including item decisions, item headers, Send and ✕ |
+| `choices` | Each built-in target's `id` and exact target `label`, including item decisions, item headers, `send` and `close` (shown as ✕) |
 | `focus` | The focused choice id, never a row number |
 | `flat` | Whether the screen reader drops every style |
 

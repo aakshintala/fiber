@@ -142,6 +142,7 @@ fn edged(panel: &Panel, width: u16, room: usize) -> bool {
 /// pushing a target per spot shown; returns the row above its top edge,
 /// so the conversation never draws over it
 /// (`docs/tui.md`, "Approvals and questions", "Look").
+#[cfg(test)]
 pub(super) fn draw(
     panel: &Panel,
     area: Rect,
@@ -149,6 +150,26 @@ pub(super) fn draw(
     buf: &mut Buffer,
     targets: &mut Vec<Target>,
 ) -> u16 {
+    draw_with_lines(panel, area, bottom, buf, targets, None, None)
+}
+
+/// Draws the built-in panel surface with optional fitted replacement lines.
+fn draw_with_lines(
+    panel: &Panel,
+    area: Rect,
+    bottom: u16,
+    buf: &mut Buffer,
+    targets: &mut Vec<Target>,
+    slot_lines: Option<&[crate::ext::spans::FittedLine]>,
+    cache: Option<&crate::ext::cache::Cache>,
+) -> u16 {
+    let field = panel
+        .draw_slot
+        .as_ref()
+        .and_then(|slot| slot.input.value.get("field"))
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|line| usize::try_from(line).ok())
+        .map(|line| line.saturating_sub(1));
     let room = usize::from(area.height);
     // The edges draw only when the rows with an edge above and below
     // fit; the text then sits one row above `bottom`, leaving the bottom
@@ -201,15 +222,28 @@ pub(super) fn draw(
     }
     for (line, text) in panel.lines.iter().enumerate() {
         if let Some((rect, skip)) = layout.place(line, area) {
-            paragraph(styled(panel, line, text))
-                .scroll((to_u16(skip), 0))
-                .render(rect, buf);
+            if field != Some(line)
+                && let Some(fitted) = slot_lines.and_then(|lines| lines.get(line))
+            {
+                paragraph(fitted.line.clone())
+                    .scroll((to_u16(skip), 0))
+                    .render(rect, buf);
+            } else {
+                paragraph(styled(panel, line, text))
+                    .scroll((to_u16(skip), 0))
+                    .render(rect, buf);
+            }
         }
     }
     if fits && !surface::box_fit(area.width) {
         surface::draw_edges(buf, rect, tint);
     }
+    // A replacement moves choices with their spans; only its terminal-drawn
+    // edit field keeps the built-in target.
     for spot in &panel.spots {
+        if slot_lines.is_some() && field != Some(spot.line) {
+            continue;
+        }
         let Some((rect, _)) = layout.place(spot.line, area) else {
             continue;
         };
@@ -227,6 +261,38 @@ pub(super) fn draw(
             id: TargetId::Form(spot.spot),
             rect,
         });
+    }
+    for spot in &panel.approval_spots {
+        if slot_lines.is_some() && field != Some(spot.line) {
+            continue;
+        }
+        let Some((rect, _)) = layout.place(spot.line, area) else {
+            continue;
+        };
+        targets.push(Target {
+            id: TargetId::Approval(spot.choice),
+            rect: Rect::new(
+                rect.x.saturating_add(spot.cols.0),
+                rect.y,
+                spot.cols.1.saturating_sub(spot.cols.0),
+                1,
+            ),
+        });
+    }
+    if let (Some(lines), Some(cache)) = (slot_lines, cache) {
+        for (line, fitted) in lines.iter().enumerate() {
+            if field == Some(line) {
+                continue;
+            }
+            if let Some((rect, _)) = layout.place(line, area) {
+                crate::view::marks::paint_fitted_clicks(
+                    cache,
+                    fitted,
+                    Rect::new(rect.x, rect.y, rect.width, 1),
+                    targets,
+                );
+            }
+        }
     }
     layout.top.saturating_sub(u16::from(fits))
 }
@@ -246,6 +312,26 @@ fn current_row(
     }
 }
 
+/// The validated replacement for the panel's draw-only slot, if one is
+/// selected. `builtin()` receives the marked lines the terminal paints.
+fn slot_lines(
+    bound: &crate::ext::Bound,
+    panel: &Panel,
+    width: u16,
+) -> Option<std::sync::Arc<Vec<crate::ext::spans::FittedLine>>> {
+    let slot = panel.draw_slot.as_ref()?;
+    let builtin: Vec<Vec<crate::ext::RawSpan>> = panel
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(line, text)| {
+            let line = styled(panel, line, text);
+            crate::ext::spans::from_ratatui(&line.spans)
+        })
+        .collect();
+    bound.draw_only_lines(slot.name, &slot.input, width, &builtin, &slot.choices)
+}
+
 /// Draws `panel` as `draw` does and notes its text rows for the
 /// selection: each line's drawn rows with its text, wrapping joined
 /// with nothing and lines broken, the marks' styles adding no text
@@ -259,7 +345,17 @@ pub(super) fn draw_noted(
     buf: &mut Buffer,
     targets: &mut Vec<Target>,
 ) -> u16 {
-    let top = draw(panel, area, bottom, buf, targets);
+    let bound = crate::view::notice_rows::frame_bound(app);
+    let slot_lines = slot_lines(&bound, panel, surface::inset(area.width));
+    let top = draw_with_lines(
+        panel,
+        area,
+        bottom,
+        buf,
+        targets,
+        slot_lines.as_deref().map(Vec::as_slice),
+        Some(&bound.cache),
+    );
     // The panel's full drawn rectangle, edges included, under its
     // existing surface: the wheel over it is the panel's and moves
     // nothing, while Offer rows still drawn outside it keep the wheel.
@@ -273,6 +369,13 @@ pub(super) fn draw_noted(
     let fits = edged(panel, area.width, room);
     let layout = Layout::new(panel, area, bottom.saturating_sub(u16::from(fits)));
     let mut noted = Vec::new();
+    let field = panel
+        .draw_slot
+        .as_ref()
+        .and_then(|slot| slot.input.value.get("field"))
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|line| usize::try_from(line).ok())
+        .map(|line| line.saturating_sub(1));
     for (line, text) in panel.lines.iter().enumerate() {
         let Some((rect, skip)) = layout.place(line, area) else {
             continue;
@@ -282,11 +385,17 @@ pub(super) fn draw_noted(
         // copy the text under them (`docs/tui.md`, "Selection and
         // copy"). The scratch stays inside the placer; no buffer is
         // read back.
-        let drawn = styled(panel, line, text);
+        let fitted = if field == Some(line) {
+            None
+        } else {
+            slot_lines.as_deref().and_then(|lines| lines.get(line))
+        };
+        let drawn = fitted.map_or_else(|| styled(panel, line, text), |line| line.line.clone());
         let source = drawn.to_string();
+        let pad = fitted.map_or(0, |line| line.pad);
         let mut shown: Vec<(u16, String, usize, usize)> = Vec::new();
         for cell in crate::cells::place(&drawn, rect.width) {
-            if cell.col >= rect.width {
+            if cell.col >= rect.width.saturating_sub(pad) {
                 continue;
             }
             let piece = source.get(cell.bytes.clone()).unwrap_or_default();

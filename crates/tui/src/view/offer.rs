@@ -61,6 +61,85 @@ pub(super) fn render(
     }
 }
 
+/// Draws an open offer through its draw-only slot when one validates,
+/// otherwise preserving the built-in rows and targets. The returned rows
+/// are the text the selection copies.
+pub(super) fn render_frame(
+    app: &crate::app::App,
+    rows: &[Row],
+    top: usize,
+    area: Rect,
+    buf: &mut Buffer,
+    targets: &mut Vec<Target>,
+) -> Vec<crate::app::SpanRow> {
+    let bound = super::notice_rows::frame_bound(app);
+    let fitted = app
+        .offer_draw_only(area.width, bound.flat, rows)
+        .and_then(|slot| {
+            bound.draw_only_lines(
+                "repository_offer",
+                &slot.input,
+                area.width,
+                &slot.builtin,
+                &slot.choices,
+            )
+        });
+    let Some(lines) = fitted else {
+        render(rows, top, area, buf, targets);
+        return selection_rows(rows, top, area);
+    };
+    render_fitted(&bound.cache, &lines, top, area, buf, targets);
+    fitted_selection_rows(&lines, top, area)
+}
+
+/// Draws replacement visual rows windowed by the offer's built-in offset.
+fn render_fitted(
+    cache: &crate::ext::cache::Cache,
+    lines: &[crate::ext::spans::FittedLine],
+    top: usize,
+    area: Rect,
+    buf: &mut Buffer,
+    targets: &mut Vec<Target>,
+) {
+    let height = usize::from(area.height);
+    let top = top.min(lines.len().saturating_sub(height));
+    for (at, line) in lines.iter().enumerate().skip(top).take(height) {
+        let y = area.y.saturating_add(to_u16(at.saturating_sub(top)));
+        buf.set_line(area.x, y, &line.line, area.width);
+        super::marks::paint_fitted_clicks(
+            cache,
+            line,
+            Rect::new(area.x, y, area.width, 1),
+            targets,
+        );
+    }
+}
+
+/// Replacement text rows used by selection and copy. The title stays out
+/// of selection, as it does on the built-in offer.
+fn fitted_selection_rows(
+    lines: &[crate::ext::spans::FittedLine],
+    top: usize,
+    area: Rect,
+) -> Vec<crate::app::SpanRow> {
+    let height = usize::from(area.height);
+    let top = top.min(lines.len().saturating_sub(height));
+    lines
+        .iter()
+        .enumerate()
+        .skip(top)
+        .take(height)
+        .filter(|(at, _)| *at > 0)
+        .map(|(at, line)| crate::app::SpanRow {
+            y: area.y.saturating_add(to_u16(at.saturating_sub(top))),
+            x: area.x,
+            end: area.right(),
+            text: super::view_slot::selection_text(line, area.width),
+            join: Join::Break,
+        })
+        .collect()
+}
+
 /// The offer's drawn rows as selection text at `area` with the `top`
 /// wrapped rows scrolled off: one entry per drawn row, in reading
 /// order, with its copy join (`docs/tui.md`, "Selection and copy").

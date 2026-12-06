@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use super::{Cache, PageKey};
-use crate::ext::{Decision, FailureKind, Input, LayoutInput, RawRect, ValueInput};
+use crate::ext::{Decision, DrawOnlyChoice, FailureKind, Input, LayoutInput, RawRect, ValueInput};
 use crate::layout::Region;
 
 fn page(index: usize) -> PageKey {
@@ -250,6 +250,109 @@ fn view_count_accepts_equal_line_count() {
     assert_eq!(lines.expect("matching count draws").len(), 3);
     assert_eq!(crate::work::take().renderer_calls, 1);
     assert!(cache.take_failures().is_empty());
+}
+
+#[test]
+fn draw_only_cache_accepts_reordered_choices_and_caches_wrong_shapes() {
+    let choices = [
+        DrawOnlyChoice {
+            id: "once".into(),
+            label: "Allow".into(),
+        },
+        DrawOnlyChoice {
+            id: "deny".into(),
+            label: "Deny".into(),
+        },
+    ];
+    let input = Input::Approval(ValueInput::new(serde_json::json!({"flat": false}), false));
+    let builtin_rows = vec![vec![raw("Allow")], vec![raw("Deny")]];
+    let cache = Cache::default();
+    let reordered = vec![
+        vec![clicked("Deny", "deny")],
+        vec![clicked("Allow", "once")],
+    ];
+    let lines = cache.draw_only_lines(
+        page(0),
+        "approval",
+        "test",
+        None,
+        &input,
+        20,
+        &builtin_rows,
+        &choices,
+        |_| Decision::Draw {
+            extension: "test".into(),
+            lines: reordered,
+        },
+    );
+    assert_eq!(lines.expect("reordered choices draw").len(), 2);
+
+    let cases = [
+        (
+            "duplicate",
+            vec![
+                vec![clicked("Allow", "once")],
+                vec![clicked("Allow", "once")],
+            ],
+            "draw-only slot must return choice id `once` exactly once",
+        ),
+        (
+            "missing",
+            vec![vec![clicked("Allow", "once")], vec![raw("no choice")]],
+            "draw-only slot must return choice id `deny` exactly once",
+        ),
+        (
+            "wrong label",
+            vec![
+                vec![clicked("Allowed", "once")],
+                vec![clicked("Deny", "deny")],
+            ],
+            "draw-only slot returned a wrong label for `once`",
+        ),
+        (
+            "stray click",
+            vec![
+                vec![clicked("other", "other")],
+                vec![clicked("Deny", "deny")],
+            ],
+            "draw-only slot returned unknown choice id `other`",
+        ),
+        (
+            "wrong count",
+            vec![vec![clicked("Allow", "once")]],
+            "draw-only slot returned the wrong number of lines",
+        ),
+    ];
+    for (label, returned, message) in cases {
+        let cache = Cache::default();
+        let calls = Cell::new(0usize);
+        let draw = || {
+            cache.draw_only_lines(
+                page(0),
+                "approval",
+                "test",
+                None,
+                &input,
+                20,
+                &builtin_rows,
+                &choices,
+                |_| {
+                    calls.set(calls.get().saturating_add(1));
+                    Decision::Draw {
+                        extension: "test".into(),
+                        lines: returned.clone(),
+                    }
+                },
+            )
+        };
+        assert!(draw().is_none(), "{label} shape falls back");
+        assert!(draw().is_none(), "{label} failure stays cached");
+        assert_eq!(calls.get(), 1, "{label} input renders once");
+        let failures = cache.take_failures();
+        assert_eq!(failures.len(), 1, "{label} records one notice");
+        assert_eq!(failures[0].1.message, message, "{label}");
+        assert!(cache.take_failures().is_empty());
+    }
 }
 
 #[test]

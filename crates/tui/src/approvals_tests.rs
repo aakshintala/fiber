@@ -1,11 +1,23 @@
 //! Tests for the approval queue: folding, the panel, keys and answers.
 
 use super::{Mark, Panel, PanelKey, Queue};
-use crate::keys::{Edit, Key};
+use crate::app::{App, Effect};
+use crate::ext::{
+    Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, ValueInput,
+};
+use crate::keys::{Button, Edit, Key, Mouse, MouseKind};
+use crate::link::Line;
+use crate::mouse::{Pointer, Target};
 use crate::theme::Role;
+use contract::clock::Clock;
 use contract::events::EventKind;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
+use serde_json::{Value, json};
+use std::cell::Cell;
 use std::ops::Range;
+use std::rc::Rc;
 
 const S_A: &str = "s_aaaaaaaaaaaaaaaa";
 const S_B: &str = "s_bbbbbbbbbbbbbbbb";
@@ -2073,4 +2085,623 @@ fn an_approval_rewrite_keeps_the_dim_mark_after_a_long_summary() {
         "the dim via mark ending the row, in {:?}",
         shown.marks
     );
+}
+
+/// A renderer for approval-slot tests. It returns exact choice labels, but
+/// reports clicks as handled so native choice routing must bypass `on_click`.
+#[derive(Debug)]
+struct ApprovalSlotRenderer {
+    calls: Cell<usize>,
+    clicks: Cell<usize>,
+    wrong_count: bool,
+}
+
+impl ApprovalSlotRenderer {
+    fn new(wrong_count: bool) -> Rc<Self> {
+        Rc::new(Self {
+            calls: Cell::new(0),
+            clicks: Cell::new(0),
+            wrong_count,
+        })
+    }
+}
+
+impl Renderer for ApprovalSlotRenderer {
+    fn name(&self) -> &str {
+        "approval-test"
+    }
+
+    fn fills(&self, slot: &str) -> bool {
+        slot == "approval"
+    }
+
+    fn render(
+        &self,
+        _ctx: &SessionCtx,
+        _slot: &str,
+        input: &RendererInput<'_>,
+        width: u16,
+        builtin: &dyn Fn(&RendererInput<'_>, u16) -> Vec<Vec<RawSpan>>,
+    ) -> Decision {
+        self.calls.set(self.calls.get().saturating_add(1));
+        let RendererInput::Approval(ValueInput { value, .. }) = input else {
+            panic!("approval slot received {input:?}");
+        };
+        let mut lines = vec![vec![raw_span("approval replacement")]; builtin(input, width).len()];
+        if self.wrong_count {
+            lines.pop();
+        } else {
+            let choices = value["choices"].as_array().expect("choice table");
+            let field = value["field"]
+                .as_u64()
+                .and_then(|line| usize::try_from(line).ok());
+            let mut row = 1;
+            for choice in choices.iter().rev() {
+                let id = choice["id"].as_str().expect("choice id");
+                let label = choice["label"].as_str().expect("choice label");
+                let at = if id == "deny" {
+                    field.map_or_else(
+                        || {
+                            let at = row;
+                            row += 1;
+                            at
+                        },
+                        |line| line.saturating_sub(1),
+                    )
+                } else {
+                    let at = row;
+                    row += 1;
+                    at
+                };
+                lines[at] = vec![click_span(label, id)];
+            }
+        }
+        Decision::Draw {
+            extension: self.name().to_owned(),
+            lines,
+        }
+    }
+
+    fn on_click(&self, _ctx: &SessionCtx, _slot: &str, _id: &str) -> KeyOutcome {
+        self.clicks.set(self.clicks.get().saturating_add(1));
+        KeyOutcome::Handled
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FormSlotShape {
+    Valid,
+    Missing,
+    Duplicate,
+    WrongLabel,
+    Stray,
+    WrongCount,
+}
+
+#[derive(Debug)]
+struct QuestionFormSlotRenderer {
+    calls: Cell<usize>,
+    clicks: Cell<usize>,
+    shape: FormSlotShape,
+}
+
+impl QuestionFormSlotRenderer {
+    fn new(shape: FormSlotShape) -> Rc<Self> {
+        Rc::new(Self {
+            calls: Cell::new(0),
+            clicks: Cell::new(0),
+            shape,
+        })
+    }
+}
+
+impl Renderer for QuestionFormSlotRenderer {
+    fn name(&self) -> &str {
+        "question-form-test"
+    }
+
+    fn fills(&self, slot: &str) -> bool {
+        slot == "question_form"
+    }
+
+    fn render(
+        &self,
+        _ctx: &SessionCtx,
+        _slot: &str,
+        input: &RendererInput<'_>,
+        width: u16,
+        builtin: &dyn Fn(&RendererInput<'_>, u16) -> Vec<Vec<RawSpan>>,
+    ) -> Decision {
+        self.calls.set(self.calls.get().saturating_add(1));
+        let RendererInput::QuestionForm(ValueInput { value, .. }) = input else {
+            panic!("question_form slot received {input:?}");
+        };
+        let mut lines = vec![vec![raw_span("form replacement")]; builtin(input, width).len()];
+        if self.shape == FormSlotShape::WrongCount {
+            lines.pop();
+        } else {
+            let choices = value["choices"].as_array().expect("choice table");
+            let count = lines.len();
+            let placed: Vec<_> = choices
+                .iter()
+                .enumerate()
+                .filter(|(at, _)| !(self.shape == FormSlotShape::Missing && *at == 0))
+                .collect();
+            for (at, choice) in placed {
+                let id = choice["id"].as_str().expect("choice id");
+                let label = choice["label"].as_str().expect("choice label");
+                let mut span = click_span(label, id);
+                if self.shape == FormSlotShape::WrongLabel && at == 0 {
+                    span.text = "wrong label".to_owned();
+                }
+                lines[(at + 1) % count] = vec![span];
+            }
+            match self.shape {
+                FormSlotShape::Duplicate => {
+                    let choice = choices.first().expect("at least one form choice");
+                    lines[0].push(click_span(
+                        choice["label"].as_str().expect("choice label"),
+                        choice["id"].as_str().expect("choice id"),
+                    ));
+                }
+                FormSlotShape::Stray => lines[0].push(click_span("stray", "stray")),
+                FormSlotShape::Valid
+                | FormSlotShape::Missing
+                | FormSlotShape::WrongLabel
+                | FormSlotShape::WrongCount => {}
+            }
+        }
+        Decision::Draw {
+            extension: self.name().to_owned(),
+            lines,
+        }
+    }
+
+    fn on_click(&self, _ctx: &SessionCtx, _slot: &str, _id: &str) -> KeyOutcome {
+        self.clicks.set(self.clicks.get().saturating_add(1));
+        KeyOutcome::Handled
+    }
+}
+
+fn raw_span(text: &str) -> RawSpan {
+    RawSpan {
+        text: text.to_owned(),
+        ..RawSpan::default()
+    }
+}
+
+fn click_span(text: &str, id: &str) -> RawSpan {
+    RawSpan {
+        text: text.to_owned(),
+        click: Some(id.to_owned()),
+        ..RawSpan::default()
+    }
+}
+
+/// An alert approval with all four choices available.
+fn approval_app() -> App {
+    let mut app = crate::app::testkit::attached(80, 40);
+    app.on_line(crate::app::testkit::hello());
+    app.on_line(Line::Session(call(
+        S_A,
+        "a_1",
+        "shell",
+        json!({"command": "npm test"}),
+    )));
+    app.on_line(Line::Session(request(
+        S_A,
+        "a_1",
+        "r_1",
+        json!({
+            "step": "review",
+            "rule": {"subject": "npm test", "prefix": "npm test"},
+            "escalation": {"cause": "consecutive_blocks", "reason": "blocked"}
+        }),
+    )));
+    app
+}
+
+/// A connected app showing a two-question form with a multi-choice first tab.
+fn form_app() -> App {
+    let mut app = crate::app::testkit::attached(80, 40);
+    app.on_line(crate::app::testkit::hello());
+    app.on_line(Line::Session(crate::app::testkit::envelope_with_metadata(
+        EventKind::InteractionRequested,
+        contract::SessionId(S_A.to_owned()),
+        0,
+        None,
+        None,
+        None,
+        json!({
+            "request_id": "form_1",
+            "kind": "form",
+            "fields": [
+                {"header": "Build", "question": "Which targets?", "multiSelect": true,
+                    "options": [
+                        {"label": "debug", "description": "fast build"},
+                        {"label": "release"}
+                    ]},
+                {"header": "Publish", "question": "Which channel?",
+                    "options": [{"label": "stable"}, {"label": "edge"}]}
+            ]
+        })
+        .as_object()
+        .cloned()
+        .unwrap_or_default(),
+    )));
+    app
+}
+
+/// Draws one frame of the attached app.
+fn approval_frame(app: &App) -> (Buffer, Vec<Target>) {
+    let area = Rect::new(0, 0, 80, 40);
+    let mut buffer = Buffer::empty(area);
+    let targets = crate::view::render(app, area, &mut buffer, None);
+    (buffer, targets)
+}
+
+/// The visible text inside a target's cells.
+fn target_text(buffer: &Buffer, target: &Target) -> String {
+    (target.rect.x..target.rect.right())
+        .map(|x| buffer[(x, target.rect.y)].symbol())
+        .collect()
+}
+
+/// A target whose cells show `label`.
+fn approval_target(buffer: &Buffer, targets: &[Target], label: &str) -> Target {
+    targets
+        .iter()
+        .find(|target| target_text(buffer, target).contains(label))
+        .copied()
+        .unwrap_or_else(|| panic!("no click target shows {label:?}"))
+}
+
+/// An extension target whose drawn cells show `label`.
+fn extension_target(buffer: &Buffer, targets: &[Target], label: &str) -> Target {
+    targets
+        .iter()
+        .find(|target| {
+            matches!(target.id, crate::mouse::TargetId::Extension(_))
+                && target_text(buffer, target).contains(label)
+        })
+        .copied()
+        .unwrap_or_else(|| panic!("no extension target shows {label:?}"))
+}
+
+/// Clicks a target in the drawn frame.
+fn click_approval_target(app: &mut App, targets: &[Target], target: Target) -> Effect {
+    let col = target.rect.x;
+    let row = target.rect.y;
+    let now = fakes::clock::FakeClock::new().now();
+    let mut pointer = Pointer::default();
+    let _pressed = app.on_mouse_inner(
+        &Mouse {
+            kind: MouseKind::Press(Button::Left),
+            col,
+            row,
+        },
+        targets,
+        &mut pointer,
+        true,
+        now,
+    );
+    app.on_mouse_inner(
+        &Mouse {
+            kind: MouseKind::Release,
+            col,
+            row,
+        },
+        targets,
+        &mut pointer,
+        true,
+        now,
+    )
+}
+
+/// The reply payload without its per-command id.
+fn reply_value(effect: Effect) -> Value {
+    let line = match effect {
+        Effect::Send(lines) => lines.into_iter().next().expect("reply line"),
+        Effect::SendTracked(lines) => lines.into_iter().next().expect("reply line").line,
+        other @ (Effect::None
+        | Effect::Quit
+        | Effect::ExitTracked(_)
+        | Effect::ListFiles
+        | Effect::Search { .. }
+        | Effect::Editor { .. }
+        | Effect::Copy(_)
+        | Effect::FindPause { .. }
+        | Effect::OpenLink(_)
+        | Effect::ReadImage(_)
+        | Effect::Feedback { .. }
+        | Effect::OpenFile(_)) => panic!("expected a reply, got {other:?}"),
+    };
+    let mut value: Value = serde_json::from_str(&line).expect("reply JSON");
+    value.as_object_mut().and_then(|object| object.remove("id"));
+    value
+}
+
+/// Answers by pressing Enter on the choice at `down` steps from Once.
+fn enter_approval_choice(down: usize) -> Value {
+    let mut app = approval_app();
+    let now = fakes::clock::FakeClock::new().now();
+    for _ in 0..down {
+        assert_eq!(app.on_key(Key::Down, now), Effect::None);
+    }
+    reply_value(app.on_key(Key::Enter, now))
+}
+
+#[test]
+fn slot_approval_builtin_choice_clicks_answer_as_enter_does() {
+    for (label, down) in [
+        ("Allow once", 0),
+        ("Allow for this session npm test *", 1),
+        ("Always allow in this project npm test *", 2),
+        ("Deny  type to add feedback", 3),
+    ] {
+        let mut app = approval_app();
+        let (buffer, targets) = approval_frame(&app);
+        let target = approval_target(&buffer, &targets, label);
+        assert!(!matches!(target.id, crate::mouse::TargetId::Extension(_)));
+        let clicked = click_approval_target(&mut app, &targets, target);
+        assert!(
+            matches!(clicked, Effect::Send(_) | Effect::SendTracked(_)),
+            "{label}: target {:?} produced {clicked:?}",
+            target.id
+        );
+        assert_eq!(reply_value(clicked), enter_approval_choice(down), "{label}");
+    }
+}
+
+#[test]
+fn slot_approval_replacement_routes_project_click_to_the_native_choice() {
+    let mut app = approval_app();
+    let renderer = ApprovalSlotRenderer::new(false);
+    app.install_renderer(renderer.clone());
+    let (buffer, targets) = approval_frame(&app);
+    assert!(
+        targets
+            .iter()
+            .all(|target| !matches!(target.id, crate::mouse::TargetId::Approval(_))),
+        "a replacement leaves no built-in row-index targets"
+    );
+    let target = approval_target(&buffer, &targets, "Always allow in this project npm test *");
+    assert!(target.rect.width > 0);
+    assert!(buffer[(target.rect.x, target.rect.y)].bg == Role::Alert.color());
+    let clicked = click_approval_target(&mut app, &targets, target);
+    assert!(
+        matches!(clicked, Effect::Send(_) | Effect::SendTracked(_)),
+        "target {:?} produced {clicked:?}",
+        target.id
+    );
+    assert_eq!(reply_value(clicked), enter_approval_choice(2));
+    assert_eq!(
+        renderer.clicks.get(),
+        0,
+        "choice clicks never call on_click"
+    );
+}
+
+#[test]
+fn slot_approval_replacement_keeps_the_alert_panel_edges_and_height() {
+    let mut app = approval_app();
+    let renderer = ApprovalSlotRenderer::new(false);
+    app.install_renderer(renderer);
+    let (buffer, _) = approval_frame(&app);
+    let screen = crate::app::testkit::rows(&buffer).join("\n");
+    assert!(screen.contains("approval replacement"), "{screen}");
+    assert!(screen.contains('▄') && screen.contains('▀'), "{screen}");
+    assert!(
+        (buffer.area.top()..buffer.area.bottom()).any(|y| {
+            (buffer.area.left()..buffer.area.right())
+                .any(|x| buffer[(x, y)].bg == Role::Alert.color())
+        }),
+        "the alert tint stays built in"
+    );
+}
+
+#[test]
+fn slot_approval_drag_from_a_choice_does_not_answer() {
+    let mut app = approval_app();
+    let (buffer, targets) = approval_frame(&app);
+    let target = approval_target(&buffer, &targets, "Allow once");
+    let col = target.rect.x;
+    let row = target.rect.y;
+    let now = fakes::clock::FakeClock::new().now();
+    let mut pointer = Pointer::default();
+    assert_eq!(
+        app.on_mouse_inner(
+            &Mouse {
+                kind: MouseKind::Press(Button::Left),
+                col,
+                row
+            },
+            &targets,
+            &mut pointer,
+            true,
+            now,
+        ),
+        Effect::None
+    );
+    let away = col.saturating_add(target.rect.width).saturating_add(1);
+    assert_eq!(
+        app.on_mouse_inner(
+            &Mouse {
+                kind: MouseKind::Drag(Button::Left),
+                col: away,
+                row
+            },
+            &targets,
+            &mut pointer,
+            true,
+            now,
+        ),
+        Effect::None
+    );
+    let released = app.on_mouse_inner(
+        &Mouse {
+            kind: MouseKind::Release,
+            col,
+            row,
+        },
+        &targets,
+        &mut pointer,
+        true,
+        now,
+    );
+    assert!(
+        !matches!(released, Effect::Send(_) | Effect::SendTracked(_)),
+        "dragging away cancels the choice answer"
+    );
+    assert!(app.panel().is_some(), "the request is still waiting");
+}
+
+#[test]
+fn slot_approval_wrong_line_count_falls_back_and_caches_one_notice() {
+    let mut app = approval_app();
+    let renderer = ApprovalSlotRenderer::new(true);
+    app.install_renderer(renderer.clone());
+    let (first, targets) = approval_frame(&app);
+    app.drawn(&targets);
+    let first_text = crate::app::testkit::rows(&first).join("\n");
+    assert!(!first_text.contains("approval replacement"), "{first_text}");
+    assert!(first_text.contains("Allow once"), "{first_text}");
+    assert_eq!(renderer.calls.get(), 1);
+    assert_eq!(app.notices.lines().len(), 1);
+    let _second = approval_frame(&app);
+    assert_eq!(renderer.calls.get(), 1, "the failed input is cached");
+    assert_eq!(app.notices.lines().len(), 1);
+}
+
+#[test]
+fn slot_approval_feedback_line_stays_builtin_with_its_caret() {
+    let mut app = approval_app();
+    let now = fakes::clock::FakeClock::new().now();
+    for ch in "note".chars() {
+        assert_eq!(app.on_key(Key::Char(ch), now), Effect::None);
+    }
+    let renderer = ApprovalSlotRenderer::new(false);
+    app.install_renderer(renderer);
+    let (buffer, targets) = approval_frame(&app);
+    let native = targets
+        .iter()
+        .filter(|target| matches!(target.id, crate::mouse::TargetId::Approval(_)));
+    assert_eq!(native.count(), 1);
+    assert!(targets.iter().any(|target| {
+        target.id == crate::mouse::TargetId::Approval(crate::approvals::Choice::Deny)
+    }));
+    let rows = crate::app::testkit::rows(&buffer);
+    let deny = rows
+        .iter()
+        .position(|row| row.contains("▸ 4 Deny  note"))
+        .expect("the terminal draws the feedback row");
+    assert!(rows.iter().any(|row| row.contains("approval replacement")));
+    let cursor = crate::view::cursor(&app, buffer.area).expect("feedback caret");
+    assert_eq!(usize::from(cursor.y), deny);
+    assert!(usize::from(cursor.x) > rows[deny].find("Deny  note").unwrap_or_default());
+}
+
+/// The exact input label and the extension target for a question-form id.
+fn form_choice_target(app: &App, buffer: &Buffer, targets: &[Target], id: &str) -> Target {
+    let panel = app.panel().expect("question panel");
+    let choice = panel
+        .draw_slot
+        .expect("question-form slot")
+        .choices
+        .into_iter()
+        .find(|choice| choice.id == id)
+        .unwrap_or_else(|| panic!("no question-form choice {id:?}"));
+    extension_target(buffer, targets, &choice.label)
+}
+
+#[test]
+fn slot_form_clicks_route_each_visible_choice_family_to_the_terminal() {
+    for (id, expected_question) in [
+        ("tab:2", Some("Which channel?")),
+        ("option:1", Some("Which targets?")),
+        ("words", Some("Which targets?")),
+        ("next", Some("Which channel?")),
+    ] {
+        let mut app = form_app();
+        let renderer = QuestionFormSlotRenderer::new(FormSlotShape::Valid);
+        app.install_renderer(renderer.clone());
+        let (buffer, targets) = approval_frame(&app);
+        assert!(
+            targets
+                .iter()
+                .all(|target| !matches!(target.id, crate::mouse::TargetId::Form(_))),
+            "a replacement leaves no built-in row-index targets"
+        );
+        let target = form_choice_target(&app, &buffer, &targets, id);
+        assert!(matches!(target.id, crate::mouse::TargetId::Extension(_)));
+        assert_eq!(
+            click_approval_target(&mut app, &targets, target),
+            Effect::None,
+            "{id}"
+        );
+        let value = app.panel().unwrap().draw_slot.unwrap().input.value;
+        if id == "option:1" {
+            assert_eq!(value["options"][0]["chosen"], true);
+        } else if id == "words" {
+            assert_eq!(value["focus"], "words");
+            assert!(value.get("field").is_some());
+        } else {
+            assert_eq!(value["question"]["text"], expected_question.unwrap());
+        }
+        assert_eq!(renderer.clicks.get(), 0, "choice ids bypass on_click");
+    }
+}
+
+#[test]
+fn slot_form_submit_targets_note_send_and_chat_keep_native_actions() {
+    for id in ["note", "send", "chat"] {
+        let mut app = form_app();
+        let renderer = QuestionFormSlotRenderer::new(FormSlotShape::Valid);
+        app.install_renderer(renderer.clone());
+        let (buffer, targets) = approval_frame(&app);
+        let tab = form_choice_target(&app, &buffer, &targets, "tab:3");
+        assert_eq!(click_approval_target(&mut app, &targets, tab), Effect::None);
+        let (buffer, targets) = approval_frame(&app);
+        let target = form_choice_target(&app, &buffer, &targets, id);
+        let effect = click_approval_target(&mut app, &targets, target);
+        match id {
+            "note" => {
+                assert_eq!(effect, Effect::None);
+                let value = app.panel().unwrap().draw_slot.unwrap().input.value;
+                assert_eq!(value["focus"], "note");
+                assert!(value["note"].is_object());
+            }
+            "send" | "chat" => {
+                assert!(matches!(effect, Effect::Send(_) | Effect::SendTracked(_)));
+                let _ = reply_value(effect);
+            }
+            _ => unreachable!(),
+        }
+        assert_eq!(renderer.clicks.get(), 0, "choice ids bypass on_click");
+    }
+}
+
+#[test]
+fn slot_form_wrong_shapes_fall_back_with_one_cached_notice() {
+    for shape in [
+        FormSlotShape::Missing,
+        FormSlotShape::Duplicate,
+        FormSlotShape::WrongLabel,
+        FormSlotShape::Stray,
+        FormSlotShape::WrongCount,
+    ] {
+        let mut app = form_app();
+        let renderer = QuestionFormSlotRenderer::new(shape);
+        app.install_renderer(renderer.clone());
+        let (buffer, targets) = approval_frame(&app);
+        app.drawn(&targets);
+        let screen = crate::app::testkit::rows(&buffer).join("\n");
+        assert!(!screen.contains("form replacement"), "{shape:?}: {screen}");
+        assert!(screen.contains("Which targets?"), "{shape:?}: {screen}");
+        assert_eq!(renderer.calls.get(), 1, "{shape:?}");
+        assert_eq!(app.notices.lines().len(), 1, "{shape:?}");
+        let _second = approval_frame(&app);
+        assert_eq!(renderer.calls.get(), 1, "{shape:?}: failed input cached");
+        assert_eq!(app.notices.lines().len(), 1, "{shape:?}");
+    }
 }

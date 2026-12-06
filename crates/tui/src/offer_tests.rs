@@ -7,12 +7,18 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use super::{HINT, Offer, OfferKey, Spot, TUI_FILES};
-use crate::app::App;
-use crate::keys::{Edit, Key};
+use crate::app::{App, Effect};
+use crate::ext::{
+    Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, ValueInput,
+};
+use crate::keys::{Button, Edit, Key, Mouse, MouseKind};
 use crate::link::Line;
+use crate::mouse::{Pointer, Target, TargetId};
 use crate::theme::{Role, style};
 
 const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
@@ -81,6 +87,145 @@ fn item(kind: &str, name: &str, version: Option<&str>, summary: &str, diff: Opti
         item["diff"] = json!(diff);
     }
     item
+}
+
+#[derive(Debug)]
+struct RepositoryOfferSlotRenderer {
+    calls: Cell<usize>,
+    clicks: Cell<usize>,
+    wrong_count: bool,
+}
+
+impl RepositoryOfferSlotRenderer {
+    fn new(wrong_count: bool) -> Rc<Self> {
+        Rc::new(Self {
+            calls: Cell::new(0),
+            clicks: Cell::new(0),
+            wrong_count,
+        })
+    }
+}
+
+impl Renderer for RepositoryOfferSlotRenderer {
+    fn name(&self) -> &str {
+        "repository-offer-test"
+    }
+
+    fn fills(&self, slot: &str) -> bool {
+        slot == "repository_offer"
+    }
+
+    fn render(
+        &self,
+        _ctx: &SessionCtx,
+        _slot: &str,
+        input: &RendererInput<'_>,
+        width: u16,
+        builtin: &dyn Fn(&RendererInput<'_>, u16) -> Vec<Vec<RawSpan>>,
+    ) -> Decision {
+        self.calls.set(self.calls.get().saturating_add(1));
+        let RendererInput::RepositoryOffer(ValueInput { value, .. }) = input else {
+            panic!("repository_offer slot received {input:?}");
+        };
+        let mut lines = vec![vec![raw_span("offer replacement")]; builtin(input, width).len()];
+        if self.wrong_count {
+            lines.pop();
+        } else {
+            let choices = value["choices"].as_array().expect("choice table");
+            let count = lines.len();
+            for (at, choice) in choices.iter().enumerate() {
+                let id = choice["id"].as_str().expect("choice id");
+                let label = choice["label"].as_str().expect("choice label");
+                lines[(at + 1) % count] = vec![click_span(label, id)];
+            }
+        }
+        Decision::Draw {
+            extension: self.name().to_owned(),
+            lines,
+        }
+    }
+
+    fn on_click(&self, _ctx: &SessionCtx, _slot: &str, _id: &str) -> KeyOutcome {
+        self.clicks.set(self.clicks.get().saturating_add(1));
+        KeyOutcome::Handled
+    }
+}
+
+fn raw_span(text: &str) -> RawSpan {
+    RawSpan {
+        text: text.to_owned(),
+        ..RawSpan::default()
+    }
+}
+
+fn click_span(text: &str, id: &str) -> RawSpan {
+    RawSpan {
+        text: text.to_owned(),
+        click: Some(id.to_owned()),
+        ..RawSpan::default()
+    }
+}
+
+/// A connected offer app at a short height; long summaries make the
+/// built-in scroll offset include wrapped visual rows.
+fn slot_offer_app(count: u8, height: u16) -> App {
+    let mut app = App::new(PathBuf::from("/w"));
+    app.on_line(Line::Hub(contract::HubLine {
+        kind: HubEventKind::HubHello,
+        ts: 0,
+        schema_version: contract::SCHEMA_VERSION,
+        payload: serde_json::Map::new(),
+    }));
+    app.attach(SessionId(SESSION.to_owned()));
+    app.set_size(81, height);
+    let items: Vec<_> = (0..count)
+        .map(|at| {
+            let name = format!("item-{at}");
+            json!({
+                "kind": "mcp_server",
+                "name": name,
+                "hash": "h",
+                "required": false,
+                "summary": if count > 2 {
+                    format!("MCP server {name} has a deliberately long summary that wraps at the current width\nAdditional details for {name}\nA third summary line for {name}")
+                } else {
+                    format!("MCP server: {name}")
+                },
+                "files": []
+            })
+        })
+        .collect();
+    app.on_line(Line::Session(envelope(
+        "repository_code_offered",
+        json!({"request_id": "r_1", "items": items}),
+    )));
+    app
+}
+
+fn slot_frame(app: &App, height: u16) -> (Buffer, Vec<Target>) {
+    let area = Rect::new(0, 0, 81, height);
+    let mut buffer = Buffer::empty(area);
+    let targets = crate::view::render(app, area, &mut buffer, None);
+    (buffer, targets)
+}
+
+fn slot_target(app: &App, targets: &[Target], id: &str) -> Target {
+    let area = app.conversation_area();
+    let (rows, _) = app.offer_rows(area.width).unwrap();
+    let slot = app.offer_draw_only(area.width, false, &rows).unwrap();
+    let index = slot
+        .choices
+        .iter()
+        .position(|choice| choice.id == id)
+        .unwrap_or_else(|| panic!("no offer choice {id:?}"));
+    let row = area
+        .y
+        .saturating_add(u16::try_from(index.saturating_add(1)).unwrap_or(u16::MAX));
+    targets
+        .iter()
+        .find(|target| matches!(target.id, TargetId::Extension(_)) && target.rect.y == row)
+        .copied()
+        .unwrap_or_else(|| panic!("no offer target for {id:?} at row {row}"))
 }
 
 /// Each row's spans at `width`: every span's text and style.
@@ -1333,4 +1478,170 @@ fn wheel_from_below_clamps_before_an_exact_bottom_edge() {
         "a position starting exactly at the bottom stays below"
     );
     assert_eq!(kept, choices, "the wheel keeps the choices");
+}
+
+#[test]
+fn slot_choice_ids_route_to_native_offer_actions() {
+    for (id, decision) in [
+        ("choice:1:approve", "approve"),
+        ("choice:1:skip", "skip"),
+        ("choice:1:never", "never"),
+        ("choice:2:approve", "approve"),
+    ] {
+        let mut app = slot_offer_app(2, 40);
+        let renderer = RepositoryOfferSlotRenderer::new(false);
+        app.install_renderer(renderer.clone());
+        let (_, targets) = slot_frame(&app, 40);
+        let target = slot_target(&app, &targets, id);
+        assert!(matches!(target.id, TargetId::Extension(_)));
+        assert_eq!(
+            click_slot_target(&mut app, &targets, target),
+            Effect::None,
+            "{id}"
+        );
+        let area = app.conversation_area();
+        let (rows, _) = app.offer_rows(area.width).unwrap();
+        let input = app
+            .offer_draw_only(area.width, false, &rows)
+            .unwrap()
+            .input
+            .value;
+        let item = if id.starts_with("choice:2:") { 1 } else { 0 };
+        assert_eq!(input["decisions"][item], decision, "{id}");
+        assert_eq!(renderer.clicks.get(), 0, "choice ids bypass on_click");
+    }
+
+    let mut app = slot_offer_app(2, 40);
+    let renderer = RepositoryOfferSlotRenderer::new(false);
+    app.install_renderer(renderer.clone());
+    let (_, targets) = slot_frame(&app, 40);
+    let item = slot_target(&app, &targets, "item:1");
+    assert_eq!(click_slot_target(&mut app, &targets, item), Effect::None);
+    let area = app.conversation_area();
+    let (rows, _) = app.offer_rows(area.width).unwrap();
+    assert_eq!(
+        app.offer_draw_only(area.width, false, &rows)
+            .unwrap()
+            .input
+            .value["cursor"],
+        1
+    );
+
+    let mut app = slot_offer_app(2, 40);
+    let renderer = RepositoryOfferSlotRenderer::new(false);
+    app.install_renderer(renderer.clone());
+    let (_, targets) = slot_frame(&app, 40);
+    let send = slot_target(&app, &targets, "send");
+    assert!(matches!(
+        click_slot_target(&mut app, &targets, send),
+        Effect::Send(_) | Effect::SendTracked(_)
+    ));
+    assert_eq!(renderer.clicks.get(), 0);
+
+    let mut app = slot_offer_app(2, 40);
+    let renderer = RepositoryOfferSlotRenderer::new(false);
+    app.install_renderer(renderer.clone());
+    let (_, targets) = slot_frame(&app, 40);
+    let close = slot_target(&app, &targets, "close");
+    assert_eq!(click_slot_target(&mut app, &targets, close), Effect::None);
+    assert!(!app.offer_open(), "close puts the offer aside");
+    assert_eq!(renderer.clicks.get(), 0);
+}
+
+#[test]
+fn slot_scroll_windows_replacement_lines_without_a_renderer_call() {
+    let height = 20;
+    let mut app = slot_offer_app(10, height);
+    assert_eq!(
+        app.on_key(Key::Down, crate::app::testkit::now()),
+        Effect::None
+    );
+    let renderer = RepositoryOfferSlotRenderer::new(false);
+    app.install_renderer(renderer.clone());
+    let (before, targets) = slot_frame(&app, height);
+    assert_eq!(renderer.calls.get(), 1);
+    let area = app.conversation_area();
+    let (rows, top) = app.offer_rows(area.width).unwrap();
+    assert_eq!(top, 0);
+    let before_input = app
+        .offer_draw_only(area.width, false, &rows)
+        .unwrap()
+        .input
+        .value;
+    app.drawn(&targets);
+    let mut pointer = Pointer::default();
+    assert_eq!(
+        app.on_mouse_inner(
+            &Mouse {
+                kind: MouseKind::WheelDown,
+                col: area.x.saturating_add(1),
+                row: area.y.saturating_add(1),
+            },
+            &targets,
+            &mut pointer,
+            true,
+            crate::app::testkit::now(),
+        ),
+        Effect::None
+    );
+    let (rows, top) = app.offer_rows(area.width).unwrap();
+    assert!(top > 0, "the built-in wheel advances its scroll offset");
+    assert_eq!(
+        app.offer_draw_only(area.width, false, &rows)
+            .unwrap()
+            .input
+            .value,
+        before_input,
+        "scroll position is not part of the slot input"
+    );
+    let (after, _) = slot_frame(&app, height);
+    assert_eq!(
+        renderer.calls.get(),
+        1,
+        "scrolling an unchanged input is cached"
+    );
+    assert_ne!(
+        crate::app::testkit::rows(&before),
+        crate::app::testkit::rows(&after),
+        "the replacement is windowed at the new built-in offset"
+    );
+}
+
+#[test]
+fn slot_wrong_line_count_falls_back_with_one_cached_notice() {
+    let mut app = slot_offer_app(2, 40);
+    let renderer = RepositoryOfferSlotRenderer::new(true);
+    app.install_renderer(renderer.clone());
+    let (buffer, targets) = slot_frame(&app, 40);
+    app.drawn(&targets);
+    let screen = crate::app::testkit::rows(&buffer).join("\n");
+    assert!(!screen.contains("offer replacement"), "{screen}");
+    assert!(screen.contains("Offer  repository code"), "{screen}");
+    assert_eq!(renderer.calls.get(), 1);
+    assert_eq!(app.notices.lines().len(), 1);
+    let _second = slot_frame(&app, 40);
+    assert_eq!(renderer.calls.get(), 1, "the failed input is cached");
+    assert_eq!(app.notices.lines().len(), 1);
+}
+
+/// Clicks a target in the drawn offer frame.
+fn click_slot_target(app: &mut App, targets: &[Target], target: Target) -> Effect {
+    let now = crate::app::testkit::now();
+    let mut pointer = Pointer::default();
+    let press = Mouse {
+        kind: MouseKind::Press(Button::Left),
+        col: target.rect.x,
+        row: target.rect.y,
+    };
+    app.on_mouse_inner(&press, targets, &mut pointer, true, now);
+    app.on_mouse_inner(
+        &Mouse {
+            kind: MouseKind::Release,
+            ..press
+        },
+        targets,
+        &mut pointer,
+        true,
+        now,
+    )
 }

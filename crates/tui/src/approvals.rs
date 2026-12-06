@@ -19,7 +19,8 @@ use crate::format;
 use crate::keys::{Edit, Key};
 use contract::commands::Command;
 
-use approval::{Approval, Choice};
+use approval::Approval;
+pub(crate) use approval::Choice;
 
 mod approval;
 mod builder;
@@ -104,6 +105,10 @@ pub(crate) struct Panel {
     pub(crate) alert: bool,
     /// The question's click targets; none on an approval.
     pub(crate) spots: Vec<PanelSpot>,
+    /// The approval's choice-label targets; none on a question.
+    pub(crate) approval_spots: Vec<ApprovalSpot>,
+    /// The optional draw-only renderer input for this panel.
+    pub(crate) draw_slot: Option<DrawSlot>,
     /// The line holding the question's cursor; `None` on an approval, which
     /// keeps its top when it does not fit.
     pub(crate) cursor: Option<usize>,
@@ -120,6 +125,28 @@ pub(crate) struct PanelSpot {
     pub(crate) line: usize,
     pub(crate) cols: Option<(u16, u16)>,
     pub(crate) spot: form::Spot,
+}
+
+/// A built-in approval choice target on its label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ApprovalSpot {
+    /// The logical line holding the choice.
+    pub(crate) line: usize,
+    /// The label's display-cell range on that line.
+    pub(crate) cols: (u16, u16),
+    /// The choice to answer when clicked.
+    pub(crate) choice: Choice,
+}
+
+/// The projected input and fixed choices of a draw-only request panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DrawSlot {
+    /// The renderer slot name.
+    pub(crate) name: &'static str,
+    /// The table sent to the renderer.
+    pub(crate) input: crate::ext::ValueInput,
+    /// The built-in choice ids and exact target labels.
+    pub(crate) choices: Vec<crate::ext::DrawOnlyChoice>,
 }
 
 /// Who a question panel asks for and where it sits in the queue: the
@@ -204,10 +231,22 @@ impl Queue {
     }
 
     /// [`Queue::panel`], with the session's name from `name`.
+    #[cfg(test)]
     pub(crate) fn panel_with(
         &self,
         width: u16,
         name: &dyn Fn(&SessionId) -> Option<String>,
+    ) -> Option<Panel> {
+        self.panel_with_flat(width, name, false)
+    }
+
+    /// [`Queue::panel_with`], also carrying the screen reader's flat style
+    /// flag in the draw-only slot input.
+    pub(crate) fn panel_with_flat(
+        &self,
+        width: u16,
+        name: &dyn Fn(&SessionId) -> Option<String>,
+        flat: bool,
     ) -> Option<Panel> {
         let at = self.shown_index()?;
         let request = self.requests.get(at)?;
@@ -224,6 +263,8 @@ impl Queue {
         Some(match &request.ask {
             Ask::Approval(approval) => {
                 let (lines, marks, caret) = approval.render(k, waiting.len(), &session, width);
+                let (approval_spots, choices) = approval.slot_choices(&lines);
+                let input = approval.slot_input(k, waiting.len(), &session, flat, caret, &choices);
                 Panel {
                     lines,
                     marks,
@@ -235,6 +276,12 @@ impl Queue {
                         }
                     ),
                     spots: Vec::new(),
+                    approval_spots,
+                    draw_slot: Some(DrawSlot {
+                        name: "approval",
+                        input,
+                        choices,
+                    }),
                     cursor: None,
                     caret,
                 }
@@ -245,7 +292,7 @@ impl Queue {
                     place: (waiting.len() > 1).then_some((k, waiting.len())),
                     questions: Some(form.question_count()),
                 };
-                form.panel(&title, width)
+                form.panel_with_flat(&title, width, flat)
             }
             Ask::One(question) => {
                 let title = Title {
@@ -253,7 +300,10 @@ impl Queue {
                     place: (waiting.len() > 1).then_some((k, waiting.len())),
                     questions: None,
                 };
-                question.panel(&title, width)
+                let mut panel = question.panel(&title, width);
+                panel.approval_spots = Vec::new();
+                panel.draw_slot = None;
+                panel
             }
         })
     }
@@ -316,6 +366,29 @@ impl Queue {
             Some(Ask::One(question)) => question.on_edit(edit),
             None => {}
         }
+    }
+
+    /// A click on an approval choice, answering as Enter would.
+    pub(crate) fn click_approval(&mut self, choice: Choice) -> Option<PanelKey> {
+        let at = self.shown_index()?;
+        let Ask::Approval(approval) = &mut self.requests.get_mut(at)?.ask else {
+            return None;
+        };
+        if !approval.choices().contains(&choice) {
+            return None;
+        }
+        approval.cursor = choice;
+        Some(PanelKey::Answer)
+    }
+
+    /// A click id on an approval replacement, answering as Enter would.
+    pub(crate) fn click_approval_id(&mut self, id: &str) -> Option<PanelKey> {
+        Self::click_choice_id(id).and_then(|choice| self.click_approval(choice))
+    }
+
+    /// Parses a fixed approval choice id.
+    fn click_choice_id(id: &str) -> Option<Choice> {
+        Approval::choice_from_id(id)
     }
 
     /// A click on the shown question's `spot`; `None` when no question is shown.

@@ -1530,17 +1530,21 @@ impl App {
     /// The approval panel built at `width`, for a placement calculation.
     pub(crate) fn panel_at(&self, width: u16) -> Option<Panel> {
         let width = crate::surface::inset(width);
-        self.queue.panel_with(width, &|id| {
-            let name = self.home.sessions.row(id).map(|row| row.name.clone());
-            if name.as_deref().is_some_and(|name| !name.is_empty()) {
-                return name;
-            }
-            if self.session().is_some_and(|session| session == id) {
-                self.name().map(str::to_owned)
-            } else {
-                None
-            }
-        })
+        self.queue.panel_with_flat(
+            width,
+            &|id| {
+                let name = self.home.sessions.row(id).map(|row| row.name.clone());
+                if name.as_deref().is_some_and(|name| !name.is_empty()) {
+                    return name;
+                }
+                if self.session().is_some_and(|session| session == id) {
+                    self.name().map(str::to_owned)
+                } else {
+                    None
+                }
+            },
+            self.screen.pages().ext.flat,
+        )
     }
 
     /// The badge row while the panel is closed and requests wait

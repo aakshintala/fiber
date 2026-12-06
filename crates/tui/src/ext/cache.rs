@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::anim::{AnimKey, effective_interval};
 use super::spans::{self, FittedLine};
-use super::{Decision, Failure, FailureKind, Input, LayoutInput, RawRect, RawSpan};
+use super::{Decision, DrawOnlyChoice, Failure, FailureKind, Input, LayoutInput, RawRect, RawSpan};
 use crate::layout::{Region, RegionMap};
 use crate::mouse::Target;
 use crate::rows::Join;
@@ -421,6 +421,92 @@ impl Cache {
                         } else {
                             replacement_entry
                         };
+                        support::lock(&self.entries).insert(entry, Arc::clone(&lines));
+                        Some(lines)
+                    }
+                    Err(error) => {
+                        self.fail(
+                            key,
+                            Failure {
+                                kind: FailureKind::HookFailed,
+                                extension: actual,
+                                message: error.to_string(),
+                            },
+                        );
+                        None
+                    }
+                }
+            }
+            Decision::Fail(failure) => {
+                if failure.extension == extension {
+                    self.fail(key, failure);
+                }
+                None
+            }
+            Decision::NotForSession { .. } => None,
+        }
+    }
+
+    /// The validated result of a draw-only panel slot. The slot may
+    /// reorder its fixed choices, but every target id and label must occur
+    /// exactly once and no other span may claim a click id.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the projected choices, builtin panel and renderer form one draw-only result"
+    )]
+    pub(crate) fn draw_only_lines(
+        &self,
+        page: PageKey,
+        slot: &str,
+        extension: &str,
+        half: Option<String>,
+        input: &Input<'_>,
+        width: u16,
+        builtin_rows: &[Vec<RawSpan>],
+        choices: &[DrawOnlyChoice],
+        call: impl FnOnce(&dyn Fn(&Input<'_>, u16) -> Vec<Vec<RawSpan>>) -> Decision,
+    ) -> Option<Arc<Vec<FittedLine>>> {
+        let (input_key, flat) = key_of(input, slot);
+        let key = (page, slot.to_owned(), input_key, extension.to_owned(), half);
+        if support::lock(&self.failed).contains(&key) {
+            return None;
+        }
+        let builtin_key = builtin_rows_key(builtin_rows);
+        let entry = (key.clone(), None, width, Some(builtin_key));
+        if let Some(hit) = support::lock(&self.entries).get(&entry).cloned() {
+            return Some(hit);
+        }
+
+        crate::work::add(|work| work.renderer_calls += 1);
+        let builtin = |_: &Input<'_>, _: u16| builtin_rows.to_vec();
+        match call(&builtin) {
+            Decision::Draw {
+                extension: actual,
+                lines,
+            } => {
+                if actual != extension {
+                    return None;
+                }
+                let shape_error = if lines.len() != builtin_rows.len() {
+                    Some("draw-only slot returned the wrong number of lines".to_owned())
+                } else {
+                    draw_only_choice_error(&lines, choices)
+                };
+                if let Some(message) = shape_error {
+                    self.fail(
+                        key,
+                        Failure {
+                            kind: FailureKind::HookFailed,
+                            extension: actual,
+                            message,
+                        },
+                    );
+                    return None;
+                }
+                match spans::fit(&lines, width, flat) {
+                    Ok(mut lines) => {
+                        self.associate_clicks(&mut lines, &key.0.session, extension, slot);
+                        let lines = Arc::new(lines);
                         support::lock(&self.entries).insert(entry, Arc::clone(&lines));
                         Some(lines)
                     }
@@ -1506,6 +1592,31 @@ fn builtin_rows_key(rows: &[Vec<RawSpan>]) -> u64 {
     key.finish()
 }
 
+/// Checks the immutable choices against every click-bearing span.
+fn draw_only_choice_error(lines: &[Vec<RawSpan>], choices: &[DrawOnlyChoice]) -> Option<String> {
+    let mut seen: HashMap<&str, usize> = HashMap::new();
+    for span in lines.iter().flatten() {
+        let Some(id) = span.click.as_deref() else {
+            continue;
+        };
+        let Some(choice) = choices.iter().find(|choice| choice.id == id) else {
+            return Some(format!("draw-only slot returned unknown choice id `{id}`"));
+        };
+        if span.text != choice.label {
+            return Some(format!("draw-only slot returned a wrong label for `{id}`"));
+        }
+        *seen.entry(id).or_default() += 1;
+    }
+    choices.iter().find_map(|choice| {
+        (seen.get(choice.id.as_str()).copied().unwrap_or_default() != 1).then(|| {
+            format!(
+                "draw-only slot must return choice id `{}` exactly once",
+                choice.id
+            )
+        })
+    })
+}
+
 /// The entry key and flat flag for `input` in `slot`: the same key
 /// [`Cache::lines`] files entries under, without the width.
 fn key_of(input: &Input<'_>, slot: &str) -> (u64, bool) {
@@ -1528,6 +1639,9 @@ fn key_of(input: &Input<'_>, slot: &str) -> (u64, bool) {
         Input::StatusRows(rows) => (rows.key(slot), rows.flat),
         Input::InputStatus(status) => (status.key(slot), status.flat),
         Input::Card(card) => (card.key(slot), card.flat()),
+        Input::Approval(input) | Input::QuestionForm(input) | Input::RepositoryOffer(input) => {
+            (input.key(slot), input.flat)
+        }
     }
 }
 
