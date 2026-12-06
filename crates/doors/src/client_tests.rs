@@ -981,8 +981,8 @@ mod attribution_tests {
     )]
 
     use super::super::{
-        Attribution, FromSessionRefusal, attribute_peer, attribute_peer_until,
-        from_session_message, take_forwarded_peer_pid, unreadable_target_message,
+        Attribution, FromSessionRefusal, attribute_peer, attribute_peer_until, command_attribution,
+        from_session_message, hub_pid_for, take_forwarded_peer_pid, unreadable_target_message,
     };
 
     fn ask_argv() -> Vec<Vec<u8>> {
@@ -1073,10 +1073,8 @@ mod attribution_tests {
         .collect()
     }
 
-    #[test]
-    fn bounded_walk_counts_only_session_processes_before_its_hub() {
-        let id = "s_0123456789abcdef";
-        let read = PeerScript {
+    fn two_hub_tree() -> PeerScript {
+        PeerScript {
             current: support::peer::EffectiveUid(1000),
             parents: [
                 (support::peer::Pid(10), support::peer::Pid(20)),
@@ -1096,25 +1094,82 @@ mod attribution_tests {
             .into_iter()
             .collect(),
             argvs: [
-                (support::peer::Pid(20), session_argv(id)),
+                (support::peer::Pid(20), session_argv("s_0123456789abcdef")),
+                (support::peer::Pid(30), vec![b"/bin/sh".to_vec()]),
                 (support::peer::Pid(40), session_argv("s_fedcba9876543210")),
             ]
             .into_iter()
             .collect(),
             ..Default::default()
+        }
+    }
+
+    #[test]
+    fn bounded_walk_counts_only_session_processes_before_its_hub() {
+        let opened = super::support::Opened::open(Vec::new());
+        let gate = std::sync::Arc::clone(opened.session.gate_for_test());
+        *::support::lock(&gate.hub_pid) = Some(support::peer::Pid(30));
+        *::support::lock(&gate.test_read) = Some(std::sync::Arc::new(
+            fakes::process_read::ProcessReadScript::scripted(two_hub_tree()),
+        ));
+        let caller = Attribution::Local {
+            peer_pid: support::peer::Pid(10),
+            session_process_pids: vec![support::peer::Pid(20), support::peer::Pid(40)],
         };
         let Attribution::Local {
             session_process_pids,
             ..
-        } = attribute_peer_until(
-            Ok(support::peer::Pid(10)),
-            Some(support::peer::Pid(30)),
-            &fakes::process_read::ProcessReadScript::scripted(read),
-        )
+        } = command_attribution(&gate, Some(&caller), "prompt").unwrap()
         else {
             panic!("a complete boundary walk is local");
         };
         assert_eq!(session_process_pids, [support::peer::Pid(20)]);
+        let incomplete = Attribution::Incomplete {
+            peer_pid: None,
+            pid: None,
+            peer_error: Some("credential failed".to_owned()),
+        };
+        assert_eq!(
+            command_attribution(&gate, Some(&incomplete), "prompt"),
+            Some(incomplete)
+        );
+        drop(gate);
+        opened.close();
+    }
+
+    #[test]
+    fn a_missing_hub_keeps_the_existing_connection_attribution() {
+        let opened = super::support::Opened::open(Vec::new());
+        let gate = std::sync::Arc::clone(opened.session.gate_for_test());
+        *::support::lock(&gate.hub_pid) = None;
+        let caller = Attribution::Local {
+            peer_pid: support::peer::Pid(10),
+            session_process_pids: vec![support::peer::Pid(20), support::peer::Pid(40)],
+        };
+        assert_eq!(
+            command_attribution(&gate, Some(&caller), "prompt"),
+            Some(caller)
+        );
+        drop(gate);
+        opened.close();
+    }
+
+    #[test]
+    fn a_late_hub_identity_is_cached_for_command_attribution() {
+        let opened = super::support::Opened::open(Vec::new());
+        let gate = std::sync::Arc::clone(opened.session.gate_for_test());
+        *::support::lock(&gate.hub_pid) = None;
+        let run = gate.home.join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        let listener = std::os::unix::net::UnixListener::bind(run.join("hub")).unwrap();
+        let hub_pid = support::peer::Pid(std::process::id());
+
+        assert_eq!(hub_pid_for(&gate), Some(hub_pid));
+        drop(listener);
+        assert_eq!(hub_pid_for(&gate), Some(hub_pid));
+
+        drop(gate);
+        opened.close();
     }
 
     #[test]

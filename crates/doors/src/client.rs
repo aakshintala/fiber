@@ -272,6 +272,26 @@ fn take_forwarded_peer_pid(
     Ok(Some((bytes, peer_pid, hub_pid)))
 }
 
+fn command_attribution(
+    gate: &Gate,
+    attribution: Option<&Attribution>,
+    name: &str,
+) -> Option<Attribution> {
+    let attribution = attribution?;
+    if !contract::commands::is_from_session_command(name) {
+        return Some(attribution.clone());
+    }
+    if let (Some(hub_pid), Some(peer_pid)) = (hub_pid_for(gate), attribution.peer_pid()) {
+        let read = read_for(gate);
+        return Some(attribute_peer_until(
+            Ok(peer_pid),
+            Some(hub_pid),
+            read.as_ref(),
+        ));
+    }
+    Some(attribution.clone())
+}
+
 fn on_line(bytes: &[u8], conn: &mut Conn) {
     let recorded_hub_pid = *lock(&conn.gate.hub_pid);
     let forwarded = match take_forwarded_peer_pid(
@@ -326,7 +346,8 @@ fn on_line(bytes: &[u8], conn: &mut Conn) {
         let read = read_for(&conn.gate);
         attribute_peer_until(Ok(peer_pid), Some(hub_pid), read.as_ref())
     });
-    let attribution = forwarded_attribution.or_else(|| conn.attribution.clone());
+    let attribution = forwarded_attribution
+        .or_else(|| command_attribution(&conn.gate, conn.attribution.as_ref(), &name));
     dispatch_with_attribution(conn, parsed, &name, attribution.as_ref());
 }
 
@@ -347,22 +368,14 @@ fn dispatch_with_attribution(
     // commands are never refused here.
     if let Some(attribution) = attribution {
         let read = read_for(&conn.gate);
-        let mut caller = attribution.clone();
-        let mut boundary = TargetBoundary::Unbounded;
-        if contract::commands::is_from_session_command(name) {
-            let recorded = *lock(&conn.gate.hub_pid);
-            let hub_pid = recorded.or_else(|| session::connected_hub_pid(&conn.gate.home));
-            if let Some(hub_pid) = hub_pid {
-                *lock(&conn.gate.hub_pid) = Some(hub_pid);
-                boundary = TargetBoundary::Known(hub_pid);
-                if let Some(peer_pid) = attribution.peer_pid() {
-                    caller = attribute_peer_until(Ok(peer_pid), Some(hub_pid), read.as_ref());
-                }
-            }
-        }
+        let boundary = if contract::commands::is_from_session_command(name) {
+            hub_pid_for(&conn.gate).map_or(TargetBoundary::Unbounded, TargetBoundary::Known)
+        } else {
+            TargetBoundary::Unbounded
+        };
         let handover_peers = conn.gate.handover_peers();
         if let Some(refused) = session_command_refusal_at_boundary(
-            &caller,
+            attribution,
             &line.command,
             SessionRefusalContext {
                 target: &conn.gate.session_id,
@@ -1221,6 +1234,18 @@ pub(crate) fn unreadable_target_message(target: &contract::SessionId, command: &
 pub(crate) struct Refused {
     pub(crate) code: ErrorCode,
     pub(crate) message: String,
+}
+
+fn hub_pid_for(gate: &Gate) -> Option<support::peer::Pid> {
+    let recorded = *lock(&gate.hub_pid);
+    if recorded.is_some() {
+        return recorded;
+    }
+    let connected = session::connected_hub_pid(&gate.home);
+    if let Some(hub_pid) = connected {
+        *lock(&gate.hub_pid) = Some(hub_pid);
+    }
+    connected
 }
 
 /// The process reads the refusal paths use: the test seam when set,
