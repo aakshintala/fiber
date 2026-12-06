@@ -1854,6 +1854,23 @@ fn quit_clean(mut run: support::pty::Run) {
     assert_eq!(output.status.code(), Some(0));
 }
 
+/// Failure-only evidence for the credential-resume finish wait. The
+/// provider request count shows how far an accepted attach got, and a bounded
+/// process lookup distinguishes a live resumed process from one that exited.
+/// Both logs are tailed; the failed wait keeps its own output or last grid.
+fn resume_wait_report(setup: &support::Setup, id: &str, server: &ProviderServer) -> String {
+    let workspace = format!("--workspace={}", setup.workspace().display());
+    let process_count =
+        fakes::matching(&workspace, setup.deadline.left() / 2).map(|pids| pids.len());
+    let session_log = support::session_log_tail(&sessions(setup).join(id));
+    format!(
+        "subscribe result evidence: fake server saw {} request(s) total, including the resumed request; resumed process matches (0 means exited; non-zero means alive): {process_count:?}; hub.log tail (last 20 lines):\n{}\nsession events.jsonl tail (last 20 lines):\n{}",
+        server.requests().len(),
+        support::hub_log_tail(&setup.hub_log()),
+        session_log,
+    )
+}
+
 /// Quits a terminal attached to a live session: the primary screen
 /// carries the session's resume line. The caller reaps the run with
 /// `wait` only once every terminal sharing its hub has quit, since
@@ -1910,7 +1927,21 @@ fn resume_with_a_credential_switches_an_exited_session_to_the_asked_label() {
         server.await_requests(2, setup.deadline),
         "the second request to reach the server"
     );
-    run.turn_finished(from);
+    let finished = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run.turn_finished(from);
+    }));
+    if let Err(payload) = finished {
+        let failure = payload
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| {
+                payload
+                    .downcast_ref::<&str>()
+                    .map(|message| (*message).to_owned())
+            })
+            .unwrap_or_else(|| "the resumed turn did not finish".to_owned());
+        panic!("{failure}; {}", resume_wait_report(&setup, &id, &server));
+    }
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert_fingerprint(&requests[1], "Bearer work-key");
