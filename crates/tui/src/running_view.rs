@@ -140,14 +140,18 @@ pub(crate) fn jobs_frame(app: &App, list: List) -> Frame {
             )]
         })
         .collect();
-    frame(
+    let mut frame = frame(
         "Running jobs",
         "Jobs",
         count,
         rows,
         list,
         "Nothing running.",
-    )
+    );
+    frame.command = "/jobs".to_owned();
+    frame.footer_action = true;
+    frame.footer = "↑↓ move · Enter/Space open · Esc close".to_owned();
+    frame
 }
 
 fn append_cost(line: &mut String, cost: Option<(Option<f64>, f64)>) {

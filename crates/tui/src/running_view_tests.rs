@@ -263,10 +263,14 @@ fn jobs_frame_lists_one_row_per_job_and_no_delegate() {
     let frame = jobs_frame(&app, List::default());
     assert_eq!(frame.title, "Running jobs");
     assert_eq!(frame.rows.len(), 5);
+    assert_eq!(frame.command, "/jobs");
+    assert_eq!(frame.footer, "↑↓ move · Enter/Space open · Esc close");
+    assert!(frame.footer_action);
     assert_eq!(
         frame.rows[0],
         [("Jobs · 2 running".to_owned(), None, Ink::Heading)]
     );
+    assert_eq!(frame.rows[0][0].2, Ink::Heading);
     let first = app
         .serial_of_job(&contract::JobId("j_1".to_owned()))
         .unwrap_or_else(|| panic!("a serial"));
@@ -276,7 +280,6 @@ fn jobs_frame_lists_one_row_per_job_and_no_delegate() {
     assert_eq!(serials(&frame), [first, third]);
     assert!(frame.rows[1][0].0.contains("task j_1"));
     assert!(frame.rows[2][0].0.contains("task j_3"));
-    assert!(frame.footer.is_empty());
 }
 
 fn text(cells: &[(String, Option<Spot>, Ink)]) -> String {
@@ -436,7 +439,7 @@ fn the_jobs_frame_matches_the_doc() {
 }
 
 #[test]
-fn enter_on_the_heading_opens_nothing_and_on_an_item_row_opens_it() {
+fn the_jobs_list_starts_with_first_item_focused_and_enter_opens_it() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = home();
     opened(&mut app);
@@ -444,10 +447,7 @@ fn enter_on_the_heading_opens_nothing_and_on_an_item_row_opens_it() {
     app.on_click(crate::mouse::TargetId::Panel(
         crate::app::panel::Spot::JobList,
     ));
-    app.on_key(crate::keys::Key::Enter, clock.now());
-    assert!(!app.item_open());
-    assert!(app.session_view_screen(80).is_some());
-    app.on_key(crate::keys::Key::Down, clock.now());
+    assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
     app.on_key(crate::keys::Key::Enter, clock.now());
     assert!(app.item_open());
     assert!(app.session_view_screen(80).is_none());

@@ -2,7 +2,7 @@
 source: crates/tui/src/rules_view_tests.rs
 expression: "drawn(&rules, 80, 24)"
 ---
- Rules  /rules                                                       Esc returns
+ Rules  /rules
   Global
 › allow shell:npm test · added 2026-10-07 00:00 UTC in s_01 · ✕
   deny shell:(any) · ✕
@@ -25,4 +25,4 @@ expression: "drawn(&rules, 80, 24)"
 
 
 
-Ctrl+G opens the rules file
+↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close

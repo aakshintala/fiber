@@ -175,6 +175,12 @@ fn rows_sort_by_name_with_the_note_last() {
     assert!(texts[1].contains("mid"));
     assert!(texts[2].contains("zeta"));
     assert_eq!(texts[3], "  Per-tool on/off switches stay in `/tools`.");
+    let frame = mcp.frame(None);
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space reconnect or log in · Esc close"
+    );
+    assert!(frame.footer_action);
 }
 
 #[test]
@@ -463,6 +469,7 @@ fn esc_closes_and_moving_clears_what_was_said() {
     assert!(matches!(mcp.key(&Key::Down, &context), Act::Stay));
     assert!(mcp.frame(None).below.is_empty());
     assert!(matches!(mcp.key(&Key::Esc, &context), Act::Close));
+    assert!(matches!(mcp.click(Spot::Close, &context), Act::Close));
 }
 
 #[test]

@@ -173,6 +173,9 @@ fn jobs_opens_the_running_jobs_view_as_tasks_and_ps_do() {
         assert_eq!(run(&mut app, command), Effect::None, "{command}");
         let frame = app.session_view_screen(80).expect("the view is open");
         assert_eq!(frame.title, "Running jobs", "{command}");
+        assert_eq!(frame.command, "/jobs", "{command}");
+        assert_eq!(frame.footer, "↑↓ move · Enter/Space open · Esc close", "{command}");
+        assert_eq!(frame.list.selected(), 1, "{command}");
         // The Jobs card has this heading and one row per job (`docs/tui.md`, "Swapped views").
         assert_eq!(
             frame

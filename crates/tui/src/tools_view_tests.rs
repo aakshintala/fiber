@@ -281,6 +281,37 @@ fn built_in_rows_have_no_switch() {
 }
 
 #[test]
+fn built_in_only_explains_the_tools_and_has_no_switch_keys_in_its_footer() {
+    let fake = fake_with(Vec::new());
+    let tools = opened(&fake, &[builtin("read"), builtin("write")], None);
+    let frame = frame(&tools);
+    let note = "Built-in tools are always on. Tools from MCP servers and extensions get switches here.";
+
+    assert_eq!(frame.below, crate::format::wrap(note, 80));
+    assert_eq!(frame.footer, "Esc close");
+    assert!(frame.footer_action);
+    assert!(!frame.footer.contains("←→"));
+
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    render(&frame, area, &mut buf, &mut Vec::new());
+    let note_rows: Vec<String> = (21..23)
+        .map(|y| (0..80).map(|x| buf[(x, y)].symbol()).collect::<String>().trim_end().to_owned())
+        .collect();
+    assert_eq!(note_rows.join(" "), note);
+    assert_eq!(
+        buf[(0, 21)].style().fg,
+        Some(crate::theme::Role::Muted.color())
+    );
+    assert!(buf[(0, 21)].modifier.contains(ratatui::style::Modifier::DIM));
+    assert!(!buf[(0, 21)]
+        .modifier
+        .contains(ratatui::style::Modifier::BOLD));
+    let footer_row: String = (0..80).map(|x| buf[(x, 23)].symbol()).collect();
+    assert_eq!(footer_row.trim_end(), "Esc close");
+}
+
+#[test]
 fn a_switch_is_on_unless_the_lists_say_off() {
     let on = |enabled: Option<Vec<String>>, disabled: Vec<String>| {
         on(&ToolLists { enabled, disabled }, "t")
@@ -536,21 +567,22 @@ fn tall() -> (Fake, Tools) {
 #[test]
 fn keys_scroll_the_window_to_keep_the_selection_in_view() {
     let (fake, mut tools) = tall();
-    // The heading is row 0, the first tool row 1; the window is 20 rows.
+    // The heading is row 0, the first tool row 1; the cache note leaves
+    // a 19-row window.
     assert_eq!((selected(&tools), tools.list.top()), (1, 0));
     for _ in 0..30 {
         tools.key(&Key::Down, &ctx(&fake, None));
     }
-    assert_eq!((selected(&tools), tools.list.top()), (31, 12));
+    assert_eq!((selected(&tools), tools.list.top()), (31, 13));
 }
 
 #[test]
 fn a_click_scrolls_the_window_to_keep_the_row_in_view() {
     let (fake, mut tools) = tall();
     tools.click(Spot::Row(38), &ctx(&fake, None));
-    assert_eq!((selected(&tools), tools.list.top()), (38, 19));
+    assert_eq!((selected(&tools), tools.list.top()), (38, 20));
     tools.click(Spot::Switch { row: 40, at: 0 }, &ctx(&fake, None));
-    assert_eq!((selected(&tools), tools.list.top()), (40, 21));
+    assert_eq!((selected(&tools), tools.list.top()), (40, 22));
 }
 
 #[test]
@@ -559,7 +591,10 @@ fn space_on_a_heading_does_nothing() {
     let mut tools = opened(&fake, &[builtin("read")], None);
     tools.key(&Key::Char(' '), &ctx(&fake, None));
     assert!(fake.switched.lock().unwrap().is_empty());
-    assert!(frame(&tools).below.is_empty());
+    assert_eq!(
+        frame(&tools).below.join(" "),
+        "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
+    );
 }
 
 #[test]
@@ -622,7 +657,7 @@ fn a_declared_tool_is_not_doubled_by_its_list() {
 }
 
 #[test]
-fn the_last_row_is_the_reload_cost_in_every_state() {
+fn the_footer_names_switch_keys_and_the_reload_cost_stays_above_it() {
     let fake = fake_with(vec![group_switches(
         ToolGroup::Mcp("gh".to_owned()),
         &[],
@@ -630,34 +665,39 @@ fn the_last_row_is_the_reload_cost_in_every_state() {
     )]);
     let context = ctx(&fake, None);
     let mut tools = Tools::open(ID.to_owned(), &context);
-    assert_eq!(
-        tools.frame(80, None).footer,
-        "a change rebuilds the cache on reload"
-    );
+    let reading = tools.frame(80, None);
+    assert_eq!(reading.footer, "Esc close");
+    assert_eq!(reading.below, ["Reading the tools…"]);
+
     tools.answered(ID, &[mcp("mcp__gh__t", "gh", "t")], &context);
-    assert_eq!(
-        tools.frame(80, Some("~84k tokens")).footer,
-        "a change rebuilds the cache (~84k tokens) on reload"
-    );
-    assert_eq!(
-        tools.frame(80, Some("~84k tokens · $0.31")).footer,
-        "a change rebuilds the cache (~84k tokens · $0.31) on reload"
-    );
+    for (cost, note) in [
+        (None, "a change rebuilds the cache on reload"),
+        (Some("~84k tokens"), "a change rebuilds the cache (~84k tokens) on reload"),
+        (
+            Some("~84k tokens · $0.31"),
+            "a change rebuilds the cache (~84k tokens · $0.31) on reload",
+        ),
+    ] {
+        let frame = tools.frame(80, cost);
+        assert_eq!(
+            frame.footer,
+            "↑↓ move · ←→ switch · Space toggle · Esc close"
+        );
+        assert_eq!(frame.below.first().map(String::as_str), Some(note));
+    }
     tools.key(&Key::Char(' '), &context);
     assert_eq!(
-        tools.frame(80, None).footer,
-        "a change rebuilds the cache on reload"
+        tools.frame(80, None).below,
+        ["a change rebuilds the cache on reload"]
     );
     let mut rejected = Tools::open(ID.to_owned(), &context);
     rejected.rejected(ID, "busy");
-    assert_eq!(
-        rejected.frame(80, None).footer,
-        "a change rebuilds the cache on reload"
-    );
+    assert_eq!(rejected.frame(80, None).footer, "Esc close");
+    assert_eq!(rejected.frame(80, None).below, ["busy"]);
 }
 
 #[test]
-fn a_successful_switch_says_nothing_below() {
+fn a_successful_switch_keeps_the_reload_cost_below() {
     let fake = fake_with(vec![group_switches(
         ToolGroup::Mcp("gh".to_owned()),
         &[],
@@ -665,7 +705,10 @@ fn a_successful_switch_says_nothing_below() {
     )]);
     let mut tools = opened(&fake, &[mcp("mcp__gh__t", "gh", "t")], Some(180_000));
     tools.key(&Key::Char(' '), &ctx(&fake, Some(180_000)));
-    assert!(frame(&tools).below.is_empty());
+    assert_eq!(
+        frame(&tools).below,
+        ["a change rebuilds the cache on reload"]
+    );
     assert_eq!(frame(&tools).rows[1][2].0, "[off]");
 }
 
@@ -685,9 +728,14 @@ fn moving_clears_a_failed_switchs_message() {
         None,
     );
     tools.key(&Key::Char(' '), &ctx(&fake, None));
-    assert!(!frame(&tools).below.is_empty());
+    let below = frame(&tools).below;
+    assert_eq!(below.len(), 2, "cache note and failed-switch message: {below:?}");
+    assert!(below[1].contains("config.json: not JSON"), "{below:?}");
     tools.key(&Key::Down, &ctx(&fake, None));
-    assert!(frame(&tools).below.is_empty());
+    assert_eq!(
+        frame(&tools).below,
+        ["a change rebuilds the cache on reload"]
+    );
 }
 
 /// The view over one `deferred` MCP tool named `name`, both switches off,

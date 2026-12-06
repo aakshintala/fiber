@@ -1739,7 +1739,7 @@ fn space_opens_the_selected_job_and_blank_tail_is_inert() {
     let mut app = attached(80, 24);
     start_job(&mut app, "j_1");
     open_jobs(&mut app);
-    app.on_key(Key::Down, now());
+    assert_eq!(selected(&app), 1, "the first job row starts focused");
     let (before, _) = screen(&app, 80, 24);
     assert!(before.contains("task j_1"), "{before}");
     assert_eq!(app.on_key(Key::Char(' '), now()), Effect::None);
@@ -1753,7 +1753,6 @@ fn space_opens_the_selected_job_and_blank_tail_is_inert() {
     let mut app = attached(80, 24);
     start_job(&mut app, "j_1");
     open_jobs(&mut app);
-    app.on_key(Key::Down, now());
     app.on_key(Key::Down, now());
     assert_eq!(selected(&app), 2, "the blank tail follows the job row");
     let (before, _) = screen(&app, 80, 24);
@@ -1770,9 +1769,23 @@ fn jobs_list_draws_one_row_per_job_and_opens_on_click() {
     start_job(&mut app, "j_1");
     start_job(&mut app, "j_2");
     open_jobs(&mut app);
-    let (shown, _) = screen(&app, 80, 24);
+    let frame = app.session_view_screen(80).expect("jobs frame");
+    assert_eq!(frame.command, "/jobs");
+    assert_eq!(frame.footer, "↑↓ move · Enter/Space open · Esc close");
+    assert_eq!(frame.list.selected(), 1);
+    let (shown, targets) = screen(&app, 80, 24);
     assert!(shown.contains("Running jobs"));
     assert!(shown.contains("task j_1"));
+    let close = targets
+        .iter()
+        .filter(|target| target.id == TargetId::View(ViewSpot::Close))
+        .collect::<Vec<_>>();
+    assert_eq!(close.len(), 1, "only the footer label closes the view");
+    assert_eq!(
+        usize::from(close[0].rect.y),
+        app.conversation_height().saturating_sub(1),
+        "the footer is the last conversation row"
+    );
     insta::assert_snapshot!("jobs_list", shown);
     let serial = app
         .serial_of_job(&contract::JobId("j_2".to_owned()))
@@ -2606,7 +2619,7 @@ fn wheel_over_jobs_scrolls_the_list_not_the_conversation() {
     open_jobs(&mut app);
     let top = app.top();
     assert!(top.is_some(), "opening keeps the scrolled conversation");
-    for _ in 0..3 {
+    for _ in 0..2 {
         app.on_key(Key::Down, now());
     }
     assert_eq!(selected(&app), 3);

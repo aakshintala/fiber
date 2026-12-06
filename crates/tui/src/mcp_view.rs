@@ -238,7 +238,7 @@ impl Mcp {
             self.said.clone()
         };
         Frame {
-            footer_action: false,
+            footer_action: true,
             joins: Vec::new(),
             chrome: None,
             title: "MCP servers".to_owned(),
@@ -248,7 +248,7 @@ impl Mcp {
             gutter_mark: ratatui::style::Style::default(),
             below,
             field: None,
-            footer: "↑↓ move · Enter reconnect or log in · Esc close".to_owned(),
+            footer: "↑↓/PgUp/PgDn move · Enter/Space reconnect or log in · Esc close".to_owned(),
         }
     }
 

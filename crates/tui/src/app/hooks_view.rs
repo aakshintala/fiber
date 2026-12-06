@@ -17,7 +17,7 @@ pub(crate) fn frame(rows: &[HookInfo], list: List, width: u16) -> Frame {
         rows.iter().map(|row| row_cells(row, width)).collect()
     };
     Frame {
-        footer_action: false,
+        footer_action: true,
         joins: Vec::new(),
         chrome: None,
         title: "Hooks".to_owned(),
@@ -27,7 +27,7 @@ pub(crate) fn frame(rows: &[HookInfo], list: List, width: u16) -> Frame {
         gutter_mark: ratatui::style::Style::default(),
         below: Vec::new(),
         field: None,
-        footer: "Esc close".to_owned(),
+        footer: "↑↓/PgUp/PgDn scroll · Esc close".to_owned(),
     }
 }
 

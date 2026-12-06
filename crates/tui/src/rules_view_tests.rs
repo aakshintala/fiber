@@ -243,8 +243,35 @@ fn the_headings_are_bold_and_the_x_is_in_error() {
             Ink::Role(Role::Error)
         )
     );
-    assert_eq!(frame.footer, "Ctrl+G opens the rules file");
+    assert_eq!(
+        frame.footer,
+        "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
+    );
+    assert!(frame.footer_action);
     assert!(frame.list.is_gutter());
+}
+
+#[test]
+fn footer_names_every_revoke_key_and_closes_from_its_label() {
+    let fake = fake(vec![full()], Ok(Vec::new()));
+    let mut rules = open(&fake);
+    let frame = frame(&rules, 80);
+
+    assert_eq!(
+        frame.footer,
+        "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
+    );
+    assert!(frame.footer_action);
+
+    let area = Rect::new(0, 0, 80, 24);
+    let mut targets = Vec::new();
+    render(&frame, area, &mut Buffer::empty(area), &mut targets);
+    let close = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Close))
+        .expect("Esc close footer target");
+    assert_eq!(hit(&targets, close.rect.x, close.rect.y), Some(close.id));
+    assert!(matches!(rules.click(Spot::Close, &ctx(&fake)), Act::Close));
 }
 
 #[test]

@@ -378,25 +378,39 @@ impl Tools {
                 Entry::Tool(row) => self.tool_cells(index, row, width),
             })
             .collect();
-        let below = if self.awaiting.is_some() {
-            let mut below = vec!["Reading the tools…".to_owned()];
-            below.extend(self.said.clone());
-            below
+        let switchable = !self.takes().is_empty();
+        let built_in_only = self.awaiting.is_none()
+            && !self.infos.is_empty()
+            && self
+                .infos
+                .iter()
+                .all(|info| matches!(info.source, ToolSource::Builtin))
+            && self.unlisted.is_empty();
+        let mut below = if self.awaiting.is_some() {
+            vec!["Reading the tools…".to_owned()]
+        } else if built_in_only {
+            crate::format::wrap(
+                "Built-in tools are always on. Tools from MCP servers and extensions get switches here.",
+                width,
+            )
+        } else if switchable {
+            let cost = match cost {
+                Some(cost) => format!("a change rebuilds the cache ({cost}) on reload"),
+                None => "a change rebuilds the cache on reload".to_owned(),
+            };
+            vec![cost]
         } else {
-            self.said.clone()
+            Vec::new()
         };
-        let footer = match cost {
-            Some(cost) => format!("a change rebuilds the cache ({cost}) on reload"),
-            None => "a change rebuilds the cache on reload".to_owned(),
-        };
+        below.extend(self.said.clone());
         // With no row that takes a switch there is nothing to focus.
-        let list = if self.takes().is_empty() {
-            self.list.blur()
-        } else {
+        let list = if switchable {
             self.list
+        } else {
+            self.list.blur()
         };
         Frame {
-            footer_action: false,
+            footer_action: true,
             joins: Vec::new(),
             chrome: None,
             title: "Tools".to_owned(),
@@ -406,7 +420,11 @@ impl Tools {
             gutter_mark: ratatui::style::Style::default(),
             below,
             field: None,
-            footer,
+            footer: if switchable {
+                "↑↓ move · ←→ switch · Space toggle · Esc close".to_owned()
+            } else {
+                "Esc close".to_owned()
+            },
         }
     }
 

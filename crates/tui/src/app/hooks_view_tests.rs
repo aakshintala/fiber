@@ -98,4 +98,6 @@ fn an_empty_session_says_no_hooks() {
     let frame = frame(&[], List::default(), 40);
     assert_eq!(frame.rows.len(), 1);
     assert_eq!(frame.rows[0][0].0, "No hooks.");
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn scroll · Esc close");
+    assert!(frame.footer_action);
 }

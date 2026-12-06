@@ -180,12 +180,29 @@ impl App {
         // a late answer folds nowhere.
         self.rewind = super::rewind::Rewind::default();
         self.session_views.hooks_request = None;
+        if matches!(view, SessionView::Jobs) {
+            self.reseat_jobs_list();
+        }
         if matches!(view, SessionView::ChangedFiles) {
             self.session_views.no_diff.clear();
             self.reseat_files_list();
             return self.send_figures_request();
         }
         Effect::None
+    }
+
+    /// Puts the jobs selection on its first item row, past the heading,
+    /// so Enter opens a job as soon as the view opens.
+    fn reseat_jobs_list(&mut self) {
+        let Some((rows, height)) = self.session_view_list_metrics() else {
+            return;
+        };
+        if rows < 2 {
+            return;
+        }
+        if let Some(Open::Jobs(list)) = self.session_views.open.as_mut() {
+            list.select(1, rows, height);
+        }
     }
 
     /// Puts the Changed files selection on a file row: folder and rule
