@@ -26,6 +26,7 @@ type LoopWire = Box<dyn FnOnce(Loop) -> Loop>;
 
 enum ProviderChoice {
     Scripted,
+    Injected(Arc<dyn Provider>),
     Wrapped(ProviderWrapper),
 }
 
@@ -33,6 +34,7 @@ enum ProviderChoice {
 pub(crate) struct Builder {
     script: Vec<Scripted>,
     session_id: String,
+    clock: Option<Arc<FakeClock>>,
     events_path: Option<PathBuf>,
     workspace_path: WorkspacePath,
     provider: ProviderChoice,
@@ -64,6 +66,7 @@ impl Builder {
         Self {
             script,
             session_id: "s_test".into(),
+            clock: None,
             events_path: None,
             workspace_path: WorkspacePath::Default,
             provider: ProviderChoice::Scripted,
@@ -84,6 +87,12 @@ impl Builder {
         self
     }
 
+    /// Uses a test's clock when its injected provider needs the same one.
+    pub(crate) fn clock(mut self, clock: Arc<FakeClock>) -> Self {
+        self.clock = Some(clock);
+        self
+    }
+
     /// Resolves a relative event path against the temporary home directory.
     pub(crate) fn events_path(mut self, events_path: impl Into<PathBuf>) -> Self {
         self.events_path = Some(events_path.into());
@@ -93,6 +102,12 @@ impl Builder {
     /// Uses the temporary home itself as the workspace.
     pub(crate) fn workspace_at_home(mut self) -> Self {
         self.workspace_path = WorkspacePath::Home;
+        self
+    }
+
+    /// Uses a test-specific provider instead of the scripted one.
+    pub(crate) fn provider(mut self, provider: Arc<dyn Provider>) -> Self {
+        self.provider = ProviderChoice::Injected(provider);
         self
     }
 
@@ -167,7 +182,7 @@ impl Builder {
             prepare(&workspace);
         }
 
-        let clock = FakeClock::new();
+        let clock = self.clock.unwrap_or_else(FakeClock::new);
         let dyn_clock: Arc<dyn contract::clock::Clock> = clock.clone();
         let session_id = self.session_id;
         let log = Arc::new(
@@ -188,6 +203,7 @@ impl Builder {
         let scripted_provider = Arc::new(ScriptedProvider::new(self.script));
         let provider = match self.provider {
             ProviderChoice::Scripted => Arc::clone(&scripted_provider) as Arc<dyn Provider>,
+            ProviderChoice::Injected(provider) => provider,
             ProviderChoice::Wrapped(wrap) => wrap(Arc::clone(&scripted_provider), inbox.clone()),
         };
         let mut looped = Loop::start(
