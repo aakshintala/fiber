@@ -204,3 +204,5 @@ crates/main/tests/providers/web_search.rs:571-571	fiber-5157	plan	2026-12-06T00:
 crates/main/tests/providers/web_search.rs:604-604	fiber-5157	plan	2026-12-06T00:55:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-providers-kinds	
 crates/loop/prompt/reviewer.md	fiber-5606	grant	2026-12-06T01:00:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
 crates/loop/src/reviewer_tests.rs	fiber-5606	grant	2026-12-06T01:00:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
+crates/fakes/src/process_group.rs	fiber-4986	grant	2026-12-06T01:00:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
+crates/fakes/src/process_group_tests.rs	fiber-4986	grant	2026-12-06T01:00:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
