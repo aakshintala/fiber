@@ -206,60 +206,28 @@ fn model(reference: &str) -> Model {
 }
 
 fn build(build: Build) -> World {
-    let home = fakes::TempDir::new("fiber-wire");
-    let workspace = home.path().join("workspace");
-    let credentials = home.path().join("credentials");
-    std::fs::create_dir_all(&workspace).unwrap();
-    std::fs::create_dir_all(&credentials).unwrap();
-    let clock = fakes::clock::FakeClock::new();
-    let dyn_clock = Arc::clone(&clock) as Arc<dyn contract::clock::Clock>;
-    let log = Arc::new(
-        log::Log::create(
-            home.path(),
-            SessionId("s_test".into()),
-            Arc::clone(&dyn_clock),
-        )
-        .unwrap(),
-    );
     let provider = Arc::new(ScriptedProvider::new(build.script));
     let attempts = Arc::new(Mutex::new(Vec::new()));
     let reviewer_attempts = Arc::new(Mutex::new(Vec::new()));
     let (inbox_tx, inbox_rx) = mpsc::channel();
     let cancel = Arc::new(crate::TurnCancel::default());
     let rules: Arc<dyn Rules> = Arc::new(EmptyRules);
-    let mut looped = Loop::start(
-        crate::Session {
-            log,
-            provider: Arc::clone(&provider) as Arc<dyn Provider>,
-            model: model("fake/model"),
-            prompt: crate::PromptInputs::new(
-                home.path().to_path_buf(),
-                "/bin/sh".into(),
-                home.path()
-                    .join("s_test/events.jsonl")
-                    .display()
-                    .to_string(),
-                Arc::clone(&dyn_clock),
-                fakes::CONTEXT_WINDOW,
-            ),
-            inbox: inbox_rx,
-            tools: build
-                .tools
-                .into_iter()
-                .map(|tool| ("builtin".to_owned(), tool))
-                .collect(),
-            permissions: crate::Permissions {
-                workspace: workspace.display().to_string(),
-                credentials,
-                credential_files: Vec::new(),
-                rules,
-            },
-        },
-        None,
-    )
-    .unwrap()
-    .cancelled_by(Arc::clone(&cancel))
-    .answerable(build.answerable);
+    let wire_cancel = Arc::clone(&cancel);
+    let started = crate::test_world::Builder::new(Vec::new())
+        .provider(Arc::clone(&provider) as Arc<dyn Provider>)
+        .tools(build.tools)
+        .rules(rules)
+        .inbox(inbox_tx.clone(), inbox_rx)
+        .wire(move |looped| {
+            looped
+                .cancelled_by(wire_cancel)
+                .answerable(build.answerable)
+        })
+        .build();
+    let home = started.home;
+    let clock = started.clock;
+    let inbox_tx = started.inbox;
+    let mut looped = started.looped;
     if build.observe {
         looped = looped.observed(Some(gated(
             &attempts,

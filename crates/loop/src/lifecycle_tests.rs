@@ -29,11 +29,10 @@ use contract::provider::{Delta, ReplyAction};
 use contract::shapes::{ContentPart, DeclaredEffects, Effect, Origin, Sender, Tokens, Usage};
 use contract::tool::{Bound, Cancel, Effects, EffectsError, Output, Tool};
 use contract::{CommandId, Envelope, ErrorCode, GenerationId, SessionId, TurnId};
+use fakes::Deadline;
 use fakes::event_kinds::{COUNT_DOC, Relation, assert_kinds_multiset, assert_order};
-use fakes::{Deadline, NoRules};
-use log::Log;
 
-use crate::{Loop, Model};
+use crate::Loop;
 
 /// One hang bound for every wait: the turn runs on a thread of its own, so
 /// a stuck hook fails the test instead of hanging it.
@@ -1704,9 +1703,13 @@ fn started_with_tools(
     hooks: Option<Arc<FakeHooks>>,
     tools: Vec<Arc<dyn Tool>>,
 ) -> World {
-    let scripted = Arc::new(fakes::ScriptedProvider::new(script));
-    let provider = Arc::clone(&scripted) as Arc<dyn contract::provider::Provider>;
-    assemble(scripted, provider, hooks, tools)
+    let started = crate::test_world::Builder::new(script)
+        .tools(tools)
+        .answerable(false)
+        .watch()
+        .hooks(hooks.map(|hooks| hooks as Arc<dyn Hooks>))
+        .build();
+    world_from_started(started)
 }
 
 /// [`started_with_tools`], reaching the scripted provider through `wrap`:
@@ -1719,88 +1722,29 @@ fn started_wrapped(
     wrap: impl FnOnce(
         Arc<fakes::ScriptedProvider>,
         mpsc::Sender<Delivery>,
-    ) -> Arc<dyn contract::provider::Provider>,
+    ) -> Arc<dyn contract::provider::Provider>
+    + 'static,
 ) -> World {
-    let scripted = Arc::new(fakes::ScriptedProvider::new(script));
-    let (inbox, rx) = mpsc::channel();
-    let provider = wrap(Arc::clone(&scripted), inbox.clone());
-    assemble_with(scripted, provider, inbox, rx, hooks, tools)
+    let (inbox, inbox_rx) = mpsc::channel();
+    let started = crate::test_world::Builder::new(script)
+        .wrap_provider(wrap)
+        .tools(tools)
+        .answerable(false)
+        .watch()
+        .inbox(inbox, inbox_rx)
+        .hooks(hooks.map(|hooks| hooks as Arc<dyn Hooks>))
+        .build();
+    world_from_started(started)
 }
 
-/// A `Loop` on `provider` with its inbox still held by the test.
-fn assemble(
-    scripted: Arc<fakes::ScriptedProvider>,
-    provider: Arc<dyn contract::provider::Provider>,
-    hooks: Option<Arc<FakeHooks>>,
-    tools: Vec<Arc<dyn Tool>>,
-) -> World {
-    let (inbox, rx) = mpsc::channel();
-    assemble_with(scripted, provider, inbox, rx, hooks, tools)
-}
-
-/// [`assemble`], with the test's own inbox channel.
-fn assemble_with(
-    scripted: Arc<fakes::ScriptedProvider>,
-    provider: Arc<dyn contract::provider::Provider>,
-    inbox: mpsc::Sender<Delivery>,
-    rx: mpsc::Receiver<Delivery>,
-    hooks: Option<Arc<FakeHooks>>,
-    tools: Vec<Arc<dyn Tool>>,
-) -> World {
-    let home = fakes::TempDir::new("fiber-lifecycle");
-    let workspace = home.path().join("workspace");
-    std::fs::create_dir_all(&workspace).unwrap();
-    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
-    // Subscribed before the loop starts: the stream holds every line the
-    // turn writes, ephemeral notices included, which the durable read skips.
-    let watcher = log.watch();
-    let mut looped = Loop::start(
-        crate::Session {
-            log: Arc::clone(&log),
-            provider,
-            model: Model {
-                reference: "fake/model".into(),
-                cost: None,
-                subscription: false,
-            },
-            prompt: crate::prompt::PromptInputs::new(
-                home.path().to_path_buf(),
-                "/bin/sh".into(),
-                home.path()
-                    .join("s_test/events.jsonl")
-                    .display()
-                    .to_string(),
-                Arc::clone(&clock),
-                fakes::CONTEXT_WINDOW,
-            ),
-            inbox: rx,
-            tools: tools
-                .into_iter()
-                .map(|tool| ("builtin".to_owned(), tool))
-                .collect(),
-            permissions: crate::Permissions {
-                workspace: workspace.display().to_string(),
-                credentials: home.path().join("credentials"),
-                credential_files: Vec::new(),
-                rules: Arc::new(NoRules),
-            },
-        },
-        None,
-    )
-    .unwrap()
-    .answerable(false);
-    if let Some(hooks) = hooks {
-        looped = looped.hooks(hooks as Arc<dyn Hooks>);
-    }
+fn world_from_started(started: crate::test_world::Started) -> World {
     World {
-        looped: Some(looped),
-        inbox,
-        provider: scripted,
-        dir: home.path().join("s_test"),
-        watcher: Some(watcher),
-        _home: home,
+        looped: Some(started.looped),
+        inbox: started.inbox,
+        provider: started.scripted_provider,
+        dir: started.dir,
+        watcher: started.watcher,
+        _home: started.home,
     }
 }
 
