@@ -473,6 +473,41 @@ impl Bound {
         regions
     }
 
+    /// The bound renderer's swapped-view `slot` lines, or `None` to
+    /// draw the built-in body. `builtin` returns the frame's body rows.
+    pub(crate) fn view_lines(
+        &self,
+        slot: &str,
+        input: &ValueInput,
+        width: u16,
+        builtin_rows: &[Vec<RawSpan>],
+    ) -> Option<Arc<Vec<spans::FittedLine>>> {
+        let renderer = self.handle.get()?;
+        let selected = renderer.fills_for(&self.ctx, slot);
+        for queued in renderer.take_pending() {
+            self.cache.queue_notice(queued);
+        }
+        let SlotSelection::Draw { extension } = selected else {
+            return None;
+        };
+        let half = renderer.half(&self.ctx, &extension);
+        let input = Input::View(input.clone());
+        let fitted = self.cache.view_lines(
+            self.page.clone(),
+            slot,
+            &extension,
+            half,
+            &input,
+            width,
+            builtin_rows,
+            |builtin| renderer.render(&self.ctx, slot, &input, width, builtin),
+        );
+        for queued in renderer.take_pending() {
+            self.cache.queue_notice(queued);
+        }
+        fitted
+    }
+
     /// The bound renderer's chrome `slot` lines for `mode`: `None`
     /// without an installed renderer, without a winner, or when the item
     /// falls back to built-in, so the caller draws its built-in rows.

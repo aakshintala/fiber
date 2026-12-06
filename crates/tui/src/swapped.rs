@@ -10,6 +10,8 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
 use crate::app::App;
+use crate::ext::cache::Cache;
+use crate::ext::spans::FittedLine;
 use crate::format;
 use crate::keys::Key;
 use crate::mouse::{Target, TargetId};
@@ -729,6 +731,17 @@ pub(crate) fn draw(
 /// (`docs/tui.md`, "Selection and copy"). The title row and the
 /// key-hint footer never copy.
 pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffer) {
+    select_frame_with_view(app, frame, area, buf, None);
+}
+
+/// Notes and highlights the exact replacement text the frame displays.
+pub(crate) fn select_frame_with_view(
+    app: &App,
+    frame: &Frame,
+    area: Rect,
+    buf: &mut Buffer,
+    replacement: Option<&[FittedLine]>,
+) {
     if area.is_empty() {
         return;
     }
@@ -747,15 +760,25 @@ pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffe
         .take(shown)
     {
         let gutter = frame.list.is_gutter();
-        let x = if gutter {
+        let x = if replacement.is_some() {
+            crate::view::view_slot::body_text_x(frame, area)
+        } else if gutter {
             area.x.saturating_add(crate::text::to_u16(GUTTER))
         } else {
             area.x
         };
-        let mut text = String::new();
-        for (cell, _, _) in cells {
-            text.push_str(cell);
-        }
+        let text = if let Some(line) = replacement.and_then(|lines| lines.get(at)) {
+            crate::view::view_slot::selection_text(
+                line,
+                crate::view::view_slot::body_width(frame, area),
+            )
+        } else {
+            let mut text = String::new();
+            for (cell, _, _) in cells {
+                text.push_str(cell);
+            }
+            text
+        };
         let cut = crate::format::cut(&text, usize::from(area.right().saturating_sub(x)));
         noted.push(crate::app::SpanRow {
             y,
@@ -904,6 +927,17 @@ pub(crate) fn draw_footer<'a>(
 /// Draws `frame` into `area`: the top row, then what fits top down,
 /// the footer on the last row.
 pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) {
+    render_with_view(frame, None, area, buf, targets);
+}
+
+/// Draws a frame, replacing only its body rows when `view` has a result.
+pub(crate) fn render_with_view(
+    frame: &Frame,
+    view: Option<(&[FittedLine], &Cache)>,
+    area: Rect,
+    buf: &mut Buffer,
+    targets: &mut Vec<Target>,
+) {
     if area.is_empty() {
         return;
     }
@@ -970,7 +1004,7 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
         }
         let line = Rect::new(body_x, y, body_width, 1);
         targets.push(Target {
-            id: TargetId::View(Spot::Row(at)),
+            id: crate::view::view_slot::row_target(at),
             rect: line,
         });
         let gutter = frame.list.is_gutter();
@@ -989,21 +1023,33 @@ pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut 
                 .saturating_add(crate::text::to_u16(GUTTER))
                 .min(body_right);
         }
-        for (text, spot, ink) in cells {
-            let (end, _) = buf.set_stringn(
-                x,
-                y,
-                text,
-                usize::from(body_right.saturating_sub(x)),
-                ink.style(),
+        if let Some((lines, cache)) = view
+            && let Some(replacement) = lines.get(at)
+        {
+            crate::view::view_slot::paint_line(
+                cache,
+                replacement,
+                Rect::new(x, y, body_right.saturating_sub(x), 1),
+                buf,
+                targets,
             );
-            if let Some(spot) = spot {
-                targets.push(Target {
-                    id: TargetId::View(*spot),
-                    rect: Rect::new(x, y, end.saturating_sub(x), 1),
-                });
+        } else {
+            for (text, spot, ink) in cells {
+                let (end, _) = buf.set_stringn(
+                    x,
+                    y,
+                    text,
+                    usize::from(body_right.saturating_sub(x)),
+                    ink.style(),
+                );
+                if let Some(spot) = spot {
+                    targets.push(Target {
+                        id: TargetId::View(*spot),
+                        rect: Rect::new(x, y, end.saturating_sub(x), 1),
+                    });
+                }
+                x = end;
             }
-            x = end;
         }
         let barred = if frame.list.has_surface_selection() {
             at == frame.list.selected()
