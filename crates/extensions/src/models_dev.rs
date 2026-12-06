@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
-use config::ModelData;
+use config::{Config, ModelData};
 use contract::ErrorCode;
 use contract::events::Notice;
 use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
@@ -708,6 +708,158 @@ impl Applied {
         }
         notices
     }
+}
+
+/// How a provider composition reports placeholders that have no value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaceholderFill {
+    /// One notice per unconfigured model.
+    Individual,
+    /// One grouped result per provider and setting.
+    Grouped,
+}
+
+/// Inputs every provider composition shares.
+pub struct ComposeInputs<'a> {
+    /// Fiber home used to read the models.dev cache and extension files.
+    pub home: &'a Path,
+    /// The configuration snapshot shared with provider discovery.
+    pub config: &'a Config,
+    /// The catalog age limit used when deciding deprecation notices.
+    pub max_age: Option<Duration>,
+    /// The caller's clock at the start of composition.
+    pub now: SystemTime,
+    /// Reads a placeholder value through the caller's environment snapshot.
+    pub lookup: &'a dyn Fn(&str) -> Option<String>,
+    /// Whether missing placeholders are reported individually or grouped.
+    pub fill: PlaceholderFill,
+}
+
+/// A model list joined by a synchronous refresh, with the model list that
+/// was installed before the refresh began. The previous list supplies the
+/// manifest's URL templates when the provider returned their filled forms.
+pub struct RefreshedModels {
+    /// The provider whose list was refreshed.
+    pub provider: String,
+    /// The joined list returned by `models()`.
+    pub models: Vec<ModelData>,
+    /// That provider's model list before the refresh started.
+    pub previous: Vec<ModelData>,
+}
+
+/// The inventory and effects of one provider-composition pass.
+pub struct Composition {
+    /// The installed providers after refresh admission, catalog application,
+    /// consumer filtering and placeholder fill.
+    pub providers: Providers,
+    /// The catalog application, including deprecated references.
+    pub applied: Applied,
+    /// Notices from admitting successfully joined model-list refreshes.
+    pub refresh_notices: Vec<Notice>,
+    /// Notices from the caller's filter between catalog application and fill.
+    pub before_fill_notices: Vec<Notice>,
+    /// Placeholder notices, including unconfigured groups in grouped mode.
+    pub placeholder_notices: Vec<Notice>,
+    /// Models grouped by provider and missing setting in grouped mode.
+    pub unconfigured: Vec<crate::Unconfigured>,
+}
+
+/// Composes one installed provider inventory in a fixed order: admit every
+/// joined refresh, apply the models.dev catalog, run the caller's
+/// between-stage filter, then fill placeholders. `before_fill` keeps
+/// consumer-specific credential and deprecated-model filtering in the same
+/// position without duplicating the catalog/fill order.
+pub fn compose(
+    mut providers: Providers,
+    inputs: ComposeInputs<'_>,
+    refreshed: impl IntoIterator<Item = RefreshedModels>,
+    before_fill: impl FnOnce(&mut Providers, &Applied) -> Vec<Notice>,
+) -> Result<Composition, crate::Error> {
+    let mut refresh_notices = Vec::new();
+    for mut update in refreshed {
+        preserve_template_urls(
+            &providers,
+            &update.provider,
+            &update.previous,
+            &mut update.models,
+            inputs.config,
+            inputs.lookup,
+        )?;
+        refresh_notices.extend(providers.set_models_with_catalog(
+            inputs.home,
+            config::models_dev_enabled(inputs.config),
+            &update.provider,
+            update.models,
+        ));
+    }
+    let applied = apply(
+        inputs.home,
+        config::models_dev_enabled(inputs.config),
+        inputs.max_age,
+        inputs.now,
+        &mut providers,
+    );
+    let before_fill_notices = before_fill(&mut providers, &applied);
+    let (placeholder_notices, unconfigured) = match inputs.fill {
+        PlaceholderFill::Individual => (
+            providers.fill_placeholders(inputs.config, inputs.lookup)?,
+            Vec::new(),
+        ),
+        PlaceholderFill::Grouped => {
+            providers.fill_placeholders_grouped(inputs.config, inputs.lookup)?
+        }
+    };
+    Ok(Composition {
+        providers,
+        applied,
+        refresh_notices,
+        before_fill_notices,
+        placeholder_notices,
+        unconfigured,
+    })
+}
+
+/// Re-expresses a discovered URL as its declared template only when the
+/// old template fills to that exact URL. This keeps a provider's manifest
+/// as the admission boundary without rejecting a refreshed per-account URL.
+fn preserve_template_urls(
+    providers: &Providers,
+    name: &str,
+    previous: &[ModelData],
+    refreshed: &mut [ModelData],
+    config: &Config,
+    lookup: &dyn Fn(&str) -> Option<String>,
+) -> Result<(), crate::Error> {
+    if !previous.iter().any(|model| model.base_url.contains('{')) {
+        return Ok(());
+    }
+    let mut probe = providers.clone();
+    probe.set_models(name, previous.to_vec());
+    probe.fill_placeholders(config, lookup)?;
+    let Some(filled) = probe.get(name).map(|provider| &provider.models) else {
+        return Ok(());
+    };
+    let mappings = previous
+        .iter()
+        .filter(|model| model.base_url.contains('{'))
+        .filter_map(|template| {
+            let url = filled
+                .iter()
+                .find(|model| model.id == template.id)?
+                .base_url
+                .clone();
+            Some((template.id.as_str(), url, template.base_url.as_str()))
+        })
+        .collect::<Vec<_>>();
+    for model in refreshed {
+        if let Some((_, _, template)) = mappings
+            .iter()
+            .find(|(id, url, _)| *id == model.id && *url == model.base_url)
+        {
+            model.base_url = (*template).to_owned();
+        }
+    }
+    Ok(())
 }
 
 /// Tracks deprecated models already noticed in one session.

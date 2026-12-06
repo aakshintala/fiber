@@ -306,6 +306,44 @@ fn bounded(
 }
 
 #[test]
+fn model_lists_composition_parity() {
+    let setup = Setup::new("fiber-model-lists-composition-parity");
+    setup.install_data(
+        "acme-ext",
+        "acme",
+        &["m"],
+        &json!({"base_url": "https://{host}.example/v1"}),
+    );
+    add_models_dev_metadata(&setup, "acme-ext", "acme");
+    let provider = setup.home().join("extensions/acme-ext/providers/acme.json");
+    let mut data: Value = serde_json::from_slice(&std::fs::read(&provider).unwrap()).unwrap();
+    data["placeholders"] = json!({"host": {}});
+    std::fs::write(&provider, data.to_string()).unwrap();
+    setup.write_config(&json!({
+        "model_lists": {"models_dev": true}
+    }));
+    std::fs::create_dir_all(setup.home().join("config")).unwrap();
+    std::fs::write(
+        setup.home().join("config/acme-ext.json"),
+        json!({"host": "api"}).to_string(),
+    )
+    .unwrap();
+    config::write_models_dev(
+        &setup.home(),
+        &fakes::models_dev_catalog::nested(
+            "acme",
+            json!({"m": {"name": "Catalog model", "limit": {"context": 16000}}}),
+        ),
+    )
+    .unwrap();
+
+    let listed = bounded(&setup, &fakes::clock::FakeClock::new(), ModelLists::Cached).unwrap();
+    assert_eq!(references(&listed), ["acme/m"]);
+    assert_eq!(listed.entries[0].base_url, "https://api.example/v1");
+    assert_eq!(listed.entries[0].context_window, Some(16000));
+}
+
+#[test]
 fn models_dev_deprecated_models_are_filtered_from_cached_and_refreshed_lists() {
     let setup = Setup::new("fiber-models-dev-deprecated");
     setup.install_data(
@@ -990,6 +1028,45 @@ fn an_unreadable_cached_list_fails_the_read() {
     assert!(matches!(error, ModelListsError::Config(_)), "{error:?}");
     assert!(error.to_string().contains("cache/models"), "{error}",);
     assert_eq!(error.code(), contract::ErrorCode::IoFailed);
+}
+
+#[test]
+fn model_lists_fail_closed_on_a_placeholder_settings_error() {
+    let setup = Setup::new("fiber-model-list-placeholder-error");
+    setup.install_data(
+        "acme-ext",
+        "acme",
+        &["m"],
+        &json!({"base_url": "https://{host}.example/v1"}),
+    );
+    let provider = setup.home().join("extensions/acme-ext/providers/acme.json");
+    let mut data: Value = serde_json::from_slice(&std::fs::read(&provider).unwrap()).unwrap();
+    data["placeholders"] = json!({"host": {}});
+    std::fs::write(provider, data.to_string()).unwrap();
+    setup.write_config(&json!({}));
+    std::fs::create_dir_all(setup.home().join("config")).unwrap();
+    std::fs::write(setup.home().join("config/acme-ext.json"), "not JSON").unwrap();
+    let called = Cell::new(false);
+
+    let error = model_lists(
+        &setup.home(),
+        &setup.workspace(),
+        ModelLists::Cached,
+        &unloaded(&called),
+        &fakes::children::grouped_output,
+        &*fakes::clock::FakeClock::new(),
+    )
+    .expect_err("a broken placeholder setting prevents a model list");
+    assert!(
+        matches!(error, ModelListsError::Placeholders(_)),
+        "{error:?}"
+    );
+    assert_eq!(error.code(), ErrorCode::ConfigInvalid);
+    assert!(
+        error.to_string().contains("config/acme-ext.json"),
+        "{error}"
+    );
+    assert!(!called.get(), "a cached read does not load extensions");
 }
 
 #[test]

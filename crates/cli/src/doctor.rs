@@ -13,6 +13,10 @@ use crate::CliError;
 mod files;
 mod startup;
 
+// These reads return blockers only; catalog age changes deprecation
+// metadata, which they neither report nor filter.
+const BLOCKER_ONLY_NOW: SystemTime = SystemTime::UNIX_EPOCH;
+
 pub(crate) use files::{age, clean, newest_crash, newest_error};
 pub(crate) use startup::startup;
 
@@ -23,7 +27,7 @@ pub fn first_blocker(
     env: &dyn Fn(&str) -> Option<String>,
     has_userinfo: &dyn Fn(&str) -> bool,
 ) -> Option<(String, bool)> {
-    startup(home, workspace, &[], env, has_userinfo)
+    startup(home, workspace, &[], env, has_userinfo, BLOCKER_ONLY_NOW)
         .blocker
         .map(|blocker| (blocker.line, blocker.key))
 }
@@ -73,6 +77,7 @@ fn run(inputs: &Inputs<'_>, out: &mut dyn Write, err: &mut dyn Write) -> Result<
         &[],
         inputs.env,
         inputs.has_userinfo,
+        inputs.now,
     );
     for notice in &checked.notices {
         // A notice lost to a closed stderr changes nothing.
@@ -282,7 +287,14 @@ pub(crate) fn fix_at(
     workspace: &Path,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Failure {
-    let checked = startup(home, workspace, overrides, env, &|_| false);
+    let checked = startup(
+        home,
+        workspace,
+        overrides,
+        env,
+        &|_| false,
+        BLOCKER_ONLY_NOW,
+    );
     let Some(blocker) = checked.blocker else {
         return failure;
     };
