@@ -189,7 +189,9 @@ run in parallel, because they touch different files. Each part's commits are
 reviewed on their own diff when the part is done ("Review"), and its own
 tests run before the next part starts; CI runs once, on the branch's head
 after the last part, and the ticket closes with that merge. Between parts the
-branch merges `main` when `main` has changed a file the branch touches. A CI
+branch merges `main` when `main` has changed a file the branch touches; a
+merge that needed conflicts resolved has its resolution
+(`git show --remerge-diff`) reviewed with the next part. A CI
 failure at the head is fixed in a new commit, reviewed on its own diff.
 
 `split` tickets come from audit verdicts (`docs/code-quality.md`,
