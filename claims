@@ -204,3 +204,5 @@ crates/hub/src/relay.rs:175-181	fiber-5162	plan	2026-12-06T18:59:40Z	roundhouse-
 crates/hub/src/relay.rs:186-207	fiber-5162	plan	2026-12-06T18:59:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
 crates/hub/src/relay.rs:209-227	fiber-5162	plan	2026-12-06T18:59:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
 crates/hub/src/relay.rs:232-240	fiber-5162	plan	2026-12-06T18:59:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
+crates/tui/src/event_loop.rs	fiber-5564	plan	2026-12-06T19:14:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake	
+crates/tui/src/event_loop_tests.rs	fiber-5564	plan	2026-12-06T19:14:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5564-steer-drawn-flake	
