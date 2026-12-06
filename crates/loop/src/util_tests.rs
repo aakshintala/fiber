@@ -20,9 +20,8 @@ use contract::inbox::{Ack, Delivery, Message};
 use contract::provider::{Delta, Provider, ReplyAction, ToolDefinition};
 use contract::shapes::{ContentPart, DeclaredEffects, Effect, Failure, Origin, Sender};
 use contract::tool::{Bound, Cancel, Effects, EffectsError, Output, Tool};
-use contract::{ActionId, CommandId, ErrorCode, SessionId, TurnId};
-use fakes::{Deadline, NoRules};
-use log::Log;
+use contract::{ActionId, CommandId, ErrorCode, TurnId};
+use fakes::Deadline;
 use serde_json::{Map, Value, json};
 
 use super::{set_variables_source, variables, variables_source};
@@ -116,54 +115,16 @@ struct Driven {
 }
 
 fn harness(script: Vec<fakes::Scripted>) -> Driven {
-    let home = fakes::TempDir::new("fiber-compaction-cut");
-    let workspace = home.path().join("workspace");
-    std::fs::create_dir_all(&workspace).unwrap();
-    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
-    let provider = Arc::new(fakes::ScriptedProvider::new(script));
-    let (inbox, rx) = mpsc::channel();
-    let session_log = home
-        .path()
-        .join("s_test/events.jsonl")
-        .display()
-        .to_string();
-    let looped = Loop::start(
-        crate::Session {
-            log: Arc::clone(&log),
-            provider: Arc::clone(&provider) as Arc<dyn Provider>,
-            model: Model {
-                reference: "fake/model".into(),
-                cost: None,
-                subscription: false,
-            },
-            prompt: crate::prompt::PromptInputs::new(
-                home.path().to_path_buf(),
-                "/bin/sh".into(),
-                session_log,
-                Arc::clone(&clock),
-                fakes::CONTEXT_WINDOW,
-            ),
-            inbox: rx,
-            tools: vec![("probe".to_owned(), Arc::new(ProbeTool) as Arc<dyn Tool>)],
-            permissions: crate::Permissions {
-                workspace: workspace.display().to_string(),
-                credentials: home.path().join("credentials"),
-                credential_files: Vec::new(),
-                rules: Arc::new(NoRules),
-            },
-        },
-        None,
-    )
-    .unwrap()
-    .answerable(false)
-    .cancelled_by(Arc::new(TurnCancel::default()));
+    let started = crate::test_world::Builder::new(script)
+        .tools(vec![Arc::new(ProbeTool) as Arc<dyn Tool>])
+        .answerable(false)
+        .wire(|looped| looped.cancelled_by(Arc::new(TurnCancel::default())))
+        .build();
     Driven {
-        looped: Some(looped),
-        inbox,
-        dir: home.path().join("s_test"),
-        _home: home,
+        looped: Some(started.looped),
+        inbox: started.inbox,
+        dir: started.dir,
+        _home: started.home,
     }
 }
 
