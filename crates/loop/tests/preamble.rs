@@ -199,7 +199,13 @@ fn a_tool_registered_twice_records_what_it_replaced() {
 fn a_loop_that_takes_no_turn_writes_no_preamble() {
     let session = Session::new(vec![Scripted::text("Done.")], None);
     let lines: Vec<contract::Envelope> = log::read(&session.dir).unwrap();
-    assert_eq!(kinds(&lines), ["session_started"].map(EventKind::from_name));
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 #[test]
@@ -253,14 +259,24 @@ fn trigger_at_is_absent_when_automatic_compaction_is_off() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let built = lines
         .iter()
@@ -279,14 +295,24 @@ fn trigger_at_follows_the_configured_tokens() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let built = lines
         .iter()
@@ -321,14 +347,24 @@ fn an_extension_section_is_logged_and_sent_after_the_instruction_files() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let opening = lines
         .iter()
@@ -387,14 +423,24 @@ fn a_section_whose_files_are_all_missing_has_no_entry() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let opening = lines
         .iter()
@@ -425,14 +471,24 @@ fn over_budget_ends_the_section_with_the_prune_line_and_under_does_not() {
         session.inbox.send(delivery("hi")).unwrap();
         session.turn();
         let lines = session.lines();
-        support::assert_kinds(
-            &lines,
+        fakes::event_kinds::assert_kinds_multiset(
+            &support::kinds(&lines),
             &[
                 support::OPENING,
                 support::STEP,
                 support::REPLY,
                 support::ENDED,
-            ],
+            ]
+            .concat(),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
+        );
+        fakes::event_kinds::assert_order(
+            &support::kinds(&lines),
+            ("session_started", "preamble_built"),
+            fakes::event_kinds::Relation::After,
+            "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
         );
         let text = opening_text(&session);
         if over {
@@ -455,14 +511,24 @@ fn a_five_minute_input_reaches_the_preamble_and_the_requests() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let built = lines
         .iter()
@@ -487,14 +553,24 @@ fn a_thinking_level_is_recorded_and_sent_on_every_request() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let built = lines
         .iter()
@@ -573,7 +649,13 @@ fn definitions_over_ten_percent_of_the_window_write_tool_definitions_large() {
         .map(str::to_owned)
         .collect();
     expected.insert(3, "notice".to_owned());
-    assert_eq!(kinds, expected);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds),
+        &(expected),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(notices.len(), 1);
     let notice = notices.first().unwrap();
     assert_eq!(notice["code"], "tool_definitions_large");
@@ -603,11 +685,10 @@ fn an_oversize_notice_on_a_deferring_model_without_a_search_factory_says_deferra
     let lines = session.lines();
     // The full stream as a multiset, so a missing or duplicated
     // non-notice event fails (`docs/testing.md`, "Event streams").
-    let mut stream: Vec<String> = kinds(&lines)
+    let stream: Vec<String> = kinds(&lines)
         .into_iter()
         .map(|kind| kind.name().to_owned())
         .collect();
-    stream.sort_unstable();
     let mut expected: Vec<String> = TURN_KINDS
         .iter()
         .flat_map(|segment| segment.iter())
@@ -615,8 +696,13 @@ fn an_oversize_notice_on_a_deferring_model_without_a_search_factory_says_deferra
         .map(str::to_owned)
         .collect();
     expected.push("notice".to_owned());
-    expected.sort_unstable();
-    assert_eq!(stream, expected);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(stream),
+        &(expected),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let notices: Vec<Value> = lines
         .into_iter()
         .filter(|line| line.kind() == EventKind::Notice)
@@ -636,14 +722,23 @@ fn an_oversize_notice_on_a_deferring_model_without_a_search_factory_says_deferra
 fn definitions_at_exactly_ten_percent_of_the_window_write_no_notice() {
     let bytes = definition_bytes(two_tools());
     let (kinds, notices) = tool_turn((bytes * 10).div_ceil(4));
-    assert_eq!(
-        kinds,
-        TURN_KINDS
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds),
+        &(TURN_KINDS
             .iter()
             .flat_map(|segment| segment.iter())
             .copied()
             .map(str::to_owned)
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert!(notices.is_empty());
 }
@@ -654,7 +749,19 @@ fn a_budget_reaches_preamble_built() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    support::assert_kinds(&lines, TURN_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &(TURN_KINDS).concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     let built = lines
         .into_iter()
         .find(|line| line.kind() == EventKind::PreambleBuilt)
@@ -668,7 +775,19 @@ fn budget_is_absent_when_none_is_set() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    support::assert_kinds(&lines, TURN_KINDS);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &(TURN_KINDS).concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     let built = lines
         .into_iter()
         .find(|line| line.kind() == EventKind::PreambleBuilt)

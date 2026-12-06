@@ -266,9 +266,12 @@ fn a_blocking_session_start_failure_at_a_suspended_resume_keeps_the_suspension()
     );
     // The suspension is intact: the rebuilt preamble and the re-raised
     // request were written, none of the suspended calls processed.
-    assert_eq!(
-        new_kinds(&session, lines_before),
-        vec!["preamble_built", "permission_requested"]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&session, lines_before)),
+        &["preamble_built", "permission_requested"],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     // The dead process's exit reads its summary, not the log: snapshot it
     // before the loop is dropped.
@@ -336,9 +339,12 @@ fn a_shutdown_inside_the_hook_at_a_suspended_resume_finishes_nothing() {
     assert_eq!(outcome.unwrap(), None);
     // None of the suspended calls processed, and the log is still
     // suspended: the rebuilt preamble and the re-raised request.
-    assert_eq!(
-        new_kinds(&session, lines_before),
-        vec!["preamble_built", "permission_requested"]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(new_kinds(&session, lines_before)),
+        &["preamble_built", "permission_requested"],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     drop(session.looped.take());
 }

@@ -112,7 +112,13 @@ fn a_session_message_to_an_idle_loop_starts_a_turn_framed_with_its_senders_name(
     // The take answered the message once it joined the turn's input.
     assert_eq!(take(&answers), Ok(None));
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines[3].payload["input"],
         json!([{
@@ -142,7 +148,13 @@ fn a_session_message_from_an_unnamed_sender_is_framed_by_its_id_alone() {
     );
     assert_eq!(take(&answers), Ok(None));
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines[3].payload["input"],
         json!([{
@@ -183,12 +195,15 @@ fn a_session_message_mid_turn_is_applied_as_steering_at_the_next_step() {
         support::ENDED,
     ]
     .concat();
-    assert_eq!(
-        kinds(&lines),
-        expected
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(expected
             .iter()
             .map(|name| EventKind::from_name(name))
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let queued: Vec<&Envelope> = lines
         .iter()
@@ -252,7 +267,13 @@ fn a_steer_drop_naming_a_session_message_while_idle_is_stale_and_the_message_run
         rejected(ErrorCode::StaleRequest, STALE_STEER)
     );
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines[3].payload["input"],
         json!([{

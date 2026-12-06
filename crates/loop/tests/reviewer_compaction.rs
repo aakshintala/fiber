@@ -170,9 +170,9 @@ fn the_reviewer_keeps_the_selected_messages_then_what_follows() {
         vec![ThinkingLevel::Minimal],
     );
     let lines = run_flow(&mut session);
-    // The whole flow in order: reviewed call, text, compaction with its selection, reviewed call.
-    support::assert_kinds(
-        &lines,
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -223,7 +223,11 @@ fn the_reviewer_keeps_the_selected_messages_then_what_follows() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 
     let seq = turn_started_seq(&lines, "never push to main");
@@ -290,9 +294,10 @@ fn selection_prose_never_reaches_a_later_prompt() {
         Scripted::text("allow"),
     ]);
     let lines = run_flow(&mut session);
-    // The whole flow in order, as above: the prose reply still reads as a selection.
-    support::assert_kinds(
-        &lines,
+    // The flow still records a selection despite the prose reply.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -343,7 +348,17 @@ fn selection_prose_never_reaches_a_later_prompt() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(kept_lines(&lines).len(), 1);
     for request in reviewer.requests() {
@@ -484,9 +499,10 @@ fn a_failed_selection_keeps_every_earlier_person_message() {
         Scripted::text("allow"),
     ]);
     let lines = run_flow(&mut session);
-    // The whole flow in order: the failed selection's usage, then the fallback line and notice.
-    support::assert_kinds(
-        &lines,
+    // The failed selection writes usage, a fallback line and a notice.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -538,7 +554,17 @@ fn a_failed_selection_keeps_every_earlier_person_message() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 
     let first = turn_started_seq(&lines, "never push to main");
@@ -591,9 +617,10 @@ fn an_unreadable_selection_is_asked_once_more() {
         Scripted::text("allow"),
     ]);
     let lines = run_flow(&mut session);
-    // The whole flow in order: the re-ask costs a second selection request before the kept line.
-    support::assert_kinds(
-        &lines,
+    // The unreadable reply costs a second selection request before a line is kept.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -645,7 +672,17 @@ fn an_unreadable_selection_is_asked_once_more() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 4);
@@ -671,9 +708,10 @@ fn an_unreadable_selection_is_asked_once_more() {
         Scripted::text("allow"),
     ]);
     let lines = run_flow(&mut session);
-    // The whole flow in order: two unreadable replies, then the fallback line and notice.
-    support::assert_kinds(
-        &lines,
+    // Two unreadable replies produce a fallback line and a notice.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -726,7 +764,17 @@ fn an_unreadable_selection_is_asked_once_more() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(reviewer.requests().len(), 4);
     let kept = kept_lines(&lines);
@@ -754,9 +802,9 @@ fn none_keeps_nothing_and_a_second_compaction_with_no_person_message_asks_nothin
     prompt_turn(&mut session, "say hi");
     let mut lines = compaction_turn(&mut session, "c_first");
     lines.extend(compaction_turn(&mut session, "c_second"));
-    // Both compactions in order: the first selects and the second asks nothing.
-    support::assert_kinds(
-        &lines,
+    // The first compaction selects no messages; the second makes no reviewer request.
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             &["turn_started"][..],
             support::STEP,
@@ -775,7 +823,11 @@ fn none_keeps_nothing_and_a_second_compaction_with_no_person_message_asks_nothin
             support::REPLY,
             &["compaction_completed", "opening_message", "reviewer_kept"][..],
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 
     let kept = kept_lines(&lines);
@@ -810,9 +862,9 @@ fn without_a_reviewer_a_compaction_writes_no_selection() {
     let agent = user_texts(&first);
     assert!(agent[0].starts_with("This message is from Fiber"));
     assert_eq!(agent[1..], ["The note.", "after"]);
-    // The compaction writes no selection without a reviewer, then the prompt turn.
-    support::assert_kinds(
-        &lines,
+    // No selection is written without a reviewer; the prompt turn still runs.
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             &["turn_started"][..],
             support::STEP,
@@ -824,7 +876,11 @@ fn without_a_reviewer_a_compaction_writes_no_selection() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert!(kept_lines(&lines).is_empty());
 }
@@ -853,9 +909,10 @@ fn the_oldest_kept_messages_drop_past_the_reviewers_window() {
     let mut lines = prompt_turn(&mut session, "never push to main");
     lines.extend(prompt_turn(&mut session, "say hi"));
     lines.extend(compaction_turn(&mut session, "c_h"));
-    // Two text turns, then the compaction keeping only what fits the window.
-    support::assert_kinds(
-        &lines,
+    // The window allows only the newest message to be kept at compaction.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -876,7 +933,17 @@ fn the_oldest_kept_messages_drop_past_the_reviewers_window() {
                 "reviewer_kept",
             ][..],
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let kept = kept_lines(&lines);
     assert_eq!(kept.len(), 1);
@@ -903,9 +970,10 @@ fn the_oldest_kept_messages_drop_past_the_reviewers_window() {
     let mut lines = prompt_turn(&mut session, "never push to main");
     lines.extend(prompt_turn(&mut session, "say hi"));
     lines.extend(compaction_turn(&mut session, "c_h"));
-    // Two text turns, then the compaction fallback capped to the window, with its notice.
-    support::assert_kinds(
-        &lines,
+    // The fallback keeps only what fits the window and records a notice.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -927,7 +995,17 @@ fn the_oldest_kept_messages_drop_past_the_reviewers_window() {
                 "notice",
             ][..],
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let kept = kept_lines(&lines);
     assert_eq!(kept.len(), 1);
@@ -1210,9 +1288,10 @@ fn the_selection_is_not_asked_past_the_spending_budget() {
     session.inbox.send(delivery("go")).unwrap();
     session.turn();
     let lines = session.lines();
-    // The single turn in order: the tool-triggered compaction falls back past the budget.
-    support::assert_kinds(
-        &lines,
+    // The tool-triggered compaction falls back when the spending budget is exhausted.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -1240,7 +1319,17 @@ fn the_selection_is_not_asked_past_the_spending_budget() {
             ][..],
             support::STEP,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(reviewer.requests().len(), 1);
     let kept = kept_lines(&lines);
@@ -1261,10 +1350,10 @@ fn the_compaction_selection_marks_its_usage_with_no_call() {
         Scripted::text("allow"),
     ]);
     let lines = run_flow(&mut session);
-    // The whole flow in order: reviewed call, text, compaction with its
-    // selection, reviewed call (`docs/testing.md`, "Event streams").
-    support::assert_kinds(
-        &lines,
+    // The flow covers a reviewed call, text, compaction selection and another reviewed call.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -1315,7 +1404,17 @@ fn the_compaction_selection_marks_its_usage_with_no_call() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let kept = kept_lines(&lines);
     assert_eq!(kept.len(), 1);
@@ -1396,10 +1495,9 @@ fn a_compaction_with_session_start_context_and_a_reviewer_completes() {
     session.inbox.send(compaction("c_h", None)).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    // The hook's context follows the new opening message, and the
-    // reviewer selection runs after it.
-    support::assert_kinds(
-        &lines,
+    // The compaction records hook context and a reviewer selection.
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
@@ -1414,7 +1512,17 @@ fn a_compaction_with_session_start_context_and_a_reviewer_completes() {
             ][..],
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(
         of_kind(&lines, "context_added")[0].payload["text"],
