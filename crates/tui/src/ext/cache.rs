@@ -1402,7 +1402,7 @@ fn key_of(input: &Input<'_>, slot: &str) -> (u64, bool) {
         Input::ErrorLine(line) => (line.key(slot), line.flat),
         Input::Notice(notice) => (notice.key(slot), notice.flat),
         Input::Layout(layout) => (layout.key(slot), layout.flat),
-        Input::Home(home) => (home.key(slot), home.flat),
+        Input::Home(home) | Input::View(home) => (home.key(slot), home.flat),
         Input::WorkingLine(line) => (line.key(slot), line.flat),
         Input::SteeringQueue(queue) => (queue.key(slot), queue.flat),
         Input::StatusRows(rows) => (rows.key(slot), rows.flat),

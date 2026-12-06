@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use super::{Cache, PageKey};
-use crate::ext::{Decision, FailureKind, HomeInput, Input, LayoutInput, RawRect};
+use crate::ext::{Decision, FailureKind, Input, LayoutInput, RawRect, ValueInput};
 use crate::layout::Region;
 
 fn page(index: usize) -> PageKey {
@@ -40,7 +40,7 @@ fn raw_rect(x: i64, y: i64, width: i64, height: i64) -> RawRect {
 fn home_cache_keys_projected_values_flat_and_width() {
     let cache = Cache::default();
     let calls = Cell::new(0usize);
-    let base = Input::Home(HomeInput {
+    let base = Input::Home(ValueInput {
         value: serde_json::json!({"version": "1", "flat": false}),
         flat: false,
         cache_fingerprint: 0,
@@ -55,19 +55,19 @@ fn home_cache_keys_projected_values_flat_and_width() {
     };
     assert!(draw(&base, 20).is_some());
     assert!(draw(&base, 20).is_some());
-    let changed_source = Input::Home(HomeInput {
+    let changed_source = Input::Home(ValueInput {
         value: serde_json::json!({"version": "2", "flat": false}),
         flat: false,
         cache_fingerprint: 0,
     });
     assert!(draw(&changed_source, 20).is_some());
-    let changed_flat = Input::Home(HomeInput {
+    let changed_flat = Input::Home(ValueInput {
         value: serde_json::json!({"version": "1", "flat": true}),
         flat: true,
         cache_fingerprint: 0,
     });
     assert!(draw(&changed_flat, 20).is_some());
-    let changed_builtin = Input::Home(HomeInput {
+    let changed_builtin = Input::Home(ValueInput {
         value: serde_json::json!({"version": "1", "flat": false}),
         flat: false,
         cache_fingerprint: 1,
@@ -78,10 +78,47 @@ fn home_cache_keys_projected_values_flat_and_width() {
 }
 
 #[test]
+fn view_and_home_inputs_share_projected_cache_behavior() {
+    let cache = Cache::default();
+    let home = Input::Home(ValueInput {
+        value: serde_json::json!({"value": "same", "flat": false}),
+        flat: false,
+        cache_fingerprint: 0,
+    });
+    let view = Input::View(ValueInput {
+        value: serde_json::json!({"value": "same", "flat": false}),
+        flat: false,
+        cache_fingerprint: 0,
+    });
+    let draw = |input: &Input<'_>| {
+        cache.lines(page(0), "view:usage", "test", None, input, 20, || {
+            Decision::Draw {
+                extension: "test".into(),
+                lines: vec![vec![raw("same")]],
+            }
+        })
+    };
+
+    crate::work::take();
+    assert!(draw(&home).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 1);
+    assert!(draw(&view).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 0);
+
+    let changed_flat = Input::View(ValueInput {
+        value: serde_json::json!({"value": "same", "flat": true}),
+        flat: true,
+        cache_fingerprint: 0,
+    });
+    assert!(draw(&changed_flat).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 1);
+}
+
+#[test]
 fn failed_home_render_is_cached_by_its_projected_input() {
     let cache = Cache::default();
     let calls = Cell::new(0usize);
-    let input = Input::Home(HomeInput {
+    let input = Input::Home(ValueInput {
         value: serde_json::json!({"version": "1", "flat": false}),
         flat: false,
         cache_fingerprint: 0,

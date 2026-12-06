@@ -2,8 +2,8 @@
 use super::*;
 use fakes::clock::FakeClock;
 use tui::ext::{
-    AnswerDisposition, Decision, HomeInput, KeyOutcome, LayoutInput, LedgerResult, RawRect,
-    RawSpan, TuiCommand, TurnCardState, TurnGroupState,
+    AnswerDisposition, Decision, KeyOutcome, LayoutInput, LedgerResult, RawRect, RawSpan,
+    TuiCommand, TurnCardState, TurnGroupState, ValueInput,
 };
 use tui::layout::Region;
 
@@ -22,7 +22,7 @@ fn home_input_is_forwarded_as_its_exact_projected_table() {
         "placeholder": true,
         "flat": true,
     });
-    let input = Input::Home(HomeInput::new(expected.clone(), true));
+    let input = Input::Home(ValueInput::new(expected.clone(), true));
     assert_eq!(input_value(&input), expected);
 }
 
@@ -46,7 +46,7 @@ fn home_slot_receives_home_source_and_can_call_builtin() {
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty());
-    let input = Input::Home(HomeInput::new(
+    let input = Input::Home(ValueInput::new(
         json!({
             "version": "0.1.0",
             "glyph": "⌇",
