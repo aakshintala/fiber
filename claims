@@ -210,7 +210,6 @@ crates/tui/src/app/items.rs	fiber-5153	plan	2026-12-06T02:37:36Z	roundhouse-7010
 crates/tui/src/app/items/output.rs	fiber-5153	plan	2026-12-06T02:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
 crates/tui/src/app/panel.rs	fiber-5153	plan	2026-12-06T02:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
 crates/tui/src/app/panel/quota.rs	fiber-5153	plan	2026-12-06T02:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
-research/poll-predicate-drops-error.md	fiber-4306	plan	2026-12-06T02:41:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4306-poll-predicates	
 crates/main/tests/commands/delete.rs:29-30	fiber-5157	plan	2026-12-06T02:45:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
 crates/main/tests/commands/delete.rs:674-689	fiber-5157	plan	2026-12-06T02:45:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
 crates/main/tests/commands/delete.rs:692-692	fiber-5157	plan	2026-12-06T02:45:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
