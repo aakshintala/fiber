@@ -188,10 +188,12 @@ one part after another; separate pull requests are used only where parts can
 run in parallel, because they touch different files. Each part's commits are
 reviewed on their own diff when the part is done ("Review"), and its own
 tests run before the next part starts; CI runs once, on the branch's head
-after the last part, and the ticket closes with that merge. Between parts the
-branch merges `main` when `main` has changed a file the branch touches; a
-merge that needed conflicts resolved has its resolution
-(`git show --remerge-diff`) reviewed with the next part. A CI
+after the last part, and the ticket closes with that merge. Each part
+starts by merging `main` into the branch, so a conflict or a build break
+from `main` shows up one part at a time rather than at the end. A part's
+base is the branch head before that merge: its review diff leaves out
+`main`'s changes, and shows a conflict resolution through
+`git show --remerge-diff`. A CI
 failure at the head is fixed in a new commit, reviewed on its own diff.
 
 `split` tickets come from audit verdicts (`docs/code-quality.md`,
@@ -275,8 +277,9 @@ Without both, the failure belongs to the pull request.
 
 Every pull request gets one review, after the gate passes. A pull request
 built in parts ("Size") instead gets one review per part, of that part's
-diff, before the next part starts. A part's diff runs from the branch's
-commit before the part's first commit to its last commit, never from `main`.
+diff, before the next part starts. A part's diff runs from the part's
+base, the branch head before the part's merge of `main` ("Size"), to its last
+commit, never from `main`.
 A later fix to an earlier part's code is a new commit, reviewed on its own
 diff; the earlier review stands. The gate then runs once at the head, and a
 fix it needs is reviewed the same way. The reviewer is
