@@ -638,7 +638,7 @@ fn with_a_rate_the_view_shows_each_category_and_sizes_results_in_tokens() {
     assert!(shown.contains("read  ~6 tokens"), "{shown}");
     assert_eq!(frame.title, "Context");
     assert_eq!(frame.command, "/context");
-    assert_eq!(frame.footer, "");
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
     assert_eq!(
         frame.below,
         ["Sizes are approximate: bytes at the session's own tokens-per-byte rate."]

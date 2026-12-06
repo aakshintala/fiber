@@ -1016,7 +1016,9 @@ install still running.
   the size and its share dim; then "Largest tool results" bold, one row
   each, what it was dim and its size; and the note that sizes are
   approximate, dim. Each category has its own colour; tool results are
-  `error`.
+  `error`. The top row is `Context` bold and `/context` dim, with no Esc
+  label; the footer reads `↑↓/PgUp/PgDn move · Esc close`, and clicking its
+  `Esc close` label closes the view.
 - **Changed files:** the files Fiber changed, grouped by folder, with the
   chosen file's hunks. The hunks are the workspace's current diff against
   `HEAD`, read when the file is chosen, so they include changes Fiber did
