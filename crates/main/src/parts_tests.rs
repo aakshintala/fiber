@@ -175,7 +175,7 @@ fn a_session_can_start_by_deprecated_id_and_gets_one_named_notice() {
         json!({"model":"acme/retired"}).to_string(),
     )
     .unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &home,
         &fakes::models_dev_catalog::nested("acme", json!({"retired":{"status":"deprecated"}})),
     )
@@ -235,7 +235,7 @@ fn the_picker_catalogue_omits_deprecated_models() {
         &config::Secret::new("test".into()),
     )
     .unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &home,
         &fakes::models_dev_catalog::nested("acme", json!({"retired":{"status":"deprecated"}})),
     )
@@ -301,7 +301,7 @@ fn the_first_switch_to_a_deprecated_id_gets_one_session_notice() {
         json!({"model":"acme/current"}).to_string(),
     )
     .unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &home,
         &fakes::models_dev_catalog::nested(
             "acme",
@@ -453,7 +453,7 @@ fn session_start_composition_parity() {
         json!({"model":"acme/m"}).to_string(),
     )
     .unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &home,
         &fakes::models_dev_catalog::nested("acme", json!({"m":{"name":"Acme M"}})),
     )

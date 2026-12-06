@@ -987,10 +987,11 @@ install still running.
 - **The doctor view,** `/doctor`: the report `fiber doctor` prints
   (`docs/invocation.md`, "Commands and flags"), captured when the view
   opens and shown one plain row per line, from the same code that prints
-  it, so the two never differ. The top row reads "Doctor" bold,
-  "  /doctor" dim and "Esc returns" dim, right-aligned. ↑ ↓ and
-  PageUp/PageDown scroll; Esc or a click on the top row returns to the
-  conversation. The report is captured in the terminal's own process, so
+  it, so the two never differ. The top row reads "Doctor" bold and
+  "/doctor" dim, with no Esc label. The footer reads
+  "↑↓/PgUp/PgDn move · Esc close". ↑↓ and PageUp/PageDown scroll; Esc or
+  a click on the footer's "Esc close" closes the view. The report is captured
+  in the terminal's own process, so
   on a remote terminal it describes the client machine, not the hub.
   When the capture fails, a notice says so and no view opens.
 - **The context breakdown:** one bar of context by category against the
@@ -1016,7 +1017,9 @@ install still running.
   the size and its share dim; then "Largest tool results" bold, one row
   each, what it was dim and its size; and the note that sizes are
   approximate, dim. Each category has its own colour; tool results are
-  `error`.
+  `error`. The top row is `Context` bold and `/context` dim, with no Esc
+  label; the footer reads `↑↓/PgUp/PgDn move · Esc close`, and clicking its
+  `Esc close` label closes the view.
 - **Changed files:** the files Fiber changed, grouped by folder, with the
   chosen file's hunks. The hunks are the workspace's current diff against
   `HEAD`, read when the file is chosen, so they include changes Fiber did
@@ -3949,15 +3952,16 @@ built-in rather than drawing the row again.
   nothing and the built-in rendering stands, with one notice naming the
   extension and both versions. A later `extensions_loaded` switches it on or
   off without a restart.
-- **On the terminal's thread.** Each TUI extension has its own Lua VM there.
-  Its event handlers and timers run as coroutines, and a host call suspends
-  the coroutine until the reply arrives through the terminal's event loop, as
-  on the session side. Between callbacks the VM is idle, so a renderer is
-  always called at once and answers at once. A renderer makes no host call.
+- **On its own thread.** Each TUI extension has one Lua VM on a worker thread.
+  The terminal calls it synchronously and waits only until that callback's
+  declared deadline. `builtin()` runs on the terminal thread while the VM waits
+  for its reply; it must not call back into the VM. `on_focus` and its
+  `host.http` call run on the VM thread.
 - **Every callback declares its timeout.** Renderers, key and click handlers,
   the layout, event handlers, timers and loading alike, as on the session side
-  (`docs/extensions.md`, "How an extension runs"). The same two-stage
-  instruction hook enforces it.
+  (`docs/extensions.md`, "How an extension runs"). The instruction hook stops
+  interruptible Lua code. The terminal also stops waiting at the deadline when
+  Lua is blocked in code the hook cannot stop.
 - **Loading comes before the first frame.** A replaced layout or input box
   changes the first frame, so the terminal loads its TUI extensions before
   drawing it ("Performance"). Reading, compiling and running the entry script share the loading timeout, as on the session side. An extension that passes it is switched off, and the frame goes ahead without it.
@@ -4126,11 +4130,14 @@ and a timeout switches the extension off as a still one does.
 
 Not built yet (focused-slot key handlers): see #5271.
 
-- **A timeout** switches the extension off in this terminal until `/reload`
-  (the terminal command; the `reload` driver command acts on the session
-  only), with one notice. Every slot it replaced
-  goes back to its built-in, so one freeze of the declared length is the most
-  it can cost.
+- **The VM's instruction hook reports a timeout:** the terminal switches the
+  extension off until `/reload` (the terminal command; the `reload` driver
+  command acts on the session only), with one `extension_failed` notice. If
+  the VM does not answer by the deadline, the terminal draws the built-in,
+  disconnects from the VM and shows one `extension_abandoned` notice.
+  A callback the hook stops at its deadline can still reach the terminal after it, so at the deadline either notice may show; both switch the extension off.
+  Every slot it replaced goes back to its built-in. An abandoned VM may keep
+  using CPU until Fiber exits; `/reload` and exit do not wait for its thread.
 
 **Not built yet (replaced input box): see #688.**
 

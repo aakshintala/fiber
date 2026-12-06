@@ -55,7 +55,7 @@ fn templated_composition_fixture() -> (
     )
     .unwrap();
     fs::write(home.join("config/acme-ext.json"), r#"{"host":"api"}"#).unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &home,
         &fakes::models_dev_catalog::nested(
             "acme",
@@ -107,7 +107,7 @@ fn providers_with_catalog(models: Value, catalog: &[u8]) -> (fakes::TempDir, cra
         .to_string(),
     )
     .unwrap();
-    config::write_models_dev(home.path(), catalog).unwrap();
+    fakes::write_models_dev(home.path(), catalog).unwrap();
     let config = config::Config::load(config::Sources {
         home: home.path().to_path_buf(),
         workspace: home.path().to_path_buf(),
@@ -459,7 +459,12 @@ fn discovered_model_in_nested_catalog_keeps_its_thinking_levels() {
         {"id": "known", "protocol": "openai-responses", "base_url": "https://example.test",
          "thinking_levels": ["low", "high"], "thinking_default": "high"},
         {"id": "name", "protocol": "openai-responses", "base_url": "https://example.test",
-         "thinking_levels": ["low", "high"], "thinking_default": "high"}
+         "thinking_levels": ["low", "high"], "thinking_default": "high",
+         "context_window": 32000, "max_output_tokens": 4000,
+         "input": ["text", "image"], "cost": {"input": 0.1, "output": 0.2}},
+        {"id": "absent", "protocol": "openai-responses", "base_url": "https://example.test"},
+        {"id": "empty", "protocol": "openai-responses", "base_url": "https://example.test",
+         "thinking_levels": []}
     ]))
     .unwrap();
     let metadata = super::ProviderMetadata {
@@ -473,8 +478,8 @@ fn discovered_model_in_nested_catalog_keeps_its_thinking_levels() {
         models: discovered.clone(),
         meta: metadata.meta.clone().unwrap(),
     };
-    // `name` is a key of the source object, not a model row, so the model
-    // named `name` is unknown to the catalog.
+    // `name` is a key of the source object, not a model row, so those models
+    // are unknown to the catalog.
     let prepared = super::PreparedProjection::prepare(
         br#"{"vendor":{"id":"vendor","name":"Vendor","env":["VENDOR_KEY"],"models":{"known":{"name":"Known model","limit":{"context":200000,"output":64000},"modalities":{"input":["text","image"],"output":["text"]},"tool_call":true}}}}"#.as_slice(),
         &[request],
@@ -483,8 +488,8 @@ fn discovered_model_in_nested_catalog_keeps_its_thinking_levels() {
 
     let admitted = super::merge_admission_prepared(discovered, Some(&metadata), prepared.rows(0));
 
-    let [known, unknown] = admitted.as_slice() else {
-        panic!("both models stay listed: {admitted:?}");
+    let [known, unknown, absent, empty] = admitted.as_slice() else {
+        panic!("all models stay listed: {admitted:?}");
     };
     assert_eq!(known.id, "known");
     assert!(!known.is_new);
@@ -499,8 +504,32 @@ fn discovered_model_in_nested_catalog_keeps_its_thinking_levels() {
 
     assert_eq!(unknown.id, "name");
     assert!(unknown.is_new);
-    assert!(unknown.thinking_levels.is_empty());
+    assert_eq!(
+        unknown.thinking_levels,
+        [contract::ThinkingLevel::Low, contract::ThinkingLevel::High]
+    );
+    assert_eq!(
+        unknown.thinking_default,
+        Some(contract::ThinkingLevel::High)
+    );
     assert_eq!(unknown.context_window, Some(128_000));
+    assert_eq!(unknown.max_output_tokens, Some(8_192));
+    assert_eq!(unknown.input, ["text"]);
+    assert!(unknown.cost.is_none());
+
+    assert_eq!(absent.id, "absent");
+    assert!(absent.is_new);
+    assert!(absent.thinking_levels.is_empty());
+    assert!(absent.thinking_default.is_none());
+    assert_eq!(absent.context_window, Some(128_000));
+    assert_eq!(absent.max_output_tokens, Some(8_192));
+    assert_eq!(absent.input, ["text"]);
+    assert!(absent.cost.is_none());
+
+    assert_eq!(empty.id, "empty");
+    assert!(empty.is_new);
+    assert!(empty.thinking_levels.is_empty());
+    assert!(empty.thinking_default.is_none());
 }
 
 #[test]
@@ -639,7 +668,7 @@ fn shared_projection_handles_empty_requests_and_invalid_catalog() {
 #[test]
 fn provider_load_and_apply_open_the_catalog_once() {
     let home = fakes::TempDir::new("fiber-models-dev-open-count");
-    config::write_models_dev(home.path(), b"{}").unwrap();
+    fakes::write_models_dev(home.path(), b"{}").unwrap();
     let config = config::Config::load(config::Sources {
         home: home.path().to_path_buf(),
         workspace: home.path().to_path_buf(),
@@ -897,7 +926,7 @@ fn large_catalogue_read_count_is_buffered() {
     let catalog = format!(
         r#"{{"fake":{{"models":{{"m":{{"modalities":{{"output":["text"]}}}}}}}},"other":{{"padding":"{padding}"}}}}"#
     );
-    config::write_models_dev(&home, catalog.as_bytes()).unwrap();
+    fakes::write_models_dev(&home, catalog.as_bytes()).unwrap();
     let path = config::models_dev_cache_file(&home).unwrap();
     let file = std::fs::File::open(path).unwrap();
     let reads = Arc::new(AtomicUsize::new(0));
@@ -940,7 +969,7 @@ fn large_cached_catalogue_admission_finishes_before_start_deadline() {
     let catalog = format!(
         r#"{{"fake":{{"models":{{"m":{{"modalities":{{"output":["text"]}},"tool_call":true}}}}}},"other":{{"padding":"{padding}"}}}}"#
     );
-    config::write_models_dev(&home, catalog.as_bytes()).unwrap();
+    fakes::write_models_dev(&home, catalog.as_bytes()).unwrap();
     let model = serde_json::from_value(json!({
         "id": "m", "protocol": "openai-responses", "base_url": "https://example.test"
     }))

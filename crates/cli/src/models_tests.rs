@@ -69,7 +69,7 @@ fn models_composition_parity() {
         json!({"host": "api"}).to_string(),
     )
     .unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested(
             "acme",
@@ -852,7 +852,7 @@ fn models_omits_catalog_deprecated_rows_but_keeps_other_models() {
     data["models_dev"] = json!({"source":"acme"});
     fs::write(provider_file, data.to_string()).unwrap();
     setup.write_config(&json!({"model_lists":{"models_dev":true,"refresh_after":"1h"}}));
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested("acme", json!({"retired":{"status":"deprecated"}})),
     )
@@ -1249,7 +1249,7 @@ fn the_refresh_child_writes_the_catalogue_and_keeps_it_on_failure() {
             fakes::models_dev_catalog::nested("acme", json!({"m":{"limit":{"context":200}}}));
         let old = fakes::models_dev_catalog::nested("acme", json!({"m":{"limit":{"context":150}}}));
         if fail {
-            config::write_models_dev(&setup.home(), &old).unwrap();
+            fakes::write_models_dev(&setup.home(), &old).unwrap();
             let file = config::models_dev_cache_file(&setup.home()).unwrap();
             fs::File::options()
                 .write(true)

@@ -2,7 +2,7 @@
 source: crates/tui/src/context_view_tests.rs
 expression: screen
 ---
- Context  /context                                                   Esc returns
+ Context  /context
   61k tokens · 30% of the 200k window · automatic compaction at 140k
   ██████████████████████████████████▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁│
                                                                  compaction 140k
@@ -25,3 +25,4 @@ expression: screen
 
 
 Sizes are approximate: bytes at the session's own tokens-per-byte rate.
+↑↓/PgUp/PgDn move · Esc close

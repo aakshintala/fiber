@@ -1,5 +1,6 @@
 //! Loader and picker boundary tests (`docs/tui.md`, extension loading).
 use super::*;
+use contract::clock::{Clock, Wake};
 use fakes::clock::FakeClock;
 use tui::ext::{
     AnswerDisposition, Decision, KeyOutcome, LayoutInput, LedgerResult, RawRect, RawSpan,
@@ -160,7 +161,9 @@ fn home_slot_receives_home_source_and_can_call_builtin() {
         }),
         true,
     ));
+    let terminal_thread = std::thread::current().id();
     let decision = renderer.render(&ctx(None), "home", &input, 20, &|_, width| {
+        assert_eq!(std::thread::current().id(), terminal_thread);
         assert_eq!(width, 19);
         vec![vec![RawSpan {
             text: "built in".into(),
@@ -313,6 +316,68 @@ fn fixture() -> (fakes::TempDir, Loader) {
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     (dir, Loader::new(sources, FakeClock::new()))
+}
+
+#[test]
+fn a_top_level_c_hang_abandons_the_load_and_keeps_startup_unblocked() {
+    let (_dir, loader) = fixture();
+    let entry = package(
+        &loader,
+        "stalled",
+        None,
+        Some(concat!(
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'\n",
+            "string.match(text, '^%s*(.-)%s*$')\n",
+            "fiber.slot('notice',{timeout=100,render=function() return {{{text='extension'}}} end})",
+        )),
+    );
+    let sources = loader.sources.clone();
+    let origin = FakeClock::new().now();
+    let load_timeout = extensions::TuiVm::load_timeout();
+    let (loaded_tx, loaded_rx) = std::sync::mpsc::channel();
+    let loading = std::thread::spawn(move || {
+        let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+            origin,
+            load_timeout + std::time::Duration::from_millis(1),
+        ));
+        let loader = Loader::new(sources, clock);
+        let (renderer, notices) = loader.load();
+        let pending = renderer.take_pending();
+        let extension_loaded = renderer.fills_for(&ctx(None), "notice") != SlotSelection::Absent;
+        loaded_tx
+            .send((notices, pending, extension_loaded))
+            .unwrap();
+    });
+    let (load_notices, pending, extension_loaded) =
+        fakes::Deadline::after(std::time::Duration::from_secs(10))
+            .recv_or_fail(&loaded_rx, "the terminal-home TUI load to finish");
+    loading.join().unwrap();
+
+    assert!(load_notices.is_empty(), "load notices: {load_notices:?}");
+    assert!(!extension_loaded, "the C-hung extension was registered");
+    assert_eq!(pending.len(), 1, "pending notices: {pending:?}");
+    assert_eq!(pending[0].0, "extension_abandoned", "{pending:?}");
+    assert!(
+        pending[0].1.contains("Extension `stalled` was abandoned")
+            && pending[0].1.contains("`tui/init.lua` could not be stopped"),
+        "pending notices: {pending:?}"
+    );
+
+    std::fs::write(
+        entry.join("tui/init.lua"),
+        "fiber.slot('notice',{timeout=100,render=function() return {{{text='clean'}}} end})",
+    )
+    .unwrap();
+    let clean_loader = Loader::new(loader.sources.clone(), FakeClock::new());
+    let (renderer, notices) = clean_loader.load();
+    assert!(notices.is_empty(), "clean load notices: {notices:?}");
+    assert_eq!(
+        renderer.fills_for(&ctx(None), "notice"),
+        SlotSelection::Draw {
+            extension: "stalled".into()
+        }
+    );
+    assert!(renderer.take_pending().is_empty());
 }
 fn package(
     loader: &Loader,
@@ -556,11 +621,111 @@ fn runtime_and_wrong_shape_callbacks_keep_typed_hook_failure_identity() {
     }
 }
 
+struct DropGateClock {
+    inner: std::sync::Arc<FakeClock>,
+    entered: std::sync::mpsc::Sender<std::thread::ThreadId>,
+    release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    finished: std::sync::mpsc::Sender<()>,
+}
+
+impl Clock for DropGateClock {
+    fn now(&self) -> std::time::Instant {
+        self.inner.now()
+    }
+
+    fn wall(&self) -> std::time::SystemTime {
+        self.inner.wall()
+    }
+
+    fn sleep(&self, duration: std::time::Duration) {
+        self.inner.sleep(duration);
+    }
+
+    fn wait_until(
+        &self,
+        until: Option<std::time::Instant>,
+        wait: &mut dyn FnMut(Option<std::time::Duration>),
+    ) {
+        self.inner.wait_until(until, wait);
+    }
+
+    fn subscribe(&self, waker: std::sync::Weak<dyn Wake>) {
+        self.inner.subscribe(waker);
+    }
+}
+
+impl Drop for DropGateClock {
+    fn drop(&mut self) {
+        let _entered = self.entered.send(std::thread::current().id());
+        if let Ok(release) = self.release.get_mut() {
+            let _released = release.recv();
+        }
+        let _finished = self.finished.send(());
+    }
+}
+
 #[test]
-fn render_deadline_reports_typed_extension_failure_and_switches_off() {
-    // The binary cases keep the screen fallback; this one forces the
-    // renderer deadline on the injected clock, with no wall-clock waits.
-    let dir = fakes::TempDir::new("fiber-tui-render-timeout");
+fn dropping_vm_thread_does_not_wait_for_worker_owned_vm_drop() {
+    const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let (finished_tx, finished_rx) = std::sync::mpsc::channel();
+    let clock = std::sync::Arc::new(DropGateClock {
+        inner: FakeClock::new(),
+        entered: entered_tx,
+        release: std::sync::Mutex::new(release_rx),
+        finished: finished_tx,
+    });
+    let worker_clock: std::sync::Arc<dyn Clock> = clock.clone();
+    let (mut vm, _) = VmThread::spawn(
+        "drop-gate",
+        || {
+            Ok(
+                "fiber.slot('notice',{timeout=100,render=function() return {{{text='ok'}}} end})"
+                    .to_owned(),
+            )
+        },
+        worker_clock.clone(),
+    )
+    .unwrap();
+    assert!(
+        vm.call(
+            std::time::Duration::from_millis(100),
+            "notice",
+            None,
+            &json!({}),
+            80,
+            &|_, _| Vec::new(),
+        )
+        .is_ok()
+    );
+    drop(worker_clock);
+    drop(clock);
+
+    let (dropped_tx, dropped_rx) = std::sync::mpsc::channel();
+    let dropper = std::thread::spawn(move || {
+        drop(vm);
+        let _dropped = dropped_tx.send(());
+    });
+    let entered =
+        fakes::Deadline::after(WAIT).recv_or_fail(&entered_rx, "the worker-owned VM drop to start");
+    fakes::Deadline::after(WAIT)
+        .recv_or_fail(&dropped_rx, "the wrapper drop to return without joining");
+    let _released = release_tx.send(());
+    fakes::Deadline::after(WAIT).recv_or_fail(&finished_rx, "the worker-owned VM drop to finish");
+    let joined = dropper.join();
+
+    assert_ne!(entered, std::thread::current().id());
+    assert!(joined.is_ok());
+}
+
+#[test]
+fn hanging_renderer_misses_its_deadline() {
+    const CALLBACK: std::time::Duration = std::time::Duration::from_millis(50);
+    const WAIT: std::time::Duration = std::time::Duration::from_millis(100);
+
+    let dir = fakes::TempDir::new("fiber-tui-hanging-renderer");
     let sources = config::Sources {
         home: dir.path().join("home"),
         workspace: dir.path().join("workspace"),
@@ -570,6 +735,98 @@ fn render_deadline_reports_typed_extension_failure_and_switches_off() {
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
     let clock = FakeClock::new();
+    let loader = Loader::new(sources, clock.clone());
+    package(
+        &loader,
+        "slow",
+        None,
+        Some(concat!(
+            "fiber.slot('notice',{timeout=50,render=function(input,width) ",
+            "builtin(input,width); ",
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); ",
+            "return {{{text='late'}}} end})",
+        )),
+    );
+    let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let (result_tx, result_rx) = std::sync::mpsc::channel();
+    let call = std::thread::Builder::new()
+        .name("tui-hanging-renderer-test".to_owned())
+        .spawn(move || {
+            let (renderer, notices) = loader.load();
+            assert!(notices.is_empty(), "load notices: {notices:?}");
+            let builtin = move |_: &Input<'_>, _width| {
+                let _started = started_tx.send(());
+                Vec::new()
+            };
+            let input = Input::Notice(tui::ext::Notice {
+                code: "notice",
+                text: "fixture",
+                flat: false,
+            });
+            let decision = renderer.render(&ctx(None), "notice", &input, 80, &builtin);
+            let pending = renderer.take_pending();
+            let second = renderer.render(&ctx(None), "notice", &input, 80, &builtin);
+            let second_pending = renderer.take_pending();
+            drop(result_tx.send((decision, pending, second, second_pending)));
+        })
+        .unwrap();
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the test bounds the helper-thread signal before checking its result"
+    )]
+    let started = started_rx.recv_timeout(WAIT);
+    assert!(started.is_ok(), "the renderer requests its builtin in time");
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the test advances its fake clock only after the renderer requested builtin"
+    )]
+    clock.advance(CALLBACK);
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the test bounds a potentially wedged renderer at twice its declared callback deadline"
+    )]
+    let result = result_rx.recv_timeout(CALLBACK + CALLBACK);
+    let Ok((decision, notices, second, second_notices)) = result else {
+        drop(call);
+        panic!("hanging renderer did not answer inside two declared deadlines: {result:?}");
+    };
+    assert!(
+        matches!(decision, Decision::NotForSession { .. }),
+        "an abandoned renderer falls back to the built-in: {decision:?}"
+    );
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].0, "extension_abandoned");
+    assert!(
+        notices[0]
+            .1
+            .contains("`render` could not be stopped at its timeout")
+    );
+    assert!(matches!(second, Decision::NotForSession { .. }));
+    assert!(second_notices.is_empty(), "the abandoned VM is latched off");
+    assert!(matches!(
+        started_rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty | std::sync::mpsc::TryRecvError::Disconnected)
+    ));
+    call.join().unwrap();
+}
+
+#[test]
+fn render_deadline_reports_typed_extension_failure_and_switches_off() {
+    // The binary cases keep the screen fallback; this one proves that a
+    // cooperative VM timeout remains a typed failure, not an abandon.
+    let dir = fakes::TempDir::new("fiber-tui-render-timeout");
+    let sources = config::Sources {
+        home: dir.path().join("home"),
+        workspace: dir.path().join("workspace"),
+        project: config::ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    };
+    std::fs::create_dir_all(&sources.home).unwrap();
+    std::fs::create_dir_all(&sources.workspace).unwrap();
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(WorkerDeadlineClock::new(origin));
     let loader = Loader::new(sources, clock.clone());
     package(
         &loader,
@@ -598,14 +855,10 @@ fn render_deadline_reports_typed_extension_failure_and_switches_off() {
         flat: false,
     };
     let input = Input::LedgerRow(row);
-    // The clock moves only inside the render callback, once the renderer
-    // runs: past its declared timeout the render is a typed failure.
+    // The builtin signals that the callback is waiting. Only the VM thread's
+    // clock advances, so its hook answers before the terminal's deadline.
     let over = |_: &Input<'_>, _: u16| {
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "no code under test waits on the clock (ruling 6179406086)"
-        )]
-        clock.advance(std::time::Duration::from_millis(100));
+        clock.advance();
         Vec::new()
     };
     let Decision::Fail(failure) = renderer.render(&ctx(None), "ledger_row", &input, 80, &over)
@@ -615,9 +868,7 @@ fn render_deadline_reports_typed_extension_failure_and_switches_off() {
     assert_eq!(failure.kind, FailureKind::ExtensionFailed);
     assert_eq!(failure.extension, "slow");
     // Switched off until rebuild: selection drops the timed-out VM with no
-    // new notice, and a later render never reaches it, so neither a hook
-    // failure nor a second typed failure can follow, without moving the
-    // clock again.
+    // new notice, and a later render never reaches it.
     assert_eq!(
         renderer.fills_for(&ctx(None), "ledger_row"),
         SlotSelection::Absent
@@ -1842,10 +2093,10 @@ fn animated_wrong_shapes_fail_like_still_calls() {
 }
 
 #[test]
-fn animated_deadline_reports_typed_extension_failure_and_switches_off() {
-    // The animated path fails exactly as the still one does: past its
-    // declared timeout the frame is a typed failure that stops the
-    // item, and the extension stays off until rebuild.
+fn animated_deadline_abandons_the_unresponsive_worker() {
+    // The animated path uses the same terminal deadline as a still call:
+    // when the worker misses it, the built-in draws and the extension is
+    // switched off until rebuild.
     let dir = fakes::TempDir::new("fiber-tui-animated-timeout");
     let sources = config::Sources {
         home: dir.path().join("home"),
@@ -1855,15 +2106,23 @@ fn animated_deadline_reports_typed_extension_failure_and_switches_off() {
     };
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
-    let clock = FakeClock::new();
-    let loader = Loader::new(sources, clock.clone());
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+        origin,
+        std::time::Duration::from_millis(200),
+    ));
+    let loader = Loader::new(sources, clock);
     package(
         &loader,
         "slow",
         None,
-        Some(
-            "fiber.slot('ledger_row',{timeout=100,animate={interval_ms=500},render=function() builtin() while true do end end})",
-        ),
+        Some(concat!(
+            "fiber.slot('ledger_row',{timeout=100,animate={interval_ms=500},render=function() ",
+            "builtin(); ",
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); ",
+            "return {{{text='late'}}} end})",
+        )),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty());
@@ -1884,25 +2143,16 @@ fn animated_deadline_reports_typed_extension_failure_and_switches_off() {
         flat: false,
     };
     let input = Input::LedgerRow(row);
-    // The clock moves only inside the animated callback, once the
-    // renderer runs: past its declared timeout the frame is a typed
-    // failure that stops.
-    let over = |_: &Input<'_>, _: u16| {
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "no code under test waits on the clock (ruling 6179406086)"
-        )]
-        clock.advance(std::time::Duration::from_millis(100));
-        Vec::new()
-    };
+    // The terminal-side clock is past the deadline while the worker remains
+    // frozen in the C-bound match, so it cannot answer before abandonment.
+    let over = |_: &Input<'_>, _: u16| Vec::new();
     let (decision, continues) =
         renderer.render_animated(&ctx(None), "ledger_row", &input, 80, 0, NOW, &over);
-    let Decision::Fail(failure) = decision else {
-        panic!("overdue frame fails")
-    };
-    assert_eq!(failure.kind, FailureKind::ExtensionFailed);
-    assert_eq!(failure.extension, "slow");
+    assert!(matches!(decision, Decision::NotForSession { .. }));
     assert!(!continues);
+    let pending = renderer.take_pending();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert_eq!(pending[0].0, "extension_abandoned");
     // Switched off until rebuild: a later frame never reaches it.
     assert_eq!(
         renderer.fills_for(&ctx(None), "ledger_row"),
@@ -2217,7 +2467,7 @@ fn click_error_notice_once() {
 }
 
 #[test]
-fn click_timeout_off() {
+fn click_timeout_abandons_worker() {
     let dir = fakes::TempDir::new("fiber-tui-click-timeout");
     let sources = config::Sources {
         home: dir.path().join("home"),
@@ -2227,32 +2477,36 @@ fn click_timeout_off() {
     };
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
-    let origin = FakeClock::new();
-    let clock = std::sync::Arc::new(JumpClock {
-        origin: origin.now(),
-        step: std::time::Duration::from_millis(200),
-        calls: std::sync::atomic::AtomicU64::new(0),
-    });
-    let loader = Loader::new(sources, clock.clone());
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+        origin,
+        std::time::Duration::from_millis(200),
+    ));
+    let loader = Loader::new(sources, clock);
     package(
         &loader,
         "slow",
         None,
-        Some(&clickable_notice("return true")),
+        Some(&clickable_notice(concat!(
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); return true",
+        ))),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
-    // The handler spans two clock reads, so it is already past its
-    // 100 ms deadline when it returns: typed failure, switched off.
+    // The terminal-side clock is past the deadline while the worker remains
+    // frozen in the C-bound match, so it cannot answer before abandonment.
     assert_eq!(
         renderer.on_click(&ctx(None), "notice", "badge"),
         KeyOutcome::NotHandled
     );
     let pending = renderer.take_pending();
-    // `docs/tui.md`, "When an extension fails": a click handler that passes its timeout switches the extension off until `/reload`, with one `extension_failed` notice.
     assert_eq!(pending.len(), 1, "{pending:?}");
-    assert_eq!(pending[0].0, "extension_failed");
-    assert!(pending[0].1.contains("slow"), "{pending:?}");
+    assert_eq!(pending[0].0, "extension_abandoned");
+    assert!(
+        pending[0].1.contains("`click` could not be stopped"),
+        "{pending:?}"
+    );
     // Off until reload: selection drops the VM, and a later click stays
     // silent with no second notice.
     assert_eq!(
@@ -2760,60 +3014,109 @@ fn an_action_winner_resolves_without_calling_the_vm() {
     assert!(renderer.take_pending().is_empty());
 }
 
-/// A clock that jumps 200 ms on every read: any callback spanning two
-/// reads outlasts a 100 ms deadline, pinning the timeout mapping with no
-/// host seam and no real-clock wait.
-struct JumpClock {
+/// A clock whose worker-side reads jump 200 ms after `advance`, while
+/// terminal reads stay at the origin. This makes the VM answer its timeout
+/// before the terminal's own deadline.
+struct WorkerDeadlineClock {
     origin: std::time::Instant,
-    step: std::time::Duration,
-    calls: std::sync::atomic::AtomicU64,
+    caller: std::thread::ThreadId,
+    advanced: std::sync::atomic::AtomicBool,
+    worker_reads: std::sync::atomic::AtomicU64,
 }
 
-impl JumpClock {
-    fn at(&self, n: u64) -> std::time::Instant {
-        let steps = u32::try_from(n).unwrap_or(u32::MAX);
-        self.origin
-            + self
-                .step
-                .checked_mul(steps)
-                .unwrap_or(std::time::Duration::MAX)
+impl WorkerDeadlineClock {
+    fn new(origin: std::time::Instant) -> Self {
+        Self {
+            origin,
+            caller: std::thread::current().id(),
+            advanced: std::sync::atomic::AtomicBool::new(false),
+            worker_reads: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    fn advance(&self) {
+        self.advanced
+            .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
-impl contract::clock::Clock for JumpClock {
+impl contract::clock::Clock for WorkerDeadlineClock {
     fn now(&self) -> std::time::Instant {
-        let n = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.at(n)
+        if std::thread::current().id() == self.caller
+            || !self.advanced.load(std::sync::atomic::Ordering::SeqCst)
+        {
+            return self.origin;
+        }
+        let step = self
+            .worker_reads
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            .saturating_add(1);
+        self.origin + std::time::Duration::from_millis(200_u64.saturating_mul(step))
     }
 
     fn wall(&self) -> std::time::SystemTime {
         std::time::SystemTime::UNIX_EPOCH
     }
 
-    fn sleep(&self, d: std::time::Duration) {
-        let steps =
-            u64::try_from(d.as_millis().div_ceil(self.step.as_millis().max(1))).unwrap_or(u64::MAX);
-        self.calls
-            .fetch_add(steps, std::sync::atomic::Ordering::SeqCst);
-    }
+    fn sleep(&self, _duration: std::time::Duration) {}
 
     fn wait_until(
         &self,
         until: Option<std::time::Instant>,
         wait: &mut dyn FnMut(Option<std::time::Duration>),
     ) {
-        let now = self.at(self.calls.load(std::sync::atomic::Ordering::SeqCst));
-        match until {
-            Some(at) if at > now => wait(None),
-            _ => wait(Some(std::time::Duration::ZERO)),
+        wait(until.map(|at| at.saturating_duration_since(self.now())));
+    }
+
+    fn subscribe(&self, _waker: std::sync::Weak<dyn contract::clock::Wake>) {}
+}
+
+/// Keeps the VM worker at its origin while every terminal read sees a time
+/// past its deadline, so a C-bound callback stays silent until abandoned.
+struct FrozenWorkerDeadlineClock {
+    origin: std::time::Instant,
+    terminal: std::thread::ThreadId,
+    terminal_offset: std::time::Duration,
+}
+
+impl FrozenWorkerDeadlineClock {
+    fn new(origin: std::time::Instant, terminal_offset: std::time::Duration) -> Self {
+        Self {
+            origin,
+            terminal: std::thread::current().id(),
+            terminal_offset,
         }
+    }
+}
+
+impl contract::clock::Clock for FrozenWorkerDeadlineClock {
+    fn now(&self) -> std::time::Instant {
+        if std::thread::current().id() == self.terminal {
+            self.origin + self.terminal_offset
+        } else {
+            self.origin
+        }
+    }
+
+    fn wall(&self) -> std::time::SystemTime {
+        std::time::SystemTime::UNIX_EPOCH
+    }
+
+    fn sleep(&self, _duration: std::time::Duration) {}
+
+    fn wait_until(
+        &self,
+        until: Option<std::time::Instant>,
+        wait: &mut dyn FnMut(Option<std::time::Duration>),
+    ) {
+        wait(until.map(|at| at.saturating_duration_since(self.now())));
     }
 
     fn subscribe(&self, _waker: std::sync::Weak<dyn contract::clock::Wake>) {}
 }
 
 #[test]
-fn a_run_timeout_switches_the_extension_off() {
+fn a_run_timeout_abandons_the_unresponsive_worker() {
     let dir = fakes::TempDir::new("fiber-tui-key-timeout");
     let sources = config::Sources {
         home: dir.path().join("home"),
@@ -2823,32 +3126,38 @@ fn a_run_timeout_switches_the_extension_off() {
     };
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
-    let origin = FakeClock::new();
-    let clock = std::sync::Arc::new(JumpClock {
-        origin: origin.now(),
-        step: std::time::Duration::from_millis(200),
-        calls: std::sync::atomic::AtomicU64::new(0),
-    });
-    let loader = Loader::new(sources, clock.clone());
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+        origin,
+        std::time::Duration::from_millis(200),
+    ));
+    let loader = Loader::new(sources, clock);
     package(
         &loader,
         "slow",
         None,
-        Some("fiber.key('ctrl+o', { timeout = 100, run = function() return true end })"),
+        Some(concat!(
+            "fiber.key('ctrl+o', { timeout = 100, run = function() ",
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); ",
+            "return true end })",
+        )),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
-    // The handler spans two clock reads, so it is already past its
-    // 100 ms deadline when it returns: typed failure, switched off.
+    // The terminal-side clock is past the deadline while the worker remains
+    // frozen in the C-bound match, so it cannot answer before abandonment.
     assert_eq!(
         renderer.run_key(&ctx(None), "ctrl+o", false),
         KeyOutcome::NotHandled
     );
     let pending = renderer.take_pending();
-    // `docs/tui.md`, "When an extension fails": a key timeout switches the extension off with one extension_failed notice.
     assert_eq!(pending.len(), 1, "{pending:?}");
-    assert_eq!(pending[0].0, "extension_failed");
-    assert!(pending[0].1.contains("slow"), "{pending:?}");
+    assert_eq!(pending[0].0, "extension_abandoned");
+    assert!(
+        pending[0].1.contains("`key` could not be stopped"),
+        "{pending:?}"
+    );
     // Off until reload: selection drops the VM, and a later call stays
     // silent with no second notice.
     assert_eq!(
@@ -3719,26 +4028,6 @@ fn unseen_ctx() -> SessionCtx {
     }
 }
 
-/// A loader on its own clock-jumping temp dir, for timeout tests.
-fn jumping_loader() -> (fakes::TempDir, Loader) {
-    let dir = fakes::TempDir::new("fiber-tui-command-timeout");
-    let sources = config::Sources {
-        home: dir.path().join("home"),
-        workspace: dir.path().join("workspace"),
-        project: config::ProjectKey::new("p").unwrap(),
-        overrides: Vec::new(),
-    };
-    std::fs::create_dir_all(&sources.home).unwrap();
-    std::fs::create_dir_all(&sources.workspace).unwrap();
-    let origin = FakeClock::new();
-    let clock = std::sync::Arc::new(JumpClock {
-        origin: origin.now(),
-        step: std::time::Duration::from_millis(200),
-        calls: std::sync::atomic::AtomicU64::new(0),
-    });
-    (dir, Loader::new(sources, clock))
-}
-
 #[test]
 fn command_surfaces_with_description() {
     let (_dir, loader) = fixture();
@@ -4030,27 +4319,48 @@ fn command_incompatible_halves_are_excluded() {
 }
 
 #[test]
-fn command_timeout_switches_off_with_one_notice() {
-    let (_dir, loader) = jumping_loader();
+fn command_timeout_abandons_worker_with_one_notice() {
+    let dir = fakes::TempDir::new("fiber-tui-command-timeout");
+    let sources = config::Sources {
+        home: dir.path().join("home"),
+        workspace: dir.path().join("workspace"),
+        project: config::ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    };
+    std::fs::create_dir_all(&sources.home).unwrap();
+    std::fs::create_dir_all(&sources.workspace).unwrap();
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(
+        origin,
+        std::time::Duration::from_millis(200),
+    ));
+    let loader = Loader::new(sources, clock);
     package(
         &loader,
         "slow",
         None,
-        Some("fiber.command('ledger-diff', { timeout = 100, run = function() return true end })"),
+        Some(concat!(
+            "fiber.command('ledger-diff', { timeout = 100, run = function() ",
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); ",
+            "return true end })",
+        )),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
-    // The handler spans two clock reads, so it is already past its
-    // 100 ms deadline when it returns: typed failure, switched off.
+    // The worker's clock stays at its origin inside the C-bound match, while
+    // the terminal sees a past-deadline read and abandons the silent worker.
     assert_eq!(
         renderer.run_tui_command(&ctx(None), "ledger-diff", ""),
         KeyOutcome::NotHandled
     );
     let pending = renderer.take_pending();
-    // `docs/tui.md`, "When an extension fails": a handler that passes its timeout switches the extension off until `/reload`, with one `extension_failed` notice.
     assert_eq!(pending.len(), 1, "{pending:?}");
-    assert_eq!(pending[0].0, "extension_failed", "{pending:?}");
-    assert!(pending[0].1.contains("slow"), "{pending:?}");
+    assert_eq!(pending[0].0, "extension_abandoned", "{pending:?}");
+    assert!(
+        pending[0].1.contains("`command` could not be stopped"),
+        "{pending:?}"
+    );
     // Off until reload: the command lists nowhere, and a later call
     // stays silent with no second notice.
     assert!(renderer.tui_commands(&home_ctx()).is_empty());

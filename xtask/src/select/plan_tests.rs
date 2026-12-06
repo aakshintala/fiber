@@ -1655,6 +1655,7 @@ fn a_head_failure_passing_at_base_is_newly_broken() {
         NewBreaks {
             broken: head.clone(),
             dropped: Vec::new(),
+            mutants_config: None,
         }
     );
 }
@@ -1669,6 +1670,9 @@ fn a_head_failure_also_failing_at_base_is_not_newly_broken() {
         NewBreaks {
             broken: Vec::new(),
             dropped: Vec::new(),
+            mutants_config: Some(
+                "[profile.mutants]\ndefault-filter = \"not ((binary_id(main::suite) & test(=case)))\"\n".to_owned(),
+            ),
         }
     );
 }
@@ -1683,6 +1687,7 @@ fn a_head_failure_missing_at_base_is_pr_added_and_fails() {
         NewBreaks {
             broken: head.clone(),
             dropped: Vec::new(),
+            mutants_config: None,
         }
     );
 }
@@ -1697,6 +1702,7 @@ fn a_head_failure_unrunnable_at_base_is_dropped_not_failed() {
         NewBreaks {
             broken: Vec::new(),
             dropped: strings(&["main::suite case"]),
+            mutants_config: None,
         }
     );
 }
@@ -1709,6 +1715,7 @@ fn an_untestable_base_fails_every_head_failure_closed() {
         NewBreaks {
             broken: head.clone(),
             dropped: Vec::new(),
+            mutants_config: None,
         }
     );
 }
@@ -1733,6 +1740,76 @@ fn a_mixed_base_splits_broken_from_dropped_in_head_order() {
         NewBreaks {
             broken: strings(&["main::suite added", "main::suite new"]),
             dropped: strings(&["main::suite skipped"]),
+            mutants_config: None,
+        }
+    );
+}
+
+#[test]
+fn base_red_failures_produce_an_exact_mutants_nextest_filter() {
+    let head = strings(&["a::suite same", "b::suite same"]);
+    assert_eq!(
+        new_breaks(
+            &head,
+            &listed(&[
+                ("a::suite same", BaseOutcome::Failed),
+                ("b::suite same", BaseOutcome::Failed),
+            ]),
+        ),
+        NewBreaks {
+            broken: Vec::new(),
+            dropped: Vec::new(),
+            mutants_config: Some(
+                "[profile.mutants]\ndefault-filter = \"not ((binary_id(a::suite) & test(=same)) | (binary_id(b::suite) & test(=same)))\"\n".to_owned(),
+            ),
+        }
+    );
+}
+
+#[test]
+fn no_head_failures_do_not_make_mutants_eligible() {
+    assert!(new_breaks(&[], &listed(&[])).mutants_config.is_none());
+}
+
+#[test]
+fn touched_retry_failures_do_not_make_base_red_mutants_eligible() {
+    let breaks = new_breaks(
+        &strings(&["main::suite base_red"]),
+        &listed(&[("main::suite base_red", BaseOutcome::Failed)]),
+    );
+    assert!(breaks.mutants_config_for(false).is_some());
+    assert!(breaks.mutants_config_for(true).is_none());
+}
+
+#[test]
+fn mutants_config_escapes_filter_names_and_toml_strings() {
+    let id = r#"bin a"b\c"#;
+    assert_eq!(
+        new_breaks(&strings(&[id]), &listed(&[(id, BaseOutcome::Failed)]),).mutants_config,
+        Some(
+            r#"[profile.mutants]
+default-filter = "not ((binary_id(bin) & test(=a\\\"b\\\\c)))"
+"#
+            .to_owned(),
+        )
+    );
+}
+
+#[test]
+fn a_newly_broken_failure_does_not_produce_a_mutants_filter() {
+    let head = strings(&["main::suite base_red", "main::suite new_break"]);
+    assert_eq!(
+        new_breaks(
+            &head,
+            &listed(&[
+                ("main::suite base_red", BaseOutcome::Failed),
+                ("main::suite new_break", BaseOutcome::Passed),
+            ]),
+        ),
+        NewBreaks {
+            broken: strings(&["main::suite new_break"]),
+            dropped: Vec::new(),
+            mutants_config: None,
         }
     );
 }

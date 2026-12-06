@@ -342,6 +342,7 @@ jobs:
       has_flakes: ${{ steps.has_flakes.outputs.has_flakes }}
       collection_complete: ${{ steps.collection.outputs.complete }}
       touched_failed: ${{ steps.touched_retries.outcome == 'failure' }}
+      mutants_eligible: ${{ steps.mutants_input.outputs.eligible }}
     steps: &test-steps
       - *checkout-full
       - &reclaim-disk
@@ -829,12 +830,26 @@ jobs:
                       continue
                   handle.write(f'{classname} {name}\n')
           PYEOF
-      # The four files travel to the verdict step: the head's failed ids
-      # plus the base test list, failures and executions, which the verdict
-      # classifies in tested code. A missing file fails closed here, never
-      # in the verdict.
+      - name: Plan the mutant tests for a base-red failure
+        id: mutants_input
+        if: always() && github.event_name == 'pull_request' && matrix.runner == 'ubuntu-24.04'
+        env:
+          HEAD_FAILURES: ${{ runner.temp }}/new-breaks/head-failures.txt
+          BASE_LIST: ${{ runner.temp }}/new-breaks/base-ids.txt
+          BASE_FAILED: ${{ runner.temp }}/new-breaks/base-failed.txt
+          BASE_EXECUTED: ${{ runner.temp }}/new-breaks/base-executed.txt
+          TOUCHED_FAILED: ${{ steps.touched_retries.outcome == 'failure' }}
+          MUTANTS_FILTER_OUT: ${{ runner.temp }}/new-breaks/mutants-nextest.toml
+        run: |
+          mkdir -p "$RUNNER_TEMP/new-breaks"
+          : >"$MUTANTS_FILTER_OUT"
+          cargo xtask verdict --mutants-input | tee -a "$GITHUB_OUTPUT"
+      # The files travel to the verdict step: the head's failed ids plus the
+      # base test list, failures and executions, which the verdict classifies
+      # in tested code. Mutants also downloads its exact nextest filter. A
+      # missing file fails closed here, never in the verdict.
       - name: Upload the head-vs-base break data
-        if: always() && github.event_name == 'pull_request'
+        if: always() && github.event_name == 'pull_request' && matrix.runner == 'ubuntu-24.04'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: new-breaks
@@ -843,6 +858,7 @@ jobs:
             ${{ runner.temp }}/new-breaks/base-ids.txt
             ${{ runner.temp }}/new-breaks/base-failed.txt
             ${{ runner.temp }}/new-breaks/base-executed.txt
+            ${{ runner.temp }}/new-breaks/mutants-nextest.toml
           if-no-files-found: error
           retention-days: 7
 
@@ -1390,8 +1406,12 @@ jobs:
 
   mutants:
     name: Mutants (shard ${{ matrix.shard }}, base ${{ needs.select.outputs.base }})
+    # A base-red-only test failure can start shards; every selected shard
+    # still gates CI, and its nextest filter excludes those exact test ids.
     needs: [select, test_linux]
-    if: fromJSON(needs.select.outputs.jobs).mutants
+    if: >-
+      always() && needs.select.result == 'success' && fromJSON(needs.select.outputs.jobs).mutants &&
+      (needs.test_linux.result == 'success' || needs.test_linux.outputs.mutants_eligible == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -1431,6 +1451,12 @@ jobs:
       - *older-build
       - *older-save
       - *older-export
+      - name: Download the base-red nextest filter
+        if: needs.test_linux.result == 'failure' && needs.test_linux.outputs.mutants_eligible == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: new-breaks
+          path: ${{ runner.temp }}/new-breaks
       - name: cargo mutants --in-diff
         run: |
           git diff "$BASE...HEAD" >"$RUNNER_TEMP/diff.patch"
@@ -1470,6 +1496,9 @@ jobs:
             --shard "$SHARD/$SHARD_TOTAL"
             --sharding round-robin
           )
+          if [ -s "$RUNNER_TEMP/new-breaks/mutants-nextest.toml" ]; then
+            mutant_args+=(--test-tool-args "--tool-config-file fiber-mutants:$RUNNER_TEMP/new-breaks/mutants-nextest.toml")
+          fi
           # 12 GiB is ample above a normal nextest run and leaves 4 GiB of the 16 GiB runner for the host.
           # OOMPolicy=kill fails the whole scope instead of letting nextest count a killed test as caught.
           run_log=/dev/shm/mutants-run-$SHARD.log

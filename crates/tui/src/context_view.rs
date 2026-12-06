@@ -511,7 +511,7 @@ pub(crate) fn frame(
         )));
     }
     Frame {
-        footer_action: false,
+        footer_action: true,
         joins: Vec::new(),
         chrome: None,
         title: "Context".to_owned(),
@@ -521,7 +521,7 @@ pub(crate) fn frame(
         gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
-        footer: String::new(),
+        footer: "↑↓/PgUp/PgDn move · Esc close".to_owned(),
     }
 }
 

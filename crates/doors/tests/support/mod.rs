@@ -10,7 +10,7 @@
 )]
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex};
@@ -385,10 +385,22 @@ pub(crate) fn subscribe_line(id: &str, level: &str) -> String {
     format!(r#"{{"id":"{id}","command":"subscribe","args":{{"level":"{level}"}}}}"#)
 }
 
-/// Subscribes at `level` and returns the acknowledgement, which carries the
-/// clock's time.
-pub(crate) fn subscribe(client: &Client, id: &str, level: &str) -> Value {
-    send(client, &subscribe_line(id, level));
+/// Connects and subscribes, leaving acknowledgement handling to the caller.
+/// `after_subscribe` keeps each test's acknowledgement timing and assertions.
+pub(crate) fn connect_and_subscribe<T>(
+    socket: &Path,
+    id: &str,
+    level: &str,
+    after_subscribe: impl FnOnce(&Client, &str) -> T,
+) -> (Client, T) {
+    let client = Client::connect(socket).unwrap();
+    client.send(&subscribe_line(id, level)).unwrap();
+    let result = after_subscribe(&client, id);
+    (client, result)
+}
+
+/// Reads and checks the acknowledgement for a subscription.
+pub(crate) fn subscribe_ack(client: &Client, id: &str) -> Value {
     let line = client
         .recv(Deadline::after(UNTIL))
         .expect("the subscribe acknowledgement arrived");
@@ -400,6 +412,13 @@ pub(crate) fn subscribe(client: &Client, id: &str, level: &str) -> Value {
         "an acknowledgement's ts comes from the clock"
     );
     line
+}
+
+/// Subscribes at `level` and returns the acknowledgement, which carries the
+/// clock's time.
+pub(crate) fn subscribe(client: &Client, id: &str, level: &str) -> Value {
+    send(client, &subscribe_line(id, level));
+    subscribe_ack(client, id)
 }
 
 /// The rejection `code` and `message` of a `command_rejected` line.
