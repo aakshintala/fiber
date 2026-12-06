@@ -1877,7 +1877,6 @@ mod supervised {
         session.prompt("go");
         assert_eq!(session.turn(), Some(TurnOutcome::Completed));
         let lines = session.lines();
-        // Complete ordered kinds (`docs/testing.md`, "Event streams": the
         // The durable event kinds and their counts are exact. Of the lines
         // the contract permits setting aside (`clients`, `session_status`,
         // the hub's `attention`, `date_changed`), none is set aside here: the
@@ -1999,8 +1998,7 @@ mod supervised {
         session.steer("you may run probe because I asked");
         assert_eq!(session.turn(), Some(TurnOutcome::Completed));
         let lines = session.lines();
-        // Complete ordered kinds (`docs/testing.md`, "Event streams"): the
-        // first turn denies as above, then the steered second turn allows.
+        // The first turn denies as above, then the steered second turn allows.
         // Of the permitted set-asides (`clients`, `session_status`, the
         // hub's `attention`, `date_changed`), none is set aside here, as
         // above: the loop log holds only durable lines. The deny-then-allow
