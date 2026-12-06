@@ -16,6 +16,7 @@
 
 use crate::support;
 
+use std::collections::VecDeque;
 use std::fs;
 use std::path::Path;
 
@@ -94,34 +95,94 @@ fn queue_row(grid: &Grid) -> bool {
 
 /// The TUI steering records only, for the queue-row timeout report.
 fn tui_steering_diagnostics(home: &Path) -> String {
-    let Ok(files) = fs::read_dir(home.join("logs")) else {
-        return "No TUI steering diagnostic lines found.".to_owned();
+    let logs = home.join("logs");
+    let entries = match fs::read_dir(&logs) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return "No logs/ directory found.".to_owned();
+        }
+        Err(error) => return format!("Could not read logs/: {error}"),
     };
-    let mut lines = Vec::new();
-    for file in files.flatten() {
-        if !file.file_name().to_string_lossy().starts_with("tui-") {
+    let mut files = Vec::new();
+    let mut files_seen = 0usize;
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => return format!("Could not read logs/: {error}"),
+        };
+        let is_file = match entry.file_type() {
+            Ok(file_type) => file_type.is_file(),
+            Err(error) => return format!("Could not read logs/: {error}"),
+        };
+        if !is_file {
             continue;
         }
-        let Ok(contents) = fs::read_to_string(file.path()) else {
-            continue;
+        files_seen += 1;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with("tui-") && name.ends_with(".log") {
+            files.push((name, entry.path()));
+        }
+    }
+    if files.is_empty() {
+        return format!("No tui-*.log files found ({files_seen} files seen).");
+    }
+
+    let mut line_count = 0usize;
+    let mut debug_count = 0usize;
+    let mut debug_tail = VecDeque::with_capacity(20);
+    let mut lines = Vec::new();
+    for (name, path) in &files {
+        let contents = match fs::read_to_string(path) {
+            Ok(contents) => contents,
+            Err(error) => return format!("Could not read {name}: {error}"),
         };
-        lines.extend(contents.lines().filter_map(|line| {
-            let value = serde_json::from_str::<Value>(line).ok()?;
-            let code = value.get("code")?.as_str()?;
-            (value.get("process")?.as_str()? == "tui"
-                && value.get("level")?.as_str()? == "debug"
-                && matches!(
-                    code,
-                    "steer_sent" | "steer_answered" | "steering_queue_folded"
-                ))
-            .then(|| line.to_owned())
-        }));
+        for line in contents.lines() {
+            line_count += 1;
+            let Ok(value) = serde_json::from_str::<Value>(line) else {
+                continue;
+            };
+            if value.get("process").and_then(Value::as_str) != Some("tui")
+                || value.get("level").and_then(Value::as_str) != Some("debug")
+            {
+                continue;
+            }
+            debug_count += 1;
+            if debug_tail.len() == 20 {
+                debug_tail.pop_front();
+            }
+            debug_tail.push_back(line.to_owned());
+            if matches!(
+                value.get("code").and_then(Value::as_str),
+                Some(
+                    "steer_sent"
+                        | "steer_answered"
+                        | "steering_queue_folded"
+                        | "steer_queued"
+                        | "steer_not_queued"
+                )
+            ) {
+                lines.push(line.to_owned());
+            }
+        }
     }
-    if lines.is_empty() {
-        "No TUI steering diagnostic lines found.".to_owned()
+    if !lines.is_empty() {
+        return format!("TUI steering diagnostic lines:\n{}", lines.join("\n"));
+    }
+
+    let tail = if debug_count == 0 {
+        " none.".to_owned()
     } else {
-        format!("TUI steering diagnostic lines:\n{}", lines.join("\n"))
-    }
+        format!(
+            "\n{}",
+            debug_tail.into_iter().collect::<Vec<_>>().join("\n")
+        )
+    };
+    format!(
+        "No TUI steering diagnostic lines found. Read {} TUI log file(s) and {line_count} line(s); TUI debug present: {}.\nLast 20 TUI debug lines ({} earlier omitted):{tail}",
+        files.len(),
+        debug_count > 0,
+        debug_count.saturating_sub(20),
+    )
 }
 
 /// The first row holding `needle`, or a panic naming it.
@@ -409,7 +470,7 @@ fn queue_row_failure_context_contains_only_tui_steer_diagnostics() {
     fs::write(
         logs.join("tui-s_test.log"),
         format!(
-            "{}\n{}\n{}\n",
+            "{}\n{}\n{}\n{}\n{}\n",
             json!({
                 "process": "tui",
                 "level": "debug",
@@ -428,6 +489,18 @@ fn queue_row_failure_context_contains_only_tui_steer_diagnostics() {
                 "code": "steering_queue_folded",
                 "data": {"count": 1},
             }),
+            json!({
+                "process": "tui",
+                "level": "debug",
+                "code": "steer_queued",
+                "data": {"command_id": "c_queued"},
+            }),
+            json!({
+                "process": "tui",
+                "level": "debug",
+                "code": "steer_not_queued",
+                "data": {"reason": "consumed"},
+            }),
         ),
     )
     .unwrap();
@@ -438,8 +511,112 @@ fn queue_row_failure_context_contains_only_tui_steer_diagnostics() {
     .unwrap();
 
     let report = tui_steering_diagnostics(home.path());
+    assert!(
+        report.starts_with("TUI steering diagnostic lines:\n"),
+        "{report}"
+    );
+    assert!(report.contains("steer_queued"), "{report}");
+    assert!(report.contains("steer_not_queued"), "{report}");
     assert!(report.contains("steer_sent"), "{report}");
     assert!(report.contains("steer_answered"), "{report}");
     assert!(report.contains("steering_queue_folded"), "{report}");
     assert!(!report.contains("session-s_test"), "{report}");
+}
+
+#[test]
+fn steering_diagnostics_report_a_missing_logs_directory() {
+    let home = fakes::TempDir::new("steer-drawn-no-logs");
+
+    assert_eq!(
+        tui_steering_diagnostics(home.path()),
+        "No logs/ directory found."
+    );
+}
+
+#[test]
+fn steering_diagnostics_report_no_tui_log_and_count_files_seen() {
+    let home = fakes::TempDir::new("steer-drawn-no-tui-log");
+    let logs = home.path().join("logs");
+    fs::create_dir_all(&logs).unwrap();
+    fs::write(logs.join("session-s_test.log"), "session log").unwrap();
+    fs::write(logs.join("tui-not-a-log.txt"), "not a log").unwrap();
+    fs::write(logs.join("notes"), "not a log").unwrap();
+
+    assert_eq!(
+        tui_steering_diagnostics(home.path()),
+        "No tui-*.log files found (3 files seen)."
+    );
+}
+
+#[test]
+fn steering_diagnostics_report_an_unreadable_tui_file_and_its_error() {
+    let home = fakes::TempDir::new("steer-drawn-unreadable-tui-log");
+    let logs = home.path().join("logs");
+    fs::create_dir_all(&logs).unwrap();
+    let file = logs.join("tui-invalid.log");
+    fs::write(&file, [0xff]).unwrap();
+    let error = fs::read_to_string(&file).unwrap_err();
+
+    let report = tui_steering_diagnostics(home.path());
+    assert_eq!(report, format!("Could not read tui-invalid.log: {error}"));
+    assert!(
+        !report.contains(&home.path().display().to_string()),
+        "{report}"
+    );
+}
+
+#[test]
+fn steering_diagnostics_report_counts_and_the_bounded_debug_tail_without_matches() {
+    let home = fakes::TempDir::new("steer-drawn-debug-tail");
+    let logs = home.path().join("logs");
+    fs::create_dir_all(&logs).unwrap();
+    let debug_lines = (0..25)
+        .map(|number| {
+            json!({
+                "process": "tui",
+                "level": "debug",
+                "code": format!("other_{number}"),
+            })
+            .to_string()
+        })
+        .collect::<Vec<_>>();
+    let mut file_lines = debug_lines.clone();
+    file_lines.push(json!({"process": "tui", "level": "info", "code": "steer_sent"}).to_string());
+    file_lines
+        .push(json!({"process": "session", "level": "debug", "code": "steer_sent"}).to_string());
+    fs::write(logs.join("tui-s_test.log"), file_lines.join("\n")).unwrap();
+
+    let expected_tail = debug_lines
+        .iter()
+        .skip(5)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(
+        tui_steering_diagnostics(home.path()),
+        format!(
+            "No TUI steering diagnostic lines found. Read 1 TUI log file(s) and 27 line(s); TUI debug present: true.\nLast 20 TUI debug lines (5 earlier omitted):\n{expected_tail}"
+        )
+    );
+}
+
+#[test]
+fn steering_diagnostics_report_when_no_debug_line_exists() {
+    let home = fakes::TempDir::new("steer-drawn-no-debug");
+    let logs = home.path().join("logs");
+    fs::create_dir_all(&logs).unwrap();
+    fs::write(
+        logs.join("tui-s_test.log"),
+        format!(
+            "{}\n{}",
+            json!({"process": "tui", "level": "info", "code": "ordinary"}),
+            json!({"process": "session", "level": "debug", "code": "ordinary"}),
+        ),
+    )
+    .unwrap();
+
+    assert_eq!(
+        tui_steering_diagnostics(home.path()),
+        "No TUI steering diagnostic lines found. Read 1 TUI log file(s) and 2 line(s); TUI debug present: false.\nLast 20 TUI debug lines (0 earlier omitted): none."
+    );
 }

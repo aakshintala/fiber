@@ -13,6 +13,7 @@ use batch::batchable;
 use hub::Connection;
 use kitty_writer::{Item, KittyWriter, TtyLock};
 
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Write};
@@ -31,7 +32,7 @@ use crate::app::{App, Effect, Kind, Sent};
 use crate::catalogue;
 use crate::graphics::logo;
 use crate::home::Launch;
-use crate::keys::{Event, MouseKind, Parser, Reply};
+use crate::keys::{Event, Key, MouseKind, Parser, Reply};
 use crate::link::{Feed, Line};
 use crate::look::Look;
 use crate::mouse::Pointer;
@@ -546,6 +547,15 @@ struct Programs {
     images_dir: PathBuf,
 }
 
+struct EnterSnapshot {
+    pending: HashMap<String, Kind>,
+    empty_draft: bool,
+    has_image: bool,
+    slash_prefix: bool,
+    link_up: bool,
+    session: Option<SessionId>,
+}
+
 /// The loop's state.
 struct Loop<B: Backend> {
     #[cfg(test)]
@@ -872,6 +882,76 @@ impl<B: Backend> Loop<B> {
         );
     }
 
+    /// Logs an Enter diagnostic on its attached session, or at process level on home.
+    fn debug_enter_event(
+        &self,
+        code: &'static str,
+        message: &'static str,
+        data: &serde_json::Value,
+    ) {
+        if let Some(session) = self.app.session() {
+            self.diag
+                .for_session(session)
+                .debug_event(code, message, data);
+        } else {
+            self.diag.debug_event(code, message, data);
+        }
+    }
+
+    /// Records what Enter queued, or why the input box took it without a steer.
+    fn log_enter_diagnostics(&self, before: EnterSnapshot) {
+        let mut command_ids = self
+            .app
+            .outbox
+            .pending
+            .iter()
+            .filter_map(|(id, (kind, _))| {
+                (*kind == Kind::Steer && before.pending.get(id) != Some(kind)).then_some(id.clone())
+            })
+            .collect::<Vec<_>>();
+        command_ids.sort();
+        if !command_ids.is_empty() {
+            for command_id in command_ids {
+                let data = serde_json::json!({"command_id":command_id});
+                self.debug_enter_event(
+                    "steer_queued",
+                    "The TUI queued a pending steering command.",
+                    &data,
+                );
+            }
+            return;
+        }
+        let has_new_pending =
+            |expected| {
+                self.app.outbox.pending.iter().any(|(id, (kind, _))| {
+                    *kind == expected && before.pending.get(id) != Some(kind)
+                })
+            };
+        let reason = if before.slash_prefix {
+            "slash-command"
+        } else if !before.link_up {
+            "link-down"
+        } else if before.empty_draft && !before.has_image {
+            "empty-draft"
+        } else if has_new_pending(Kind::Prompt) {
+            "prompt-queued"
+        } else if has_new_pending(Kind::Shell) {
+            "shell-command"
+        } else if has_new_pending(Kind::Start) {
+            "session-start"
+        } else if before.session.is_none() {
+            "no-session"
+        } else {
+            "consumed"
+        };
+        let data = serde_json::json!({"reason":reason});
+        self.debug_enter_event(
+            "steer_not_queued",
+            "The TUI took Enter without queueing a steering command.",
+            &data,
+        );
+    }
+
     /// Sends tracked lines during an input route, before that input's
     /// settlement: a failure settles by each carried id.
     fn send_tracked_inner(&mut self, lines: &[Sent]) {
@@ -900,7 +980,27 @@ impl<B: Backend> Loop<B> {
             }
             let effect = match event {
                 Event::Stroke(stroke) => self.app.on_press_inner(stroke, self.clock.now()).0,
-                Event::Key(key) => self.app.on_key_inner(key, self.clock.now()),
+                Event::Key(key) => {
+                    let before = matches!(&key, Key::Enter).then(|| EnterSnapshot {
+                        pending: self
+                            .app
+                            .outbox
+                            .pending
+                            .iter()
+                            .map(|(id, (kind, _))| (id.clone(), *kind))
+                            .collect(),
+                        empty_draft: self.app.input().is_empty(),
+                        has_image: self.app.input().has_image(),
+                        slash_prefix: self.app.input().expand().starts_with('/'),
+                        link_up: self.app.outbox.is_up(),
+                        session: self.app.session().cloned(),
+                    });
+                    let effect = self.app.on_key_inner(key, self.clock.now());
+                    if let Some(before) = before {
+                        self.log_enter_diagnostics(before);
+                    }
+                    effect
+                }
                 Event::Edit(edit) => self.app.on_edit_inner(edit),
                 Event::Mouse(mouse) => self.app.on_mouse_inner(
                     &mouse,
@@ -2303,7 +2403,8 @@ mod remote_run_tests;
 #[cfg(test)]
 mod steer_diagnostic_tests {
     use super::{CODE_FIELD, Input, tests};
-    use crate::app::{Kind, testkit};
+    use crate::app::{Kind, Link, testkit};
+    use crate::keys::{Event, Key};
     use crate::link::Line;
     use contract::SessionId;
     use diag::diag::{Diag, Level, Process};
@@ -2311,6 +2412,7 @@ mod steer_diagnostic_tests {
     use ratatui::backend::TestBackend;
     use std::io::{BufRead, BufReader};
     use std::os::unix::net::UnixStream;
+    use std::path::Path;
     use std::sync::Arc;
 
     #[test]
@@ -2450,6 +2552,250 @@ mod steer_diagnostic_tests {
             assert_eq!(folded["session_id"], session.0);
             assert!(!text.contains("private"), "steer content stays out");
         }
+    }
+
+    fn debug_loop(
+        attached: bool,
+        busy: bool,
+    ) -> (
+        super::Loop<TestBackend>,
+        fakes::TempDir,
+        SessionId,
+        UnixStream,
+    ) {
+        let home = fakes::TempDir::new("tui-enter-diagnostics");
+        let session = SessionId("s_enter_diagnostics".to_owned());
+        let (mut lp, _) = tests::new_loop(TestBackend::new(60, 12), None);
+        lp.diag = Arc::new(Diag::new(
+            home.path(),
+            Process::Tui,
+            Level::Debug,
+            FakeClock::new(),
+        ));
+        let (stream, peer) = UnixStream::pair().expect("hub stream pair");
+        lp.hub.store(stream);
+        lp.app.outbox.link = Link::Up;
+        if attached {
+            lp.app.attach(session.clone());
+            if busy {
+                lp.app.on_line_inner(Line::Session(testkit::envelope(
+                    &session.0,
+                    "turn_started",
+                    serde_json::json!({
+                        "input": [{"type": "message", "source": "driver",
+                            "content": [{"type": "text", "text": "running"}]}]
+                    }),
+                )));
+            }
+        }
+        (lp, home, session, peer)
+    }
+
+    fn type_text(lp: &mut super::Loop<TestBackend>, text: &str) {
+        lp.handle_events_inner(text.chars().map(|ch| Event::Key(Key::Char(ch))).collect())
+            .expect("typed input is handled");
+    }
+
+    fn enter(lp: &mut super::Loop<TestBackend>, text: &str) {
+        let mut events = text
+            .chars()
+            .map(|ch| Event::Key(Key::Char(ch)))
+            .collect::<Vec<_>>();
+        events.push(Event::Key(Key::Enter));
+        lp.handle_events_inner(events)
+            .expect("Enter input is handled");
+    }
+
+    fn records(home: &Path) -> Vec<serde_json::Value> {
+        let mut records = Vec::new();
+        let entries = match std::fs::read_dir(home.join("logs")) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return records,
+            Err(error) => panic!("diagnostic directory is readable: {error}"),
+        };
+        for entry in entries {
+            let entry = entry.expect("diagnostic entry is readable");
+            let text = std::fs::read_to_string(entry.path()).expect("diagnostic file is readable");
+            for line in text.lines() {
+                records.push(serde_json::from_str(line).expect("diagnostic line is JSON"));
+            }
+        }
+        records
+    }
+
+    fn assert_not_queued_reason(home: &Path, expected: &str) {
+        let records = records(home);
+        let skipped = records
+            .iter()
+            .filter(|record| {
+                record[CODE_FIELD] == "steer_not_queued" && record["data"]["reason"] == expected
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(skipped.len(), 1, "{records:?}");
+        assert_eq!(skipped[0]["data"], serde_json::json!({"reason":expected}));
+        assert!(
+            !records
+                .iter()
+                .any(|record| record[CODE_FIELD] == "steer_queued")
+        );
+    }
+
+    #[test]
+    fn enter_records_the_id_of_a_new_pending_steer() {
+        let (mut lp, home, session, _peer) = debug_loop(true, true);
+        enter(&mut lp, "steer me");
+
+        let records = records(home.path());
+        let queued = records
+            .iter()
+            .filter(|record| record[CODE_FIELD] == "steer_queued")
+            .collect::<Vec<_>>();
+        assert_eq!(queued.len(), 1, "{records:?}");
+        let command_id = queued[0]["data"]["command_id"]
+            .as_str()
+            .expect("steer command id is recorded");
+        assert!(matches!(
+            lp.app.outbox.pending.get(command_id),
+            Some((Kind::Steer, _))
+        ));
+        assert_eq!(queued[0]["session_id"], session.0);
+        assert_eq!(
+            queued[0]["data"],
+            serde_json::json!({"command_id":command_id})
+        );
+        assert!(
+            !records
+                .iter()
+                .any(|record| record[CODE_FIELD] == "steer_not_queued")
+        );
+    }
+
+    #[test]
+    fn each_enter_in_a_batch_records_its_new_steer() {
+        let (mut lp, home, _, _peer) = debug_loop(true, true);
+        lp.handle_events_inner(vec![
+            Event::Key(Key::Char('a')),
+            Event::Key(Key::Enter),
+            Event::Key(Key::Char('b')),
+            Event::Key(Key::Enter),
+        ])
+        .expect("each batched Enter is handled");
+
+        let records = records(home.path());
+        let queued = records
+            .iter()
+            .filter(|record| record[CODE_FIELD] == "steer_queued")
+            .collect::<Vec<_>>();
+        assert_eq!(queued.len(), 2, "{records:?}");
+        let command_ids = queued
+            .iter()
+            .map(|record| {
+                record["data"]["command_id"]
+                    .as_str()
+                    .expect("steer command id is recorded")
+            })
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(command_ids.len(), 2, "{queued:?}");
+        assert!(
+            command_ids
+                .iter()
+                .all(|id| matches!(lp.app.outbox.pending.get(*id), Some((Kind::Steer, _))))
+        );
+        assert!(
+            !records
+                .iter()
+                .any(|record| record[CODE_FIELD] == "steer_not_queued")
+        );
+    }
+
+    #[test]
+    fn enter_without_a_draft_records_empty_draft() {
+        let (mut lp, home, _, _peer) = debug_loop(true, true);
+        type_text(&mut lp, "x");
+        lp.handle_events_inner(vec![Event::Key(Key::Backspace), Event::Key(Key::Enter)])
+            .expect("empty draft Enter is handled");
+
+        assert_not_queued_reason(home.path(), "empty-draft");
+    }
+
+    #[test]
+    fn enter_with_a_down_link_records_link_down_before_empty_draft() {
+        let (mut lp, home, _, _peer) = debug_loop(true, true);
+        type_text(&mut lp, "x");
+        lp.app.outbox.link = Link::Down;
+        lp.handle_events_inner(vec![Event::Key(Key::Backspace), Event::Key(Key::Enter)])
+            .expect("empty draft with a down link is handled");
+
+        assert_not_queued_reason(home.path(), "link-down");
+    }
+
+    #[test]
+    fn slash_command_reason_precedes_the_down_link_reason() {
+        let (mut lp, home, _, _peer) = debug_loop(true, true);
+        lp.app.outbox.link = Link::Down;
+        enter(&mut lp, "/unknown");
+
+        assert_not_queued_reason(home.path(), "slash-command");
+    }
+
+    #[test]
+    fn enter_while_idle_records_prompt_queued() {
+        let (mut lp, home, _, _peer) = debug_loop(true, false);
+        enter(&mut lp, "a prompt");
+
+        assert_not_queued_reason(home.path(), "prompt-queued");
+    }
+
+    #[test]
+    fn enter_with_a_shell_draft_records_shell_command_queued() {
+        let (mut lp, home, _, _peer) = debug_loop(true, true);
+        enter(&mut lp, "!echo hi");
+
+        assert_not_queued_reason(home.path(), "shell-command");
+    }
+
+    #[test]
+    fn enter_on_home_records_session_start_queued() {
+        let (mut lp, home, _, _peer) = debug_loop(false, false);
+        enter(&mut lp, "start a session");
+
+        assert_not_queued_reason(home.path(), "session-start");
+    }
+
+    #[test]
+    fn enter_while_start_is_pending_records_no_session() {
+        let (mut lp, home, _, _peer) = debug_loop(false, false);
+        enter(&mut lp, "start a session");
+        enter(&mut lp, "still waiting");
+
+        let records = records(home.path());
+        assert_eq!(
+            records
+                .iter()
+                .filter(|record| record[CODE_FIELD] == "steer_not_queued")
+                .count(),
+            2,
+            "{records:?}"
+        );
+        assert_not_queued_reason(home.path(), "session-start");
+        assert_not_queued_reason(home.path(), "no-session");
+        assert!(
+            records
+                .iter()
+                .filter(|record| record[CODE_FIELD] == "steer_not_queued")
+                .all(|record| record.get("session_id").is_none())
+        );
+    }
+
+    #[test]
+    fn enter_taken_by_keymap_records_consumed_and_keeps_the_draft() {
+        let (mut lp, home, _, _peer) = debug_loop(true, true);
+        type_text(&mut lp, "draft");
+        lp.handle_events_inner(vec![Event::Key(Key::F1), Event::Key(Key::Enter)])
+            .expect("keymap Enter is handled");
+
+        assert_eq!(lp.app.input().expand(), "draft");
+        assert_not_queued_reason(home.path(), "consumed");
     }
 
     fn steer_line(id: &str, session: &SessionId) -> String {
