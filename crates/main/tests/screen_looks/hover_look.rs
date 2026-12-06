@@ -14,7 +14,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-use crate::support;
+use crate::{row_text, support};
 
 use std::sync::{Arc, Mutex};
 
@@ -36,12 +36,6 @@ const HOVER: Colour = Colour::Rgb(0x1e, 0x1e, 0x26);
 const LIGHT_SURFACE: Colour = Colour::Rgb(0xea, 0xee, 0xf2);
 const LIGHT_LIFTED: Colour = Colour::Rgb(0xd6, 0xda, 0xde);
 const LIGHT_HOVER: Colour = Colour::Rgb(0xe3, 0xe7, 0xec);
-
-/// The row's symbols, one per cell.
-#[track_caller]
-fn row_text(screen: &Grid, y: u16) -> String {
-    (0..160).map(|x| screen.cell(x, y).symbol).collect()
-}
 
 /// The first column on `y` where `needle` starts, cell by cell.
 #[track_caller]
@@ -97,14 +91,14 @@ fn hover_chips_look(config: serde_json::Value, surface: Colour, lifted: Colour, 
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
     let screen = run.wait_screen("the home session row", |screen| {
-        (0..48).any(|y| row_text(screen, y).contains("first"))
+        (0..48).any(|y| row_text::row_text(screen, y).contains("first"))
     });
 
     // The chip row carries the workspace chip, the model and thinking
     // chips, and the trailing hint. The workspace chip names the
     // launch directory.
     let chip = (0..48)
-        .find(|y| row_text(&screen, *y).contains("Enter starts a session"))
+        .find(|y| row_text::row_text(&screen, *y).contains("Enter starts a session"))
         .expect("the chip row");
     let segment = setup
         .workspace()
@@ -158,7 +152,7 @@ fn hover_chips_look(config: serde_json::Value, surface: Colour, lifted: Colour, 
 
     // The pointer over the model chip lifts it the same way; the
     // focused workspace chip stays lifted.
-    let row = row_text(&screen, chip);
+    let row = row_text::row_text(&screen, chip);
     let brackets: Vec<u16> = row
         .chars()
         .enumerate()
@@ -196,7 +190,7 @@ fn hover_chips_look(config: serde_json::Value, surface: Colour, lifted: Colour, 
     // A session row sits on no tint: the pointer over it draws the flat
     // hover colour.
     let srow = (0..48)
-        .find(|y| row_text(&screen, *y).contains("first"))
+        .find(|y| row_text::row_text(&screen, *y).contains("first"))
         .expect("the session row");
     let sx = find_col(&screen, srow, "first");
     run.write(format!("\x1b[<35;{};{}M", sx + 1, srow + 1).as_bytes());

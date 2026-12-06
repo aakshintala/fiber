@@ -16,7 +16,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-use crate::support;
+use crate::{row_text, support};
 
 use std::fs;
 
@@ -98,11 +98,6 @@ fn first_output_number(grid: &Grid) -> Option<u16> {
         .min()
 }
 
-/// The row's cells as text, indexed by cell column.
-fn row_text(grid: &Grid, y: u16) -> String {
-    (0..160).map(|x| grid.cell(x, y).symbol.clone()).collect()
-}
-
 /// A click at cell (`x`, `y`).
 fn click(run: &mut Run, x: u16, y: u16) {
     run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes());
@@ -113,7 +108,7 @@ fn ledger_row(grid: &Grid, gutter: u16, kind: &str, target: &str) -> u16 {
     let padded = format!("{kind:<9}");
     (0..48)
         .find(|y| {
-            let row = row_text(grid, *y);
+            let row = row_text::row_text(grid, *y);
             let chars: Vec<char> = row.chars().collect();
             chars.get(gutter as usize + 8..gutter as usize + 17)
                 == Some(&padded.chars().collect::<Vec<char>>()[..])
@@ -193,7 +188,7 @@ fn open_view_by_click(run: &mut Run) -> Grid {
             && grid.contents.contains("completed")
     });
     let row = find_row(&grid.rows, "more lines").expect("the more row");
-    let text = row_text(&grid, row);
+    let text = row_text::row_text(&grid, row);
     let x = text.find(|c: char| !c.is_whitespace()).unwrap_or(20) as u16 + 1;
     click(run, x, row);
     grid
@@ -201,7 +196,7 @@ fn open_view_by_click(run: &mut Run) -> Grid {
 
 /// The top row names the capitalised kind bold and its target dim.
 fn assert_top_row(grid: &Grid, kind: &str, target: &str) {
-    let row = row_text(grid, 0);
+    let row = row_text::row_text(grid, 0);
     let kind_at = row
         .find(kind)
         .unwrap_or_else(|| panic!("the {kind} title in {row:?}"));
@@ -737,7 +732,7 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
     let grid = if find_row(&grid.rows, "no_model").is_some() {
         run.click_where("the reviewer notice dismiss cross", |frame| {
             let notice_row = find_row(&frame.rows, "no_model")?;
-            let notice_text = row_text(frame, notice_row);
+            let notice_text = row_text::row_text(frame, notice_row);
             let dismiss_x = notice_text.find('✕')? as u16;
             Some((dismiss_x, notice_row))
         });
@@ -755,7 +750,7 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
     let top_y = find_row(&grid.rows, "✓ shell").expect("the opened call's header row");
     let top_marker = grid.rows[usize::from(top_y)].clone();
     let row = find_row(&grid.rows, "more lines").expect("the more row");
-    let text = row_text(&grid, row);
+    let text = row_text::row_text(&grid, row);
     let x = text.find("more lines").unwrap_or(20) as u16 + 1;
     click(&mut run, x, row);
     // The view follows to the resume marker at the tail.

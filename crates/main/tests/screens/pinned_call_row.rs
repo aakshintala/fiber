@@ -12,7 +12,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-use crate::support;
+use crate::{row_text, support};
 
 use std::fs;
 
@@ -25,11 +25,6 @@ fn find_row(rows: &[String], needle: &str) -> Option<u16> {
     rows.iter()
         .position(|row| row.contains(needle))
         .map(|y| u16::try_from(y).expect("the screen fits in a u16"))
-}
-
-/// The row's cells as text, indexed by cell column.
-fn row_text(grid: &Grid, y: u16) -> String {
-    (0..160).map(|x| grid.cell(x, y).symbol.clone()).collect()
 }
 
 /// A click at cell (`x`, `y`).
@@ -372,11 +367,11 @@ fn assert_pinned(grid: &Grid, needle: &str) -> u16 {
     let pin =
         u16::try_from(pin_row_for(grid, needle, covered_proves_pin).expect("the pin row")).unwrap();
     assert!(
-        row_text(grid, pin).contains(needle),
+        row_text::row_text(grid, pin).contains(needle),
         "the pin row holds the call row"
     );
     assert!(
-        covered_proves_pin(&row_text(grid, pin + 1)),
+        covered_proves_pin(&row_text::row_text(grid, pin + 1)),
         "the next row is the covered content row"
     );
     assert_pinned_tint(grid, pin);
@@ -428,7 +423,9 @@ fn clicking_the_pin_closes_the_call_and_lands_its_row_on_top() {
     // A click on the pin's cells closes the call: its row lands on the
     // top row under the ledger's summary pin.
     let pin = assert_pinned(&grid, "notes.txt");
-    let col = row_text(&grid, pin).find("notes.txt").expect("the pin row");
+    let col = row_text::row_text(&grid, pin)
+        .find("notes.txt")
+        .expect("the pin row");
     click(&mut run, u16::try_from(col).unwrap(), pin);
     let grid = run.wait_screen("the closed call row", |grid| {
         !grid.contents.contains("L00")
@@ -440,7 +437,7 @@ fn clicking_the_pin_closes_the_call_and_lands_its_row_on_top() {
     // The landed call row hides under the summary pin, so the round
     // trip proves it: closing the ledger and reopening it shows the
     // thought and the still-closed call row at the ledger's top.
-    let col = row_text(&grid, pin)
+    let col = row_text::row_text(&grid, pin)
         .find("Read 1 file")
         .expect("the summary pin");
     click(&mut run, u16::try_from(col).unwrap(), pin);
@@ -450,7 +447,7 @@ fn clicking_the_pin_closes_the_call_and_lands_its_row_on_top() {
         })
     });
     let shut = find_row(&grid.rows, "Read 1 file").expect("the closed summary");
-    let col = row_text(&grid, shut)
+    let col = row_text::row_text(&grid, shut)
         .find("Read 1 file")
         .expect("the closed summary");
     click(&mut run, u16::try_from(col).unwrap(), shut);
@@ -600,7 +597,7 @@ fn assert_group_pinned(grid: &Grid, summary: &str) -> u16 {
         u16::try_from(pin_row_for(grid, summary, |row| row.contains('✓')).expect("the group pin"))
             .unwrap();
     assert!(
-        row_text(grid, pin).contains('▾'),
+        row_text::row_text(grid, pin).contains('▾'),
         "the pin is the open ledger's group line"
     );
     assert_pinned_tint(grid, pin);
@@ -623,7 +620,7 @@ fn the_group_line_pins_while_no_call_is_opened() {
     assert_group_pinned(&grid, "Read 30 files");
     // A click on the pin closes the ledger: its rows are gone and the
     // summary shows closed.
-    let col = row_text(&grid, pin)
+    let col = row_text::row_text(&grid, pin)
         .find("Read 30 files")
         .expect("the pin row");
     click(&mut run, u16::try_from(col).unwrap(), pin);
@@ -651,13 +648,16 @@ fn the_call_row_wins_over_the_group_line_inside_an_open_ledger() {
     let grid = wheel_to_pin(&mut run, &opened_grid);
     let pin = assert_pinned(&grid, "notes.txt");
     assert!(
-        !row_text(&grid, pin).contains('▾') && !row_text(&grid, pin).contains('▸'),
+        !row_text::row_text(&grid, pin).contains('▾')
+            && !row_text::row_text(&grid, pin).contains('▸'),
         "the innermost opened row pins: {:?}",
-        row_text(&grid, pin)
+        row_text::row_text(&grid, pin)
     );
     // Clicking the pin closes only the call: the ledger stays open,
     // with its summary pinning the closed call's row.
-    let col = row_text(&grid, pin).find("notes.txt").expect("the pin row");
+    let col = row_text::row_text(&grid, pin)
+        .find("notes.txt")
+        .expect("the pin row");
     click(&mut run, u16::try_from(col).unwrap(), pin);
     let grid = run.wait_screen("the closed call", |grid| {
         !grid.contents.contains("L00")
@@ -669,9 +669,9 @@ fn the_call_row_wins_over_the_group_line_inside_an_open_ledger() {
     // The ledger stays open around the closed call: its summary still
     // names the ledger with the open toggle.
     assert!(
-        row_text(&grid, pin).contains("Read 1 file"),
+        row_text::row_text(&grid, pin).contains("Read 1 file"),
         "the summary pins with the ledger open: {:?}",
-        row_text(&grid, pin)
+        row_text::row_text(&grid, pin)
     );
     run.write(b"\x03\x03\r");
     let finished = run.wait();
@@ -693,7 +693,7 @@ fn wheeling_up_pins_each_opened_call_in_turn() {
     });
     for name in ["alpha.txt", "bravo.txt"] {
         let at = find_row(&grid.rows, name).expect("the call row");
-        let row = row_text(&grid, at);
+        let row = row_text::row_text(&grid, at);
         click(
             &mut run,
             u16::try_from(row.find(name).unwrap()).unwrap(),
@@ -739,14 +739,15 @@ fn search_lands_the_current_match_on_the_row_under_the_pin() {
         };
         (pin + 1..48).any(|y| {
             let y = u16::try_from(y).unwrap();
-            row_text(grid, y).contains("L0005") && (0..160).any(|x| grid.cell(x, y).bg == CURRENT)
+            row_text::row_text(grid, y).contains("L0005")
+                && (0..160).any(|x| grid.cell(x, y).bg == CURRENT)
         })
     });
     let pin = assert_pinned(&grid, "notes.txt");
     assert!(
-        row_text(&grid, pin + 1).contains("L0005"),
+        row_text::row_text(&grid, pin + 1).contains("L0005"),
         "the match lands under the pin: {:?}",
-        row_text(&grid, pin + 1)
+        row_text::row_text(&grid, pin + 1)
     );
     run.write(b"\x03\x03\r");
     let finished = run.wait();

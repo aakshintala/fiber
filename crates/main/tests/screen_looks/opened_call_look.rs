@@ -12,7 +12,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-use crate::support;
+use crate::{row_text, support};
 
 use std::fs;
 
@@ -103,11 +103,6 @@ fn find_row(rows: &[String], needle: &str) -> Option<u16> {
         .map(|y| y as u16)
 }
 
-/// The row's cells as text, indexed by cell column.
-fn row_text(grid: &Grid, y: u16) -> String {
-    (0..160).map(|x| grid.cell(x, y).symbol.clone()).collect()
-}
-
 /// The turn card's edges on row `y`: the maximal run of card background
 /// around the inner column, with blank padding cells at both ends. The
 /// edges are derived from the grid, never hard-coded.
@@ -159,7 +154,7 @@ fn ledger_row(grid: &Grid, gutter: u16, kind: &str, target: &str) -> u16 {
     let padded = format!("{kind:<9}");
     (0..48)
         .find(|y| {
-            let row = row_text(grid, *y);
+            let row = row_text::row_text(grid, *y);
             let chars: Vec<char> = row.chars().collect();
             chars.get(gutter as usize + 8..gutter as usize + 17)
                 == Some(&padded.chars().collect::<Vec<char>>()[..])
@@ -435,7 +430,7 @@ fn an_opened_shell_grep_shows_matches_grouped_by_path() {
     }
     // The matched text draws on the match tint; the context line does not.
     let hit = find_row(&grid.rows, "needle one").expect("the match");
-    let row = row_text(&grid, hit);
+    let row = row_text::row_text(&grid, hit);
     let at = row.find("needle").expect("the match");
     for (i, _) in "needle".chars().enumerate() {
         assert_eq!(grid.cell(at as u16 + i as u16, hit).bg, MATCH, "match cell");
@@ -456,7 +451,7 @@ fn an_opened_shell_grep_shows_matches_grouped_by_path() {
     }
     // One closing row.
     let exits: Vec<u16> = (0..48)
-        .filter(|y| row_text(&grid, *y).contains("exit 0"))
+        .filter(|y| row_text::row_text(&grid, *y).contains("exit 0"))
         .collect();
     assert_eq!(exits.len(), 1, "one closing row");
     run.write(b"\x03\x03\r");
@@ -508,7 +503,7 @@ fn a_shell_rg_opens_as_shell() {
     // row above names the shell's own result, which reads exit 0 too.
     let call = ledger_row(&grid, left + 1, kind, command);
     let exits: Vec<u16> = (call + 1..48)
-        .filter(|y| row_text(&grid, *y).contains("exit 0"))
+        .filter(|y| row_text::row_text(&grid, *y).contains("exit 0"))
         .collect();
     assert_eq!(exits.len(), 1, "one closing row");
     run.write(b"\x03\x03\r");
@@ -556,7 +551,7 @@ fn a_failing_shell_shows_its_headline_then_exit_one_in_removed() {
     assert_eq!(closings.len(), 1, "no repeated tool line");
     let exits: Vec<u16> = (call + 1..48)
         .filter(|y| {
-            let row = row_text(&grid, *y);
+            let row = row_text::row_text(&grid, *y);
             row.contains("exit 1") && !row.contains("$ ")
         })
         .collect();
@@ -591,11 +586,11 @@ fn a_killed_shell_shows_killed_by_a_signal() {
     let rows: Vec<String> = grid.rows.clone();
     assert!(rows.iter().any(|row| row.contains("$ kill -KILL $$")));
     let killed: Vec<u16> = (0..48)
-        .filter(|y| row_text(&grid, *y).contains("killed by SIGKILL"))
+        .filter(|y| row_text::row_text(&grid, *y).contains("killed by SIGKILL"))
         .collect();
     assert_eq!(killed.len(), 1, "one closing row");
     let y = killed[0];
-    let row = row_text(&grid, y);
+    let row = row_text::row_text(&grid, y);
     let at = row.find("killed by SIGKILL").expect("the closing line");
     for (i, _) in "killed by SIGKILL".chars().enumerate() {
         assert_eq!(
@@ -713,7 +708,7 @@ fn the_changed_files_view_draws_a_gutter_and_reverse_video_words() {
         .position(|row| support::is_f_txt_changed_row(row))
         .map(|y| y as u16)
         .expect("the file row");
-    let row = row_text(&grid, y);
+    let row = row_text::row_text(&grid, y);
     let at = row.find("f.txt").expect("the file row");
     let from = run.output().len();
     click(&mut run, at as u16 + 2, y);
@@ -733,7 +728,7 @@ fn the_changed_files_view_draws_a_gutter_and_reverse_video_words() {
     let removed = find_row(&grid.rows, "-call foo(a);").expect("the removed line");
     let added = find_row(&grid.rows, "+call bar(a);").expect("the added line");
     for (y, word, colour) in [(removed, "foo(a);", REMOVED), (added, "bar(a);", ADDED)] {
-        let row = row_text(&grid, y);
+        let row = row_text::row_text(&grid, y);
         let at = row.find(word).expect("the marked word");
         let mut marked = String::new();
         for (i, _) in word.chars().enumerate() {
@@ -745,7 +740,7 @@ fn the_changed_files_view_draws_a_gutter_and_reverse_video_words() {
         assert_eq!(marked, word);
     }
     // The gutter before the removed line is dim.
-    let row = row_text(&grid, removed);
+    let row = row_text::row_text(&grid, removed);
     let at = row.find("-call foo(a);").expect("the removed line");
     let gutter: String = row.chars().take(at).collect();
     assert!(gutter.ends_with("1 "), "{gutter:?}");
@@ -859,7 +854,7 @@ fn open_ledger_leaves_a_ledger_an_earlier_frame_already_showed() {
     );
     let call = ledger_row(&grid, gutter, "shell", "read line");
     assert!(
-        row_text(&grid, call).contains("Exit code 1."),
+        row_text::row_text(&grid, call).contains("Exit code 1."),
         "the open ledger is the held shell"
     );
     run.write(b"\x03\x03\r");
