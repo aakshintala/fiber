@@ -2428,3 +2428,39 @@ fn click_drawn_text_selection_rules() {
         "both copies read the ledger, never the renderer"
     );
 }
+
+#[test]
+fn declined_focused_rail_navigation_strokes_call_the_input_box_once_each() {
+    let focused = std::rc::Rc::new(FocusClicked::default());
+    let mut app = App::new(PathBuf::from("/w"));
+    app.set_home(crate::app::testkit::launch());
+    app.attach(contract::SessionId(SESSION.to_owned()));
+    app.set_size(200, 40);
+    app.install_renderer(focused.clone());
+    frame(&mut app);
+    assert!(
+        app.chrome()
+            .layout()
+            .and_then(|layout| layout.rail())
+            .is_some()
+    );
+    app.set_rail_focus(RailSpot::Card(0));
+
+    let up = crate::stroke::Stroke {
+        code: crate::stroke::Code::Up,
+        mods: crate::stroke::Mods::NONE,
+    };
+    let shift_tab = crate::stroke::Stroke {
+        code: crate::stroke::Code::Tab,
+        mods: crate::stroke::Mods::SHIFT,
+    };
+    assert_eq!(app.on_press(up, now()), Effect::None);
+    assert_eq!(app.on_press(shift_tab, now()), Effect::None);
+    assert_eq!(
+        *focused.key_calls.borrow(),
+        vec![
+            ("input_box".into(), "key".into(), "up".into()),
+            ("input_box".into(), "key".into(), "shift+tab".into()),
+        ]
+    );
+}
