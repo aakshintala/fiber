@@ -972,10 +972,12 @@ Fields only Fiber keeps, such as `thinking_levels`, `compat`, `base_url` and
 `web_search`, come from the package's table alone.
 
 A model the vendor lists that none of the three knows is shown and usable,
-marked new (`docs/tui.md`, "The model picker"). It takes cautious values: text
-input only, no thinking levels, a context window of 128000 tokens and an output
-limit of 8192, and no price, so its cost reads as unknown. The mark and the
-cautious values go once any of the three names the model.
+marked new (`docs/tui.md`, "The model picker"). It keeps the thinking levels
+and default the provider declared; when the provider declared no levels, it has
+no thinking levels or default. It takes cautious values for the fields Fiber
+guessed: text input only, a context window of 128000 tokens, an output limit
+of 8192, and no price, so its cost reads as unknown. The mark and the cautious
+values go once any of the three names the model.
 
 A model models.dev marks `status = "deprecated"` is left out of every list. A
 session or setting that names it by id still runs it, and Fiber shows a
