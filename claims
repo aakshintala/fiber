@@ -182,3 +182,11 @@ crates/tui/src/view/notice_rows_tests.rs:9-10	fiber-5675	plan	2026-12-06T19:24:2
 crates/tui/src/view/notice_rows_tests.rs:39-45	fiber-5675	plan	2026-12-06T19:24:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5675-screen-row-helpers	
 crates/tui/src/view/overlay_tests.rs:3-4	fiber-5675	plan	2026-12-06T19:24:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5675-screen-row-helpers	
 crates/tui/src/view/overlay_tests.rs:49-60	fiber-5675	plan	2026-12-06T19:24:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5675-screen-row-helpers	
+docs/tui.md	fiber-4834	plan	2026-12-06T19:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
+crates/tui/src/app/config_views.rs	fiber-4834	plan	2026-12-06T19:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
+crates/tui/src/app/config_views/slots.rs	fiber-4834	plan	2026-12-06T19:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
+crates/tui/src/app/config_views/slots_tests.rs	fiber-4834	plan	2026-12-06T19:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
+crates/tui/src/app/keyboard.rs	fiber-4834	plan	2026-12-06T19:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
+crates/tui/src/app/keyboard_screen_tests.rs	fiber-4834	plan	2026-12-06T19:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
+crates/tui/src/swapped.rs	fiber-4834	plan	2026-12-06T19:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
+crates/main/src/tui_extensions_tests.rs	fiber-4834	plan	2026-12-06T19:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
