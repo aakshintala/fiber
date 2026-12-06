@@ -2148,6 +2148,32 @@ fn a_settled_live_row_marks_new_lines_while_scrolled_up() {
     assert!(app.has_new());
 }
 
+#[test]
+fn a_resumed_open_turn_marks_new_lines_while_scrolled_up_without_a_running_shell() {
+    let now = fakes::clock::FakeClock::new().now();
+    let mut app = app();
+    app.set_size(60, 12);
+    attach(&mut app, now, "s_aaaaaaaaaaaaaaaa");
+    for n in 0..30 {
+        app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", &format!("hi {n}")));
+        app.on_line(turn_completed("s_aaaaaaaaaaaaaaaa", "completed"));
+    }
+    app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", "still running"));
+    app.on_key(Key::PageUp, now);
+    assert!(app.top().is_some());
+    assert!(!app.has_new());
+
+    // The open turn changes in the fold; with no shell row, settlement is false.
+    app.on_line(session_line(
+        "s_aaaaaaaaaaaaaaaa",
+        "fiber_started",
+        serde_json::json!({"version": "0.0.1", "resumed": true}),
+        None,
+    ));
+
+    assert!(app.has_new());
+}
+
 /// A hub `stream_closed` for `session`.
 fn stream_closed(session: &str) -> Line {
     Line::Hub(contract::HubLine {
