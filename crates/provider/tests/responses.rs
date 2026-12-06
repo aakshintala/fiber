@@ -24,7 +24,7 @@ mod wire_tools;
 mod harness;
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use contract::events::{CacheLifetime, ReasoningCompleted, TextDelta, ToolCallRequested};
 use contract::provider::{
@@ -478,232 +478,173 @@ fn a_search_result_whose_call_is_absent_falls_back_to_its_action_id() {
 /// Every probe recording compiled into this test, in the order the old
 /// directory walk read them: the fixed set, then the codex walk sorted by
 /// file name. Names are repo-relative paths, used as parse labels.
-static RECORDINGS: &[(&str, &[u8])] = &[
-    (
-        "crates/provider/tests/recordings/opencode-go-tool-call.sse",
-        include_bytes!("recordings/opencode-go-tool-call.sse"),
-    ),
-    (
-        "research/codex-responses-probe/raw/beta-other.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/beta-other.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/beta-with.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/beta-with.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/beta-without-nosid.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/beta-without-nosid.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/beta-without.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/beta-without.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cache-1-fresh-1.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cache-1-fresh-1.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cache-1-fresh-2.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cache-1-fresh-2.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cache-1-stable-1.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cache-1-stable-1.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cache-1-stable-2.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cache-1-stable-2.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cache-2-fresh-1.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cache-2-fresh-1.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cache-2-fresh-2.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cache-2-fresh-2.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cache-2-stable-1.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cache-2-stable-1.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cache-2-stable-2.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cache-2-stable-2.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cache-3-fresh-1.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cache-3-fresh-1.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cache-3-fresh-2.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cache-3-fresh-2.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cache-3-stable-1.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cache-3-stable-1.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cache-3-stable-2.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cache-3-stable-2.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachehdr-session-id-hyphen-1.json",
-        include_bytes!(
+static RECORDINGS: LazyLock<Vec<(&str, &[u8])>> = LazyLock::new(|| {
+    vec![
+        probes::bytes_fixture!(include_bytes!(
+            "../../../crates/provider/tests/recordings/opencode-go-tool-call.sse"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/beta-other.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/beta-with.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/beta-without-nosid.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/beta-without.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cache-1-fresh-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cache-1-fresh-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cache-1-stable-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cache-1-stable-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cache-2-fresh-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cache-2-fresh-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cache-2-stable-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cache-2-stable-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cache-3-fresh-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cache-3-fresh-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cache-3-stable-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cache-3-stable-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/codex-responses-probe/raw/cachehdr-session-id-hyphen-1.json"
-        ),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachehdr-session-id-hyphen-2.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/codex-responses-probe/raw/cachehdr-session-id-hyphen-2.json"
-        ),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachehdr-sessionid-underscore-1.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/codex-responses-probe/raw/cachehdr-sessionid-underscore-1.json"
-        ),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachehdr-sessionid-underscore-2.json",
-        include_bytes!(
+        )),
+        probes::bytes_fixture!(include_bytes!(
             "../../../research/codex-responses-probe/raw/cachehdr-sessionid-underscore-2.json"
-        ),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachehdr-xreq-only-1.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cachehdr-xreq-only-1.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachehdr-xreq-only-2.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cachehdr-xreq-only-2.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachehdronly-1.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cachehdronly-1.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachehdronly-2.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cachehdronly-2.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachekeyonly-1.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cachekeyonly-1.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachekeyonly-2.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cachekeyonly-2.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachenone-1.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cachenone-1.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachenone-2.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cachenone-2.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachesplit-1.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cachesplit-1.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/cachesplit-2.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/cachesplit-2.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/ev-text.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/ev-text.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/ev-text2.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/ev-text2.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/ev-tool.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/ev-tool.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/ev-tool2.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/ev-tool2.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-baseline.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-baseline.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-parallel-false.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-parallel-false.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-parallel-omitted.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-parallel-omitted.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-parallel-true.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-parallel-true.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-temp.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-temp.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-temp0.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-temp0.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-tier-auto.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-tier-auto.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-tier-default.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-tier-default.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-tier-flex.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-tier-flex.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-tier-priority.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-tier-priority.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-toolchoice-auto.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-toolchoice-auto.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-toolchoice-required.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-toolchoice-required.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-verb-high.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-verb-high.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-verb-low.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-verb-low.json"),
-    ),
-    (
-        "research/codex-responses-probe/raw/f-verb-omitted.json",
-        include_bytes!("../../../research/codex-responses-probe/raw/f-verb-omitted.json"),
-    ),
-    (
-        "research/openai-responses-probe/raw/probe.json",
-        include_bytes!("../../../research/openai-responses-probe/raw/probe.json"),
-    ),
-    (
-        "research/opencode-probe/raw/go_stream_tools_0.sse",
-        include_bytes!("../../../research/opencode-probe/raw/go_stream_tools_0.sse"),
-    ),
-    (
-        "research/opencode-probe/raw/go_stream_tools_1.sse",
-        include_bytes!("../../../research/opencode-probe/raw/go_stream_tools_1.sse"),
-    ),
-];
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cachehdr-xreq-only-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cachehdr-xreq-only-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cachehdronly-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cachehdronly-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cachekeyonly-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cachekeyonly-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cachenone-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cachenone-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cachesplit-1.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/cachesplit-2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/ev-text.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/ev-text2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/ev-tool.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/ev-tool2.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-baseline.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-parallel-false.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-parallel-omitted.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-parallel-true.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-temp.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-temp0.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-tier-auto.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-tier-default.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-tier-flex.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-tier-priority.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-toolchoice-auto.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-toolchoice-required.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-verb-high.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-verb-low.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/codex-responses-probe/raw/f-verb-omitted.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/openai-responses-probe/raw/probe.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/opencode-probe/raw/go_stream_tools_0.sse"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/opencode-probe/raw/go_stream_tools_1.sse"
+        )),
+    ]
+});
 
 /// The compiled-in bytes recorded under `name`.
 fn recording(name: &str) -> &'static [u8] {
-    probes::lookup(RECORDINGS, name)
+    probes::lookup(&RECORDINGS, name)
 }
 
 fn decoded(bytes: &[u8]) -> (Result<Reply, provider::Error>, Vec<Delta>) {
@@ -859,7 +800,7 @@ fn expected(wrapper: &Value) -> Option<Expected> {
 #[test]
 fn every_probe_recording_decodes_into_the_actions_and_usage_it_holds() {
     let (mut streams, mut checked, mut statuses) = (0, 0, 0);
-    for (name, bytes) in RECORDINGS {
+    for (name, bytes) in RECORDINGS.iter() {
         for exchange in probes::parse(name, bytes).unwrap() {
             let label = &exchange.label;
             let bytes = match exchange.response {
@@ -2269,18 +2210,17 @@ fn search_item_with(action: Value, extra: Value) -> Value {
 
 /// A recording saved by the `record` jig, response bytes only, compiled in
 /// (`docs/ci.md`, "Selection").
+static SEARCH_RECORDINGS: LazyLock<Vec<(&str, &[u8])>> = LazyLock::new(|| {
+    vec![
+        probes::bytes_fixture!(file include_bytes!("recordings/openai-web-search.sse")),
+        probes::bytes_fixture!(file include_bytes!("recordings/openai-web-search-no-sources.sse")),
+        probes::bytes_fixture!(file include_bytes!("recordings/muse-web-search.sse")),
+        probes::bytes_fixture!(file include_bytes!("recordings/muse-web-search-sources.sse")),
+    ]
+});
+
 fn recorded(name: &str) -> Vec<u8> {
-    match name {
-        "openai-web-search.sse" => include_bytes!("recordings/openai-web-search.sse").to_vec(),
-        "openai-web-search-no-sources.sse" => {
-            include_bytes!("recordings/openai-web-search-no-sources.sse").to_vec()
-        }
-        "muse-web-search.sse" => include_bytes!("recordings/muse-web-search.sse").to_vec(),
-        "muse-web-search-sources.sse" => {
-            include_bytes!("recordings/muse-web-search-sources.sse").to_vec()
-        }
-        _ => panic!("unknown recording {name}"),
-    }
+    probes::lookup(&SEARCH_RECORDINGS, name).to_vec()
 }
 
 /// The recording's `response.output_item.done` items, in order. Lines

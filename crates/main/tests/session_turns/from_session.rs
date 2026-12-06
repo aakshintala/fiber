@@ -70,6 +70,112 @@ for line in lines:
         wait_for(cid)
 "#;
 
+/// Starts a nested hub below the caller session, then asks that hub to start
+/// and prompt a session. A successful socket connection is the readiness
+/// signal; the probe does not sleep on a real clock.
+const FOREIGN_HUB_PROBE: &str = r#"import json, os, socket, subprocess, sys
+fiber, root, home, workspace = sys.argv[1:]
+env = os.environ.copy()
+env.update({"HOME": root, "FIBER_HOME": home, "FIBER_TEST_FAKE_KEY": "sk-test"})
+hub = subprocess.Popen([fiber, "hub", "serve"], cwd=root, env=env,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+s = None
+session = None
+session_file = None
+target = None
+direct_target = None
+
+def wait_for(reader, cid):
+    while True:
+        line = reader.readline()
+        if not line:
+            raise RuntimeError("the nested socket closed before its answer")
+        try:
+            value = json.loads(line)
+        except Exception:
+            continue
+        payload = value.get("payload", {})
+        if isinstance(payload, dict) and payload.get("command_id") == cid:
+            return value
+
+try:
+    path = os.path.join(home, "run", "hub")
+    while True:
+        if hub.poll() is not None:
+            raise RuntimeError("the nested hub exited before accepting a connection")
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            s.connect(path)
+            break
+        except (FileNotFoundError, ConnectionRefusedError):
+            s.close()
+            s = None
+    f = s.makefile("r")
+    if not f.readline():
+        raise RuntimeError("the nested hub closed before its greeting")
+
+    def send(value):
+        s.sendall((json.dumps(value) + "\n").encode())
+        return wait_for(f, value["id"])
+
+    started = send({"id": "c_nested_start", "command": "start",
+                    "args": {"workspace": workspace}})
+    if started.get("kind") != "command_accepted":
+        raise RuntimeError("nested session did not start: " + json.dumps(started))
+    target = started["payload"]["result"]["session_id"]
+    subscribed = send({"id": "c_nested_sub", "session_id": target,
+                       "command": "subscribe", "args": {"level": "full"}})
+    if subscribed.get("kind") != "command_accepted":
+        raise RuntimeError("nested session did not subscribe: " + json.dumps(subscribed))
+
+    started_direct = send({"id": "c_nested_start_direct", "command": "start",
+                           "args": {"workspace": workspace}})
+    if started_direct.get("kind") != "command_accepted":
+        raise RuntimeError("direct-route session did not start: " + json.dumps(started_direct))
+    direct_target = started_direct["payload"]["result"]["session_id"]
+    direct_subscribed = send({"id": "c_nested_direct_sub", "session_id": direct_target,
+                              "command": "subscribe", "args": {"level": "full"}})
+    if direct_subscribed.get("kind") != "command_accepted":
+        raise RuntimeError("direct-route session did not subscribe: " + json.dumps(direct_subscribed))
+
+    answer = send({"id": "c_foreign_hub_prompt", "session_id": target,
+                   "command": "prompt",
+                   "args": {"content": [{"type": "text", "text": "from another hub"}]}})
+    session = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    session.connect(os.path.join(home, "run", direct_target))
+    session_file = session.makefile("r")
+    session.sendall((json.dumps({"id": "c_nested_session_sub", "command": "subscribe",
+                                 "args": {"level": "full"}}) + "\n").encode())
+    wait_for(session_file, "c_nested_session_sub")
+    direct_command = {"id": "c_foreign_direct_prompt", "command": "prompt",
+                      "args": {"content": [{"type": "text", "text": "from another hub"}]}}
+    session.sendall((json.dumps(direct_command) + "\n").encode())
+    direct_answer = wait_for(session_file, "c_foreign_direct_prompt")
+    session.sendall((json.dumps({"id": "c_nested_close_direct", "command": "close"}) + "\n").encode())
+    wait_for(session_file, "c_nested_close_direct")
+    while session_file.readline():
+        pass
+    session.close()
+    session = None
+    send({"id": "c_nested_close_hub", "session_id": target, "command": "close"})
+    print(json.dumps({"hub": answer, "direct": direct_answer}), flush=True)
+finally:
+    if session is not None:
+        try:
+            session.sendall((json.dumps({"id": "c_nested_cleanup", "command": "close"}) + "\n").encode())
+            while session_file.readline():
+                pass
+        except Exception:
+            pass
+        session.close()
+    if s is not None:
+        s.close()
+    if hub.poll() is None:
+        hub.kill()
+    hub.wait()
+"#;
+
 /// Writes the probe beside the workspace and returns its path.
 fn write_probe(setup: &Setup) -> String {
     let path = setup.workspace().join("probe.py");
@@ -1588,11 +1694,11 @@ fn nested_delegate_message_accepted_while_shell_steers_refused() {
     guard.wait_gone();
 }
 
-/// A fake session-process ancestor adds refusals: the probe runs under a
-/// fake `fiber session --id=<fake>` on the PATH, so steering the fake id
-/// is refused while an unrelated session stays allowed.
+/// A fake `fiber session --id=<fake>` ancestor is not a session hosted by
+/// this hub. Pairing-code requests remain allowed when no session of this
+/// hub sits on the process walk.
 #[test]
-fn fake_session_argv_ancestor_adds_refusal() {
+fn fake_session_argv_ancestor_does_not_refuse_pairing_code() {
     let setup = Setup::new();
     let server = fakes::ProviderServer::start([hello(), hello(), hello(), hello()]).unwrap();
     let probe = write_probe(&setup);
@@ -1607,16 +1713,15 @@ fn fake_session_argv_ancestor_adds_refusal() {
     let second = start_session(&client, &workspace, "second");
     let second_sub = subscribe(&client, &second);
     let fake = "s_abcdef0123456789";
-    // A fake `fiber` executable: a symlink to the shell, so the kernel
-    // runs the shell with argv[0] naming `fiber`. The shell then runs the
-    // `session` script in the same process, keeping the session-shaped
-    // argument vector the predicate recognizes. A shebang script would not
-    // do: its argv[0] names the interpreter, never `fiber`.
+    // The symlink and shell preserve a fake `fiber session` argv on the
+    // ancestor. They do not make it a process hosting a session of this
+    // hub: `docs/permissions.md`, "Sessions on the sockets", counts only
+    // sessions belonging to the receiving hub.
     std::os::unix::fs::symlink("/bin/sh", setup.workspace().join("fiber")).unwrap();
     fs::write(setup.workspace().join("session"), "shift\n\"$@\" & wait\n").unwrap();
-    // A pairing code needs no session target: refusal 3 fires on any
-    // session-shaped ancestor, so the fake alone refuses it. The probe is a
-    // direct child of the test, so the fake is its only session ancestor.
+    // No session of this hub sits on the walk to this pairing-code request,
+    // so the hub accepts it. A real same-hub session's refusal is covered by
+    // `shell_child_pairing_code_is_refused_from_session`.
     let id_flag = format!("--id={fake}");
     let pairing = json!({
         "id": "c_probe_fake",
@@ -1638,15 +1743,7 @@ fn fake_session_argv_ancestor_adds_refusal() {
             &pairing,
         ],
     );
-    assert_eq!(answer["kind"], "command_rejected", "{answer}");
-    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
-    assert!(
-        answer["payload"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("pairing code"),
-        "{answer}"
-    );
+    assert_eq!(answer["kind"], "command_accepted", "{answer}");
     let answer = probe_answer_to(
         &client,
         &first,
@@ -1668,6 +1765,94 @@ fn fake_session_argv_ancestor_adds_refusal() {
         &[&first, &second],
         &[&first_sub, &second_sub],
     );
+}
+
+/// A client below a session of another hub is not owned by the receiving
+/// hub: it can prompt that hub's session without a `from_session` refusal.
+#[test]
+fn foreign_hub_session_can_prompt_this_hub() {
+    let caller = Setup::new();
+    let receiver = Setup::new();
+    fs::write(
+        caller.home().join("rules"),
+        json!({"decision": "allow", "tool": "shell", "prefix": "python3"}).to_string(),
+    )
+    .unwrap();
+    let caller_server = fakes::ProviderServer::start([hello(), hello(), hello()]).unwrap();
+    let receiver_server = fakes::ProviderServer::start([hello(), hello()]).unwrap();
+    receiver.provider(&receiver_server);
+    let (hub, client, guard, session, sub) =
+        start_hub_and_session(&caller, &caller_server, "caller session");
+
+    let probe = caller.workspace().join("foreign_hub_probe.py");
+    fs::write(&probe, FOREIGN_HUB_PROBE).unwrap();
+    let command = format!(
+        "python3 {} {} {} {} {}",
+        fakes::shell_quote(&probe),
+        fakes::shell_quote(std::path::Path::new(env!("CARGO_BIN_EXE_fiber"))),
+        fakes::shell_quote(receiver.root.path()),
+        fakes::shell_quote(&receiver.home()),
+        fakes::shell_quote(&receiver.workspace()),
+    );
+    let receiver_guard = SessionGuard::arm(
+        receiver.deadline,
+        &receiver.workspace().display().to_string(),
+    );
+    let answer = run_probe_command(&client, &session, command);
+    assert_eq!(answer["hub"]["kind"], "command_accepted", "{answer}");
+    assert_eq!(answer["direct"]["kind"], "command_accepted", "{answer}");
+    receiver_guard.wait_gone();
+
+    finish(hub, client, guard, &[&session], &[&sub]);
+}
+
+#[test]
+fn fake_fiber_hub_wrapper_does_not_hide_the_session_ancestor() {
+    let setup = Setup::new();
+    let server = fakes::ProviderServer::start([hello(), hello(), hello(), hello()]).unwrap();
+    let probe = write_probe(&setup);
+    let direct_probe = write_session_probe(&setup);
+    let hub_socket = setup.hub_socket().to_string_lossy().into_owned();
+    let (hub, client, guard, session, sub) = start_hub_and_session(&setup, &server, "hello");
+    // A symlink makes the wrapper's shell argv start `fiber hub`; the
+    // wrapper remains its child's parent so the kernel walk sees it between
+    // the socket peer and the real session ancestor.
+    std::os::unix::fs::symlink("/bin/sh", setup.workspace().join("fiber")).unwrap();
+    fs::write(setup.workspace().join("hub"), "\"$@\" & wait\n").unwrap();
+    let line = json!({
+        "id": "c_fake_hub_prompt",
+        "session_id": session,
+        "command": "prompt",
+        "args": {"content": [{"type": "text", "text": "from a fake hub"}]},
+    });
+    let command = format!(
+        "cd {} && ./fiber hub python3 {} {} {} - '{}'",
+        fakes::shell_quote(&setup.workspace()),
+        fakes::shell_quote(std::path::Path::new(&probe)),
+        fakes::shell_quote(std::path::Path::new(&hub_socket)),
+        fakes::shell_quote(std::path::Path::new(&session)),
+        line,
+    );
+    let answer = run_probe_command(&client, &session, command);
+    assert_eq!(answer["kind"], "command_rejected", "{answer}");
+    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
+
+    let direct_line = json!({
+        "id": "c_fake_hub_direct_prompt",
+        "command": "prompt",
+        "args": {"content": [{"type": "text", "text": "from a fake hub"}]},
+    });
+    let command = format!(
+        "cd {} && ./fiber hub python3 {} {} '{}'",
+        fakes::shell_quote(&setup.workspace()),
+        fakes::shell_quote(std::path::Path::new(&direct_probe)),
+        fakes::shell_quote(std::path::Path::new(&setup.session_socket(&session))),
+        direct_line,
+    );
+    let answer = run_probe_command(&client, &session, command);
+    assert_eq!(answer["kind"], "command_rejected", "{answer}");
+    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
+    finish(hub, client, guard, &[&session], &[&sub]);
 }
 
 /// Files under `run/` change nothing: a stray file comes and goes, and the
@@ -1699,14 +1884,12 @@ fn run_directory_edits_change_nothing() {
     finish(hub, client, guard, &[&session], &[&sub]);
 }
 
-/// A shell under `fiber ask` answers an approval on the hub: the kernel
-/// walk from its socket passes the ask session process, so the reply is
-/// refused `from_session`. Nobody can be asked inside an ask session — the
-/// ask answers its own approvals — so the probe replies to a fabricated
-/// request: the hub refuses before the session ever validates it. The ask
-/// stays alive on a held shell call the test releases at the end.
+/// A standalone `fiber ask` is not a child of this hub, so its descendant
+/// is not attributed to the hub when it answers a fabricated approval. The
+/// target session reports the request as stale instead of `from_session`.
+/// The ask stays alive on a held shell call until the test releases it.
 #[test]
-fn ask_descendant_reply_to_approval_is_refused_from_session() {
+fn standalone_ask_descendant_is_not_owned_by_the_hub_for_an_approval_reply() {
     let setup = Setup::new();
     fs::write(
         setup.home().join("rules"),
@@ -1772,7 +1955,7 @@ fn ask_descendant_reply_to_approval_is_refused_from_session() {
         }),
     );
     assert_eq!(answer["kind"], "command_rejected", "{answer}");
-    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
+    assert_eq!(answer["payload"]["code"], "stale_request", "{answer}");
 
     // The test releases the hold after the probe: the open turn continues.
     let hold_release = hold.clone();
@@ -1791,12 +1974,12 @@ fn ask_descendant_reply_to_approval_is_refused_from_session() {
     guard.wait_gone();
 }
 
-/// A shell under `fiber ask` prompts the ask session's own socket: the
-/// target is on the connection's ancestor walk, so the prompt is refused
-/// `from_session`. The ask stays alive on a held shell call the test
-/// releases at the end.
+/// A standalone `fiber ask` is outside the hub's process tree, so its
+/// descendant reaches the ask session without a `from_session` refusal.
+/// The one-turn ask rejects a second prompt as `closing`; the test releases
+/// its held shell call afterward.
 #[test]
-fn ask_descendant_prompt_to_own_ask_socket_is_refused_from_session() {
+fn standalone_ask_descendant_prompt_is_not_refused_from_session() {
     let setup = Setup::new();
     fs::write(
         setup.home().join("rules"),
@@ -1866,7 +2049,7 @@ fn ask_descendant_prompt_to_own_ask_socket_is_refused_from_session() {
         }),
     );
     assert_eq!(answer["kind"], "command_rejected", "{answer}");
-    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
+    assert_eq!(answer["payload"]["code"], "closing", "{answer}");
 
     // The test releases the hold after the probe: the open turn continues.
     let hold_release = hold.clone();

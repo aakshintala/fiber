@@ -2,7 +2,7 @@
 source: crates/tui/src/app/session_views_tests.rs
 expression: shown
 ---
-  Running delegates  delegates · jobs                                Esc returns
+  Running delegates  /delegates
  Delegates · 2 running
  ◆ task j_1 · 0s
    test/model · s_dddddddddddddddd
@@ -16,7 +16,7 @@ expression: shown
 ⋮
 ⋮
 ⋮
-
+ ↑↓/PgUp/PgDn move · Enter/Space open · Esc close
  ● task j_1
    fiber · test/model
  ● task j_2

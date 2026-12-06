@@ -432,6 +432,18 @@ pub(crate) enum BaseResults {
 pub(crate) struct NewBreaks {
     pub(crate) broken: Vec<String>,
     pub(crate) dropped: Vec<String>,
+    /// Nextest config excluding the head failures only when all are confirmed base failures.
+    pub(crate) mutants_config: Option<String>,
+}
+
+impl NewBreaks {
+    pub(crate) fn mutants_config_for(&self, touched_failed: bool) -> Option<&str> {
+        if touched_failed {
+            None
+        } else {
+            self.mutants_config.as_deref()
+        }
+    }
 }
 
 /// The new-breaks disposition of `head_failures` against `base`: a test
@@ -445,18 +457,50 @@ pub(crate) fn new_breaks(head_failures: &[String], base: &BaseResults) -> NewBre
         return NewBreaks {
             broken: head_failures.to_vec(),
             dropped: Vec::new(),
+            mutants_config: None,
         };
     };
     let mut broken = Vec::new();
     let mut dropped = Vec::new();
+    let mut base_red = Vec::new();
     for id in head_failures {
         match outcomes.get(id) {
             None | Some(BaseOutcome::Passed) => broken.push(id.clone()),
-            Some(BaseOutcome::Failed) => {}
+            Some(BaseOutcome::Failed) => base_red.push(id.clone()),
             Some(BaseOutcome::Unrunnable) => dropped.push(id.clone()),
         }
     }
-    NewBreaks { broken, dropped }
+    let mutants_config = if !head_failures.is_empty() && broken.is_empty() && dropped.is_empty() {
+        nextest_mutants_config(&base_red)
+    } else {
+        None
+    };
+    NewBreaks {
+        broken,
+        dropped,
+        mutants_config,
+    }
+}
+
+fn nextest_mutants_config(ids: &[String]) -> Option<String> {
+    let terms = ids
+        .iter()
+        .map(|id| {
+            let (binary, test) = id.split_once(' ')?;
+            let binary = nextest_filter_literal(binary);
+            let test = nextest_filter_literal(test);
+            Some(format!("(binary_id({binary}) & test(={test}))"))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let filter = format!("not ({})", terms.join(" | "));
+    let escaped = filter.replace('\\', "\\\\").replace('"', "\\\"");
+    Some(format!(
+        "[profile.mutants]\ndefault-filter = \"{escaped}\"\n"
+    ))
+}
+
+fn nextest_filter_literal(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// The exact nextest ids that failed at the head, one per line: each line is

@@ -34,6 +34,86 @@ use support::{
 /// line.
 const COUNT_DOC: &str = r#"`docs/testing.md`, "Event streams": - the event kinds as a set with counts, so a duplicated or missing event fails; `docs/testing.md`, "Event streams": Where its count is fixed, such as one `clients` line per attach, the test asserts the count, so a duplicate or a missing line still fails"#;
 
+const RESUMED_PROCESS_START_KINDS: &[&str] =
+    &["fiber_started", "extensions_loaded", "preamble_built"];
+const WORKTREE_WRITE_ACTION_KINDS: &[&str] = &[
+    "turn_started",
+    "command_accepted",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+];
+const WORKTREE_WRITE_REPLY_KINDS: &[&str] = &[
+    "step_started",
+    "assistant_message_started",
+    "assistant_message_delta",
+    "assistant_message_delta",
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "command_accepted",
+    "fiber_exited",
+];
+const PREAMBLE_ORDER_DOC: &str = r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#;
+const PREAMBLE_TURN_ORDER_DOC: &str = r#"`docs/events.md`, "`preamble_built`": Lines the turn-start checks write, `preamble_built`, `instruction_file`, `skills_changed` and their notices, come before that turn's `turn_started`, so each belongs to the turn it opens."#;
+const ASSISTANT_REPLY_ORDER_DOC: &str = r#"`docs/events.md`, "`assistant_message_completed`": A reply's items are logged in the order the model produced them: its `text_completed`, `reasoning_completed` and `tool_call_requested` lines follow its `assistant_message_started` in that order, and its `assistant_message_completed` closes it."#;
+
+fn assert_worktree_event_order(events: &[Value]) {
+    let kinds = support::kinds(events);
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("fiber_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        PREAMBLE_ORDER_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("preamble_built", "turn_started"),
+        fakes::event_kinds::Relation::After,
+        PREAMBLE_TURN_ORDER_DOC,
+    );
+    for start in events
+        .iter()
+        .filter(|line| line["kind"] == "assistant_message_started")
+    {
+        let action_id = start["action_id"]
+            .as_str()
+            .expect("assistant_message_started carries an action id");
+        let action: Vec<Value> = events
+            .iter()
+            .filter(|line| line["action_id"] == action_id)
+            .cloned()
+            .collect();
+        fakes::event_kinds::assert_order(
+            &action,
+            ("assistant_message_started", "assistant_message_completed"),
+            fakes::event_kinds::Relation::After,
+            ASSISTANT_REPLY_ORDER_DOC,
+        );
+        for item_kind in ["text_completed", "tool_call_requested"] {
+            if action.iter().any(|line| line["kind"] == item_kind) {
+                fakes::event_kinds::assert_order(
+                    &action,
+                    ("assistant_message_started", item_kind),
+                    fakes::event_kinds::Relation::After,
+                    ASSISTANT_REPLY_ORDER_DOC,
+                );
+                fakes::event_kinds::assert_order(
+                    &action,
+                    (item_kind, "assistant_message_completed"),
+                    fakes::event_kinds::Relation::After,
+                    ASSISTANT_REPLY_ORDER_DOC,
+                );
+            }
+        }
+    }
+}
+
 /// Verbatim lifecycle sources for the session-boundary assertions below.
 const SESSION_FIRST_DOC: &str =
     r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#;
@@ -123,6 +203,12 @@ fn hub_start_with_worktree_runs_in_a_new_worktree_and_removes_it_clean() {
         "fiber_exited",
     ]);
     support::assert_kinds_multiset(&stream, &expected, &["clients"], None, COUNT_DOC);
+    fakes::event_kinds::assert_order(
+        &support::kinds(&stream),
+        ("session_started", "fiber_started"),
+        fakes::event_kinds::Relation::JustBefore,
+        PROCESS_START_DOC,
+    );
     // The hub capture above is complete through the exit, from
     // `session_started` through `fiber_exited`, so the lifecycle edges are
     // asserted on it. The durable log is not read here: the session ran in
@@ -337,30 +423,9 @@ fn a_hub_resume_makes_a_removed_worktree_again_and_keeps_it_when_dirty() {
     // counted: the capture starts at the resumed process, so the
     // lifecycle edges are asserted on the complete durable log.
     let mut expected = vec!["clients"];
-    expected.extend([
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "turn_started",
-        "command_accepted",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "command_accepted",
-        "fiber_exited",
-    ]);
+    expected.extend_from_slice(RESUMED_PROCESS_START_KINDS);
+    expected.extend_from_slice(WORKTREE_WRITE_ACTION_KINDS);
+    expected.extend_from_slice(WORKTREE_WRITE_REPLY_KINDS);
     let mut session_events = Vec::with_capacity(stream.len());
     let mut accepted_acks = 0;
     for line in &stream {
@@ -384,6 +449,7 @@ fn a_hub_resume_makes_a_removed_worktree_again_and_keeps_it_when_dirty() {
         "the prompt and close are accepted: {stream:?}"
     );
     support::assert_kinds_multiset(&session_events, &expected, &["clients"], None, COUNT_DOC);
+    assert_worktree_event_order(&session_events);
     // The hub capture above starts at the resumed process, so the
     // lifecycle edges are asserted on the complete continued log below.
     repo_guard.wait_gone();
@@ -553,31 +619,37 @@ fn a_hub_resume_of_a_kept_worktree_runs_in_it_and_never_removes_it() {
     // counted: the capture starts at the resumed process, so the
     // lifecycle edges are asserted on the complete durable log.
     let mut expected = vec!["clients"];
-    expected.extend([
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "turn_started",
-        "command_accepted",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-        "command_accepted",
-        "fiber_exited",
-    ]);
-    support::assert_kinds_multiset(&stream, &expected, &["clients"], None, COUNT_DOC);
+    expected.extend_from_slice(RESUMED_PROCESS_START_KINDS);
+    expected.extend_from_slice(WORKTREE_WRITE_ACTION_KINDS);
+    expected.extend_from_slice(WORKTREE_WRITE_REPLY_KINDS);
+    // `attention` is best effort, so force one into the captured stream on
+    // every run to exercise the hub-kind exclusion below.
+    stream.push(json!({
+        "kind": "attention",
+        "ts": 0,
+        "schema_version": contract::SCHEMA_VERSION,
+        "payload": {
+            "name": "fixture",
+            "reason": "finished",
+            "session_id": first.id,
+            "workspace": first.path.to_string_lossy(),
+        },
+    }));
+    let mut session_events = Vec::with_capacity(stream.len());
+    for line in &stream {
+        let hub_line: contract::HubLine =
+            serde_json::from_value(line.clone()).expect("the stream line has a typed kind");
+        if hub_line.kind() == contract::HubEventKind::Attention {
+            // `attention` is best effort, and a session can exit before the
+            // hub sees it idle (`docs/invocation.md`, "Attention"). Set it
+            // aside unless it is the line under test (`docs/testing.md`,
+            // "Event streams").
+            continue;
+        }
+        session_events.push(line.clone());
+    }
+    support::assert_kinds_multiset(&session_events, &expected, &["clients"], None, COUNT_DOC);
+    assert_worktree_event_order(&session_events);
     path_guard.wait_gone();
     // A resumed process of a kept worktree never removes it.
     assert!(first.path.exists());

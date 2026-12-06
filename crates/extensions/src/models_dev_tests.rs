@@ -55,7 +55,7 @@ fn templated_composition_fixture() -> (
     )
     .unwrap();
     fs::write(home.join("config/acme-ext.json"), r#"{"host":"api"}"#).unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &home,
         &fakes::models_dev_catalog::nested(
             "acme",
@@ -107,7 +107,7 @@ fn providers_with_catalog(models: Value, catalog: &[u8]) -> (fakes::TempDir, cra
         .to_string(),
     )
     .unwrap();
-    config::write_models_dev(home.path(), catalog).unwrap();
+    fakes::write_models_dev(home.path(), catalog).unwrap();
     let config = config::Config::load(config::Sources {
         home: home.path().to_path_buf(),
         workspace: home.path().to_path_buf(),
@@ -668,7 +668,7 @@ fn shared_projection_handles_empty_requests_and_invalid_catalog() {
 #[test]
 fn provider_load_and_apply_open_the_catalog_once() {
     let home = fakes::TempDir::new("fiber-models-dev-open-count");
-    config::write_models_dev(home.path(), b"{}").unwrap();
+    fakes::write_models_dev(home.path(), b"{}").unwrap();
     let config = config::Config::load(config::Sources {
         home: home.path().to_path_buf(),
         workspace: home.path().to_path_buf(),
@@ -926,7 +926,7 @@ fn large_catalogue_read_count_is_buffered() {
     let catalog = format!(
         r#"{{"fake":{{"models":{{"m":{{"modalities":{{"output":["text"]}}}}}}}},"other":{{"padding":"{padding}"}}}}"#
     );
-    config::write_models_dev(&home, catalog.as_bytes()).unwrap();
+    fakes::write_models_dev(&home, catalog.as_bytes()).unwrap();
     let path = config::models_dev_cache_file(&home).unwrap();
     let file = std::fs::File::open(path).unwrap();
     let reads = Arc::new(AtomicUsize::new(0));
@@ -969,7 +969,7 @@ fn large_cached_catalogue_admission_finishes_before_start_deadline() {
     let catalog = format!(
         r#"{{"fake":{{"models":{{"m":{{"modalities":{{"output":["text"]}},"tool_call":true}}}}}},"other":{{"padding":"{padding}"}}}}"#
     );
-    config::write_models_dev(&home, catalog.as_bytes()).unwrap();
+    fakes::write_models_dev(&home, catalog.as_bytes()).unwrap();
     let model = serde_json::from_value(json!({
         "id": "m", "protocol": "openai-responses", "base_url": "https://example.test"
     }))

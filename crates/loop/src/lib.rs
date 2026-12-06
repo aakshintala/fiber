@@ -92,6 +92,8 @@ mod step;
 mod suspend;
 mod switch;
 #[cfg(test)]
+mod test_world;
+#[cfg(test)]
 mod timing_tests;
 #[cfg(test)]
 mod tool_timing_tests;

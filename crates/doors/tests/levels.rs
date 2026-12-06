@@ -114,8 +114,7 @@ fn summary_then_full_folds_the_stream_and_counts_in_clients() {
             None,
         )
         .unwrap();
-        let client = Client::connect(&socket).unwrap();
-        subscribe(&client, "c_a_sub", "summary");
+        let (client, _) = connect_and_subscribe(&socket, "c_a_sub", "summary", subscribe_ack);
         assert_eq!(kind(&next(&client)), "session_status");
         assert_eq!(kind(&next(&client)), "extensions_loaded");
         send(
@@ -163,8 +162,7 @@ fn full_then_summary_stops_the_stream_and_the_count() {
     let _temp = opened.run(move |_opened, _inbox| {
         log.append(&status("one"), None, None).unwrap();
         log.append(&extensions(), None, None).unwrap();
-        let observer = Client::connect(&socket).unwrap();
-        subscribe(&observer, "c_b_sub", "full");
+        let (observer, _) = connect_and_subscribe(&socket, "c_b_sub", "full", subscribe_ack);
         // A first `full` subscribe queues the latest lines before it
         // counts in `clients`.
         let fed = until(&observer, |line| kind(line) == "clients");
@@ -174,8 +172,7 @@ fn full_then_summary_stops_the_stream_and_the_count() {
             "{fed:?}"
         );
         assert_eq!(count(&fed[2]), 1);
-        let client = Client::connect(&socket).unwrap();
-        subscribe(&client, "c_a_sub", "summary");
+        let (client, _) = connect_and_subscribe(&socket, "c_a_sub", "summary", subscribe_ack);
         assert_eq!(kind(&next(&client)), "session_status");
         assert_eq!(kind(&next(&client)), "extensions_loaded");
         send(
@@ -243,8 +240,7 @@ fn a_downgrade_is_acknowledged_after_every_full_line_before_it() {
     let _temp = opened.run(move |_opened, _inbox| {
         log.append(&status("one"), None, None).unwrap();
         log.append(&extensions(), None, None).unwrap();
-        let client = Client::connect(&socket).unwrap();
-        subscribe(&client, "c_a_sub", "full");
+        let (client, _) = connect_and_subscribe(&socket, "c_a_sub", "full", subscribe_ack);
         let fed = until(&client, |line| kind(line) == "session_status");
         assert_eq!(
             kinds(&fed),
@@ -387,8 +383,7 @@ fn an_acknowledgement_pending_across_a_change_reaches_the_client() {
         log.append(&extensions(), None, None).unwrap();
         // Raise with the prompt unanswered: its acknowledgement arrives
         // after the fold and the latest lines.
-        let client = Client::connect(&socket).unwrap();
-        subscribe(&client, "c_a_sub", "summary");
+        let (client, _) = connect_and_subscribe(&socket, "c_a_sub", "summary", subscribe_ack);
         assert_eq!(kind(&next(&client)), "session_status");
         assert_eq!(kind(&next(&client)), "extensions_loaded");
         send(&client, &prompt_line("c_a_p", "prompt"));
@@ -506,8 +501,7 @@ fn two_changes_in_one_write_apply_in_order() {
         }
         log.append(&status("one"), None, None).unwrap();
         log.append(&extensions(), None, None).unwrap();
-        let client = Client::connect(&socket).unwrap();
-        subscribe(&client, "c_a_sub", "summary");
+        let (client, _) = connect_and_subscribe(&socket, "c_a_sub", "summary", subscribe_ack);
         assert_eq!(kind(&next(&client)), "session_status");
         assert_eq!(kind(&next(&client)), "extensions_loaded");
         send(
@@ -568,8 +562,7 @@ fn a_later_subscribe_that_does_not_parse_is_unfit() {
     let opened = Opened::open(vec![]);
     let socket = opened.socket.clone();
     opened.run(move |_opened, _inbox| {
-        let client = Client::connect(&socket).unwrap();
-        subscribe(&client, "c_sub", "full");
+        let (client, _) = connect_and_subscribe(&socket, "c_sub", "full", subscribe_ack);
         send(
             &client,
             r#"{"id":"c_bogus","command":"subscribe","args":{"level":"bogus"}}"#,
@@ -613,8 +606,7 @@ fn a_writer_that_fails_on_a_later_page_ends_the_connection() {
         for _ in 0..1_030 {
             step(&log);
         }
-        let observer = Client::connect(&socket).unwrap();
-        subscribe(&observer, "c_b_sub", "full");
+        let (observer, _) = connect_and_subscribe(&socket, "c_b_sub", "full", subscribe_ack);
         let fed = until(&observer, |line| kind(line) == "clients");
         assert_eq!(count(&fed[fed.len() - 1]), 1);
         assert_eq!(seqs(&fed[..fed.len() - 1]), (0..1_030).collect::<Vec<_>>());

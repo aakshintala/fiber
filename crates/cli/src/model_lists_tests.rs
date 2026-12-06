@@ -328,7 +328,7 @@ fn model_lists_composition_parity() {
         json!({"host": "api"}).to_string(),
     )
     .unwrap();
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         &fakes::models_dev_catalog::nested(
             "acme",
@@ -354,7 +354,7 @@ fn models_dev_deprecated_models_are_filtered_from_cached_and_refreshed_lists() {
     );
     add_models_dev_metadata(&setup, "acme-ext", "acme");
     setup.write_config(&json!({"model_lists":{"refresh_after":"60s"}}));
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         br#"{"acme":{"models":{"retired":{"status":"deprecated"},"active":{"status":"active"}}}}"#,
     )
@@ -403,7 +403,7 @@ fn models_dev_stale_read_refreshes_only_past_the_age_boundary() {
         setup.install_data("acme-ext", "acme", &["m"], &json!({}));
         add_models_dev_metadata(&setup, "acme-ext", "acme");
         setup.write_config(&json!({"model_lists":{"refresh_after":"60s"}}));
-        config::write_models_dev(
+        fakes::write_models_dev(
             &setup.home(),
             br#"{"acme":{"models":{"m":{"limit":{"context":150}}}}}"#,
         )
@@ -440,7 +440,7 @@ fn models_dev_cached_never_fetches_and_forced_read_does() {
     let setup = Setup::new("fiber-models-dev-forced");
     setup.install_data("acme-ext", "acme", &["m"], &json!({}));
     add_models_dev_metadata(&setup, "acme-ext", "acme");
-    config::write_models_dev(
+    fakes::write_models_dev(
         &setup.home(),
         br#"{"acme":{"models":{"m":{"limit":{"context":150}}}}}"#,
     )

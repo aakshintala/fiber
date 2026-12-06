@@ -22,13 +22,13 @@ pub(crate) mod input;
 
 pub use input::{
     AnswerDisposition, Answers, BranchName, CallState, Card, CardPrompt, ChangedFile, ChangedFiles,
-    CompactionBand, Delegate, DelegatesCard, ErrorLine, GroupLine, HomeInput, Input, Job, JobsCard,
+    CompactionBand, Delegate, DelegatesCard, ErrorLine, GroupLine, Input, Job, JobsCard,
     LayoutInput, LedgerResult, LedgerRow, Notice, Prompt, PromptImage, QueuedImage, Quota,
     ReplyText, RowError, SessionCard, SessionContext, Spend, StatusRows, Steer, SteeringMessage,
     SteeringQueue, ThinkingLine, TurnAnswerPart, TurnAnswers, TurnAside, TurnBand, TurnBandState,
     TurnCall, TurnCallResult, TurnCard, TurnCardState, TurnEnded, TurnEntry, TurnError, TurnFailed,
     TurnGroup, TurnGroupState, TurnOrphan, TurnSection, TurnSizes, TurnStreaming, TurnThought,
-    WidgetCard, WorkingLine, WorkingRetry,
+    ValueInput, WidgetCard, WorkingLine, WorkingRetry,
 };
 pub use input::{Context, InputStatus};
 pub(crate) mod spans;
@@ -488,6 +488,41 @@ impl Bound {
             self.cache.queue_notice(queued);
         }
         regions
+    }
+
+    /// The bound renderer's swapped-view `slot` lines, or `None` to
+    /// draw the built-in body. `builtin` returns the frame's body rows.
+    pub(crate) fn view_lines(
+        &self,
+        slot: &str,
+        input: &ValueInput,
+        width: u16,
+        builtin_rows: &[Vec<RawSpan>],
+    ) -> Option<Arc<Vec<spans::FittedLine>>> {
+        let renderer = self.handle.get()?;
+        let selected = renderer.fills_for(&self.ctx, slot);
+        for queued in renderer.take_pending() {
+            self.cache.queue_notice(queued);
+        }
+        let SlotSelection::Draw { extension } = selected else {
+            return None;
+        };
+        let half = renderer.half(&self.ctx, &extension);
+        let input = Input::View(input.clone());
+        let fitted = self.cache.view_lines(
+            self.page.clone(),
+            slot,
+            &extension,
+            half,
+            &input,
+            width,
+            builtin_rows,
+            |builtin| renderer.render(&self.ctx, slot, &input, width, builtin),
+        );
+        for queued in renderer.take_pending() {
+            self.cache.queue_notice(queued);
+        }
+        fitted
     }
 
     /// The bound renderer's chrome `slot` lines for `mode`: `None`

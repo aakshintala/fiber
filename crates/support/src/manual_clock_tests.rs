@@ -444,14 +444,34 @@ fn park_once(
     (parked_rx, release_tx, exit_rx, handle.thread().id())
 }
 
+struct ParkedThread {
+    id: thread::ThreadId,
+    release: mpsc::Sender<()>,
+    exit: mpsc::Receiver<()>,
+}
+
+impl ParkedThread {
+    #[track_caller]
+    fn ready(clock: &Arc<FakeClock>, until: Option<Instant>, waited_for: &str) -> Self {
+        let (parked, release, exit, id) = park_once(clock, until);
+        Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, waited_for);
+        Self { id, release, exit }
+    }
+
+    #[allow(clippy::unwrap_used, reason = "a test helper; a failure is the test's")]
+    #[track_caller]
+    fn finish(self, waited_for: &str) {
+        self.release.send(()).unwrap();
+        Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&self.exit, waited_for);
+    }
+}
+
 #[test]
 fn a_park_present_at_the_advance_does_not_match() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     assert!(
         clock.await_parked(until, Deadline::after(MUST_SUCCEED_WITHIN)),
         "waited for the thread to park at the deadline"
@@ -465,10 +485,7 @@ fn a_park_present_at_the_advance_does_not_match() {
         !clock.await_parked_since(&mark, Some(until), Deadline::after(Duration::ZERO)),
         "the park present at the advance is not a later park"
     );
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -766,18 +783,14 @@ fn mark_parked_is_none_when_nobody_parks() {
 fn mark_threads_returns_the_parked_threads() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, id) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+    let id = park_once_guard.id;
+
     let mark = clock
         .mark_parked(until, Deadline::after(MUST_SUCCEED_WITHIN))
         .expect("waited for a thread to park at the deadline");
     assert_eq!(mark.threads(), vec![id]);
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -1219,10 +1232,8 @@ fn await_thread_parked_is_false_after_the_thread_leaves_its_park() {
 fn a_thread_waited_on_by_id_is_in_the_mark_for_its_next_park() {
     let clock = FakeClock::new();
     // Thread A parks unbounded first.
-    let (parked_a, release_a, exit_a, _) = park_once(&clock, None);
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked_a)
-        .expect("waited for thread A to park");
+    let park_once_guard = ParkedThread::ready(&clock, None, "waited for thread A to park");
+
     // Thread B blocks on the start channel before parking twice unbounded.
     let (start_tx, start_rx) = mpsc::channel::<()>();
     let (report_tx, report_rx) = mpsc::channel();
@@ -1283,10 +1294,7 @@ fn a_thread_waited_on_by_id_is_in_the_mark_for_its_next_park() {
     Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&exit_rx)
         .expect("thread B exits");
-    release_a.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit_a)
-        .expect("thread A exits");
+    park_once_guard.finish("thread A exits");
 }
 
 /// `mark_parked` returns the park that arrives after it starts waiting. The
@@ -1635,8 +1643,12 @@ fn a_move_then_a_wrong_park_reports_the_move() {
         reason = "support::clock self-test deliberately moves the clock; exempt (docs/testing.md, \"Waits and timeouts\")"
     )]
     clock.advance_marked(Duration::from_millis(1));
-    let (parked, release, exit, _) = park_once(&clock, Some(e + Duration::from_secs(1)));
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "the later wrong park");
+    let park_once_guard = ParkedThread::ready(
+        &clock,
+        Some(e + Duration::from_secs(1)),
+        "the later wrong park",
+    );
+
     resume.send(()).unwrap();
     let message = Deadline::after(MUST_SUCCEED_WITHIN)
         .recv_or_fail(&outcome, "the first logged failure")
@@ -1647,8 +1659,7 @@ fn a_move_then_a_wrong_park_reports_the_move() {
     );
     assert!(!message.contains("different instant"), "{message}");
     assert_eq!(clock.now(), before + Duration::from_millis(1));
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "the wrong parker's exit");
+    park_once_guard.finish("the wrong parker's exit");
 }
 
 #[test]
@@ -1665,8 +1676,12 @@ fn a_wrong_park_then_a_move_reports_the_wrong_park() {
         Deadline::after(Duration::from_secs(30)),
     );
     Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&entered, "the helper's pass pause");
-    let (parked, release, exit, _) = park_once(&clock, Some(e + Duration::from_secs(1)));
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "the earlier wrong park");
+    let park_once_guard = ParkedThread::ready(
+        &clock,
+        Some(e + Duration::from_secs(1)),
+        "the earlier wrong park",
+    );
+
     let before = clock.now();
     #[allow(
         clippy::disallowed_methods,
@@ -1683,8 +1698,7 @@ fn a_wrong_park_then_a_move_reports_the_wrong_park() {
     );
     assert!(!message.contains("time moved"), "{message}");
     assert_eq!(clock.now(), before + Duration::from_millis(1));
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "the wrong parker's exit");
+    park_once_guard.finish("the wrong parker's exit");
 }
 
 #[test]
@@ -1707,8 +1721,8 @@ fn a_move_before_the_named_park_fails_rather_than_matches() {
         reason = "support::clock self-test deliberately moves the clock; exempt (docs/testing.md, \"Waits and timeouts\")"
     )]
     clock.advance_marked(Duration::from_millis(1));
-    let (parked, release, exit, _) = park_once(&clock, Some(e));
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "the later matching park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(e), "the later matching park");
+
     resume.send(()).unwrap();
     let message = Deadline::after(MUST_SUCCEED_WITHIN)
         .recv_or_fail(&outcome, "the move before the match")
@@ -1718,8 +1732,7 @@ fn a_move_before_the_named_park_fails_rather_than_matches() {
         "{message}"
     );
     assert_eq!(clock.now(), before + Duration::from_millis(1));
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "the matching parker's exit");
+    park_once_guard.finish("the matching parker's exit");
 }
 
 #[test]
@@ -1727,8 +1740,9 @@ fn a_named_threads_park_held_across_an_advance_does_not_match() {
     // Fails on the base: advance leaves the held park matchable.
     let clock = FakeClock::new();
     let e = clock.now() + Duration::from_secs(30);
-    let (parked, release, exit, a) = park_once(&clock, Some(e));
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "A's park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(e), "A's park");
+    let a = park_once_guard.id;
+
     #[allow(
         clippy::disallowed_methods,
         reason = "support::clock self-test deliberately moves the clock; exempt (docs/testing.md, \"Waits and timeouts\")"
@@ -1750,8 +1764,7 @@ fn a_named_threads_park_held_across_an_advance_does_not_match() {
         "{message}"
     );
     assert_eq!(clock.now(), clock.origin() + Duration::from_millis(1));
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "A's exit");
+    park_once_guard.finish("A's exit");
 }
 
 #[test]
@@ -1863,10 +1876,9 @@ fn nested_parks_on_one_thread_match_with_no_thread_named() {
 fn advance_when_parked_moves_time_short_of_a_park_present_before_it_starts() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, id) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+    let id = park_once_guard.id;
+
     let (wake_tx, wake_rx) = mpsc::channel();
     let wake: Arc<dyn Wake> = Arc::new(ChanWake(wake_tx));
     clock.subscribe(Arc::downgrade(&wake));
@@ -1886,20 +1898,15 @@ fn advance_when_parked_moves_time_short_of_a_park_present_before_it_starts() {
         .recv(&wake_rx)
         .expect("advance_when_parked wakes subscribers");
     drop(wake);
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
 fn advance_when_parked_advances_exactly_to_the_named_park() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     clock.advance_when_parked(
         Some(until),
         None,
@@ -1908,20 +1915,15 @@ fn advance_when_parked_advances_exactly_to_the_named_park() {
     );
     assert_eq!(clock.now(), until);
     assert_eq!(clock.wall(), wall_epoch() + Duration::from_secs(30));
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
 fn advance_when_parked_stops_one_instant_short_of_the_named_park() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     clock.advance_when_parked(
         Some(until),
         None,
@@ -1932,10 +1934,7 @@ fn advance_when_parked_stops_one_instant_short_of_the_named_park() {
         clock.now(),
         until.checked_sub(Duration::from_nanos(1)).unwrap()
     );
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -1957,20 +1956,15 @@ fn advance_when_parked_waits_for_a_park_that_arrives_after_it_starts() {
         .recv(&waiting)
         .expect("waited for advance_when_parked to wait with nobody parked");
     release_waiter.send(()).unwrap();
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     let mark = Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&outcome)
         .expect("waited for advance_when_parked to see the park")
         .expect("advance_when_parked advances for the park");
     assert_eq!(clock.now(), clock.origin() + Duration::from_millis(5));
     assert_eq!(mark.0.len(), 1);
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -1978,10 +1972,8 @@ fn advance_when_parked_fails_a_wrong_park_first() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
     let wrong = until + Duration::from_secs(1);
-    let (parked, release, exit, _) = park_once(&clock, Some(wrong));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(wrong), "waited for the thread to park");
+
     let now = clock.now();
     let wall = clock.wall();
     // A 30 s helper bound with the must-succeed observation bound: a mismatch fails at
@@ -2003,10 +1995,7 @@ fn advance_when_parked_fails_a_wrong_park_first() {
     );
     assert_eq!(clock.now(), now, "a mismatch moves no time");
     assert_eq!(clock.wall(), wall, "a mismatch moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -2014,10 +2003,8 @@ fn advance_when_parked_fails_a_park_one_instant_before_the_named_one() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
     let wrong = until.checked_sub(Duration::from_nanos(1)).unwrap();
-    let (parked, release, exit, _) = park_once(&clock, Some(wrong));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(wrong), "waited for the thread to park");
+
     let now = clock.now();
     let outcome = run_advance_when_parked(
         &clock,
@@ -2035,20 +2022,15 @@ fn advance_when_parked_fails_a_park_one_instant_before_the_named_one() {
         "the failure names its kind: {message}",
     );
     assert_eq!(clock.now(), now, "a mismatch moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
 fn advance_when_parked_fails_an_advance_past_the_named_park() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     let now = clock.now();
     let wall = clock.wall();
     let outcome = run_advance_when_parked(
@@ -2068,20 +2050,15 @@ fn advance_when_parked_fails_an_advance_past_the_named_park() {
     );
     assert_eq!(clock.now(), now, "a mismatch moves no time");
     assert_eq!(clock.wall(), wall, "a mismatch moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
 fn advance_when_parked_fails_a_finite_park_where_none_was_named() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     let now = clock.now();
     let outcome = run_advance_when_parked(
         &clock,
@@ -2099,19 +2076,14 @@ fn advance_when_parked_fails_a_finite_park_where_none_was_named() {
         "the failure names its kind: {message}",
     );
     assert_eq!(clock.now(), now, "a mismatch moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
 fn advance_when_parked_advances_for_an_unbounded_park() {
     let clock = FakeClock::new();
-    let (parked, release, exit, _) = park_once(&clock, None);
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, None, "waited for the thread to park");
+
     clock.advance_when_parked(
         None,
         None,
@@ -2120,20 +2092,15 @@ fn advance_when_parked_advances_for_an_unbounded_park() {
     );
     assert_eq!(clock.now(), clock.origin() + Duration::from_millis(5));
     assert_eq!(clock.wall(), wall_epoch() + Duration::from_millis(5));
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
 fn advance_when_parked_fails_an_unbounded_park_where_a_finite_instant_was_named() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, _) = park_once(&clock, None);
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, None, "waited for the thread to park");
+
     let now = clock.now();
     let outcome = run_advance_when_parked(
         &clock,
@@ -2155,10 +2122,7 @@ fn advance_when_parked_fails_an_unbounded_park_where_a_finite_instant_was_named(
         "the failure reports the unbounded park: {message}",
     );
     assert_eq!(clock.now(), now, "a mismatch moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -2192,10 +2156,8 @@ fn advance_when_parked_fails_at_the_deadline_naming_no_park() {
 fn advance_when_parked_waits_for_the_named_thread() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     let now = clock.now();
     // The test thread never parks: the other thread's park at the right
     // instant is not proof, so the wait expires instead of advancing. A zero
@@ -2221,10 +2183,7 @@ fn advance_when_parked_waits_for_the_named_thread() {
         "the failure still lists the parked thread: {message}",
     );
     assert_eq!(clock.now(), now, "an expiry moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -2364,10 +2323,8 @@ fn advance_when_parked_rejects_a_named_park_before_now() {
 #[test]
 fn advance_when_parked_rejects_an_advance_the_clock_cannot_represent() {
     let clock = FakeClock::new();
-    let (parked, release, exit, _) = park_once(&clock, None);
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, None, "waited for the thread to park");
+
     let now = clock.now();
     let wall = clock.wall();
     let outcome = run_advance_when_parked(
@@ -2392,10 +2349,7 @@ fn advance_when_parked_rejects_an_advance_the_clock_cannot_represent() {
     );
     assert_eq!(clock.now(), now, "a rejected wait moves no time");
     assert_eq!(clock.wall(), wall, "a rejected wait moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 /// Records each panic's file and line under a temporary hook, restoring the
@@ -2527,10 +2481,9 @@ fn advance_when_parked_names_the_caller_and_every_park_on_a_wrong_instant() {
 fn advance_when_parked_names_the_caller_on_a_finite_park_where_none_was_named() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, id) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+    let id = park_once_guard.id;
+
     let now = clock.now();
     let step = Duration::from_millis(5);
     let bound = Deadline::after(MUST_SUCCEED_WITHIN);
@@ -2554,20 +2507,16 @@ fn advance_when_parked_names_the_caller_on_a_finite_park_where_none_was_named() 
         "the failure names the parked thread: {message}",
     );
     assert_eq!(clock.now(), now, "a mismatch moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
 fn advance_when_parked_names_the_caller_on_an_advance_past_the_named_park() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, id) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+    let id = park_once_guard.id;
+
     let now = clock.now();
     let step = Duration::from_secs(31);
     let bound = Deadline::after(MUST_SUCCEED_WITHIN);
@@ -2591,10 +2540,7 @@ fn advance_when_parked_names_the_caller_on_an_advance_past_the_named_park() {
         "the failure names the parked thread: {message}",
     );
     assert_eq!(clock.now(), now, "a mismatch moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -2738,10 +2684,12 @@ fn advance_when_parked_fails_a_wrong_park_that_left_before_the_right_one() {
     Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&wrong_rx)
         .expect("waited for the thread to park at the wrong instant");
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park at the named instant");
+    let park_once_guard = ParkedThread::ready(
+        &clock,
+        Some(until),
+        "waited for the thread to park at the named instant",
+    );
+
     let now = clock.now();
     let message = Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&outcome)
@@ -2752,10 +2700,7 @@ fn advance_when_parked_fails_a_wrong_park_that_left_before_the_right_one() {
         "the left park still fails the wait: {message}",
     );
     assert_eq!(clock.now(), now, "a mismatch moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -2763,10 +2708,8 @@ fn advance_when_parked_with_a_wrong_park_held_never_reaches_its_wait_point() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
     let wrong = until + Duration::from_secs(1);
-    let (parked, release, exit, _) = park_once(&clock, Some(wrong));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(wrong), "waited for the thread to park");
+
     // Armed while a watched mismatch is already held: the helper fails before
     // it could wait, so the wait point never signals. Without the predicate
     // gate the hook would signal and the bounded receive below would succeed.
@@ -2786,10 +2729,7 @@ fn advance_when_parked_with_a_wrong_park_held_never_reaches_its_wait_point() {
         Deadline::after(Duration::ZERO).recv(&waiting).is_err(),
         "the wait point does not signal while a mismatch is held",
     );
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -2898,10 +2838,8 @@ impl Wake for PanicWake {
 fn advance_when_parked_moves_time_before_a_panicking_subscriber_wakes() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     let wake: Arc<dyn Wake> = Arc::new(PanicWake);
     clock.subscribe(Arc::downgrade(&wake));
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -2920,10 +2858,7 @@ fn advance_when_parked_moves_time_before_a_panicking_subscriber_wakes() {
     // panic after a successful move does not roll the clock back.
     assert_eq!(clock.now(), clock.origin() + Duration::from_millis(5));
     drop(wake);
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 /// What `advance_when_parked` has observed while it waits: the parks that
@@ -3143,10 +3078,12 @@ fn advance_when_parked_rejects_a_second_wait_while_one_is_active() {
     Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&wrong_rx)
         .expect("waited for the thread to park at the wrong instant");
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park at the named instant");
+    let park_once_guard = ParkedThread::ready(
+        &clock,
+        Some(until),
+        "waited for the thread to park at the named instant",
+    );
+
     let now = clock.now();
     let message = Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&first)
@@ -3157,10 +3094,7 @@ fn advance_when_parked_rejects_a_second_wait_while_one_is_active() {
         "the left park still fails the first wait: {message}",
     );
     assert_eq!(clock.now(), now, "a mismatch moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -3351,10 +3285,9 @@ fn advance_when_parked_threads_waits_for_the_last_thread() {
 fn advance_when_parked_threads_fails_at_the_deadline_with_fewer_threads() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, id) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+    let id = park_once_guard.id;
+
     let now = clock.now();
     let outcome = run_advance_when_parked_threads(
         &clock,
@@ -3384,10 +3317,7 @@ fn advance_when_parked_threads_fails_at_the_deadline_with_fewer_threads() {
         "the failure names the parked thread and its instant: {message}"
     );
     assert_eq!(clock.now(), now, "an expired wait moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
@@ -3624,18 +3554,13 @@ fn held_advance_wait_pause_stays_armed_until_a_park_is_held() {
         checked.try_recv().is_err(),
         "a look with nobody held must not fire the pause"
     );
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     clock.advance_wait_checked(&crate::lock(&clock.state));
     Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&checked)
         .expect("a look with a held park fires the pause");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the thread exits");
+    park_once_guard.finish("the thread exits");
 }
 
 #[test]
@@ -3860,10 +3785,8 @@ fn advance_when_parked_threads_rejects_a_zero_count() {
     );
     assert_eq!(clock.now(), now, "a rejected wait moves no time");
     // The rejected wait never registered: a later wait still proceeds.
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     let step = Duration::from_millis(5);
     let outcome = run_advance_when_parked(
         &clock,
@@ -3877,10 +3800,7 @@ fn advance_when_parked_threads_rejects_a_zero_count() {
         .expect("waited for advance_when_parked to advance")
         .expect("the clock still advances after a rejected count");
     assert_eq!(clock.now(), now + step, "time moves by exactly the advance");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -3988,10 +3908,8 @@ fn advance_when_parked_then_runs_the_hook_between_the_park_and_the_move() {
     );
     // The pause holds the state lock, so the release goes first.
     release_waiter.send(()).expect("released the wait");
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     Deadline::after(MUST_SUCCEED_WITHIN)
         .recv(&outcome)
         .expect("waited for advance_when_parked_then to advance")
@@ -4012,10 +3930,7 @@ fn advance_when_parked_then_runs_the_hook_between_the_park_and_the_move() {
         clock.origin() + step,
         "time moves by exactly the advance"
     );
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -4023,10 +3938,8 @@ fn advance_when_parked_then_never_runs_the_hook_for_a_wrong_instant() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
     let wrong = until + Duration::from_secs(1);
-    let (parked, release, exit, _) = park_once(&clock, Some(wrong));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(wrong), "waited for the thread to park");
+
     let now = clock.now();
     let hooks = Arc::new(AtomicUsize::new(0));
     let hooks_t = Arc::clone(&hooks);
@@ -4054,20 +3967,15 @@ fn advance_when_parked_then_never_runs_the_hook_for_a_wrong_instant() {
         "a failed park never runs the hook"
     );
     assert_eq!(clock.now(), now, "a mismatch moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
 fn advance_when_parked_then_never_runs_the_hook_for_a_finite_park_where_none_was_named() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     let now = clock.now();
     let hooks = Arc::new(AtomicUsize::new(0));
     let hooks_t = Arc::clone(&hooks);
@@ -4095,10 +4003,7 @@ fn advance_when_parked_then_never_runs_the_hook_for_a_finite_park_where_none_was
         "a failed park never runs the hook"
     );
     assert_eq!(clock.now(), now, "a mismatch moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -4138,10 +4043,8 @@ fn advance_when_parked_then_never_runs_the_hook_for_an_expired_deadline() {
 fn advance_when_parked_then_never_runs_the_hook_for_a_rejected_advance() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     let now = clock.now();
     let hooks = Arc::new(AtomicUsize::new(0));
     let hooks_t = Arc::clone(&hooks);
@@ -4169,10 +4072,7 @@ fn advance_when_parked_then_never_runs_the_hook_for_a_rejected_advance() {
         "a rejected advance never runs the hook"
     );
     assert_eq!(clock.now(), now, "a rejected advance moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -4263,10 +4163,8 @@ fn advance_when_parked_then_hook_panic_leaves_time_unmoved() {
     let (wake_tx, wake_rx) = mpsc::channel();
     let wake: Arc<dyn Wake> = Arc::new(ChanWake(wake_tx));
     clock.subscribe(Arc::downgrade(&wake));
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     let now = clock.now();
     let wall = clock.wall();
     let outcome = run_advance_when_parked_then(
@@ -4288,10 +4186,7 @@ fn advance_when_parked_then_hook_panic_leaves_time_unmoved() {
     assert_eq!(clock.now(), now, "a panicking hook moves no time");
     assert_eq!(clock.wall(), wall, "a panicking hook moves no time");
     assert!(wake_rx.try_recv().is_err(), "a panicking hook wakes nobody");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -4380,8 +4275,9 @@ fn advance_when_parked_then_runs_the_hook_for_the_named_thread_among_several_par
 fn try_advance_when_parked_advances_a_named_thread_to_a_park_already_present() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, id) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "the thread to park");
+    let id = park_once_guard.id;
+
     let now = clock.now();
     let step = Duration::from_millis(5);
     let outcome =
@@ -4395,16 +4291,16 @@ fn try_advance_when_parked_advances_a_named_thread_to_a_park_already_present() {
         "the mark holds the named thread"
     );
     assert_eq!(clock.now(), now + step, "time moves by exactly the advance");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "the parked thread's exit");
+    park_once_guard.finish("the parked thread's exit");
 }
 
 #[test]
 fn try_advance_when_parked_advances_without_a_named_thread() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, id) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "the thread to park");
+    let id = park_once_guard.id;
+
     let now = clock.now();
     let step = Duration::from_millis(5);
     let outcome =
@@ -4418,8 +4314,7 @@ fn try_advance_when_parked_advances_without_a_named_thread() {
         "the mark holds the parked thread"
     );
     assert_eq!(clock.now(), now + step, "time moves by exactly the advance");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "the parked thread's exit");
+    park_once_guard.finish("the parked thread's exit");
 }
 
 #[test]
@@ -4438,8 +4333,8 @@ fn try_advance_when_parked_advances_to_a_park_that_arrives_during_the_pause() {
     );
     Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&waiting, "the helper waiting for a park");
     release_waiter.send(()).unwrap();
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "the thread to park");
+
     Deadline::after(MUST_SUCCEED_WITHIN)
         .recv_or_fail(&outcome, "the soft advance")
         .expect("the worker never panics on a matching park")
@@ -4449,8 +4344,7 @@ fn try_advance_when_parked_advances_to_a_park_that_arrives_during_the_pause() {
         clock.origin() + Duration::from_millis(5),
         "time moves by exactly the advance"
     );
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "the parked thread's exit");
+    park_once_guard.finish("the parked thread's exit");
 }
 
 #[test]
@@ -4468,8 +4362,8 @@ fn try_advance_when_parked_matches_a_park_present_when_the_pause_expires() {
         Duration::from_millis(50),
     );
     Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&entered, "the helper's pass pause");
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "the thread to park");
+
     // A receive longer than the pause expires it while the pass is still
     // held, so the decision below runs with no time left and a park held.
     let held = Deadline::after(Duration::from_millis(500)).recv(&outcome);
@@ -4487,8 +4381,7 @@ fn try_advance_when_parked_matches_a_park_present_when_the_pause_expires() {
         clock.origin() + Duration::from_millis(5),
         "time moves by exactly the advance"
     );
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "the parked thread's exit");
+    park_once_guard.finish("the parked thread's exit");
 }
 
 #[test]
@@ -4520,8 +4413,8 @@ fn try_advance_when_parked_reports_no_park_when_nothing_parks() {
 fn try_advance_when_parked_ignores_a_stale_park() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "the thread to park");
+
     // The held park predates this move, so it is stale: it neither matches
     // nor mismatches.
     #[allow(
@@ -4546,8 +4439,7 @@ fn try_advance_when_parked_ignores_a_stale_park() {
         "a stale park reports NoPark"
     );
     assert_eq!(clock.now(), now, "a Miss moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "the parked thread's exit");
+    park_once_guard.finish("the parked thread's exit");
 }
 
 #[test]
@@ -4894,8 +4786,8 @@ fn try_advance_when_parked_leaves_no_active_wait_after_no_park() {
         "the soft wait stops watching on NoPark"
     );
     // A strict wait still proceeds: no wait is left active.
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "the thread to park");
+
     let strict = run_advance_when_parked(
         &clock,
         Some(until),
@@ -4906,8 +4798,7 @@ fn try_advance_when_parked_leaves_no_active_wait_after_no_park() {
     Deadline::after(MUST_SUCCEED_WITHIN)
         .recv_or_fail(&strict, "the strict advance after NoPark")
         .expect("the clock still advances after a soft NoPark");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "the parked thread's exit");
+    park_once_guard.finish("the parked thread's exit");
 }
 
 #[test]
@@ -5001,8 +4892,8 @@ fn try_advance_when_parked_rejects_a_named_park_at_or_before_now() {
 fn try_advance_when_parked_rejects_an_advance_past_the_named_park() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "the thread to park");
+
     let now = clock.now();
     let outcome = run_try_advance_when_parked(
         &clock,
@@ -5019,15 +4910,14 @@ fn try_advance_when_parked_rejects_an_advance_past_the_named_park() {
         "the failure names its kind: {message}"
     );
     assert_eq!(clock.now(), now, "a rejected wait moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "the parked thread's exit");
+    park_once_guard.finish("the parked thread's exit");
 }
 
 #[test]
 fn try_advance_when_parked_rejects_an_advance_the_clock_cannot_represent() {
     let clock = FakeClock::new();
-    let (parked, release, exit, _) = park_once(&clock, None);
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, None, "the thread to park");
+
     let now = clock.now();
     let wall = clock.wall();
     let outcome =
@@ -5046,8 +4936,7 @@ fn try_advance_when_parked_rejects_an_advance_the_clock_cannot_represent() {
     );
     assert_eq!(clock.now(), now, "a rejected wait moves no time");
     assert_eq!(clock.wall(), wall, "a rejected wait moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "the parked thread's exit");
+    park_once_guard.finish("the parked thread's exit");
 }
 
 #[test]
@@ -5086,13 +4975,12 @@ fn try_advance_when_parked_rejects_a_second_wait_while_one_is_active() {
         crate::lock(&clock.state).watching,
         "the rejected soft wait leaves the first wait's log alone"
     );
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "the thread to park");
+
     Deadline::after(MUST_SUCCEED_WITHIN)
         .recv_or_fail(&first, "the first wait's advance")
         .expect("the first wait still advances after the overlap");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "the parked thread's exit");
+    park_once_guard.finish("the parked thread's exit");
 }
 
 #[test]
@@ -5183,8 +5071,8 @@ fn try_advance_when_parked_rejects_a_zero_pause() {
         "the rejected wait never registered"
     );
     // The rejected wait never registered: a later wait still proceeds.
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&parked, "the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "the thread to park");
+
     let step = Duration::from_millis(5);
     let strict = run_advance_when_parked(
         &clock,
@@ -5197,18 +5085,15 @@ fn try_advance_when_parked_rejects_a_zero_pause() {
         .recv_or_fail(&strict, "the strict advance after a zero pause")
         .expect("the clock still advances after a rejected pause");
     assert_eq!(clock.now(), now + step, "time moves by exactly the advance");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN).recv_or_fail(&exit, "the parked thread's exit");
+    park_once_guard.finish("the parked thread's exit");
 }
 
 #[test]
 fn try_advance_when_parked_names_the_caller_on_a_loud_failure() {
     let clock = FakeClock::new();
     let until = clock.origin() + Duration::from_secs(30);
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     let now = clock.now();
     let step = until.duration_since(now) + Duration::from_secs(1);
     let watch = HookWatch::install();
@@ -5231,10 +5116,7 @@ fn try_advance_when_parked_names_the_caller_on_a_loud_failure() {
         "the failure names its kind: {message}"
     );
     assert_eq!(clock.now(), now, "a loud failure moves no time");
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }
 
 #[test]
@@ -5500,18 +5382,13 @@ fn parked_offsets_reports_the_offset_and_the_remaining_deadline() {
     )]
     clock.advance(Duration::from_secs(5));
     let until = clock.now() + Duration::from_secs(10);
-    let (parked, release, exit, _) = park_once(&clock, Some(until));
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&parked)
-        .expect("waited for the thread to park");
+    let park_once_guard = ParkedThread::ready(&clock, Some(until), "waited for the thread to park");
+
     // An exact match: the default-body mutants `(0, [])`, `(0, [Some(0)])`
     // and `(0, [None])` each differ in the offset, the count or the entry.
     assert_eq!(
         clock.parked_offsets(),
         (Duration::from_secs(5), vec![Some(Duration::from_secs(10))])
     );
-    release.send(()).unwrap();
-    Deadline::after(MUST_SUCCEED_WITHIN)
-        .recv(&exit)
-        .expect("the parked thread exits");
+    park_once_guard.finish("the parked thread exits");
 }

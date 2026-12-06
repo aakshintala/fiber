@@ -4,7 +4,7 @@ use contract::clock::{Clock, Wake};
 use fakes::clock::FakeClock;
 use tui::ext::{
     AnswerDisposition, Decision, FocusedInput, HomeInput, KeyOutcome, LayoutInput, LedgerResult,
-    RawRect, RawSpan, TuiCommand, TurnCardState, TurnGroupState,
+    RawRect, RawSpan, TuiCommand, TurnCardState, TurnGroupState, ValueInput,
 };
 use tui::layout::Region;
 
@@ -23,8 +23,106 @@ fn home_input_is_forwarded_as_its_exact_projected_table() {
         "placeholder": true,
         "flat": true,
     });
-    let input = Input::Home(HomeInput::new(expected.clone(), true));
+    let input = Input::Home(ValueInput::new(expected.clone(), true));
     assert_eq!(input_value(&input), expected);
+}
+
+#[test]
+fn view_slot_input_is_forwarded_as_its_exact_projected_table() {
+    let expected = json!({
+        "spend": [{"turn": "t_1", "line": {"model": "m", "input_tokens": 3}}],
+        "turns": ["t_1"],
+        "delegates": [],
+        "jobs": [],
+        "flat": true,
+    });
+    let input = Input::View(ValueInput::new(expected.clone(), true));
+    assert_eq!(input_value(&input), expected);
+}
+
+#[test]
+fn view_slot_usage_reads_source_fields_and_can_call_builtin() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "view",
+        None,
+        Some(concat!(
+            "fiber.slot('view:usage',{timeout=100,render=function(input,width)\n",
+            " assert(input.flat and input.turns[1] == 't_1')\n",
+            " assert(input.spend[1].line.model == 'm')\n",
+            " assert(input.width == nil and input.search == nil and input.scroll == nil)\n",
+            " local lines = builtin(input,width)\n",
+            " lines[1][1].text = lines[1][1].text .. '|' .. input.spend[1].line.model\n",
+            " return lines\n",
+            "end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty());
+    let input = Input::View(ValueInput::new(
+        json!({
+            "spend": [{"turn": "t_1", "line": {"model": "m", "input_tokens": 3}}],
+            "turns": ["t_1"],
+            "delegates": [],
+            "jobs": [],
+            "flat": true,
+        }),
+        true,
+    ));
+    let Decision::Draw { lines, .. } =
+        renderer.render(&ctx(None), "view:usage", &input, 20, &|input, width| {
+            assert_eq!(width, 20);
+            assert!(matches!(input, Input::View(_)));
+            vec![vec![RawSpan {
+                text: "built in".to_owned(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the view slot returns its decorated built-in row")
+    };
+    assert_eq!(lines[0][0].text, "built in|m");
+}
+
+#[test]
+fn view_slot_quota_decorates_its_builtin_first_row() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "view",
+        None,
+        Some(concat!(
+            "fiber.slot('view:quota',{timeout=100,render=function(input,width)\n",
+            " assert(input.rows[1].provider == 'example')\n",
+            " local lines = builtin(input,width)\n",
+            " lines[1][1].text = lines[1][1].text .. '|' .. input.rows[1].provider\n",
+            " return lines\n",
+            "end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty());
+    let input = Input::View(ValueInput::new(
+        json!({
+            "rows": [{"provider": "example", "credential": "work", "windows": []}],
+            "notice_at": 80.0,
+            "fetching": false,
+            "flat": false,
+        }),
+        false,
+    ));
+    let Decision::Draw { lines, .. } =
+        renderer.render(&ctx(None), "view:quota", &input, 20, &|_, _| {
+            vec![vec![RawSpan {
+                text: "Quota".to_owned(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the quota slot draws its decorated built-in row")
+    };
+    assert_eq!(lines[0][0].text, "Quota|example");
 }
 
 #[test]
@@ -47,7 +145,7 @@ fn home_slot_receives_home_source_and_can_call_builtin() {
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty());
-    let input = Input::Home(HomeInput::new(
+    let input = Input::Home(ValueInput::new(
         json!({
             "version": "0.1.0",
             "glyph": "⌇",

@@ -933,11 +933,18 @@ impl PanelState {
         );
     }
 
+    /// The finished delegate's source start and end timestamps, when known.
+    pub(crate) fn finished_times(&self, job: &JobId) -> Option<(u64, u64)> {
+        let started = self.last.get(job)?.started;
+        let ended = *self.ended.get(job)?;
+        Some((started, ended))
+    }
+
     /// The finished delegate's calls and elapsed milliseconds, when known.
     pub(crate) fn finished_figures(&self, job: &JobId) -> Option<(u64, u64)> {
-        let last = self.last.get(job)?;
-        let ended = self.ended.get(job)?;
-        Some((last.calls, ended.saturating_sub(last.started)))
+        let calls = self.last.get(job)?.calls;
+        let (started, ended) = self.finished_times(job)?;
+        Some((calls, ended.saturating_sub(started)))
     }
 
     /// The finished delegate's last reported billed and subscription totals.

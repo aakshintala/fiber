@@ -32,7 +32,9 @@ pub enum Input<'a> {
     /// The six built-in session regions the layout slot may place.
     Layout(LayoutInput),
     /// Home's projected source values, without logo protocol state.
-    Home(HomeInput),
+    Home(ValueInput),
+    /// A swapped view's projected source values.
+    View(ValueInput),
     /// The working line: how long the turn runs, or its wait to retry.
     WorkingLine(WorkingLine),
     /// The queued steering messages, oldest first.
@@ -50,9 +52,9 @@ mod slots;
 mod turn;
 
 pub use chrome::{
-    BranchName, Card, ChangedFile, ChangedFiles, Context, Delegate, DelegatesCard, HomeInput,
-    InputStatus, Job, JobsCard, LayoutInput, QueuedImage, Quota, SessionCard, SessionContext,
-    Spend, StatusRows, SteeringMessage, SteeringQueue, WidgetCard, WorkingLine, WorkingRetry,
+    BranchName, Card, ChangedFile, ChangedFiles, Context, Delegate, DelegatesCard, InputStatus,
+    Job, JobsCard, LayoutInput, QueuedImage, Quota, SessionCard, SessionContext, Spend, StatusRows,
+    SteeringMessage, SteeringQueue, ValueInput, WidgetCard, WorkingLine, WorkingRetry,
 };
 
 pub use slots::{

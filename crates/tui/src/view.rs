@@ -43,6 +43,7 @@ mod results;
 pub(crate) mod scroll_bar;
 pub(crate) mod status_rows;
 pub(crate) mod steering_queue;
+pub(crate) mod view_slot;
 pub(crate) mod working_line;
 
 pub(crate) use home::list_window;
