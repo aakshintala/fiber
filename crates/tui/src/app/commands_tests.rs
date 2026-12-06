@@ -1295,6 +1295,28 @@ fn home_refuses_an_unknown_slash_and_keeps_its_built_ins() {
 }
 
 #[test]
+fn an_unrelated_direct_key_does_not_arm_ctrl_c() {
+    let mut app = connected();
+    assert_eq!(app.on_key(Key::Char('x'), now()), Effect::None);
+    assert_eq!(app.draft(), "x");
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert_eq!(app.draft(), "");
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::Quit);
+}
+
+#[test]
+fn clearing_a_draft_does_not_arm_the_next_direct_ctrl_c() {
+    let mut app = connected();
+    type_text(&mut app, "draft");
+
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert_eq!(app.draft(), "");
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::Quit);
+}
+
+#[test]
 fn start_carries_no_content() {
     let mut app = App::new(PathBuf::from("/w"));
     // A home with a model chosen, so Enter sends a `start` instead of

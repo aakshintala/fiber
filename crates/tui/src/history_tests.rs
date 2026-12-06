@@ -1,6 +1,10 @@
 //! Tests for prompt recall, paging and the Ctrl+R panel.
 
 use super::super::{App, Effect};
+use crate::ext::{
+    Decision, FocusedInput, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx,
+    SessionVersion,
+};
 use crate::keys::{Edit, Key};
 use crate::link::Line;
 use contract::clock::Clock;
@@ -834,6 +838,77 @@ fn emptying_a_recalled_draft_by_hand_ends_the_wait() {
     press(&mut app, Key::Backspace);
     answer(&mut app, &request, &[line(S_B, "late")], None);
     assert_eq!(app.draft(), "");
+}
+
+#[test]
+fn a_handled_focused_input_clears_recall_and_copy_state() {
+    let mut app = connected();
+    app.history.waiting = true;
+    app.copied = true;
+    app.copy_owed = true;
+    app.install_renderer(std::rc::Rc::new(HandledFocusedInput));
+
+    app.on_key(Key::Char('x'), fakes::clock::FakeClock::new().now());
+
+    assert!(!app.history.waiting);
+    assert!(!app.copied);
+    assert!(!app.copy_owed);
+    assert_eq!(app.draft(), "");
+}
+
+#[test]
+fn focused_input_cancels_recall_only_when_it_is_not_navigation() {
+    let mut app = connected();
+    for key in ["up", "down", "pageup", "pagedown", "end", "ctrl+o"] {
+        app.history.waiting = true;
+        app.focused_key_handled(FocusedInput::Key(key));
+        assert!(app.history.waiting, "{key} keeps the recall wait");
+    }
+    for key in ["left", "ctrl+c", "esc"] {
+        app.history.waiting = true;
+        app.focused_key_handled(FocusedInput::Key(key));
+        assert!(!app.history.waiting, "{key} cancels the recall wait");
+    }
+    for input in [FocusedInput::Text("x"), FocusedInput::Paste("x")] {
+        app.history.waiting = true;
+        app.focused_key_handled(input);
+        assert!(
+            !app.history.waiting,
+            "typed or pasted input cancels the recall wait"
+        );
+    }
+}
+
+#[derive(Debug)]
+struct HandledFocusedInput;
+
+impl Renderer for HandledFocusedInput {
+    fn name(&self) -> &str {
+        "focused-input"
+    }
+
+    fn fills(&self, _slot: &str) -> bool {
+        false
+    }
+
+    fn render(
+        &self,
+        _ctx: &SessionCtx,
+        _slot: &str,
+        _input: &RendererInput<'_>,
+        _width: u16,
+        _builtin: &dyn Fn(&RendererInput<'_>, u16) -> Vec<Vec<RawSpan>>,
+    ) -> Decision {
+        Decision::NotForSession {
+            extension: String::new(),
+            tui_version: String::new(),
+            half: SessionVersion::Unseen,
+        }
+    }
+
+    fn on_key(&self, _ctx: &SessionCtx, _slot: &str, _input: FocusedInput<'_>) -> KeyOutcome {
+        KeyOutcome::Handled
+    }
 }
 
 /// An app attached to `S_A` with `x` recalled, the oldest entry loaded,

@@ -2385,13 +2385,8 @@ fn focused_key_timeout_switches_off_the_extension() {
     };
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
-    let origin = FakeClock::new();
-    let clock = std::sync::Arc::new(JumpClock {
-        origin: origin.now(),
-        step: std::time::Duration::from_millis(200),
-        calls: std::sync::atomic::AtomicU64::new(0),
-    });
-    let loader = Loader::new(sources, clock);
+    let clock = std::sync::Arc::new(WorkerDeadlineClock::new(FakeClock::new().now()));
+    let loader = Loader::new(sources, clock.clone());
     package(
         &loader,
         "slow",
@@ -2400,6 +2395,7 @@ fn focused_key_timeout_switches_off_the_extension() {
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
+    clock.advance();
     for _ in 0..2 {
         assert_eq!(
             renderer.on_key(&ctx(None), "input_box", FocusedInput::Key("esc")),
