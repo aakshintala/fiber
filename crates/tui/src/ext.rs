@@ -213,6 +213,17 @@ pub trait Load: Send + Sync {
     fn load(&self) -> (Rc<dyn Renderer>, Vec<(String, String)>);
 }
 
+/// One input offered to the slot that currently has keyboard focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusedInput<'a> {
+    /// A named key in the canonical grammar, such as `ctrl+o` or `esc`.
+    Key(&'a str),
+    /// Text typed into the focused slot.
+    Text(&'a str),
+    /// One whole bracketed paste, before the built-in input box edits it.
+    Paste(&'a str),
+}
+
 /// Whether a whole-screen key binding handled its stroke: the single
 /// outcome type across the renderer boundary (`docs/tui.md`, "Input and
 /// focus"). A handled stroke runs nothing built in; any other value
@@ -339,6 +350,12 @@ pub trait Renderer: std::fmt::Debug {
     /// handled the stroke. `person_bound` deactivates the binding for
     /// this stroke, as above. The default binds no key.
     fn run_key(&self, _ctx: &SessionCtx, _key: &str, _person_bound: bool) -> KeyOutcome {
+        KeyOutcome::NotHandled
+    }
+    /// Whether the winning `on_key` handler for the focused `slot` handled
+    /// `input` (`docs/tui.md`, "Input and focus"). The default handles no
+    /// input, so renderers without focused handlers need no edit.
+    fn on_key(&self, _ctx: &SessionCtx, _slot: &str, _input: FocusedInput<'_>) -> KeyOutcome {
         KeyOutcome::NotHandled
     }
     /// Whether the winning `on_click` handler for `slot` handled the

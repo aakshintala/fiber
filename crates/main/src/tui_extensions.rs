@@ -1132,6 +1132,61 @@ impl Renderer for Composite {
             }
         }
     }
+    fn on_key(
+        &self,
+        ctx: &SessionCtx,
+        slot: &str,
+        input: tui::ext::FocusedInput<'_>,
+    ) -> tui::ext::KeyOutcome {
+        // The focused slot uses the same selected compatible winner as
+        // drawing. A missing, suppressed or incompatible slot keeps the
+        // terminal's input path.
+        let SlotSelection::Draw { extension } = self.fills_for(ctx, slot) else {
+            return tui::ext::KeyOutcome::NotHandled;
+        };
+        let Some(candidate) = self.candidates.get(&extension) else {
+            return tui::ext::KeyOutcome::NotHandled;
+        };
+        let event = match input {
+            tui::ext::FocusedInput::Key(key) => extensions::OnKeyInput::Key(key),
+            tui::ext::FocusedInput::Text(text) => extensions::OnKeyInput::Text(text),
+            tui::ext::FocusedInput::Paste(text) => extensions::OnKeyInput::Paste(text),
+        };
+        match candidate.vm.borrow_mut().run_on_key(
+            slot,
+            event,
+            ctx.session_id.as_ref().map(|id| id.0.as_str()),
+        ) {
+            Ok(true) => tui::ext::KeyOutcome::Handled,
+            Ok(false) => tui::ext::KeyOutcome::NotHandled,
+            Err(extensions::Error::TuiTimeout) => {
+                candidate.off.set(true);
+                self.pending.borrow_mut().push((
+                    "extension_failed".into(),
+                    format!(
+                        "extension {extension} passed its on_key timeout for `{slot}`; it is switched off until `/reload`"
+                    ),
+                ));
+                tui::ext::KeyOutcome::NotHandled
+            }
+            Err(extensions::Error::TuiOff) => tui::ext::KeyOutcome::NotHandled,
+            Err(error) => {
+                let seen = KeyNoticeKey {
+                    slot: slot.to_owned(),
+                    extension: extension.clone(),
+                };
+                if self.key_hooks.borrow_mut().insert(seen) {
+                    self.pending.borrow_mut().push((
+                        "hook_failed".into(),
+                        format!(
+                            "extension {extension}'s on_key handler for `{slot}` failed: {error}"
+                        ),
+                    ));
+                }
+                tui::ext::KeyOutcome::NotHandled
+            }
+        }
+    }
     fn on_click(&self, ctx: &SessionCtx, slot: &str, id: &str) -> tui::ext::KeyOutcome {
         // The winner and compatibility gate are the drawable path's:
         // a suppressed or absent slot keeps the built-in, and an inert

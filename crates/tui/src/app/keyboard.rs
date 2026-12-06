@@ -7,7 +7,7 @@ use std::time::Instant;
 use std::rc::Rc;
 
 use super::{App, Effect, Surface};
-use crate::ext::{KeyOutcome, SessionCtx};
+use crate::ext::{FocusedInput, KeyOutcome, SessionCtx};
 use crate::keymap::{KeyMap, KeyPress};
 use crate::keys::{Edit, Event, Key, default_event};
 use crate::keyset::{Context, KeysSetup, Keyset, Resolved, load};
@@ -180,6 +180,38 @@ impl App {
     /// Handles one stroke without settling; the input boundary owns the layout pass.
     pub(crate) fn on_press_inner(&mut self, stroke: Stroke, now: Instant) -> (Effect, bool) {
         self.attention_seen();
+        let is_ctrl_c = stroke == ctrl_c();
+        if is_ctrl_c && self.ctrl_c_is_second(now) {
+            self.copied = false;
+            self.copy_owed = false;
+            self.history.cancel();
+            self.armed_at = None;
+            let effect = self.quit();
+            self.edited();
+            return (effect, true);
+        }
+        let had_draft = !self.draft.is_empty();
+        let text = match default_event(&stroke) {
+            Some(Event::Key(Key::Char(ch))) => Some(ch.to_string()),
+            _ => None,
+        };
+        let name = text.is_none().then(|| stroke.name());
+        let input = match (&text, &name) {
+            (Some(text), _) => FocusedInput::Text(text),
+            (_, Some(name)) => FocusedInput::Key(name),
+            _ => unreachable!("a key stroke has a text or key name"),
+        };
+        let (handled, noticed) = self.offer_focused_input(input);
+        if handled {
+            self.focused_key_handled(input);
+            if is_ctrl_c {
+                self.armed_at = Some(now);
+            } else {
+                self.armed_at = None;
+            }
+            self.edited();
+            return (Effect::None, true);
+        }
         if self.top_surface() == Surface::KeysScreen {
             // The notice overlay hides the screen: Esc closes the
             // overlay, Ctrl+C goes through the bindings, and every other
@@ -206,12 +238,15 @@ impl App {
             } else if stroke == esc() {
                 self.notices.close();
                 Some(Effect::None)
-            } else if stroke == ctrl_c() {
+            } else if is_ctrl_c {
                 None
             } else {
-                return (Effect::None, false);
+                return (Effect::None, noticed);
             };
             if let Some(effect) = effect {
+                if is_ctrl_c && self.armed_at.is_none() && !(had_draft && self.draft.is_empty()) {
+                    self.armed_at = Some(now);
+                }
                 self.edited();
                 return (effect, true);
             }
@@ -221,7 +256,10 @@ impl App {
         // layout pass to the Loop input boundary.
         let mut routed = false;
         let (effect, settle) = self.bindings_press_with_routes(stroke, now, &mut routed);
-        (effect, settle || routed)
+        if is_ctrl_c && self.armed_at.is_none() && !(had_draft && self.draft.is_empty()) {
+            self.armed_at = Some(now);
+        }
+        (effect, settle || routed || noticed)
     }
 
     /// One stroke through the whole-screen extension bindings, ahead of
@@ -283,11 +321,11 @@ impl App {
             let dispatch = match event {
                 Resolved::Key(key) => {
                     *routed = true;
-                    (self.on_key_inner(key, now), false)
+                    (self.on_key_builtin_inner(key, now), false)
                 }
                 Resolved::Edit(edit) => {
                     *routed = true;
-                    (self.on_edit_inner(edit), false)
+                    (self.on_edit_builtin_inner(edit), false)
                 }
                 Resolved::Action(id) => (self.on_action(id), true),
                 Resolved::Nothing => (Effect::None, false),
@@ -369,7 +407,7 @@ impl App {
             ) && !self.keys().person_bound(&stroke, context)
             {
                 *routed = true;
-                return (self.on_edit_inner(edit), false);
+                return (self.on_edit_builtin_inner(edit), false);
             }
         }
         if self.home_owns_arrows()
@@ -382,11 +420,11 @@ impl App {
             match default_event(&stroke) {
                 Some(Event::Key(key)) => {
                     *routed = true;
-                    return (self.on_key_inner(key, now), false);
+                    return (self.on_key_builtin_inner(key, now), false);
                 }
                 Some(Event::Edit(edit)) => {
                     *routed = true;
-                    return (self.on_edit_inner(edit), false);
+                    return (self.on_edit_builtin_inner(edit), false);
                 }
                 Some(Event::Stroke(_) | Event::Mouse(_) | Event::Reply(_) | Event::Focus(_))
                 | None => {
@@ -397,11 +435,11 @@ impl App {
         match self.keys().resolve(&stroke, self.key_context()) {
             Resolved::Key(key) => {
                 *routed = true;
-                (self.on_key_inner(key, now), false)
+                (self.on_key_builtin_inner(key, now), false)
             }
             Resolved::Edit(edit) => {
                 *routed = true;
-                (self.on_edit_inner(edit), false)
+                (self.on_edit_builtin_inner(edit), false)
             }
             Resolved::Action(id) => (self.on_action(id), true),
             Resolved::Nothing => (Effect::None, false),

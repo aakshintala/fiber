@@ -3,8 +3,8 @@ use super::*;
 use contract::clock::{Clock, Wake};
 use fakes::clock::FakeClock;
 use tui::ext::{
-    AnswerDisposition, Decision, HomeInput, KeyOutcome, LayoutInput, LedgerResult, RawRect,
-    RawSpan, TuiCommand, TurnCardState, TurnGroupState,
+    AnswerDisposition, Decision, FocusedInput, HomeInput, KeyOutcome, LayoutInput, LedgerResult,
+    RawRect, RawSpan, TuiCommand, TurnCardState, TurnGroupState,
 };
 use tui::layout::Region;
 
@@ -2271,6 +2271,146 @@ fn clickable(slot: &str, body: &str) -> String {
 /// A `notice` slot whose click handler is `body`.
 fn clickable_notice(body: &str) -> String {
     clickable("notice", body)
+}
+
+/// A slot whose focused-key handler is `body`.
+fn keyable(slot: &str, body: &str) -> String {
+    format!(
+        "fiber.slot('{slot}', {{ timeout = 100, render = function() return {{}} end, on_key = {{ timeout = 100, run = function(input) {body} end }} }})"
+    )
+}
+
+#[test]
+fn focused_key_dispatch_forwards_each_input_kind() {
+    for (event, field, value, missing) in [
+        (
+            FocusedInput::Key("ctrl+o"),
+            "key",
+            "ctrl+o",
+            "input.text == nil and input.paste == nil",
+        ),
+        (
+            FocusedInput::Text("typed"),
+            "text",
+            "typed",
+            "input.key == nil and input.paste == nil",
+        ),
+        (
+            FocusedInput::Paste("whole paste"),
+            "paste",
+            "whole paste",
+            "input.key == nil and input.text == nil",
+        ),
+    ] {
+        let (_dir, loader) = fixture();
+        package(
+            &loader,
+            "a",
+            None,
+            Some(&keyable(
+                "input_box",
+                &format!(
+                    "return input.session_id == 's' and input.{field} == '{value}' and {missing}"
+                ),
+            )),
+        );
+        let (renderer, notices) = loader.load();
+        assert!(notices.is_empty(), "{notices:?}");
+        assert_eq!(
+            renderer.on_key(&ctx(None), "input_box", event),
+            KeyOutcome::Handled,
+            "{field}"
+        );
+        assert!(renderer.take_pending().is_empty());
+    }
+}
+
+#[test]
+fn focused_key_missing_or_incompatible_slot_falls_through() {
+    let (_dir, loader) = fixture();
+    package(&loader, "empty", None, Some("return {}"));
+    package(
+        &loader,
+        "ranged",
+        Some(json!({"min":"v4.0.0"})),
+        Some(&keyable("input_box", "return true")),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+    let event = FocusedInput::Key("esc");
+    assert_eq!(
+        renderer.on_key(&ctx(None), "missing", event),
+        KeyOutcome::NotHandled
+    );
+    assert_eq!(
+        renderer.on_key(&ctx(Some(vec![])), "input_box", event),
+        KeyOutcome::NotHandled
+    );
+    let pending = renderer.take_pending();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert_eq!(pending[0].0, "extension_incompatible");
+}
+
+#[test]
+fn focused_key_failure_is_not_handled_and_noticed_once() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "a",
+        None,
+        Some(&keyable("input_box", "error('boom')")),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+    for _ in 0..2 {
+        assert_eq!(
+            renderer.on_key(&ctx(None), "input_box", FocusedInput::Text("x")),
+            KeyOutcome::NotHandled
+        );
+    }
+    let pending = renderer.take_pending();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert_eq!(pending[0].0, "hook_failed");
+    assert!(pending[0].1.contains("boom"), "{pending:?}");
+}
+
+#[test]
+fn focused_key_timeout_switches_off_the_extension() {
+    let dir = fakes::TempDir::new("fiber-tui-on-key-timeout");
+    let sources = config::Sources {
+        home: dir.path().join("home"),
+        workspace: dir.path().join("workspace"),
+        project: config::ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    };
+    std::fs::create_dir_all(&sources.home).unwrap();
+    std::fs::create_dir_all(&sources.workspace).unwrap();
+    let origin = FakeClock::new();
+    let clock = std::sync::Arc::new(JumpClock {
+        origin: origin.now(),
+        step: std::time::Duration::from_millis(200),
+        calls: std::sync::atomic::AtomicU64::new(0),
+    });
+    let loader = Loader::new(sources, clock);
+    package(
+        &loader,
+        "slow",
+        None,
+        Some(&keyable("input_box", "return true")),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+    for _ in 0..2 {
+        assert_eq!(
+            renderer.on_key(&ctx(None), "input_box", FocusedInput::Key("esc")),
+            KeyOutcome::NotHandled
+        );
+    }
+    let pending = renderer.take_pending();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert_eq!(pending[0].0, "extension_failed");
+    assert!(pending[0].1.contains("slow"), "{pending:?}");
+    assert!(renderer.take_pending().is_empty());
 }
 
 #[test]
