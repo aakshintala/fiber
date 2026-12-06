@@ -246,3 +246,4 @@ crates/main/src/tui_extensions_tests.rs	fiber-5690	grant	2026-12-06T23:53:51Z	Am
 crates/main/tests/extension_host/tui_extensions.rs	fiber-5690	grant	2026-12-06T23:53:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
 crates/tui/src/app_focus_tests.rs	fiber-5690	grant	2026-12-06T23:53:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
 crates/tui/src/event_loop_loop_tests.rs	fiber-5690	grant	2026-12-06T23:53:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
+crates/main/src/tui_extensions.rs	fiber-5690	grant	2026-12-06T23:57:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
