@@ -801,6 +801,26 @@ fn serve_from(
         }
         crate::pairing::Who::Device(_) => Attribution::Remote,
     };
+    if let Attribution::Incomplete {
+        walk: Some(incomplete),
+        ..
+    } = &attribution
+    {
+        hub.diag.line(
+            Severity::Error,
+            None,
+            "caller_walk_incomplete",
+            &format!(
+                "Caller process walk stopped at pid={} what={} error_kind={:?} raw_os_error={:?} depth={} child={}",
+                incomplete.pid,
+                incomplete.what,
+                incomplete.error_kind,
+                incomplete.raw_os_error,
+                incomplete.depth,
+                incomplete.child,
+            ),
+        );
+    }
     if hello {
         #[cfg(test)]
         if let Some(pause) = lock(&hub.before_hello).take() {
