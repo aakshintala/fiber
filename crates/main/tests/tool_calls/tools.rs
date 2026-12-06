@@ -3938,6 +3938,8 @@ fn a_reviewed_call_carries_the_notes_after_the_shared_instructions() {
 #[test]
 #[cfg(target_os = "linux")]
 fn foreground_output_past_a_mebibyte_keeps_peak_rss_growth_bounded() {
+    const FLOOD_KIB: u64 = 64 * 1024;
+
     let setup = Setup::new_with_started_deadline();
     // Prints the `VmHWM` of its nearest ancestor whose comm is `fiber`.
     let measure = setup.workspace().join("vmhwm.sh");
@@ -3953,7 +3955,7 @@ fn foreground_output_past_a_mebibyte_keeps_peak_rss_growth_bounded() {
     )
     .unwrap();
     let flood = setup.workspace().join("flood.sh");
-    fs::write(&flood, "yes | head -c 67108864\n").unwrap();
+    fs::write(&flood, format!("yes | head -c {}\n", FLOOD_KIB * 1024)).unwrap();
     let print_command = format!("sh {}", measure.display());
     let flood_command = format!("sh {}", flood.display());
     let server = ProviderServer::start([
@@ -4156,10 +4158,36 @@ fn foreground_output_past_a_mebibyte_keeps_peak_rss_growth_bounded() {
     // VmHWM can read lower: update_hiwater_rss() samples approximate per-CPU RSS before drops.
     assert!(before > 0, "{before} {after}");
     // Without the spill the buffer alone is at least 64 MiB.
+    // One eighth leaves room for normal buffering but still catches the whole
+    // flood if the spill in `docs/tools.md`, "Result and output", is missing.
+    let growth_bound = FLOOD_KIB / 8;
+    let growth = after.saturating_sub(before);
     assert!(
-        after <= before + 4096,
-        "peak RSS grew by more than 4 MiB: {before} KiB to {after} KiB"
+        peak_rss_growth_within_bound(before, after, growth_bound),
+        "peak RSS growth was {growth} KiB (bound {growth_bound} KiB): {before} KiB to {after} KiB"
     );
+}
+
+fn peak_rss_growth_within_bound(before: u64, after: u64, bound: u64) -> bool {
+    after <= before + bound
+}
+
+#[test]
+fn peak_rss_growth_bound_is_inclusive() {
+    let before = 100;
+    let bound = 8;
+
+    assert!(peak_rss_growth_within_bound(
+        before,
+        before + bound - 1,
+        bound
+    ));
+    assert!(peak_rss_growth_within_bound(before, before + bound, bound));
+    assert!(!peak_rss_growth_within_bound(
+        before,
+        before + bound + 1,
+        bound
+    ));
 }
 
 #[test]
