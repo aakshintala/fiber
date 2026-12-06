@@ -110,9 +110,6 @@ crates/fakes/src/lib.rs	fiber-4959	plan	2026-12-06T09:49:38Z	roundhouse-7010-plu
 crates/fakes/src/models_dev.rs	fiber-4959	plan	2026-12-06T09:49:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
 cache/models.dev/	fiber-4959	plan	2026-12-06T09:49:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
 api.json	fiber-4959	plan	2026-12-06T09:49:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
-crates/tui/src/app/doctor_view.rs	fiber-5185	grant	2026-12-06T10:04:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
-crates/tui/src/app/doctor_view_tests.rs	fiber-5185	grant	2026-12-06T10:04:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
-docs/tui.md	fiber-5185	grant	2026-12-06T10:04:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
 crates/doors/src/client.rs:27-28	fiber-5398	plan	2026-12-06T10:19:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 crates/doors/src/client.rs:33-34	fiber-5398	plan	2026-12-06T10:19:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 crates/doors/src/client.rs:230-231	fiber-5398	plan	2026-12-06T10:19:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
@@ -197,3 +194,9 @@ crates/loop/src/tool_timing_tests.rs	fiber-4972	grant	2026-12-06T10:25:50Z	round
 crates/support/src/clock_tests.rs	fiber-5654	grant	2026-12-06T10:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5654-clock-runtime-read-tables	
 crates/support/src/manual_clock_tests.rs	fiber-5654	grant	2026-12-06T10:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5654-clock-runtime-read-tables	
 xtask/src/select/runtime_read_tests.rs	fiber-5654	grant	2026-12-06T10:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5654-clock-runtime-read-tables	
+crates/tui/src/app/doctor_view.rs:54-56	fiber-5185	plan	2026-12-06T10:39:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
+crates/tui/src/app/doctor_view.rs:59-59	fiber-5185	plan	2026-12-06T10:39:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
+crates/tui/src/app/doctor_view.rs:73-73	fiber-5185	plan	2026-12-06T10:39:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
+crates/tui/src/app/doctor_view_tests.rs:114-114	fiber-5185	plan	2026-12-06T10:39:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
+crates/tui/src/app/doctor_view_tests.rs:147-148	fiber-5185	plan	2026-12-06T10:39:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
+docs/tui.md:990-993	fiber-5185	plan	2026-12-06T10:39:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
