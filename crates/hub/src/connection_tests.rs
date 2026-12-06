@@ -4414,8 +4414,11 @@ type PeerScript = fakes::process_read::ScriptedReads;
 /// first-command path.
 mod session_refusal_tests {
     use std::collections::HashMap;
-    use std::io::BufRead;
+    use std::io::{BufRead, ErrorKind};
     use std::os::unix::net::UnixStream;
+    use std::sync::atomic::Ordering;
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::thread;
 
     use serde_json::{Value, json};
 
@@ -6092,6 +6095,127 @@ mod session_refusal_tests {
         ] {
             assert!(message.contains(&field), "missing {field}: {message}");
         }
+    }
+
+    struct PausedParentExit {
+        peer: support::peer::Pid,
+        intermediate: support::peer::Pid,
+        new_parent: support::peer::Pid,
+        boundary: support::peer::Pid,
+        entered: mpsc::Sender<()>,
+        release: Mutex<mpsc::Receiver<()>>,
+        exited: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl support::peer::ProcessRead for PausedParentExit {
+        fn current_euid(&self) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
+            Ok(support::peer::EffectiveUid(1000))
+        }
+
+        fn euid(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
+            if pid == self.intermediate {
+                self.entered.send(()).unwrap_or(());
+                fakes::Deadline::after(super::DEADLINE).recv_or_fail(
+                    &crate::connection::lock(&self.release),
+                    "the test-owned pid exit release",
+                );
+                if self.exited.load(Ordering::Acquire) {
+                    return Err(support::peer::ReadError::Unreadable {
+                        pid,
+                        what: "status",
+                        error_kind: ErrorKind::NotFound,
+                        raw_os_error: Some(3),
+                    });
+                }
+            }
+            Ok(support::peer::EffectiveUid(if pid == self.boundary {
+                0
+            } else {
+                1000
+            }))
+        }
+
+        fn parent(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::Pid, support::peer::ReadError> {
+            if pid == self.peer {
+                return Ok(if self.exited.load(Ordering::Acquire) {
+                    self.new_parent
+                } else {
+                    self.intermediate
+                });
+            }
+            if pid == self.new_parent {
+                return Ok(self.boundary);
+            }
+            if pid == self.boundary {
+                return Ok(support::peer::Pid(0));
+            }
+            Err(support::peer::ReadError::Unreadable {
+                pid,
+                what: "stat",
+                error_kind: ErrorKind::NotFound,
+                raw_os_error: Some(3),
+            })
+        }
+
+        fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
+            if pid == self.new_parent {
+                Ok(vec![b"/bin/sh".to_vec()])
+            } else {
+                Err(support::peer::ReadError::Unreadable {
+                    pid,
+                    what: "cmdline",
+                    error_kind: ErrorKind::NotFound,
+                    raw_os_error: Some(3),
+                })
+            }
+        }
+    }
+
+    #[test]
+    fn caller_walk_rehomes_after_intermediate_pid_exits_at_pause() {
+        let peer = support::peer::Pid(10);
+        let intermediate = support::peer::Pid(20);
+        let new_parent = support::peer::Pid(30);
+        let boundary = support::peer::Pid(1);
+        let exited = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let read = PausedParentExit {
+            peer,
+            intermediate,
+            new_parent,
+            boundary,
+            entered: entered_tx,
+            release: Mutex::new(release_rx),
+            exited: Arc::clone(&exited),
+        };
+        let walk = thread::spawn(move || attribute_peer_at_boundary(Ok(peer), boundary, &read));
+
+        fakes::Deadline::after(super::DEADLINE).recv_or_fail(
+            &entered_rx,
+            "the walk to pause at the intermediate owner read",
+        );
+        exited.store(true, Ordering::Release);
+        release_tx
+            .send(())
+            .expect("the walk owns the release receiver");
+
+        let attribution = walk.join().unwrap();
+        let Attribution::Local {
+            peer_pid,
+            session_process_pids,
+        } = attribution
+        else {
+            panic!("a reparented walk reaches the hub boundary instead of refusing");
+        };
+        assert_eq!(peer_pid, peer);
+        assert!(session_process_pids.is_empty());
     }
 
     #[test]
