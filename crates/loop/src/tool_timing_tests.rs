@@ -1537,6 +1537,72 @@ fn arrange(
     (world, rules)
 }
 
+fn tool_done_script() -> Vec<Answer> {
+    vec![tool_answer("atlas", json!({}), 0), text_answer("Done.", 0)]
+}
+
+struct Arrangement<'a> {
+    tools: Vec<Arc<ProbeTool>>,
+    script: Vec<Answer>,
+    prompt_text: Option<String>,
+    configure: Option<Box<dyn FnOnce(&mut Setup) + 'a>>,
+}
+
+impl<'a> Arrangement<'a> {
+    fn new() -> Self {
+        Self {
+            tools: vec![Arc::new(ProbeTool::executes("atlas", "atlas run"))],
+            script: tool_done_script(),
+            prompt_text: Some("hi".to_owned()),
+            configure: None,
+        }
+    }
+
+    fn tool(mut self, tool: Arc<ProbeTool>) -> Self {
+        self.tools = vec![tool];
+        self
+    }
+
+    fn tools(mut self, tools: Vec<Arc<ProbeTool>>) -> Self {
+        self.tools = tools;
+        self
+    }
+
+    fn script(mut self, script: Vec<Answer>) -> Self {
+        self.script = script;
+        self
+    }
+
+    fn prompt(mut self, text: impl Into<String>) -> Self {
+        self.prompt_text = Some(text.into());
+        self
+    }
+
+    fn no_prompt(mut self) -> Self {
+        self.prompt_text = None;
+        self
+    }
+
+    fn setup(mut self, configure: impl FnOnce(&mut Setup) + 'a) -> Self {
+        self.configure = Some(Box::new(configure));
+        self
+    }
+
+    fn build(self) -> (World, Arc<FakeRules>) {
+        let Self {
+            tools,
+            script,
+            prompt_text,
+            configure,
+        } = self;
+        arrange(tools, script, prompt_text.as_deref(), |setup| {
+            if let Some(configure) = configure {
+                configure(setup);
+            }
+        })
+    }
+}
+
 fn prompt(world: &World, text: &str) {
     world
         .inbox_tx
