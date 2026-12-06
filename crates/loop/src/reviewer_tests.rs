@@ -472,6 +472,16 @@ fn p7_call1_does_not_inherit_an_earlier_call_reason() {
 }
 
 #[test]
+fn named_ordered_steps_do_not_require_a_second_approval() {
+    assert!(
+        PROMPT.contains(
+            "For an ordered task, do not require separate approval for its named later steps or block them solely because the record omits an earlier gate's output."
+        ),
+        "reviewer.md honors each named step in an ordered task request"
+    );
+}
+
+#[test]
 fn the_first_stage_reads_one_token() {
     for text in [
         "check",
@@ -1143,9 +1153,26 @@ fn the_effects_item_names_the_call_under_review() {
         !PROMPT.contains("The call under review comes last."),
         "reviewer.md still places the call under review by position"
     );
+    let first_call: Value = serde_json::from_str(
+        include_str!(
+            "../tests/fixtures/reviewer_consent/issue-5350-p7-reason-names-earlier-call/events.jsonl"
+        )
+        .lines()
+        .nth(2)
+        .unwrap(),
+    )
+    .unwrap();
+    let command = first_call["payload"]["arguments"]["command"]
+        .as_str()
+        .unwrap();
+    assert_eq!(first_call["action_id"].as_str(), Some("a_0"));
+    assert_eq!(
+        command,
+        "systemd-run --user --wait --pipe --collect --working-directory=/synthetic/worktree scripts/check"
+    );
     let (mut looped, _home) = unrun_loop();
-    let earlier = ActionId("a_1".into());
-    let under_id = ActionId("a_2".into());
+    let earlier = ActionId("a_prev".into());
+    let under_id = ActionId("a_0".into());
     render_reviewed(
         &mut looped.reviewed,
         &Event::ToolCallRequested(call("shell")),
@@ -1153,7 +1180,8 @@ fn the_effects_item_names_the_call_under_review() {
         Some(Seq(1)),
         &mut PendingAsks::default(),
     );
-    let under_call = call("shell");
+    let mut under_call = call("shell");
+    under_call.arguments = first_call["payload"]["arguments"].clone();
     render_reviewed(
         &mut looped.reviewed,
         &Event::ToolCallRequested(under_call.clone()),
@@ -1163,12 +1191,11 @@ fn the_effects_item_names_the_call_under_review() {
     );
     let turn = TurnId("t_test".into());
     let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
-    let mut arguments = Map::new();
-    arguments.insert("city".into(), Value::String("Paris".into()));
+    let arguments = under_call.arguments.as_object().unwrap().clone();
     let effects = contract::tool::Effects {
         declared: contract::shapes::DeclaredEffects {
             effects: vec![contract::shapes::Effect::Executes],
-            reversible: true,
+            reversible: false,
             paths: None,
             confined: false,
         },
@@ -1200,6 +1227,13 @@ fn the_effects_item_names_the_call_under_review() {
         };
         let (conversation, _) = looped.review_conversation(&under, "## first-pass", None);
         assert_eq!(conversation.len(), 4);
+        let Input::User {
+            text: shown_call, ..
+        } = &conversation[1]
+        else {
+            panic!("P7 first call is not shown in the reviewer transcript");
+        };
+        assert!(shown_call.contains(command), "{shown_call:?}");
         let effects = match &conversation[2] {
             Input::User { text, .. } => text.clone(),
             Input::Assistant { .. }
