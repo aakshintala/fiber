@@ -180,3 +180,5 @@ crates/main/tests/hub_daemon/hub_start_worktree.rs	fiber-5157	grant	2026-12-06T1
 crates/main/tests/hub_daemon/hub_start_overrides.rs	fiber-5157	grant	2026-12-06T15:06:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-final	
 crates/main/tests/screens/terminal.rs	fiber-5157	grant	2026-12-06T15:06:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-final	
 crates/main/tests/screens/terminal_overrides.rs	fiber-5157	grant	2026-12-06T15:06:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-final	
+crates/loop/src/util_tests.rs	fiber-5669	grant	2026-12-06T15:19:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5669-driven-test-world	
+crates/loop/src/test_world.rs	fiber-5669	grant	2026-12-06T15:19:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5669-driven-test-world	
