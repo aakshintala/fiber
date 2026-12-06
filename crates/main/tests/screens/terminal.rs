@@ -984,21 +984,61 @@ fn assert_names_ask(deadline: Deadline, stdin: Stdio, missing: &str, args: &[&st
     );
 }
 
+#[test]
+fn directory_listing_errors_fail_with_the_path_and_source() {
+    let path = Path::new("sessions");
+    let missing = std::io::Error::new(std::io::ErrorKind::NotFound, "not created yet");
+    assert!(support::read_dir_entries(path, Err::<fs::ReadDir, _>(missing), true).is_none());
+
+    let missing = std::io::Error::new(std::io::ErrorKind::NotFound, "not created yet");
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        support::read_dir_entries(path, Err::<fs::ReadDir, _>(missing), false)
+    }))
+    .unwrap_err();
+    let message = panic.downcast_ref::<String>().unwrap();
+    assert!(message.contains("sessions"), "{message}");
+    assert!(message.contains("not created yet"), "{message}");
+
+    let failure = std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        "injected listing failure",
+    );
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        support::read_dir_entries(path, Err::<fs::ReadDir, _>(failure), true)
+    }))
+    .unwrap_err();
+    let message = panic.downcast_ref::<String>().unwrap();
+    assert!(message.contains("sessions"), "{message}");
+    assert!(message.contains("injected listing failure"), "{message}");
+
+    let failure = std::io::Error::new(std::io::ErrorKind::InvalidData, "injected iterator failure");
+    let entries = std::iter::once(Err::<fs::DirEntry, _>(failure));
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        support::read_dir_entries(path, Ok(entries), true)
+    }))
+    .unwrap_err();
+    let message = panic.downcast_ref::<String>().unwrap();
+    assert!(message.contains("sessions"), "{message}");
+    assert!(message.contains("injected iterator failure"), "{message}");
+}
+
 /// Waits under the setup's deadline for exactly one `artifacts/i_*.png`
 /// under the session directory, equal byte for byte to [`PIXEL`].
 fn stored_pixel(setup: &support::Setup) {
     let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
     loop {
         let mut found = Vec::new();
-        if let Ok(entries) = fs::read_dir(&sessions) {
-            for entry in entries.flatten() {
-                if let Ok(files) = fs::read_dir(entry.path().join("artifacts")) {
-                    found.extend(files.flatten().map(|file| file.path()).filter(|path| {
-                        path.file_name()
-                            .and_then(OsStr::to_str)
-                            .is_some_and(|name| name.starts_with("i_") && name.ends_with(".png"))
-                    }));
-                }
+        let entries =
+            support::read_dir_entries(&sessions, fs::read_dir(&sessions), true).unwrap_or_default();
+        for entry in entries {
+            let artifacts = entry.path().join("artifacts");
+            let files = support::read_dir_entries(&artifacts, fs::read_dir(&artifacts), true);
+            if let Some(files) = files {
+                found.extend(files.into_iter().map(|file| file.path()).filter(|path| {
+                    path.file_name()
+                        .and_then(OsStr::to_str)
+                        .is_some_and(|name| name.starts_with("i_") && name.ends_with(".png"))
+                }));
             }
         }
         if found.len() == 1 && fs::read(&found[0]).unwrap_or_default() == PIXEL {
@@ -3779,7 +3819,8 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
     run.write(b"say hi\r");
     let dir = sessions(&setup);
     fakes::wait_until("the second session", setup.deadline, move || {
-        fs::read_dir(&dir).is_ok_and(|entries| entries.count() == 2)
+        support::read_dir_entries(&dir, fs::read_dir(&dir), true)
+            .is_some_and(|entries| entries.len() == 2)
     });
     run.wait_screen("the second session's reply", |grid| {
         grid.contents.contains("Hel")
