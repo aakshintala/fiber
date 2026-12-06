@@ -1854,25 +1854,18 @@ fn quit_clean(mut run: support::pty::Run) {
     assert_eq!(output.status.code(), Some(0));
 }
 
-/// Failure-only evidence for the credential-resume finish wait. The frame
-/// can show a subscribe refusal, the provider request count shows how far an
-/// accepted attach got, and a bounded process lookup distinguishes a live
-/// resumed process from one that exited. Both logs are tailed.
-fn resume_wait_report(
-    setup: &support::Setup,
-    id: &str,
-    run: &support::pty::Run,
-    server: &ProviderServer,
-) -> String {
+/// Failure-only evidence for the credential-resume finish wait. The
+/// provider request count shows how far an accepted attach got, and a bounded
+/// process lookup distinguishes a live resumed process from one that exited.
+/// Both logs are tailed; the failed wait keeps its own output or last grid.
+fn resume_wait_report(setup: &support::Setup, id: &str, server: &ProviderServer) -> String {
     let workspace = format!("--workspace={}", setup.workspace().display());
     let process_count =
         fakes::matching(&workspace, setup.deadline.left() / 2).map(|pids| pids.len());
-    let screen = run.screen();
     let session_log = support::session_log_tail(&sessions(setup).join(id));
     format!(
-        "subscribe result evidence: fake server saw {} request(s) total, including the resumed request; last terminal frame:\n{}\nresumed process matches (0 means exited; non-zero means alive): {process_count:?}\nhub.log tail (last 20 lines):\n{}\nsession events.jsonl tail (last 20 lines):\n{}",
+        "subscribe result evidence: fake server saw {} request(s) total, including the resumed request; resumed process matches (0 means exited; non-zero means alive): {process_count:?}; hub.log tail (last 20 lines):\n{}\nsession events.jsonl tail (last 20 lines):\n{}",
         server.requests().len(),
-        screen.contents,
         support::hub_log_tail(&setup.hub_log()),
         session_log,
     )
@@ -1947,14 +1940,7 @@ fn resume_with_a_credential_switches_an_exited_session_to_the_asked_label() {
                     .map(|message| (*message).to_owned())
             })
             .unwrap_or_else(|| "the resumed turn did not finish".to_owned());
-        let failure = failure
-            .split_once("; output:")
-            .map_or(failure.as_str(), |(wait, _)| wait)
-            .to_owned();
-        panic!(
-            "{failure}; {}",
-            resume_wait_report(&setup, &id, &run, &server)
-        );
+        panic!("{failure}; {}", resume_wait_report(&setup, &id, &server));
     }
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "{requests:?}");
