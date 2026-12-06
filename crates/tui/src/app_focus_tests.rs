@@ -2048,6 +2048,7 @@ fn loaded_history_clears_its_loading_notice() {
 #[derive(Debug, Default)]
 struct FocusClicked {
     calls: std::cell::RefCell<Vec<(Option<String>, String, String)>>,
+    key_calls: std::cell::RefCell<Vec<(String, String, String)>>,
     handled: std::cell::Cell<bool>,
 }
 
@@ -2091,6 +2092,115 @@ impl crate::ext::Renderer for FocusClicked {
             crate::ext::KeyOutcome::NotHandled
         }
     }
+
+    fn on_key(
+        &self,
+        _ctx: &crate::ext::SessionCtx,
+        slot: &str,
+        input: crate::ext::FocusedInput<'_>,
+    ) -> crate::ext::KeyOutcome {
+        let (kind, value) = match input {
+            crate::ext::FocusedInput::Key(key) => ("key", key),
+            crate::ext::FocusedInput::Text(text) => ("text", text),
+            crate::ext::FocusedInput::Paste(text) => ("paste", text),
+        };
+        self.key_calls
+            .borrow_mut()
+            .push((slot.to_owned(), kind.to_owned(), value.to_owned()));
+        if self.handled.get() {
+            crate::ext::KeyOutcome::Handled
+        } else {
+            crate::ext::KeyOutcome::NotHandled
+        }
+    }
+}
+
+#[test]
+fn focused_input_box_receives_typed_text_and_can_handle_it() {
+    let focused = std::rc::Rc::new(FocusClicked::default());
+    focused.handled.set(true);
+    let mut app = attached(60, 24);
+    app.install_renderer(focused.clone());
+    assert_eq!(app.on_key(Key::Char('x'), now()), Effect::None);
+    assert_eq!(
+        *focused.key_calls.borrow(),
+        vec![("input_box".into(), "text".into(), "x".into())]
+    );
+    assert!(
+        app.draft.is_empty(),
+        "handled text does not reach the draft"
+    );
+}
+
+#[test]
+fn input_box_does_not_receive_keys_while_another_surface_has_focus() {
+    let focused = std::rc::Rc::new(FocusClicked::default());
+    let mut app = attached(60, 24);
+    app.install_renderer(focused.clone());
+    app.open_keys();
+    app.on_key(Key::Char('x'), now());
+    assert!(focused.key_calls.borrow().is_empty());
+}
+
+#[test]
+fn handled_escape_stays_in_the_input_box_and_unhandled_escape_falls_through() {
+    let focused = std::rc::Rc::new(FocusClicked::default());
+    focused.handled.set(true);
+    let mut app = attached(60, 24);
+    app.install_renderer(focused.clone());
+    app.on_line(Line::Hub(hub_hello()));
+    let input = serde_json::json!({"input": [{"type": "message", "source": "driver",
+        "content": [{"type": "text", "text": "go"}]}]});
+    app.on_line(envelope("turn_started", input, None));
+    app.on_line(envelope(
+        "tool_call_requested",
+        serde_json::json!({"name": "read", "arguments": {"path": "src/1.rs"}}),
+        Some("a_1"),
+    ));
+    app.on_line(envelope(
+        "tool_call_completed",
+        serde_json::json!({"status": "completed", "content": [{"type": "text", "text": "ok"}]}),
+        Some("a_1"),
+    ));
+    frame(&mut app);
+    let esc = crate::stroke::Stroke {
+        code: crate::stroke::Code::Esc,
+        mods: crate::stroke::Mods::NONE,
+    };
+    assert_eq!(app.on_press(esc, now()), Effect::None);
+    assert_eq!(
+        *focused.key_calls.borrow(),
+        vec![("input_box".into(), "key".into(), "esc".into())]
+    );
+    focused.handled.set(false);
+    let Effect::Send(lines) = app.on_press(esc, now()) else {
+        panic!("an unhandled Esc still interrupts the turn");
+    };
+    assert_eq!(lines.len(), 1);
+}
+
+#[test]
+fn a_handled_first_ctrl_c_cannot_prevent_the_second_from_quitting() {
+    let focused = std::rc::Rc::new(FocusClicked::default());
+    focused.handled.set(true);
+    let mut app = attached(60, 24);
+    app.install_renderer(focused.clone());
+    app.draft.insert('x');
+    let at = now();
+    let ctrl_c = crate::stroke::Stroke {
+        code: crate::stroke::Code::Char('c'),
+        mods: crate::stroke::Mods::CTRL,
+    };
+    assert_eq!(app.on_press(ctrl_c, at), Effect::None);
+    assert_eq!(app.on_press(ctrl_c, at), Effect::Quit);
+    assert!(
+        !app.draft.is_empty(),
+        "the terminal does not clear the draft"
+    );
+    assert_eq!(
+        *focused.key_calls.borrow(),
+        vec![("input_box".into(), "key".into(), "ctrl+c".into())]
+    );
 }
 
 /// An attached app with `clicked` installed, its stops holding one

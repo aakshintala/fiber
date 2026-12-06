@@ -11,8 +11,8 @@ use fakes::clock::FakeClock;
 use serde_json::{Value, json};
 
 use crate::tui_vm::{
-    CommandRejection, FocusRejection, KeyBinding, KeyForm, KeyRejection, LayoutRect, RenderOut,
-    SLOT_NAMES, SLOT_PREFIXES, Span, TuiCommand, TuiVm,
+    CommandRejection, FocusRejection, KeyBinding, KeyForm, KeyRejection, LayoutRect, OnKeyInput,
+    RenderOut, SLOT_NAMES, SLOT_PREFIXES, Span, TuiCommand, TuiVm,
 };
 use crate::{Error, ErrorCode};
 
@@ -1517,6 +1517,157 @@ fn click_host_call_rejected() {
     assert!(message.contains("host call"), "{message}");
     // A rejected host call is an error, not a switch-off: the VM stays on.
     assert!(vm.run_click("home", "badge", Some("s1")).unwrap());
+}
+
+/// A VM with an input-box `on_key` callback whose body is `body`.
+fn handling_key(body: &str) -> (Arc<FakeClock>, TuiVm) {
+    vm(&format!(
+        "fiber.slot('input_box', {{ timeout = 100, render = function() return {{}} end, \
+         on_key = {{ timeout = 50, run = function(input) {body} end }} }})"
+    ))
+}
+
+/// Calls the input-box key callback for session `s1`.
+fn run_on_key(vm: &mut TuiVm, input: OnKeyInput<'_>) -> Result<bool, Error> {
+    vm.run_on_key("input_box", input, Some("s1"))
+}
+
+/// Calls the input-box key callback, advancing the clock only after it starts.
+fn run_on_key_advancing(
+    vm: &mut TuiVm,
+    clock: Arc<FakeClock>,
+    input: OnKeyInput<'_>,
+    by: Duration,
+) -> Result<bool, Error> {
+    vm.lua()
+        .globals()
+        .set(
+            "ticked",
+            vm.lua()
+                .create_function(move |_, ()| {
+                    tick(&clock, by);
+                    Ok(())
+                })
+                .unwrap(),
+        )
+        .unwrap();
+    run_on_key(vm, input)
+}
+
+#[test]
+fn on_key_registration_is_optional_and_validates_its_callback() {
+    // `docs/extensions.md`, "Commands and screens": `on_key` is optional and has its own `{ timeout, run }` shape.
+    for (on_key, field) in [
+        ("'x'", "on_key"),
+        ("100", "on_key"),
+        ("{}", "timeout"),
+        ("{ run = function() end }", "timeout"),
+        ("{ timeout = 0, run = function() end }", "timeout"),
+        ("{ timeout = -1, run = function() end }", "timeout"),
+        ("{ timeout = 1.5, run = function() end }", "timeout"),
+        ("{ timeout = '50', run = function() end }", "timeout"),
+        ("{ timeout = 50 }", "run"),
+        ("{ timeout = 50, run = 'x' }", "run"),
+    ] {
+        let message = refused(&format!(
+            "fiber.slot('input_box', {{ timeout = 100, render = function() end, on_key = {on_key} }})"
+        ));
+        assert!(
+            message.contains("input_box") && message.contains(field),
+            "{on_key}: {message}"
+        );
+    }
+    let (_, mut bare) = notice("return {}");
+    assert!(
+        !bare
+            .run_on_key("notice", OnKeyInput::Key("ctrl+o"), Some("s1"))
+            .unwrap()
+    );
+    assert!(
+        !bare
+            .run_on_key("missing", OnKeyInput::Text("a"), Some("s1"))
+            .unwrap()
+    );
+}
+
+#[test]
+fn on_key_receives_one_input_variant_and_the_session_id() {
+    // `docs/extensions.md`, "Commands and screens": the callback receives `session_id` and exactly one key, text or paste field.
+    for (input, field, value) in [
+        (OnKeyInput::Key("ctrl+o"), "key", "ctrl+o"),
+        (OnKeyInput::Text("typed text"), "text", "typed text"),
+        (
+            OnKeyInput::Paste("first line\n  second line"),
+            "paste",
+            "first line\\n  second line",
+        ),
+    ] {
+        let body = format!(
+            "local count = 0; for name, _ in pairs(input) do \
+             count = count + 1; if name ~= 'session_id' and name ~= '{field}' then return false end end; \
+             return count == 2 and input.session_id == 's1' and input.{field} == '{value}'"
+        );
+        let (_, mut vm) = handling_key(&body);
+        assert!(run_on_key(&mut vm, input).unwrap(), "{field}");
+    }
+    let (_, mut home) = handling_key(
+        "return input.session_id == nil and input.key == 'esc' and input.text == nil and input.paste == nil",
+    );
+    assert!(
+        home.run_on_key("input_box", OnKeyInput::Key("esc"), None)
+            .unwrap()
+    );
+}
+
+#[test]
+fn on_key_returns_true_only_for_true_and_preserves_callback_errors() {
+    // `docs/tui.md`, "When an extension fails": false, nil, errors and wrong shapes do not handle the key.
+    for (body, handled) in [
+        ("return true", true),
+        ("return false", false),
+        ("return nil", false),
+        ("return", false),
+    ] {
+        let (_, mut vm) = handling_key(body);
+        assert_eq!(
+            run_on_key(&mut vm, OnKeyInput::Key("esc")).unwrap(),
+            handled,
+            "{body}"
+        );
+    }
+    for body in ["return 5", "return 'handled'", "return {}"] {
+        let (_, mut vm) = handling_key(body);
+        assert!(
+            matches!(
+                run_on_key(&mut vm, OnKeyInput::Key("esc")),
+                Err(Error::TuiShape(_))
+            ),
+            "{body}"
+        );
+    }
+    let (_, mut vm) = handling_key("error('boom')");
+    let Err(Error::TuiLua(message)) = run_on_key(&mut vm, OnKeyInput::Key("esc")) else {
+        panic!("expected a Lua error");
+    };
+    assert!(message.contains("boom"), "{message}");
+}
+
+#[test]
+fn on_key_host_calls_are_rejected_and_its_timeout_switches_the_vm_off() {
+    // `docs/extensions.md`, "Commands and screens": `on_key` makes no host call and its declared timeout bounds the answer.
+    let (_, mut yielded) = handling_key("coroutine.yield()");
+    let Err(Error::TuiLua(message)) = run_on_key(&mut yielded, OnKeyInput::Key("esc")) else {
+        panic!("expected a Lua error");
+    };
+    assert!(message.contains("host call"), "{message}");
+
+    let (clock, mut timed) = handling_key("ticked() return true");
+    let result = run_on_key_advancing(&mut timed, clock, OnKeyInput::Paste("whole paste"), 50 * MS);
+    assert!(matches!(result, Err(Error::TuiTimeout)), "{result:?}");
+    assert!(matches!(
+        run_on_key(&mut timed, OnKeyInput::Text("later")),
+        Err(Error::TuiOff)
+    ));
 }
 
 /// A VM with the one command `ledger-diff`, timeout 100 ms, whose `run`

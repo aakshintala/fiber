@@ -150,6 +150,21 @@ fiber = {
         end
       end
     end
+    -- A focused-slot key handler is optional and has its own timeout.
+    if spec.on_key ~= nil then
+      if type(spec.on_key) ~= "table" then
+        refuse("fiber.slot: `" .. shown .. "`: `on_key` must be a table with `timeout` and `run`")
+      end
+      if spec.on_key.timeout == nil then
+        refuse("fiber.slot: `" .. shown .. "`: `on_key` is missing `timeout`")
+      end
+      if math.type(spec.on_key.timeout) ~= "integer" or spec.on_key.timeout <= 0 then
+        refuse("fiber.slot: `" .. shown .. "`: `on_key.timeout` must be a whole number of milliseconds above 0")
+      end
+      if type(spec.on_key.run) ~= "function" then
+        refuse("fiber.slot: `" .. shown .. "`: `on_key.run` must be a function")
+      end
+    end
     -- A click handler is optional, and has its own timeout: it answers
     -- whether a click on a span carrying a `click` id was handled
     -- (`docs/extensions.md`, "Commands and screens").
@@ -167,7 +182,7 @@ fiber = {
         refuse("fiber.slot: `" .. shown .. "`: `on_click.run` must be a function")
       end
     end
-    slots[name] = { timeout = spec.timeout, render = spec.render, animate = spec.animate, on_click = spec.on_click }
+    slots[name] = { timeout = spec.timeout, render = spec.render, animate = spec.animate, on_click = spec.on_click, on_key = spec.on_key }
   end,
   -- A malformed binding records one rejection and skips that
   -- registration, leaving the extension loaded; the adapter reports
@@ -337,19 +352,20 @@ return slots, violations, key_bindings, key_rejections, commands, command_reject
 "#;
 
 /// A registered slot: its declared timeout, its renderer, the raw
-/// validated animation interval when the slot animates, and its click
-/// handler with its own declared timeout when the slot handles clicks.
+/// validated animation interval when the slot animates, and its optional
+/// input handlers with their own declared timeouts.
 struct Slot {
     timeout: Duration,
     render: Function,
     animate: Option<Duration>,
-    on_click: Option<ClickReg>,
+    on_click: Option<InputReg>,
+    on_key: Option<InputReg>,
 }
 
-/// A click handler: its callback with its own declared timeout, separate
-/// from the renderer's, so a slow click answer never spends the draw
-/// budget (`docs/extensions.md`, "Commands and screens").
-struct ClickReg {
+/// An input handler's callback with its own declared timeout, separate
+/// from the renderer's, so a slow answer never spends the draw budget
+/// (`docs/extensions.md`, "Commands and screens").
+struct InputReg {
     /// The declared timeout.
     timeout: Duration,
     /// The callback.
@@ -373,6 +389,17 @@ pub type LayoutRect = contract::LayoutRect;
 
 type LayoutRegions = Vec<(String, LayoutRect)>;
 type LayoutBuiltin<'a> = dyn Fn(&Value, u16) -> LayoutRegions + 'a;
+
+/// One focused-slot input kind for `on_key`.
+#[derive(Debug, Clone, Copy)]
+pub enum OnKeyInput<'a> {
+    /// A key in the canonical grammar, such as `ctrl+o` or `esc`.
+    Key(&'a str),
+    /// Typed text, kept separate from named keys.
+    Text(&'a str),
+    /// The whole bracketed paste, not split into text events.
+    Paste(&'a str),
+}
 
 /// A whole-screen key binding's form (`docs/tui.md`, "Input and
 /// focus"): a `run` callback with its declared timeout, or an action
@@ -734,16 +761,12 @@ impl TuiVm {
                 })
                 .transpose()?;
             let on_click: Option<Table> = spec.raw_get("on_click").map_err(lua_error)?;
-            let on_click: Option<ClickReg> = on_click
-                .map(|table| {
-                    let timeout: mlua::Integer = table.raw_get("timeout").map_err(lua_error)?;
-                    let timeout = u64::try_from(timeout)
-                        .map(Duration::from_millis)
-                        .map_err(|_| shape("`on_click.timeout` must be a whole number above 0"))?;
-                    let run: Function = table.raw_get("run").map_err(lua_error)?;
-                    Ok::<ClickReg, Error>(ClickReg { timeout, run })
-                })
+            let on_click: Option<InputReg> = on_click
+                .map(|table| input_reg(table, "on_click"))
                 .transpose()?;
+            let on_key: Option<Table> = spec.raw_get("on_key").map_err(lua_error)?;
+            let on_key: Option<InputReg> =
+                on_key.map(|table| input_reg(table, "on_key")).transpose()?;
             slots.insert(
                 slot,
                 Slot {
@@ -751,6 +774,7 @@ impl TuiVm {
                     render,
                     animate,
                     on_click,
+                    on_key,
                 },
             );
         }
@@ -1090,6 +1114,54 @@ impl TuiVm {
         )
     }
 
+    /// Runs the focused `slot`'s `on_key` handler with one key, text or paste
+    /// value and the session on screen. The input table has `session_id` and
+    /// exactly one of `key`, `text` or `paste`. Only `true` handles; `false`
+    /// and `nil` do not, and any other value is the existing wrong-shape
+    /// failure. A slot with no handler or an unknown slot is not handled.
+    /// A yielded handler makes no host call. A timeout switches the VM off:
+    /// every later call is [`Error::TuiOff`].
+    pub fn run_on_key(
+        &mut self,
+        slot: &str,
+        event: OnKeyInput<'_>,
+        session_id: Option<&str>,
+    ) -> Result<bool, Error> {
+        if self.off {
+            return Err(Error::TuiOff);
+        }
+        let Some(on_key) = self
+            .slots
+            .get(slot)
+            .and_then(|registered| registered.on_key.as_ref())
+        else {
+            return Ok(false);
+        };
+        let (timeout, run) = (on_key.timeout, on_key.run.clone());
+        let arg = self
+            .lua
+            .create_table()
+            .and_then(|input| {
+                if let Some(session_id) = session_id {
+                    input.raw_set("session_id", session_id)?;
+                }
+                match event {
+                    OnKeyInput::Key(value) => input.raw_set("key", value)?,
+                    OnKeyInput::Text(value) => input.raw_set("text", value)?,
+                    OnKeyInput::Paste(value) => input.raw_set("paste", value)?,
+                }
+                Ok(input)
+            })
+            .map_err(lua_error)?;
+        self.run_callback(
+            run,
+            timeout,
+            arg,
+            "an on_key handler makes no host call",
+            "an on_key handler returns only true, false or nil",
+        )
+    }
+
     /// Runs the `slot` click handler with the clicked `id` and `session_id`,
     /// and returns whether it handled the click. Only `true` handles;
     /// `false` and `nil` do not, and any other value is the existing
@@ -1366,6 +1438,16 @@ fn lua_error(e: mlua::Error) -> Error {
 
 fn shape(what: impl Into<String>) -> Error {
     Error::TuiShape(what.into())
+}
+
+/// Reads one validated callback registration from a slot table.
+fn input_reg(table: Table, name: &str) -> Result<InputReg, Error> {
+    let timeout: mlua::Integer = table.raw_get("timeout").map_err(lua_error)?;
+    let timeout = u64::try_from(timeout)
+        .map(Duration::from_millis)
+        .map_err(|_| shape(format!("`{name}.timeout` must be a whole number above 0")))?;
+    let run: Function = table.raw_get("run").map_err(lua_error)?;
+    Ok(InputReg { timeout, run })
 }
 
 /// The lines a renderer returned. It reads with raw gets and raw lengths, so
