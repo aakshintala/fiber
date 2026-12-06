@@ -355,3 +355,4 @@ slots.rs	fiber-4834	plan	2026-12-06T20:47:25Z	fiber:/srv/lanes/fiber-worktrees/f
 docs/extensions.md	fiber-4834	plan	2026-12-06T20:47:25Z	fiber:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
 crates/extensions/src/tui_vm.rs	fiber-4834	plan	2026-12-06T20:47:25Z	fiber:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
 crates/extensions/src/tui_vm_tests.rs	fiber-4834	plan	2026-12-06T20:47:25Z	fiber:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
+crates/main/src/tui_extensions.rs	fiber-4834	plan	2026-12-06T20:50:27Z	fiber:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
