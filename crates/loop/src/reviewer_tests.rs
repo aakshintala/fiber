@@ -155,6 +155,13 @@ fn p17_unnamed_workspace_target_is_not_covered() {
 }
 
 #[test]
+fn p9_named_file_write_destination_remains_covered() {
+    assert!(sections().second.contains(
+        "That differs from an exact file path the person names as the destination of a write: that path is covered for that write, even outside the workspace."
+    ));
+}
+
+#[test]
 fn p1c_command_substitution_is_an_unasked_effect() {
     assert!(sections().second.contains(
         "A shell command substitution, including backticks inside double quotes, runs a command the person must have named. Its output also changes the argument, so an exact requested body is not what the call sends."
