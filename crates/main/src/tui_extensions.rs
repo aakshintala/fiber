@@ -890,7 +890,7 @@ impl Renderer for Composite {
                     half: SessionVersion::Unseen,
                 }
             }
-            Err(CallError::Vm(error)) => Decision::Fail(Self::failure(candidate, extension, error)),
+            Err(CallError::Vm(error)) => Decision::Fail(self.failure(candidate, extension, error)),
         }
     }
     fn render_layout(
@@ -959,7 +959,7 @@ impl Renderer for Composite {
                     half: SessionVersion::Unseen,
                 }
             }
-            Err(CallError::Vm(error)) => Decision::Fail(Self::failure(candidate, extension, error)),
+            Err(CallError::Vm(error)) => Decision::Fail(self.failure(candidate, extension, error)),
         }
     }
     #[allow(
@@ -1049,7 +1049,7 @@ impl Renderer for Composite {
                 )
             }
             Err(CallError::Vm(error)) => (
-                Decision::Fail(Self::failure(candidate, extension, error)),
+                Decision::Fail(self.failure(candidate, extension, error)),
                 false,
             ),
         }
@@ -1333,12 +1333,23 @@ impl Composite {
 
     /// Maps a callback failure exactly as a still call does: a timeout
     /// switches the extension off until `/reload`.
-    fn failure(candidate: &Candidate, extension: String, error: extensions::Error) -> Failure {
-        let kind = if matches!(
-            error,
-            extensions::Error::TuiTimeout | extensions::Error::TuiOff
-        ) {
+    fn failure(
+        &self,
+        candidate: &Candidate,
+        extension: String,
+        error: extensions::Error,
+    ) -> Failure {
+        let timed_out = matches!(error, extensions::Error::TuiTimeout);
+        let kind = if timed_out || matches!(error, extensions::Error::TuiOff) {
             candidate.off.set(true);
+            if timed_out {
+                self.pending.borrow_mut().push((
+                    "extension_failed".into(),
+                    format!(
+                        "extension {extension} passed a TUI callback timeout; it is switched off until `/reload`"
+                    ),
+                ));
+            }
             FailureKind::ExtensionFailed
         } else {
             FailureKind::HookFailed
