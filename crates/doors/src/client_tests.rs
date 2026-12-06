@@ -1254,6 +1254,28 @@ mod attribution_tests {
     }
 
     #[test]
+    fn a_stale_recorded_hub_uses_the_kernel_authenticated_hub_identity() {
+        let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":10}"#;
+        let temp = fakes::TempDir::new("d");
+        let run = temp.path().join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        let socket_peer_pid = support::peer::Pid(std::process::id());
+        let recorded_hub_pid = support::peer::Pid(socket_peer_pid.0.checked_add(1).unwrap());
+        let _hub = std::os::unix::net::UnixListener::bind(run.join("hub")).unwrap();
+
+        let (_, forwarded_pid, authenticated_hub_pid) = take_forwarded_peer_pid(
+            bytes,
+            temp.path(),
+            Some(recorded_hub_pid),
+            Some(socket_peer_pid),
+        )
+        .unwrap()
+        .expect("the hub socket authenticates the caller's recorded hub");
+        assert_eq!(forwarded_pid, support::peer::Pid(10));
+        assert_eq!(authenticated_hub_pid, socket_peer_pid);
+    }
+
+    #[test]
     fn a_non_hub_session_client_gets_malformed_for_a_forwarded_peer_pid() {
         use std::sync::Arc;
 
