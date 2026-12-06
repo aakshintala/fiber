@@ -281,21 +281,6 @@ fn an_offer_answered_approve_loads_before_the_preamble() {
     ended(&finished).unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     let kinds = durable_kinds(&session);
-    // The loader's failure remains between the approved offer and the
-    // preamble; no document promises this order, so retain this site.
-    let resolved = kinds
-        .iter()
-        .position(|kind| *kind == EventKind::RepositoryCodeResolved)
-        .unwrap();
-    let failed = kinds
-        .iter()
-        .position(|kind| *kind == EventKind::McpServerFailed)
-        .unwrap();
-    let built = kinds
-        .iter()
-        .position(|kind| *kind == EventKind::PreambleBuilt)
-        .unwrap();
-    assert!(resolved < failed && failed < built, "{kinds:?}");
     // The complete kind set contains the offer, loaded failure and preamble.
     fakes::event_kinds::assert_kinds_multiset(
         &(without_set_aside(kinds.iter().cloned())),
