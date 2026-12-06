@@ -190,3 +190,5 @@ crates/tui/src/app/keyboard.rs	fiber-4834	plan	2026-12-06T19:24:26Z	roundhouse-7
 crates/tui/src/app/keyboard_screen_tests.rs	fiber-4834	plan	2026-12-06T19:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
 crates/tui/src/swapped.rs	fiber-4834	plan	2026-12-06T19:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
 crates/main/src/tui_extensions_tests.rs	fiber-4834	plan	2026-12-06T19:24:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
+crates/doors/src/session_tests.rs	fiber-4483	plan	2026-12-06T19:32:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-walk-diagnostics	
+crates/hub/src/relay_tests.rs	fiber-4483	plan	2026-12-06T19:32:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-walk-diagnostics	
