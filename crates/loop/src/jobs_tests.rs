@@ -3304,7 +3304,7 @@ fn a_steer_arriving_as_the_check_turn_starts_follows_jobs_pending_notified() {
         &actual,
         ("steering_queue", "steering_applied"),
         Relation::After,
-        "A `steer` is queued and `steering_queue` written at once, and a `steer_drop` takes effect at once, at any point in the turn: the thread reading the connection does both (`docs/architecture.md`, \"One inbox\"). What these queue (steering messages, a compaction, job notices) joins the conversation at the next step boundary.",
+        "A `steer` is queued and `steering_queue` written at once, and a `steer_drop` takes effect at once, at any point in the turn: the thread reading the connection does both (`docs/architecture.md`, \"One inbox\"). While it waits on an approval, everything else that arrives is answered at once: a `compact` is accepted, a second `reply` is rejected `stale_request`, and a `close` ends the wait with the request unanswerable (`docs/permissions.md`, \"Headless\"). What these queue (steering messages, a compaction, job notices) joins the conversation at the next step boundary.",
     );
     assert_eq!(
         lines[from + 2].payload,
