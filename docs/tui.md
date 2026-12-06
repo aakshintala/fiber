@@ -1405,8 +1405,13 @@ install still running.
   the whole "shadows …" clause. When the row runs out of width
   the description is cut first, then the name, then the skill's own source,
   keeping room for " · shadows …"; the clause is left out only when the
-  fixed fields and both switches leave less than that minimum. The last row
-  is "Enter/Space opens row text or toggles the focused switch · Ctrl+G opens its file", dim.
+  fixed fields and both switches leave less than that minimum. With row
+  focus, the title is "Skills  /skills" and the footer is
+  "↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G
+  open · Esc close". The text pane title is "Skill <name>  /skills" and
+  its footer is
+  "↑↓/PgUp/PgDn scroll · Ctrl+G open file · Esc back". Footer keys are
+  bold and words dim.
 - **`/rewind`** ("Rewind").
 - **`/fork`:** rewinds to the end of the conversation ("Rewind").
 - **A repository's offer**, before a new session's first request ("Approving

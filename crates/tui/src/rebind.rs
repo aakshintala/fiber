@@ -531,6 +531,7 @@ impl KeysScreen {
             below.push(clash_line(other, stroke));
         }
         let mut frame = Frame {
+            footer_action: false,
             title: "Keys".to_owned(),
             command: "/keys".to_owned(),
             rows,

@@ -303,6 +303,7 @@ fn about_groups_thousands() {
 /// A frame of `rows` one-cell rows, one line below and a footer.
 fn frame(rows: usize) -> Frame {
     Frame {
+        footer_action: false,
         joins: Vec::new(),
         title: "Settings".to_owned(),
         command: "/settings".to_owned(),
@@ -393,6 +394,7 @@ fn top_row(title: &str, command: &'static str, width: u16) -> Buffer {
     let area = Rect::new(0, 0, width, 3);
     let mut buf = Buffer::empty(area);
     let frame = Frame {
+        footer_action: false,
         joins: Vec::new(),
         title: title.to_owned(),
         command: command.to_owned(),
@@ -502,6 +504,7 @@ fn a_narrow_top_row_drops_the_command_before_esc() {
 #[test]
 fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
     let frame = Frame {
+        footer_action: false,
         joins: Vec::new(),
         title: "Models".to_owned(),
         command: "/model".to_owned(),
@@ -553,6 +556,7 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
 #[test]
 fn a_role_cell_draws_its_role_and_a_muted_cell_is_faint() {
     let frame = Frame {
+        footer_action: false,
         joins: Vec::new(),
         title: "Context".to_owned(),
         command: "/context".to_owned(),
@@ -931,6 +935,38 @@ fn footer_close_targets_cover_only_the_drawn_suffix_in_plain_and_styled_footers(
 }
 
 #[test]
+fn an_opted_in_frame_targets_only_the_visible_esc_footer_cells() {
+    let area = Rect::new(0, 0, 40, 4);
+    let mut shown = frame(0);
+    shown.below.clear();
+    shown.footer_action = true;
+    shown.footer = format!("{}Esc close", "x".repeat(35));
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+
+    render(&shown, area, &mut buf, &mut targets);
+
+    assert_eq!(text(&buf, 0), " Settings  /settings");
+    for x in 0..area.width {
+        assert_eq!(crate::mouse::hit(&targets, x, 0), None);
+    }
+    assert_eq!(text(&buf, 3), format!("{}Esc c", "x".repeat(35)));
+    assert_eq!(
+        targets
+            .iter()
+            .find(|target| target.id == TargetId::View(Spot::Close))
+            .map(|target| target.rect),
+        Some(Rect::new(35, 3, 5, 1))
+    );
+    for x in 0..area.width {
+        assert_eq!(
+            crate::mouse::hit(&targets, x, 3),
+            (x >= 35).then_some(TargetId::View(Spot::Close))
+        );
+    }
+}
+
+#[test]
 fn a_caret_past_the_field_is_not_drawn() {
     // Two columns hold `> ` and no text, so the caret has no cell here.
     let mut buf = Buffer::empty(Rect::new(0, 0, 6, 4));
@@ -993,6 +1029,7 @@ fn drag_over(
 
 fn made_frame(rows: &[&str], below: &[&str], field: Option<(&str, usize)>) -> Frame {
     Frame {
+        footer_action: false,
         joins: Vec::new(),
         title: "Keys".to_owned(),
         command: "/keys".to_owned(),

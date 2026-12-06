@@ -181,6 +181,7 @@ pub(crate) fn frame(
         entry_rows(&mut out, info, notice_at, width, now_ms);
     }
     Frame {
+        footer_action: false,
         joins: Vec::new(),
         chrome: None,
         title: "Quota".to_owned(),

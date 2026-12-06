@@ -17,6 +17,7 @@ pub(crate) fn frame(rows: &[HookInfo], list: List, width: u16) -> Frame {
         rows.iter().map(|row| row_cells(row, width)).collect()
     };
     Frame {
+        footer_action: false,
         joins: Vec::new(),
         chrome: None,
         title: "Hooks".to_owned(),

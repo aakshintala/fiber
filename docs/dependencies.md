@@ -60,7 +60,14 @@ whole process, which
 [ADR 0009](adr/0009-each-session-is-one-process.md) accepts. Rules for
 Fiber's own `unsafe` code are `docs/code-quality.md`.
 
-Binary size is recorded, not gated per crate. CI fails a stripped release `fiber` binary of 30 MiB (31,457,280 bytes) or more, or a `fiber-keeper` binary of 4 MiB (4,194,304 bytes) or more (`scripts/release-size`). Each cap is a point to weigh, not a refusal: a change that would cross either cap, a crate or Fiber's own code, is admitted when what it buys is worth its size, and the pull request raises the relevant cap and says why. The change's binary size is the evidence for that call.
+Binary size is recorded, not gated per crate. CI fails a stripped release
+`fiber` binary of 30 MiB (31,457,280 bytes) or more, or a `fiber-keeper`
+binary of 3,622,720 bytes or more. That cap is twice its measured size
+(`docs/performance.md`); `scripts/release-size` checks both caps. Each cap is
+a point to weigh, not a refusal: a change that would cross either cap, a crate
+or Fiber's own code, is admitted when what it buys is worth its size, and the
+pull request raises the relevant cap and says why. The change's binary size is
+the evidence for that call.
 Runtime memory is the hard limit: a crate that would take a process over a
 budget in `docs/performance.md` is refused. Compile time is not a criterion: CI caches built
 dependencies. On macOS arm64, serde, ureq, ratatui, rusqlite and mlua build from clean in 8
