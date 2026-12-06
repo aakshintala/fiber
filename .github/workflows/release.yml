@@ -491,13 +491,15 @@ jobs:
         run: |
           test -x "$RUNNER_TEMP/older-bin/fiber"
           echo "FIBER_OLDER_BIN=$RUNNER_TEMP/older-bin/fiber" >> "$GITHUB_ENV"
-      - name: Unpack the release binary for the full suite
+      - name: Unpack the release binaries for the full suite
         run: |
           archive="$RUNNER_TEMP/release/fiber-${{ matrix.target }}.tar.gz"
           [ -f "$archive" ] || { printf 'release: %s\n' "the release archive is missing: $archive." >&2; exit 1; }
-          tar -xzf "$archive" -C "$RUNNER_TEMP/release" fiber
+          tar -xzf "$archive" -C "$RUNNER_TEMP/release" fiber fiber-keeper
           bin="$RUNNER_TEMP/release/fiber"
+          keeper="$RUNNER_TEMP/release/fiber-keeper"
           [ -x "$bin" ] || { printf 'release: %s\n' "the unpacked release fiber is not executable: $bin." >&2; exit 1; }
+          [ -x "$keeper" ] || { printf 'release: %s\n' "the unpacked release fiber-keeper is not executable: $keeper." >&2; exit 1; }
           echo "FIBER_RELEASE_BIN=$bin" >> "$GITHUB_ENV"
           printf 'FIBER_RELEASE_BIN=%s\n' "$bin"
       - name: The full test suite, with no selection
@@ -625,13 +627,15 @@ jobs:
         run: |
           test -x "$RUNNER_TEMP/older-bin/fiber"
           echo "FIBER_OLDER_BIN=$RUNNER_TEMP/older-bin/fiber" >> "$GITHUB_ENV"
-      - name: Unpack the release binary for the full suite
+      - name: Unpack the release binaries for the full suite
         run: |
           archive="$RUNNER_TEMP/release/fiber-${{ matrix.target }}.tar.gz"
           [ -f "$archive" ] || { printf 'release: %s\n' "the release archive is missing: $archive." >&2; exit 1; }
-          tar -xzf "$archive" -C "$RUNNER_TEMP/release" fiber
+          tar -xzf "$archive" -C "$RUNNER_TEMP/release" fiber fiber-keeper
           bin="$RUNNER_TEMP/release/fiber"
+          keeper="$RUNNER_TEMP/release/fiber-keeper"
           [ -x "$bin" ] || { printf 'release: %s\n' "the unpacked release fiber is not executable: $bin." >&2; exit 1; }
+          [ -x "$keeper" ] || { printf 'release: %s\n' "the unpacked release fiber-keeper is not executable: $keeper." >&2; exit 1; }
           echo "FIBER_RELEASE_BIN=$bin" >> "$GITHUB_ENV"
           printf 'FIBER_RELEASE_BIN=%s\n' "$bin"
       - name: The full test suite, with no selection
