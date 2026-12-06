@@ -3984,7 +3984,7 @@ fn is_built_follows_the_parser() {
     assert!(is_built(&[]));
     assert!(is_built(&["update"]));
     assert!(is_built(&["doctor"]));
-    assert!(!is_built(&["mcp", "serve"]));
+    assert!(is_built(&["mcp", "serve"]));
     assert!(is_built(&["hub", "remove"]));
 }
 
@@ -4521,7 +4521,10 @@ fn every_built_command_synopsis_in_the_doc_matches_the_menu() {
         "these doc synopses are not in the menu: {missing:?}"
     );
     unbuilt.sort();
-    assert_eq!(unbuilt, ["mcp serve"]);
+    assert!(
+        unbuilt.is_empty(),
+        "unexpected unbuilt commands: {unbuilt:?}"
+    );
 }
 
 /// The session-host list beside the enum names exactly the variants that

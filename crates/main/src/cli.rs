@@ -56,6 +56,7 @@ MCP servers:
   mcp list                                                                                       List declared servers, their layers and approvals
   mcp login <server>                                                                             Log in to a server that needs OAuth
   mcp logout <server>                                                                            Delete a server's stored token
+  mcp serve                                                                                    Serve delegate session tools over stdio
 
 Configuration:
   config get <key>                              Print the effective value and the layer it came from
@@ -604,6 +605,8 @@ pub(crate) enum McpCommands {
         #[arg(value_name = "server", value_parser = clap::builder::NonEmptyStringValueParser::new())]
         server: String,
     },
+    /// Serve delegate session tools over stdio
+    Serve,
 }
 
 /// `fiber mcp add`: one transport, and the layer to write. Its `Debug`

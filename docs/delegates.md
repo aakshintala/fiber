@@ -37,10 +37,11 @@ behaviour is `docs/tools.md`, "Background jobs"; the events are
 - The delegate tools belong to Fiber. Another harness's own subagents stay
   switched on, inside its process and under its own limits, and so does any
   delegation tool the person configured for it. Fiber's depth cap and
-  concurrency limit do not reach inside another harness. Fiber serves no MCP
-  for delegating to Fiber
+  concurrency limit do not reach inside another harness. Fiber exposes no
+  supervisor API for Fiber delegates
   ([ADR 0005](adr/0005-the-delegation-supervisor-is-external.md)). Any
-  harness can run `fiber ask` from its shell.
+  harness can run `fiber ask` from its shell. A delegate on another harness
+  can use `fiber mcp serve` to message Fiber sessions.
 
 ## The tools
 
@@ -475,7 +476,7 @@ As Lua, none of which runs on a model request:
 
 ### Delegates on another harness
 
-**Not built yet: see #545 and #547.**
+**The harness launcher is not built yet: see #545 and #547.**
 
 A delegate on another harness has no socket of its own, so its parent stands
 in for it in session messaging (`docs/tools.md`, "Messaging other sessions"):
@@ -492,9 +493,13 @@ in for it in session messaging (`docs/tools.md`, "Messaging other sessions"):
   delegate"). The parent frames it with the sender's id and name.
 - **The delegate sends through `fiber mcp serve`.** It is a stdio MCP server
   offering `session_list` and `session_message`, which work as the built-in
-  tools do, with the delegate's id as the sender. The server lists no tools
-  unless its environment names a Fiber delegate, so it is inert anywhere
-  else.
+  tools do. `FIBER_DELEGATE_ID` names the delegate; `FIBER_DELEGATE_PARENT`
+  names its parent. Both must be full Fiber session ids (`s_` plus 16
+  lowercase hexadecimal digits). The server lists no tools if either value
+  is unset, empty or malformed. A malformed value writes one diagnostic
+  line naming its variable to stderr, never protocol stdout. The delegate id
+  is always the message sender; arguments cannot override it. The harness
+  launcher in #545 is still future work.
 - **The harness judges the send.** Calling `session_message` is a tool call
   inside the harness, judged in the harness's own mode, as its other calls
   are ("Permissions"). Fiber's reviewer and `before_message` do not reach

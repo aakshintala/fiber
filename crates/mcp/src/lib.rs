@@ -17,6 +17,7 @@ mod prompt;
 mod registry;
 mod resources;
 mod rpc;
+mod serve;
 mod server;
 mod server_json;
 mod slot;
@@ -37,6 +38,7 @@ pub use login::{CALLBACK_WAIT, LoginError, login, login_observed};
 pub use prompt::Prompts;
 pub use registry::stop_every_start;
 pub use resources::{RESOURCES_TOOL, resources_definition};
+pub use serve::{ServeError, serve};
 pub use start::{
     DEFAULT_CALL_TIMEOUT, DEFAULT_STARTUP_TIMEOUT, Program, Restarted, SecretError, SecretReader,
     ServerSpec, Servers, Started, StdioSpec, Transport, restart, start, start_observed,

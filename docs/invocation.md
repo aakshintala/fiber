@@ -269,7 +269,7 @@ prints each such notice.
 | `mcp list` | Lists every declared server, the layer that declares it, and whether a repository's server is approved. |
 | `mcp login <server>` | Logs in to a server that needs OAuth. |
 | `mcp logout <server>` | Deletes a server's stored token. |
-| `mcp serve` | The stdio MCP server a delegate on another harness uses to send session messages (`docs/delegates.md`). Not built yet: see #600. |
+| `mcp serve` | Serves the `session_list` and `session_message` tools over stdio for a delegate on another harness (`docs/delegates.md`). |
 
 **Configuration.** `fiber config` reads and writes configuration
 (`docs/configuration.md`, "When Fiber writes").
@@ -1556,6 +1556,8 @@ bare one, and a hub a terminal started inherits that terminal's.
   `fiber hub refresh` rebuilds the hub's environment.
 - **A delegate gets its parent's environment**, and a session started by
   `fiber ask` gets its caller's.
+- **A harness delegate's `fiber mcp serve` gets `FIBER_DELEGATE_ID` and
+  `FIBER_DELEGATE_PARENT`.** No other command gets these variables.
 - **Every command a session's tools run for it—shell calls, background and
   detached jobs, and monitors—gets `FIBER_SESSION_ID` set to that session's
   id, replacing any inherited value.** A delegate's tools get the delegate's
@@ -1758,11 +1760,12 @@ that hold nothing to lose:
 
 ## The delegation supervisor is external
 
-Fiber ships no MCP server for delegating to Fiber, and the supervisor that manages several
-outstanding delegations to Fiber lives outside Fiber. A session's own
-delegates are `docs/delegates.md`. The rationale is
+Fiber ships no MCP supervisor API for delegating to Fiber, and the supervisor
+that manages several outstanding delegations to Fiber lives outside Fiber. A
+session's own delegates are `docs/delegates.md`. The rationale is
 [ADR 0005](adr/0005-the-delegation-supervisor-is-external.md). Fiber is an
-MCP client, consuming MCP servers, and that is `docs/mcp.md`.
+MCP client, consuming MCP servers, and that is `docs/mcp.md`. It also serves
+session tools over stdio for delegates on another harness.
 
 What Fiber owes the delegation slot instead is a hub a supervisor can drive
 as a client ("Two doors"), and that is the whole of it:

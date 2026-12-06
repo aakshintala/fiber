@@ -13,9 +13,11 @@ driver command, session and event mean what it says there and nothing else.
 ## What Fiber does with MCP
 
 Fiber is an MCP client. The client is built into the binary, as the wire
-protocols in `docs/model-routing.md` are. Fiber serves no MCP
-for delegating to Fiber
-([ADR 0005](adr/0005-the-delegation-supervisor-is-external.md)).
+protocols in `docs/model-routing.md` are. Fiber does not expose an MCP
+supervisor for delegating to Fiber
+([ADR 0005](adr/0005-the-delegation-supervisor-is-external.md)). It serves a
+separate stdio MCP interface for delegates on another harness to message
+Fiber sessions.
 
 Fiber speaks two transports:
 
@@ -53,7 +55,8 @@ A session `DELETE` answered HTTP 401 is ignored.
 
 Fiber is an MCP server in one place: `fiber mcp serve`, which a delegate on
 another harness uses to send session messages (`docs/delegates.md`,
-"Delegates on another harness"). Not built yet: see #600.
+"Delegates on another harness"). It lists no tools unless both delegate
+identity variables name valid Fiber session ids.
 
 ## Tools and their names
 

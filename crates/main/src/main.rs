@@ -536,6 +536,72 @@ fn mcp_command(command: cli::McpCommands, clock: Arc<dyn contract::clock::Clock>
         cli::McpCommands::List => ::cli::mcp_list(clock),
         cli::McpCommands::Login { server } => ::cli::mcp_login(&server, &McpClient, clock),
         cli::McpCommands::Logout { server } => ::cli::mcp_logout(&server, &McpClient),
+        cli::McpCommands::Serve => mcp_serve(clock),
+    }
+}
+
+#[allow(
+    clippy::print_stderr,
+    reason = "reports a malformed delegate environment or stdio error"
+)]
+fn mcp_serve(clock: Arc<dyn contract::clock::Clock>) -> i32 {
+    let Some(delegate) = delegate_id("FIBER_DELEGATE_ID") else {
+        return serve_mcp_tools(Vec::new());
+    };
+    let Some(parent) = delegate_id("FIBER_DELEGATE_PARENT") else {
+        return serve_mcp_tools(Vec::new());
+    };
+    let home = match config::fiber_home_from_env() {
+        Ok(home) => home,
+        Err(error) => return fail(failure(error.code(), error.to_string())),
+    };
+    let sessions: Arc<dyn contract::sessions::Sessions> =
+        Arc::new(doors::SessionSockets::new(&home, clock));
+    let parent_of: Arc<dyn Fn() -> Option<SessionId> + Send + Sync> =
+        Arc::new(move || Some(parent.clone()));
+    let tools: Vec<Box<dyn contract::tool::Tool>> = vec![
+        Box::new(tools::SessionList::new(
+            Arc::clone(&sessions),
+            delegate.clone(),
+        )),
+        Box::new(tools::SessionMessage::new(sessions, delegate, parent_of)),
+    ];
+    serve_mcp_tools(tools)
+}
+
+#[allow(
+    clippy::print_stderr,
+    reason = "reports errors from the stdio MCP transport"
+)]
+fn serve_mcp_tools(tools: Vec<Box<dyn contract::tool::Tool>>) -> i32 {
+    match mcp::serve(tools, env!("CARGO_PKG_VERSION")) {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("fiber: {error}");
+            1
+        }
+    }
+}
+
+#[allow(
+    clippy::print_stderr,
+    reason = "names the malformed variable without writing diagnostics to protocol stdout"
+)]
+fn delegate_id(name: &str) -> Option<SessionId> {
+    let value = std::env::var_os(name)?;
+    if value.is_empty() {
+        return None;
+    }
+    let Some(value) = value.to_str() else {
+        eprintln!("fiber: {name} must be a Fiber session id");
+        return None;
+    };
+    match session_id::parse(value) {
+        Ok(id) => Some(SessionId(id)),
+        Err(_) => {
+            eprintln!("fiber: {name} must be a Fiber session id");
+            None
+        }
     }
 }
 
