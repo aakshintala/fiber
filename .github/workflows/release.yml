@@ -42,12 +42,12 @@ on:
 # never cancelling a running run: stable releases run one at a time, in push
 # order, a nightly never overlaps a backstop run, and rehearsal dispatches
 # keep their own group so a rehearsal never blocks a nightly or waits on the
-# backstop. GitHub keeps one pending run per group, so a newer push replaces
-# a waiting backstop and a nightly joining the group evicts a waiting push;
-# the next backstop covers the evicted commits.
+# backstop. The release workflow permits up to 100 pending runs in each
+# of its groups; arrivals after a group's queue is full are cancelled.
 concurrency:
   group: ${{ github.event_name == 'push' && 'release-push' || (inputs.rehearse == true && 'release-nightly-rehearsal' || 'ci-main') }}
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
