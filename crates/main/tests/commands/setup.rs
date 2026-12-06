@@ -64,7 +64,7 @@ impl Setup {
     /// `env` added last so a test can extend `PATH` with its stubs.
     #[track_caller]
     fn run_setup(&self, args: &[&str], stdin: Option<&str>, env: &[(&str, &str)]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.root.path().join("w"))
@@ -408,7 +408,7 @@ impl Setup {
         what: &str,
     ) -> Output {
         let terminal = support::pty::open(120, 32);
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.root.path().join("w"))

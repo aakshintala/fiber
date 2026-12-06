@@ -45,7 +45,7 @@ impl Setup {
 
     #[track_caller]
     fn extension_remove_missing_extension(&self, args: &[&str]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(["extension"])
             .args(args)

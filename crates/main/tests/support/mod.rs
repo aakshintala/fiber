@@ -17,6 +17,7 @@
 use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -88,6 +89,32 @@ pub(crate) use fakes::wire::{
     reason = "each test binary uses its own subset of the helpers"
 )]
 pub(crate) use fakes::write_record;
+
+/// Resolves the release-gate binary override, falling back to the debug
+/// binary unless it names an existing executable file.
+pub(crate) fn fiber_binary_for(release_bin: Option<&std::ffi::OsStr>) -> PathBuf {
+    let fallback = PathBuf::from(env!("CARGO_BIN_EXE_fiber"));
+    let Some(release_bin) = release_bin.filter(|path| !path.is_empty()) else {
+        return fallback;
+    };
+    let Ok(path) = fs::canonicalize(Path::new(release_bin)) else {
+        return fallback;
+    };
+    if fs::metadata(&path)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+    {
+        path
+    } else {
+        fallback
+    }
+}
+
+/// The release artifact when the gate supplied a valid override; otherwise
+/// the current test build's binary. This reads the test process environment,
+/// never a child's environment.
+pub(crate) fn fiber_release_binary() -> PathBuf {
+    fiber_binary_for(std::env::var_os("FIBER_RELEASE_BIN").as_deref())
+}
 
 /// The test's one deadline and its bounds, shared from `fakes`
 /// (`docs/testing.md`, "Waits and timeouts").
@@ -468,9 +495,19 @@ impl Setup {
     }
 
     /// One `fiber` invocation with `args`: the environment every test
-    /// runs under. Session spawns are refused under a Fiber session
-    /// ancestor. Stdio is piped; the caller decides how to wait.
+    /// runs under. Release gates may set `FIBER_RELEASE_BIN` to the unpacked
+    /// artifact; local and PR runs use the current test build. Session
+    /// spawns are refused under a Fiber session ancestor. Stdio is piped;
+    /// the caller decides how to wait.
     pub(crate) fn fiber(&self, args: &[&str]) -> Command {
+        let executable = fiber_release_binary();
+        self.fiber_at(&executable, args)
+    }
+
+    /// One invocation of the debug test build. `keeper_child.rs` sets the
+    /// debug-only `keeper_bound` from `FIBER_KEEPER_BOUND_MS`, which the
+    /// release binary ignores.
+    pub(crate) fn fiber_debug_build(&self, args: &[&str]) -> Command {
         self.fiber_at(Path::new(env!("CARGO_BIN_EXE_fiber")), args)
     }
 

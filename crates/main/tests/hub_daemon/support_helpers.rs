@@ -2628,3 +2628,123 @@ fn stop_leaves_no_live_process_in_the_group() {
         "the hub group still has a live process ({group})"
     );
 }
+
+#[cfg(test)]
+mod fiber_binary_tests {
+    use crate::support::fiber_binary_for;
+    use std::ffi::OsStr;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+    struct TempRoot(PathBuf);
+
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            drop(std::fs::remove_dir_all(&self.0));
+        }
+    }
+
+    #[test]
+    fn release_binary_override_requires_an_executable_file() {
+        let cwd = std::env::current_dir().unwrap();
+        let path = cwd.join(format!(
+            ".fiber-bin-{}-{}",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&path).unwrap();
+        let root = TempRoot(path);
+        let fallback = PathBuf::from(env!("CARGO_BIN_EXE_fiber"));
+        let executable = root.0.join("release-fiber");
+        std::fs::write(&executable, "artifact").unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(fiber_binary_for(Some(executable.as_os_str())), executable);
+        let relative = executable.strip_prefix(&cwd).unwrap();
+        assert_eq!(fiber_binary_for(Some(relative.as_os_str())), executable);
+
+        assert_eq!(fiber_binary_for(None), fallback);
+        assert_eq!(fiber_binary_for(Some(OsStr::new(""))), fallback);
+        assert_eq!(
+            fiber_binary_for(Some(root.0.join("missing").as_os_str())),
+            fallback
+        );
+        assert_eq!(fiber_binary_for(Some(root.0.as_os_str())), fallback);
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(fiber_binary_for(Some(executable.as_os_str())), fallback);
+    }
+
+    #[test]
+    fn binary_test_paths_use_the_explicit_selector() {
+        fn rust_sources(root: &Path, found: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(root).unwrap() {
+                let entry = entry.unwrap();
+                let path = entry.path();
+                let kind = entry.file_type().unwrap();
+                if kind.is_dir() {
+                    rust_sources(&path, found);
+                } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+
+        let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+        let debug_binary_sources = [
+            tests.join("support/mod.rs"),
+            tests.join("hub_daemon/support_helpers.rs"),
+            tests.join("timings/alloc_stats.rs"),
+            tests.join("timings/dhat_heap.rs"),
+        ];
+        let mut sources = Vec::new();
+        rust_sources(&tests, &mut sources);
+        for path in sources {
+            let source = std::fs::read_to_string(&path).unwrap();
+            let binary_selector = "env!(\"CARGO_BIN_EXE_fiber\")";
+            if source.contains(binary_selector) {
+                assert!(
+                    debug_binary_sources.contains(&path),
+                    "{} uses CARGO_BIN_EXE_fiber instead of the release selector",
+                    path.display()
+                );
+                for line in source.lines().filter(|line| line.contains(binary_selector)) {
+                    let line = line.trim();
+                    let allowed = if path == tests.join("support/mod.rs") {
+                        matches!(
+                            line,
+                            "let fallback = PathBuf::from(env!(\"CARGO_BIN_EXE_fiber\"));"
+                                | "self.fiber_at(Path::new(env!(\"CARGO_BIN_EXE_fiber\")), args)"
+                        )
+                    } else if path == tests.join("hub_daemon/support_helpers.rs") {
+                        line == "let fallback = PathBuf::from(env!(\"CARGO_BIN_EXE_fiber\"));"
+                    } else {
+                        true
+                    };
+                    assert!(
+                        allowed,
+                        "{} has an unexpected CARGO_BIN_EXE_fiber use: {line}",
+                        path.display()
+                    );
+                }
+            }
+            let mut function = String::new();
+            for line in source.lines() {
+                let declaration = line.trim_start();
+                if declaration.starts_with("fn ") || declaration.starts_with("async fn ") {
+                    function.clear();
+                }
+                if line.contains(".env(\"FIBER_KEEPER_BOUND_MS\"") {
+                    assert!(
+                        function.contains(".fiber_debug_build("),
+                        "{} sets FIBER_KEEPER_BOUND_MS without selecting the debug build",
+                        path.display()
+                    );
+                }
+                function.push_str(line);
+                function.push('\n');
+            }
+        }
+    }
+}

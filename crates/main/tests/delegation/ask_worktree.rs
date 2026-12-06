@@ -56,7 +56,7 @@ fn init_repo(deadline: Deadline, dir: &Path) {
 /// One `fiber` invocation launched from `cwd`, under the test's
 /// environment with `extra_env` added: stdio is piped, the caller waits.
 fn ask_command(setup: &Setup, cwd: &Path, extra_env: &[(&str, &str)], args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+    let mut command = Command::new(crate::support::fiber_release_binary());
     command
         .args(args)
         .current_dir(cwd)
