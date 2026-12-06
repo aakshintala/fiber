@@ -198,16 +198,6 @@ crates/tui/src/app/panel/quota.rs:80-89	fiber-5153	plan	2026-12-06T03:51:37Z	rou
 crates/tui/src/app/panel/quota.rs:91-91	fiber-5153	plan	2026-12-06T03:51:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
 crates/tui/src/app/panel/quota.rs:93-94	fiber-5153	plan	2026-12-06T03:51:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
 crates/tui/src/app/panel/quota.rs:97-179	fiber-5153	plan	2026-12-06T03:51:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
-crates/main/tests/commands/change_workspace.rs:1417-1420	fiber-5624	plan	2026-12-06T04:37:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
-crates/main/tests/commands/change_workspace.rs:1423-1442	fiber-5624	plan	2026-12-06T04:37:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
-crates/main/tests/main_journeys/delegate_steering.rs:49-49	fiber-5624	plan	2026-12-06T04:37:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
-crates/main/tests/main_journeys/delegate_steering.rs:52-52	fiber-5624	plan	2026-12-06T04:37:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
-crates/main/tests/screens/terminal.rs:986-987	fiber-5624	plan	2026-12-06T04:37:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
-crates/main/tests/screens/terminal.rs:993-1001	fiber-5624	plan	2026-12-06T04:37:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
-crates/main/tests/screens/terminal.rs:3782-3782	fiber-5624	plan	2026-12-06T04:37:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
-crates/main/tests/screens/tui_context_after_cd.rs:36-39	fiber-5624	plan	2026-12-06T04:37:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
-crates/main/tests/screens/tui_context_after_cd.rs:42-61	fiber-5624	plan	2026-12-06T04:37:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
-crates/main/tests/support/mod.rs:43-44	fiber-5624	plan	2026-12-06T04:37:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
 crates/tui/src/snapshots/tui__usage_view__tests__usage_80x24.snap:3-3	fiber-5185	plan	2026-12-06T05:01:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p3-esc-top-row	
 crates/tui/src/snapshots/tui__usage_view__tests__usage_80x24.snap:6-6	fiber-5185	plan	2026-12-06T05:01:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p3-esc-top-row	
 crates/tui/src/snapshots/tui__usage_view__tests__usage_80x24.snap:13-14	fiber-5185	plan	2026-12-06T05:01:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p3-esc-top-row	
