@@ -1611,7 +1611,15 @@ fn running_lists_focus_only_action_rows_through_navigation_wheel_and_clicks() {
             SessionView::Jobs => open_jobs(&mut app),
             SessionView::Delegates => open_delegates(&mut app),
             SessionView::AllDelegates => open_all_delegates(&mut app),
-            _ => unreachable!(),
+            SessionView::Usage
+            | SessionView::Quota
+            | SessionView::Context
+            | SessionView::Status
+            | SessionView::ChangedFiles
+            | SessionView::ReleaseNotes
+            | SessionView::Call(_)
+            | SessionView::Rewind
+            | SessionView::Hooks => unreachable!(),
         }
 
         let takes = taking_rows(&app);
