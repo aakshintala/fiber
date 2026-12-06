@@ -826,6 +826,8 @@ pub(crate) enum SlotScript {
         /// The badge's cells, kept from the built-in's width.
         trim: u16,
     },
+    /// Appends this span to the built-in's first line, preserving its row count.
+    AppendFirst(String),
 }
 
 impl Default for SlotScript {
@@ -920,6 +922,14 @@ impl Renderer for SlotRenderer {
                     self.builtins.borrow_mut().push(at);
                     let mut lines = builtin(input, at);
                     lines.splice(0..0, badge);
+                    Ok(lines)
+                }
+                SlotScript::AppendFirst(text) => {
+                    self.builtins.borrow_mut().push(width);
+                    let mut lines = builtin(input, width);
+                    if let Some(first) = lines.first_mut() {
+                        first.push(raw(&text));
+                    }
                     Ok(lines)
                 }
             }
