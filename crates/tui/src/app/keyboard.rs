@@ -244,9 +244,6 @@ impl App {
                 return (Effect::None, noticed);
             };
             if let Some(effect) = effect {
-                if is_ctrl_c && self.armed_at.is_none() && !(had_draft && self.draft.is_empty()) {
-                    self.armed_at = Some(now);
-                }
                 self.edited();
                 return (effect, true);
             }

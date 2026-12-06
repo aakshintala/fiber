@@ -1147,19 +1147,27 @@ impl Renderer for Composite {
         let Some(candidate) = self.candidates.get(&extension) else {
             return tui::ext::KeyOutcome::NotHandled;
         };
+        let Some(timeout) = candidate.registration.slots.get(slot).copied() else {
+            return tui::ext::KeyOutcome::NotHandled;
+        };
         let event = match input {
             tui::ext::FocusedInput::Key(key) => extensions::OnKeyInput::Key(key),
             tui::ext::FocusedInput::Text(text) => extensions::OnKeyInput::Text(text),
             tui::ext::FocusedInput::Paste(text) => extensions::OnKeyInput::Paste(text),
         };
         match candidate.vm.borrow_mut().run_on_key(
+            timeout,
             slot,
             event,
             ctx.session_id.as_ref().map(|id| id.0.as_str()),
         ) {
             Ok(true) => tui::ext::KeyOutcome::Handled,
             Ok(false) => tui::ext::KeyOutcome::NotHandled,
-            Err(extensions::Error::TuiTimeout) => {
+            Err(CallError::Abandoned) => {
+                self.abandon(candidate, &extension, "on_key");
+                tui::ext::KeyOutcome::NotHandled
+            }
+            Err(CallError::Vm(extensions::Error::TuiTimeout)) => {
                 candidate.off.set(true);
                 self.pending.borrow_mut().push((
                     "extension_failed".into(),
@@ -1169,8 +1177,8 @@ impl Renderer for Composite {
                 ));
                 tui::ext::KeyOutcome::NotHandled
             }
-            Err(extensions::Error::TuiOff) => tui::ext::KeyOutcome::NotHandled,
-            Err(error) => {
+            Err(CallError::Vm(extensions::Error::TuiOff)) => tui::ext::KeyOutcome::NotHandled,
+            Err(CallError::Vm(error)) => {
                 let seen = KeyNoticeKey {
                     slot: slot.to_owned(),
                     extension: extension.clone(),

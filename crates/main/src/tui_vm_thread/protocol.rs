@@ -43,6 +43,11 @@ pub(super) enum Call {
         id: String,
         session_id: Option<String>,
     },
+    OnKey {
+        slot: String,
+        input: FocusedInput,
+        session_id: Option<String>,
+    },
     Focus {
         session_id: Option<String>,
     },
@@ -51,6 +56,12 @@ pub(super) enum Call {
         session_id: Option<String>,
         args: String,
     },
+}
+
+pub(super) enum FocusedInput {
+    Key(String),
+    Text(String),
+    Paste(String),
 }
 
 pub(super) enum Message {
