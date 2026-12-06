@@ -45,7 +45,7 @@ use crate::SessionError;
 #[path = "../tests/support/mod.rs"]
 mod support;
 
-use support::{DEADLINE, Opened, close_within, subscribe_line};
+use support::{DEADLINE, Opened, close_within, connect_and_subscribe, subscribe_line};
 
 struct FailedStdout(io::ErrorKind);
 
@@ -796,8 +796,7 @@ fn many_connections_leave_nothing_held() {
         .session
         .run(Vec::new(), Arc::new(|| false), move |_inbox| {
             let before = descriptors();
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_live", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_live", "full", |_, _| ());
             let _ack = recv(&client);
             {
                 assert!(
@@ -835,8 +834,7 @@ fn close_joins_a_reader_that_is_still_connected() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |_inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
             let _ack = recv(&client);
             tx.send(client).unwrap();
             Ok(())
@@ -957,8 +955,7 @@ fn a_lagging_connection_does_not_hide_the_latest_from_a_subscriber() {
             }
             log.append(&status("newest"), None, None).unwrap();
             log.append(&extensions(), None, None).unwrap();
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sum", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sum", "summary", |_, _| ());
             assert_eq!(recv(&client)["payload"]["command_id"], "c_sum");
             let status_line = recv(&client);
             assert_eq!(status_line["kind"], "session_status");
@@ -2718,8 +2715,7 @@ fn running_shell(
     let session = &opened.session;
     session
         .run(Vec::new(), Arc::new(|| false), |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             client
                 .send(r#"{"id":"c_shell","command":"shell","args":{"command":"sleep 60"}}"#)
@@ -2878,8 +2874,7 @@ fn a_driver_shell_started_after_the_stopper_is_cancelled_and_waited_for() {
         .session
         .run(Vec::new(), Arc::new(|| false), |_| {
             (opened.session.stopper())();
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             client
                 .send(r#"{"id":"c_shell","command":"shell","args":{"command":"sleep 60"}}"#)
@@ -2944,8 +2939,7 @@ fn close_waits_for_a_driver_shell_admitted_after_its_first_wait() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |_| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             connected = Some(client);
             Ok(())
@@ -3060,8 +3054,7 @@ fn after_quiesce_a_client_leaving_writes_no_clients_line() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |_| {
-            let client = Client::connect(&first).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&first, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             connected = Some(client);
             Ok(())
@@ -3132,8 +3125,7 @@ fn after_quiesce_a_client_waiting_for_the_shutdown_before_its_write_gets_no_answ
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |_| {
-            let client = Client::connect(&first).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&first, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             connected = Some(client);
             Ok(())
@@ -3177,8 +3169,7 @@ fn after_quiesce_a_late_connection_closed_before_its_timeout_accepts_invalid_inp
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |_| {
-            let client = Client::connect(&first).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&first, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             connected = Some(client);
             Ok(())
@@ -3337,8 +3328,7 @@ fn a_served_session_appends_each_accepted_prompt_in_order() {
     opened
         .session
         .serve(None, Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_1", "prompt", "one");
             (next_prompt(&inbox).0)(Ok(None));
@@ -3382,8 +3372,7 @@ fn a_served_session_appends_no_rejected_dropped_steered_or_own_prompt() {
         .session
         .serve(Some("own".into()), Arc::new(|| false), |inbox| {
             (next_prompt(&inbox).0)(Ok(None));
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_busy", "prompt", "rejected");
             (next_prompt(&inbox).0)(Err(busy()));
@@ -3423,8 +3412,7 @@ fn an_ask_session_appends_no_prompt_even_one_a_client_sends() {
                 panic!("ask queues close after its prompt");
             };
             (close.0)(Ok(None));
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_1", "prompt", "attached");
             let rejected = answer_of(&client, "c_1");
@@ -3490,8 +3478,7 @@ fn a_rewritten_prompt_records_its_replacement_before_its_acceptance() {
     opened
         .session
         .serve(None, Arc::new(|| false), |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_1", "prompt", "one");
             let (id, ack) = prompt_parts(&inbox);
@@ -3527,8 +3514,7 @@ fn a_rewrite_for_an_unknown_or_rejected_prompt_writes_nothing() {
     opened
         .session
         .serve(None, Arc::new(|| false), |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             // A prompt rejected after its rewrite leaves no line.
             send_text(&client, "c_1", "prompt", "one");
@@ -3564,8 +3550,7 @@ fn a_dropped_prompt_leaves_no_pending_rewrite() {
     opened
         .session
         .serve(None, Arc::new(|| false), |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_1", "prompt", "same");
             let (id, ack) = prompt_parts(&inbox);
@@ -3797,8 +3782,7 @@ fn a_full_subscriber_sees_the_kept_ui_line_before_a_later_one() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |_| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
             // The reader parks at the probe; it holds no test assertion yet.
             Deadline::after(DEADLINE)
                 .recv(&parked)
@@ -3848,8 +3832,7 @@ fn full_subscriptions_name_the_opening_boundary_and_summary_does_not() {
         opened
             .session
             .run(Vec::new(), Arc::new(|| false), move |_| {
-                let full = Client::connect(&socket).unwrap();
-                full.send(&subscribe_line("c_full", "full")).unwrap();
+                let (full, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
                 let answer = recv(&full);
                 assert_eq!(answer["kind"], "command_accepted");
                 assert_eq!(answer["payload"]["command_id"], "c_full");
@@ -3916,8 +3899,7 @@ fn a_full_subscribe_is_counted_before_its_acknowledgement() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |_| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
             let counted = Deadline::after(DEADLINE)
                 .recv(&count)
                 .expect("the subscribe was acknowledged");
@@ -3954,8 +3936,7 @@ fn a_rejected_command_id_may_be_sent_again() {
     opened
         .session
         .serve(None, Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_r", "prompt", "one");
             (next_prompt(&inbox).0)(Err(busy()));
@@ -3977,8 +3958,7 @@ fn a_repeated_subscribe_id_is_a_duplicate_not_an_invalid_argument() {
     opened
         .session
         .serve(None, Arc::new(|| false), move |_inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             client.send(&subscribe_line("c_sub", "summary")).unwrap();
             let repeat = answer_of(&client, "c_sub");
@@ -4000,8 +3980,7 @@ fn a_prompt_id_sent_again_while_the_first_is_unanswered_is_not_applied_twice() {
     opened
         .session
         .serve(None, Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_text(&client, "c_1", "prompt", "one");
             let held = next_prompt(&inbox);
@@ -4025,8 +4004,7 @@ fn a_malformed_line_does_not_free_an_accepted_id() {
     opened
         .session
         .serve(None, Arc::new(|| false), move |_inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             send_bare(&client, "c_t", "tools");
             assert_eq!(answer_of(&client, "c_t")["kind"], "command_accepted");
@@ -4280,11 +4258,10 @@ fn close_unlinks_before_listener_drop_and_preserves_a_replacement_session() {
 
     replacement
         .run(Vec::new(), Arc::new(|| false), |_inbox| {
-            let client = Client::connect(&socket).expect("the replacement socket accepts a client");
-            client
-                .send(&support::subscribe_line("c_replacement", "full"))
-                .unwrap();
-            let answer = support::response(&client, "c_replacement");
+            let (_client, answer) =
+                connect_and_subscribe(&socket, "c_replacement", "full", |client, id| {
+                    support::response(client, id)
+                });
             assert_eq!(support::kind(&answer), "command_accepted", "{answer}");
             Ok(())
         })
@@ -4336,8 +4313,7 @@ fn the_declarer_changes_the_tools_answer() {
     opened
         .session
         .serve(None, Arc::new(|| false), move |_inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             declare("web_search", Some(tool_info("web_search", 52)));
             assert_eq!(
@@ -4430,8 +4406,7 @@ fn the_state_setter_changes_only_the_named_rows_state() {
     opened
         .session
         .serve(None, Arc::new(|| false), move |_inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "summary", |_, _| ());
             let _ack = answer_of(&client, "c_sub");
             state("edit", ToolState::Deferred);
             assert_eq!(
@@ -4952,8 +4927,7 @@ fn delegate_admission_closes_on_completion_and_refuses_later_messages() {
                     panic!("the delegate starts with its prompt only");
                 };
                 prompt_ack.0(Ok(None));
-                let client = Client::connect(&socket).unwrap();
-                client.send(&subscribe_line("c_sub", "full")).unwrap();
+                let (client, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
                 let _subscribed = support::response(&client, "c_sub");
                 assert!(!(attended)(), "a delegate one-turn run is unattended");
 
@@ -5435,8 +5409,7 @@ fn a_prompt_read_after_close_is_rejected_closing() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
             assert_eq!(support::kind(&recv(&client)), "command_accepted");
             client.send(r#"{"id":"c_close","command":"close"}"#).unwrap();
             let Delivery::Close(ack) = Deadline::after(DEADLINE)
@@ -5553,8 +5526,7 @@ fn message_and_close_race_in_both_lock_orders() {
         opened
             .session
             .run(Vec::new(), Arc::new(|| false), |inbox| {
-                let first = Client::connect(&socket).unwrap();
-                first.send(&subscribe_line("c_sub", "full")).unwrap();
+                let (first, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
                 let _ack = recv(&first);
                 first
                     .send(
@@ -5564,8 +5536,7 @@ fn message_and_close_race_in_both_lock_orders() {
                 Deadline::after(DEADLINE)
                     .recv(&entered)
                     .expect("the message holds the lock");
-                let second = Client::connect(&socket).unwrap();
-                second.send(&subscribe_line("c_two", "full")).unwrap();
+                let (second, ()) = connect_and_subscribe(&socket, "c_two", "full", |_, _| ());
                 let _ack = recv(&second);
                 second.send(r#"{"id":"c_close","command":"close"}"#).unwrap();
                 release_tx.send(()).unwrap();
@@ -5646,15 +5617,13 @@ fn message_and_close_race_in_both_lock_orders() {
         opened
             .session
             .run(Vec::new(), Arc::new(|| false), |inbox| {
-                let first = Client::connect(&socket).unwrap();
-                first.send(&subscribe_line("c_sub", "full")).unwrap();
+                let (first, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
                 let _ack = recv(&first);
                 first.send(r#"{"id":"c_close","command":"close"}"#).unwrap();
                 Deadline::after(DEADLINE)
                     .recv(&entered)
                     .expect("the close holds the lock");
-                let second = Client::connect(&socket).unwrap();
-                second.send(&subscribe_line("c_two", "full")).unwrap();
+                let (second, ()) = connect_and_subscribe(&socket, "c_two", "full", |_, _| ());
                 let _ack = recv(&second);
                 second
                     .send(
@@ -5705,8 +5674,7 @@ fn message_and_close_race_in_both_lock_orders() {
                 Arc::new(|| false),
                 |inbox| {
                     taken_tx.send(()).unwrap();
-                    let first = Client::connect(&socket).unwrap();
-                    first.send(&subscribe_line("c_sub", "full")).unwrap();
+                    let (first, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
                     let _ack = recv(&first);
                     first
                         .send(
@@ -5994,8 +5962,7 @@ fn a_same_level_label_bearing_subscribe_sends_no_switch() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_1", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_1", "full", |_, _| ());
             assert_eq!(answer_of(&client, "c_1")["kind"], "command_accepted");
             client
                 .send(&subscribe_credential_line("c_2", "full", "work"))
@@ -6156,8 +6123,7 @@ fn a_level_change_with_a_label_waits_for_the_switch() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_1", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_1", "summary", |_, _| ());
             assert_eq!(answer_of(&client, "c_1")["kind"], "command_accepted");
             client
                 .send(&subscribe_credential_line("c_2", "full", "work"))
@@ -6198,8 +6164,7 @@ fn a_level_change_with_a_failing_label_notices_before_new_history() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_1", "summary")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_1", "summary", |_, _| ());
             assert_eq!(answer_of(&client, "c_1")["kind"], "command_accepted");
             client
                 .send(&subscribe_credential_line("c_2", "full", "nope"))
@@ -6465,8 +6430,7 @@ fn subscribed_client(opened: &Opened) -> Client {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |_inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_sub", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_sub", "full", |_, _| ());
             let _ack = recv(&client);
             tx.send(client).unwrap();
             Ok(())
@@ -8031,8 +7995,7 @@ fn process_calls_on_an_ordinary_connection_are_rejected() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), move |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_1", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_1", "full", |_, _| ());
             assert_eq!(answer_of(&client, "c_1")["kind"], "command_accepted");
             for (id, line) in [
                 (
@@ -8323,8 +8286,7 @@ fn a_sent_driver_shell_waits_for_its_start_line_then_streams_to_every_client() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |inbox| {
-            let client = Client::connect(&socket).unwrap();
-            client.send(&subscribe_line("c_full", "full")).unwrap();
+            let (client, ()) = connect_and_subscribe(&socket, "c_full", "full", |_, _| ());
             let _ack = recv(&client);
             client
                 .send(
@@ -8409,11 +8371,9 @@ fn a_show_only_driver_shell_streams_to_its_sender_only_and_logs_nothing() {
     opened
         .session
         .run(Vec::new(), Arc::new(|| false), |inbox| {
-            let sender = Client::connect(&socket).unwrap();
-            sender.send(&subscribe_line("c_sender", "full")).unwrap();
+            let (sender, ()) = connect_and_subscribe(&socket, "c_sender", "full", |_, _| ());
             let _ack = recv(&sender);
-            let other = Client::connect(&socket).unwrap();
-            other.send(&subscribe_line("c_other", "full")).unwrap();
+            let (other, ()) = connect_and_subscribe(&socket, "c_other", "full", |_, _| ());
             let _ack = recv(&other);
             counted.0 = log.count();
             sender
