@@ -204,3 +204,4 @@ docs/model-routing.md	fiber-5627	grant	2026-12-06T05:33:00Z	roundhouse-7010-plus
 crates/main/tests/support/mod.rs	fiber-5629	grant	2026-12-06T05:34:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
 crates/main/tests/support/pty.rs	fiber-5629	grant	2026-12-06T05:34:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
 docs/ci.md	fiber-5629	grant	2026-12-06T05:34:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5629-release-gate-artifact-binary	
+xtask/tests/models-dev.json	fiber-5627	grant	2026-12-06T05:44:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5627-go-subq-savant-thinking	
