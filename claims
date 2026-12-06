@@ -104,10 +104,6 @@ crates/loop/tests/switch.rs	fiber-5482	plan	2026-12-06T02:11:07Z	roundhouse-7010
 docs/events.md	fiber-5482	plan	2026-12-06T02:11:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-p3-loop-group-b	
 docs/invocation.md	fiber-5482	plan	2026-12-06T02:11:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-p3-loop-group-b	
 docs/extensions.md	fiber-5482	plan	2026-12-06T02:11:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-p3-loop-group-b	
-crates/tui/src/event_loop.rs	fiber-5564	plan	2026-12-06T02:47:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/diag/5564-macos-sighting	
-crates/main/tests/screens/steer_drawn.rs	fiber-5564	plan	2026-12-06T02:47:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/diag/5564-macos-sighting	
-crates/main/tests/support/	fiber-5564	plan	2026-12-06T02:47:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/diag/5564-macos-sighting	
-docs/state.md	fiber-5564	plan	2026-12-06T02:47:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/diag/5564-macos-sighting	
 crates/loop/src/lifecycle_tests.rs	fiber-5157	plan	2026-12-06T03:41:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5157-loop-src-segments	
 crates/loop/src/calls_tests.rs	fiber-5157	plan	2026-12-06T03:41:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5157-loop-src-segments	
 crates/loop/src/before_message_tests.rs	fiber-5157	plan	2026-12-06T03:41:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5157-loop-src-segments	
