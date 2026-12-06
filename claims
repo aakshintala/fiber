@@ -299,3 +299,4 @@ crates/support/src/peer.rs:251-253	fiber-5398	plan	2026-12-06T10:19:08Z	roundhou
 crates/support/src/peer.rs:270-274	fiber-5398	plan	2026-12-06T10:19:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 crates/support/src/peer_tests.rs:983-984	fiber-5398	plan	2026-12-06T10:19:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 docs/permissions.md:905-905	fiber-5398	plan	2026-12-06T10:19:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
+crates/loop/src/tool_timing_tests.rs	fiber-4972	grant	2026-12-06T10:25:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4972-item4-tool-timing-arrange	
