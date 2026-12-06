@@ -1239,6 +1239,21 @@ mod attribution_tests {
     }
 
     #[test]
+    fn a_recorded_hub_match_authenticates_without_reopening_the_hub_socket() {
+        let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":10}"#;
+        let temp = fakes::TempDir::new("d");
+        let hub_pid = support::peer::Pid(30);
+        assert!(!temp.path().join("run/hub").exists());
+
+        let (_, forwarded_pid, authenticated_hub_pid) =
+            take_forwarded_peer_pid(bytes, temp.path(), Some(hub_pid), Some(hub_pid))
+                .unwrap()
+                .expect("the recorded hub matches the kernel-reported socket peer");
+        assert_eq!(forwarded_pid, support::peer::Pid(10));
+        assert_eq!(authenticated_hub_pid, hub_pid);
+    }
+
+    #[test]
     fn a_non_hub_session_client_gets_malformed_for_a_forwarded_peer_pid() {
         use std::sync::Arc;
 
@@ -2301,6 +2316,136 @@ mod refusal_tests {
             },
         )
         .expect("a missing kernel-authenticated hub fails closed");
+        assert_eq!(refused.code, contract::ErrorCode::FromSession);
+        assert_eq!(refused.message, unreadable_target_message(&target, "steer"));
+    }
+
+    #[test]
+    fn a_direct_handover_peer_is_not_lost_when_its_ancestry_is_unreadable() {
+        let target = other_id();
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            ..Default::default()
+        });
+        let refused = session_command_refusal_at_boundary(
+            &local(PEER, &[]),
+            &steer(),
+            SessionRefusalContext {
+                target: &target,
+                target_pid: TARGET_PID,
+                boundary: TargetBoundary::Known(HOST),
+                read: &read,
+                lifeline: None,
+                handover_peers: &[PEER],
+            },
+        )
+        .expect("the kernel peer itself identifies a handed-over caller");
+        assert_eq!(refused.code, contract::ErrorCode::FromSession);
+        assert_eq!(refused.message, unreadable_target_message(&target, "steer"));
+    }
+
+    #[test]
+    fn an_empty_handover_set_does_not_walk_peer_ancestors() {
+        let parent_reads = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (PEER, support::peer::Pid(550)),
+                (support::peer::Pid(550), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [(support::peer::Pid(550), support::peer::EffectiveUid(1000))]
+                .into_iter()
+                .collect(),
+            parent_reads: Arc::clone(&parent_reads),
+            ..Default::default()
+        });
+        let target = other_id();
+
+        assert!(
+            session_command_refusal_at_boundary(
+                &local(PEER, &[]),
+                &steer(),
+                SessionRefusalContext {
+                    target: &target,
+                    target_pid: TARGET_PID,
+                    boundary: TargetBoundary::Unbounded,
+                    read: &read,
+                    lifeline: None,
+                    handover_peers: &[],
+                },
+            )
+            .is_none()
+        );
+        assert!(
+            support::lock(&parent_reads).is_empty(),
+            "an empty handover set does not need a peer ancestry walk"
+        );
+    }
+
+    #[test]
+    fn an_unrelated_handover_ancestor_does_not_walk_the_target() {
+        let parent_reads = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (PEER, support::peer::Pid(550)),
+                (support::peer::Pid(550), support::peer::Pid(0)),
+                (TARGET_PID, support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [(support::peer::Pid(550), support::peer::EffectiveUid(1000))]
+                .into_iter()
+                .collect(),
+            parent_reads: Arc::clone(&parent_reads),
+            ..Default::default()
+        });
+        let target = other_id();
+
+        assert!(
+            session_command_refusal_at_boundary(
+                &local(PEER, &[]),
+                &steer(),
+                SessionRefusalContext {
+                    target: &target,
+                    target_pid: TARGET_PID,
+                    boundary: TargetBoundary::Unbounded,
+                    read: &read,
+                    lifeline: None,
+                    handover_peers: &[HOST],
+                },
+            )
+            .is_none()
+        );
+        assert!(
+            !support::lock(&parent_reads).contains_key(&TARGET_PID),
+            "an unrelated handover ancestor leaves the target walk untouched"
+        );
+    }
+
+    #[test]
+    fn a_complete_boundary_miss_is_not_a_valid_target_walk() {
+        let target = other_id();
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [(TARGET_PID, support::peer::Pid(0))].into_iter().collect(),
+            ..Default::default()
+        });
+        let refused = session_command_refusal_at_boundary(
+            &local(PEER, &[HOST]),
+            &steer(),
+            SessionRefusalContext {
+                target: &target,
+                target_pid: TARGET_PID,
+                boundary: TargetBoundary::Known(HOST),
+                read: &read,
+                lifeline: None,
+                handover_peers: &[],
+            },
+        )
+        .expect("a target outside the session host boundary is refused");
         assert_eq!(refused.code, contract::ErrorCode::FromSession);
         assert_eq!(refused.message, unreadable_target_message(&target, "steer"));
     }

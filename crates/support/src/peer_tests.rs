@@ -1039,6 +1039,40 @@ fn bounded_walk_reports_a_complete_boundary_miss_separately() {
 }
 
 #[test]
+fn bounded_walk_uses_the_boundary_as_grandparent_after_one_ancestor() {
+    let read = Script {
+        parents: [(Pid(10), Pid(20)), (Pid(20), Pid(30))]
+            .into_iter()
+            .collect(),
+        euids: [(Pid(20), EffectiveUid(2000)), (Pid(30), EffectiveUid(2000))]
+            .into_iter()
+            .collect(),
+        ..Script::default()
+    };
+    let bounded =
+        super::walk_ancestors_until(Pid(10), Pid(30), &read, |_| false, |_| false).unwrap();
+    assert!(bounded.reached_boundary);
+    assert_eq!(bounded.walk.parent_pid, Some(Pid(20)));
+    assert_eq!(bounded.walk.grandparent_pid, Some(Pid(30)));
+}
+
+#[test]
+fn bounded_walk_miss_with_one_ancestor_has_no_grandparent() {
+    let read = Script {
+        parents: [(Pid(10), Pid(20)), (Pid(20), Pid(0))]
+            .into_iter()
+            .collect(),
+        euids: [(Pid(20), EffectiveUid(2000))].into_iter().collect(),
+        ..Script::default()
+    };
+    let bounded =
+        super::walk_ancestors_until(Pid(10), Pid(30), &read, |_| false, |_| false).unwrap();
+    assert!(!bounded.reached_boundary);
+    assert_eq!(bounded.walk.parent_pid, Some(Pid(20)));
+    assert_eq!(bounded.walk.grandparent_pid, None);
+}
+
+#[test]
 fn bounded_walk_names_an_unreadable_ancestor_before_the_boundary() {
     let read = Script {
         parents: [(Pid(10), Pid(20))].into_iter().collect(),

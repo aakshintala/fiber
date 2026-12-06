@@ -4713,6 +4713,25 @@ mod session_refusal_tests {
     }
 
     #[test]
+    fn a_target_that_misses_the_hub_boundary_is_refused() {
+        let read = fakes::process_read::ProcessReadScript::scripted(Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [(TARGET, support::peer::Pid(0))].into_iter().collect(),
+            ..Default::default()
+        });
+        let command = steer("c_boundary");
+        let refused = crate::relay::session_command_refusal(
+            &session_caller(&[CALLER_HOST]),
+            command.as_object().unwrap(),
+            &contract::SessionId(OTHER.to_owned()),
+            crate::relay::RelayTarget::Live { pid: TARGET },
+            &read,
+        )
+        .expect("a target with no complete hub-boundary walk fails closed");
+        assert_eq!(refused.code, contract::ErrorCode::FromSession);
+    }
+
+    #[test]
     fn steer_to_a_target_on_the_caller_walk_is_refused() {
         let mut rig = Rig::new(plain_target());
         let (_peer, _tx) = rig.push_entry(OWNED, crate::relay::RelayTarget::Live { pid: TARGET });
