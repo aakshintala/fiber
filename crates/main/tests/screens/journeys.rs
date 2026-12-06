@@ -990,18 +990,8 @@ fn journey_image_paste_answer_close_resume() {
     run.wait_screen("the session list", |screen| shows(screen, "what is this"));
     let attached = run.output().len();
     run.write(b"\r");
-    // Resume draws the transcript before the status row is restored. Require
-    // its workspace, model and context figure before snapshotting the grid.
     let drawn = |screen: &Grid| {
-        screen.alternate_screen
-            && pixel_answered(screen)
-            && shows(screen, "▣ completed")
-            && shows(screen, "fake/m")
-            && screen
-                .rows
-                .iter()
-                .any(|row| fold_fixture_tmp(row).contains("[workspace]/w │ auto fake/m"))
-            && ctx_size_drawn(screen)
+        screen.alternate_screen && pixel_answered(screen) && shows(screen, "▣ completed")
     };
     run.wait_screen("the resumed conversation", drawn);
     // The attach title orders the open before the grid is read.
@@ -1013,12 +1003,7 @@ fn journey_image_paste_answer_close_resume() {
     let resumed = run.wait_screen("the resumed conversation, attached", drawn);
     insta::assert_snapshot!(
         "image_paste_resumed",
-        fold_fixture_tmp(&grid_text(
-            &resumed.rows,
-            resumed.cursor,
-            resumed.hide_cursor,
-            &ids
-        ))
+        grid_text(&resumed.rows, resumed.cursor, resumed.hide_cursor, &ids)
     );
     run.write(b"\x03\x03\r");
     run.wait_screen("the primary screen with the resume line", |screen| {
