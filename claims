@@ -132,7 +132,6 @@ crates/routing/src/lua_providers_tests.rs:181-189	fiber-5545	plan	2026-12-06T00:
 crates/loop/prompt/reviewer.md	fiber-5606	grant	2026-12-06T01:00:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
 crates/loop/src/reviewer_tests.rs	fiber-5606	grant	2026-12-06T01:00:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
 research/poll-predicate-drops-error.md	fiber-4306	grant	2026-12-06T01:03:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4306-poll-predicates	
-crates/tui/src/app.rs	fiber-5152	grant	2026-12-06T01:04:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
 crates/tui/src/app_tests.rs	fiber-5152	grant	2026-12-06T01:04:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
 crates/main/tests/hub_daemon/hub_start_overrides.rs	fiber-5612	grant	2026-12-06T01:14:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5612-attention-hub-kind	
 crates/main/tests/timings/hub_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
@@ -150,3 +149,9 @@ crates/fakes/src/process_group.rs:165-166	fiber-4986	plan	2026-12-06T01:22:19Z	r
 crates/fakes/src/process_group.rs:424-425	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
 crates/fakes/src/process_group_tests.rs:19-22	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
 crates/fakes/src/process_group_tests.rs:1029-1030	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
+crates/tui/src/app.rs:14-16	fiber-5152	plan	2026-12-06T01:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
+crates/tui/src/app.rs:2270-2284	fiber-5152	plan	2026-12-06T01:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
+crates/tui/src/app.rs:2286-2293	fiber-5152	plan	2026-12-06T01:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
+crates/tui/src/app.rs:2295-2295	fiber-5152	plan	2026-12-06T01:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
+crates/tui/src/app.rs:2297-2372	fiber-5152	plan	2026-12-06T01:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
+crates/tui/src/app.rs:2884-2979	fiber-5152	plan	2026-12-06T01:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
