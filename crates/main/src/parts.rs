@@ -577,15 +577,18 @@ fn parts_inner(
             },
             &run,
             &mut |stage, providers, stage_notices| {
-                if stage == lua_providers::Stage::CatalogApplied {
-                    if config::models_dev_enabled(&config) {
-                        let matches = extensions::models_dev::match_counts(&home, providers);
-                        diag.debug_event(
-                            "models_dev_match",
-                            "The models.dev catalog match counts.",
-                            &matches,
-                        );
+                match stage {
+                    lua_providers::Stage::CatalogApplied => {
+                        if config::models_dev_enabled(&config) {
+                            let matches = extensions::models_dev::match_counts(&home, providers);
+                            diag.debug_event(
+                                "models_dev_match",
+                                "The models.dev catalog match counts.",
+                                &matches,
+                            );
+                        }
                     }
+                    lua_providers::Stage::LuaAdded | lua_providers::Stage::PlaceholdersFilled => {}
                 }
                 if let Some(previous) = model_snapshot.take() {
                     let current = provider_model_snapshot(providers);
