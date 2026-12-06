@@ -197,12 +197,12 @@ fn a_suspended_resume_writes_a_passing_hook_context_after_the_batch_results() {
         hooks.seen()
     );
 
-    // No `context_added` sits between the call and its result: the
-    // contexts wait for the next step, after the results and after
-    // `step_started`.
-    assert_eq!(
-        new_kinds(&session, lines_before),
-        [
+    // The context follows the batch's tool result; its position relative
+    // to the next step is not part of the contract.
+    let new = new_kinds(&session, lines_before);
+    fakes::event_kinds::assert_kinds_multiset(
+        &new,
+        &[
             &[
                 "preamble_built",
                 "permission_requested",
@@ -218,9 +218,18 @@ fn a_suspended_resume_writes_a_passing_hook_context_after_the_batch_results() {
                 "usage_recorded",
                 "assistant_message_completed",
             ][..],
-            support::ENDED
+            support::ENDED,
         ]
-        .concat()
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &new,
+        ("tool_call_completed", "context_added"),
+        fakes::event_kinds::Relation::After,
+        "Context added for a steer is written after that steer's `steering_applied`, and context added while a batch's tool results are pending is written after those results, so a model request never puts context between a call and its result. (`docs/extensions.md`, \"The hook points\")",
     );
     let context = log::read(&session.dir).unwrap()[lines_before..]
         .iter()

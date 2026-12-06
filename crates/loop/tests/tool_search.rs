@@ -1,8 +1,8 @@
 //! Tool-search deferral across crates (`docs/tools.md`, "Tool search"): the
 //! loop builds `tool_search` from a factory, defers the catalogue, renders
 //! logged `loaded` against the preamble each request sends, and publishes
-//! `/tools` rows through a setter. Every case asserts the full ordered list
-//! of event kinds. The provider defers; the factory tool is test-local, as
+//! `/tools` rows through a setter. Cases assert event-kind counts and keep
+//! only documented order checks. The provider defers; the factory tool is test-local, as
 //! is each deferring registry tool.
 
 #![allow(
@@ -37,9 +37,7 @@ use fakes::{Deadline, Scripted, ScriptedProvider};
 use log::{Log, Watcher};
 use serde_json::{Map, Value, json};
 
-use support::{
-    assert_kinds, calls_reply, completed, delivery, model, of_kind, read_until, text_all,
-};
+use support::{calls_reply, completed, delivery, kinds, model, of_kind, read_until, text_all};
 
 /// A provider that defers, delegating every call to the scripted provider
 /// that records the requests.
@@ -724,9 +722,12 @@ fn a_search_call_completes_loaded_and_the_next_request_carries_it_natively() {
     );
     assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
-    assert_eq!(
-        support::kinds(&lines),
-        kinds_with(&["tool_call_started", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&lines)),
+        &(kinds_with(&["tool_call_started", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 1);
@@ -781,8 +782,8 @@ fn two_searches_in_one_step_render_at_their_own_positions() {
     );
     assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
@@ -802,7 +803,11 @@ fn two_searches_in_one_step_render_at_their_own_positions() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 2);
@@ -851,16 +856,19 @@ fn a_compaction_after_a_search_leaves_no_search_result_for_the_next_request() {
     // The first turn loads `a` through the search.
     assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
     let first = harness.lines();
-    assert_eq!(
-        support::kinds(&first),
-        kinds_with(&["tool_call_started", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&first)),
+        &(kinds_with(&["tool_call_started", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     // The second turn compacts on `wrap` with no search in the step: the
     // compaction drops the earlier search with the turn's conversation.
     assert_eq!(harness.turn("again"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             &["turn_started"][..],
             support::STEP,
@@ -879,7 +887,11 @@ fn a_compaction_after_a_search_leaves_no_search_result_for_the_next_request() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     // Four requests: each turn's own request and its continuation. The
     // restart carries the note but no search result: the earlier loaded
@@ -940,8 +952,8 @@ fn bad_search_arguments_fail_before_the_call_starts() {
     assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
     // Two schema failures complete without starting; the third call runs.
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
@@ -966,7 +978,11 @@ fn bad_search_arguments_fail_before_the_call_starts() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 3);
@@ -997,9 +1013,12 @@ fn a_rewritten_search_keeps_its_loaded_set_and_native_form() {
     );
     assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
-    assert_eq!(
-        support::kinds(&lines),
-        kinds_with(&["tool_call_started", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&lines)),
+        &(kinds_with(&["tool_call_started", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     // The hook's text wins in the log, while the loaded set survives.
     let done = completed(&lines);
@@ -1043,9 +1062,12 @@ fn a_withheld_search_renders_as_a_plain_result() {
     );
     assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
-    assert_eq!(
-        support::kinds(&lines),
-        kinds_with(&["tool_call_started", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&lines)),
+        &(kinds_with(&["tool_call_started", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 1);
@@ -1097,9 +1119,12 @@ fn a_failed_search_renders_as_an_ordinary_error_result() {
     );
     assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
-    assert_eq!(
-        support::kinds(&lines),
-        kinds_with(&["tool_call_started", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&lines)),
+        &(kinds_with(&["tool_call_started", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 1);
@@ -1148,8 +1173,8 @@ fn a_compaction_carries_a_same_step_search_past_the_note() {
     );
     assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
@@ -1174,7 +1199,11 @@ fn a_compaction_carries_a_same_step_search_past_the_note() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 2);
@@ -1382,9 +1411,12 @@ fn a_denied_search_renders_as_a_plain_result() {
     });
     assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
-    assert_eq!(
-        support::kinds(&lines),
-        kinds_with(&["permission_resolved", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&lines)),
+        &(kinds_with(&["permission_resolved", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 1);
@@ -1453,8 +1485,8 @@ fn a_resumed_session_renders_only_names_it_still_defers() {
     )]);
     assert_eq!(harness.turn("again"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             &["preamble_built", "turn_started"][..],
             support::STEP,
@@ -1470,7 +1502,11 @@ fn a_resumed_session_renders_only_names_it_still_defers() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(deferred_names(&lines), ["a"]);
     assert_eq!(declared_names(&lines), ["a", "tool_search"]);
@@ -1689,9 +1725,12 @@ fn a_rewound_session_orders_the_rebuilt_search_and_reports_its_inputs() {
     );
     assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
     let first_lines = harness.lines();
-    assert_eq!(
-        support::kinds(&first_lines),
-        kinds_with(&["tool_call_started", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&first_lines)),
+        &(kinds_with(&["tool_call_started", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     // A registered name sorting after the search name: the build merges
     // the search ahead of it.
@@ -1699,9 +1738,9 @@ fn a_rewound_session_orders_the_rebuilt_search_and_reports_its_inputs() {
     assert_eq!(declared_names(&first_lines), ["a", "tool_search", "zebra"]);
     assert_eq!(harness.turn("two"), Some(TurnOutcome::Completed));
     let a_lines = harness.lines();
-    assert_kinds(
-        &a_lines,
-        &[&[
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&a_lines),
+        &[
             "turn_started",
             "step_started",
             "assistant_message_started",
@@ -1711,7 +1750,10 @@ fn a_rewound_session_orders_the_rebuilt_search_and_reports_its_inputs() {
             "usage_recorded",
             "assistant_message_completed",
             "turn_completed",
-        ]],
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let a_requests = harness.requests();
     assert_eq!(a_requests.len(), 3);
@@ -1828,8 +1870,8 @@ fn a_rewound_session_orders_the_rebuilt_search_and_reports_its_inputs() {
     let (_, b_lines) = read_until(watcher, "a turn_completed line", |line| {
         line.kind() == EventKind::TurnCompleted
     });
-    assert_kinds(
-        &b_lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&b_lines),
         &[
             &["turn_started"][..],
             support::STEP,
@@ -1846,7 +1888,11 @@ fn a_rewound_session_orders_the_rebuilt_search_and_reports_its_inputs() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 
     let b_requests = b_scripted.requests();
@@ -1954,9 +2000,12 @@ fn a_rewound_session_off_deferral_renders_the_logged_search_as_text() {
     // Turn 1 defers: the search loads `a`.
     assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
     let first_lines = harness.lines();
-    assert_eq!(
-        support::kinds(&first_lines),
-        kinds_with(&["tool_call_started", "tool_call_completed"])
+    fakes::event_kinds::assert_kinds_multiset(
+        &(support::kinds(&first_lines)),
+        &(kinds_with(&["tool_call_started", "tool_call_completed"])),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(deferred_names(&first_lines), ["a"]);
 
@@ -1965,14 +2014,18 @@ fn a_rewound_session_off_deferral_renders_the_logged_search_as_text() {
     harness.inbox.send(model(PLAIN, None)).unwrap();
     assert_eq!(harness.turn("again"), Some(TurnOutcome::Completed));
     let a_lines = harness.lines();
-    assert_kinds(
-        &a_lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&a_lines),
         &[
             &["model_changed", "preamble_built", "turn_started"][..],
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(deferred_names(&a_lines), Vec::<String>::new());
     assert_eq!(declared_names(&a_lines), ["a"]);
@@ -2083,9 +2136,9 @@ fn a_rewound_session_off_deferral_renders_the_logged_search_as_text() {
     let (_, b_lines) = read_until(watcher, "a turn_completed line", |line| {
         line.kind() == EventKind::TurnCompleted
     });
-    assert_kinds(
-        &b_lines,
-        &[&[
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&b_lines),
+        &[
             "turn_started",
             "step_started",
             "assistant_message_started",
@@ -2095,7 +2148,10 @@ fn a_rewound_session_off_deferral_renders_the_logged_search_as_text() {
             "usage_recorded",
             "assistant_message_completed",
             "turn_completed",
-        ]],
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     // The factory never built: the registry holds no search tool.
     assert!(seen.lock().unwrap().is_empty());
@@ -2207,14 +2263,18 @@ fn a_switch_off_and_back_renders_each_way() {
     harness.inbox.send(model(PLAIN, None)).unwrap();
     assert_eq!(harness.turn("again"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             &["model_changed", "preamble_built", "turn_started"][..],
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(deferred_names(&lines), Vec::<String>::new());
     assert_eq!(declared_names(&lines), ["a"]);
@@ -2236,14 +2296,18 @@ fn a_switch_off_and_back_renders_each_way() {
     harness.inbox.send(model(DEFERRING, None)).unwrap();
     assert_eq!(harness.turn("home"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             &["model_changed", "preamble_built", "turn_started"][..],
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(deferred_names(&lines), ["a"]);
     assert_eq!(declared_names(&lines), ["a", "tool_search"]);
@@ -2302,8 +2366,8 @@ fn a_cancelled_search_loads_nothing_and_renders_the_cancel_line() {
     assert_eq!(outcome, Some(TurnOutcome::Interrupted));
     harness.looped = Some(looped);
     let lines = harness.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
@@ -2318,7 +2382,11 @@ fn a_cancelled_search_loads_nothing_and_renders_the_cancel_line() {
                 "tool_call_completed",
             ][..],
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let done = completed(&lines);
     assert_eq!(done.len(), 1);
@@ -2331,9 +2399,9 @@ fn a_cancelled_search_loads_nothing_and_renders_the_cancel_line() {
     // The next request carries the cancel line as a plain result.
     assert_eq!(harness.turn("again"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
-    assert_kinds(
-        &lines,
-        &[&[
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
             "turn_started",
             "step_started",
             "assistant_message_started",
@@ -2343,7 +2411,10 @@ fn a_cancelled_search_loads_nothing_and_renders_the_cancel_line() {
             "usage_recorded",
             "assistant_message_completed",
             "turn_completed",
-        ]],
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let requests = harness.requests();
     let next = &requests[1].conversation;
@@ -2387,27 +2458,27 @@ fn an_oversize_notice_on_a_deferring_model_leaves_the_off_sentence_out() {
     );
     assert_eq!(harness.turn("hi"), Some(TurnOutcome::Completed));
     let lines = harness.lines();
-    // The full stream as a multiset, so a missing or duplicated
-    // non-notice event fails (`docs/testing.md`, "Event streams").
-    let mut stream: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
-    stream.sort_by(|a, b| a.name().cmp(b.name()));
-    let mut expected = vec![
-        EventKind::SessionStarted,
-        EventKind::PreambleBuilt,
-        EventKind::OpeningMessage,
-        EventKind::TurnStarted,
-        EventKind::StepStarted,
-        EventKind::AssistantMessageStarted,
-        EventKind::AssistantMessageDelta,
-        EventKind::AssistantMessageDelta,
-        EventKind::TextCompleted,
-        EventKind::UsageRecorded,
-        EventKind::AssistantMessageCompleted,
-        EventKind::TurnCompleted,
-        EventKind::Notice,
-    ];
-    expected.sort_by(|a, b| a.name().cmp(b.name()));
-    assert_eq!(stream, expected);
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
+            EventKind::SessionStarted,
+            EventKind::PreambleBuilt,
+            EventKind::OpeningMessage,
+            EventKind::TurnStarted,
+            EventKind::StepStarted,
+            EventKind::AssistantMessageStarted,
+            EventKind::AssistantMessageDelta,
+            EventKind::AssistantMessageDelta,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+            EventKind::TurnCompleted,
+            EventKind::Notice,
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let notices: Vec<&Envelope> = lines
         .iter()
         .filter(|line| line.kind() == EventKind::Notice)

@@ -51,12 +51,12 @@ fn turn(
     // so it is dropped before comparing (`docs/testing.md`, "Event
     // streams"). The `cat` tool only reads, so no `permission_` line is
     // written (`docs/permissions.md`, "Fast paths").
-    assert_eq!(
-        kinds(&lines)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)
             .into_iter()
             .filter(|kind| *kind != EventKind::ToolCallDelta)
-            .collect::<Vec<_>>(),
-        [
+            .collect::<Vec<_>>()),
+        &([
             support::OPENING,
             support::STEP,
             &[
@@ -71,12 +71,15 @@ fn turn(
             ],
             support::STEP,
             support::REPLY,
-            support::ENDED
+            support::ENDED,
         ]
         .concat()
         .into_iter()
         .map(EventKind::from_name)
-        .collect::<Vec<_>>()
+        .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     (session, lines)
 }

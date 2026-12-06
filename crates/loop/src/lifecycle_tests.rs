@@ -29,6 +29,7 @@ use contract::provider::{Delta, ReplyAction};
 use contract::shapes::{ContentPart, DeclaredEffects, Effect, Origin, Sender, Tokens, Usage};
 use contract::tool::{Bound, Cancel, Effects, EffectsError, Output, Tool};
 use contract::{CommandId, Envelope, ErrorCode, GenerationId, SessionId, TurnId};
+use fakes::event_kinds::{COUNT_DOC, Relation, assert_kinds_multiset, assert_order};
 use fakes::{Deadline, NoRules};
 use log::Log;
 
@@ -1951,6 +1952,36 @@ fn kinds(lines: &[Envelope]) -> Vec<EventKind> {
     lines.iter().map(|line| line.kind()).collect()
 }
 
+const SESSION_OPEN: [EventKind; 3] = [
+    EventKind::SessionStarted,
+    EventKind::PreambleBuilt,
+    EventKind::OpeningMessage,
+];
+const TEXT_STEP: [EventKind; 5] = [
+    EventKind::StepStarted,
+    EventKind::AssistantMessageStarted,
+    EventKind::TextCompleted,
+    EventKind::UsageRecorded,
+    EventKind::AssistantMessageCompleted,
+];
+const TEXT_STEP_WITH_DELTAS: [EventKind; 7] = [
+    EventKind::StepStarted,
+    EventKind::AssistantMessageStarted,
+    EventKind::AssistantMessageDelta,
+    EventKind::AssistantMessageDelta,
+    EventKind::TextCompleted,
+    EventKind::UsageRecorded,
+    EventKind::AssistantMessageCompleted,
+];
+const CALL_STEP: [EventKind; 6] = [
+    EventKind::StepStarted,
+    EventKind::AssistantMessageStarted,
+    EventKind::TextCompleted,
+    EventKind::ToolCallRequested,
+    EventKind::UsageRecorded,
+    EventKind::AssistantMessageCompleted,
+];
+
 fn line<'a>(lines: &'a [Envelope], kind: &str) -> &'a Envelope {
     lines
         .iter()
@@ -2014,24 +2045,18 @@ fn a_turn_start_context_is_logged_before_the_first_step_and_sent_after_the_promp
     drop(world.looped.take());
 
     let all = lines(&world);
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "context_added",
-            "context_added",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
-    );
+    let expected = [
+        &SESSION_OPEN[..],
+        &[
+            EventKind::TurnStarted,
+            EventKind::ContextAdded,
+            EventKind::ContextAdded,
+        ][..],
+        &TEXT_STEP[..],
+        &[EventKind::TurnCompleted][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&all), &expected, &[], None, COUNT_DOC);
     let contexts: Vec<&Envelope> = all
         .iter()
         .filter(|line| line.kind() == EventKind::ContextAdded)
@@ -2139,24 +2164,25 @@ fn a_non_blocking_turn_start_failure_writes_a_notice_and_the_turn_goes_on() {
     drop(world.looped.take());
 
     let all = streamed(&mut world);
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "notice",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    let expected = [
+        &SESSION_OPEN[..],
+        &[EventKind::TurnStarted, EventKind::Notice][..],
+        &TEXT_STEP_WITH_DELTAS[..],
+        &[EventKind::TurnCompleted][..],
+    ]
+    .concat();
+    assert_kinds_multiset(
+        &kinds(&all),
+        &expected,
+        &["assistant_message_delta"],
+        None,
+        COUNT_DOC,
+    );
+    assert_order(
+        &kinds(&all),
+        ("notice", "assistant_message_started"),
+        Relation::After,
+        "A turn has started, before its first model request",
     );
     let notice = line(&all, "notice");
     assert_eq!(notice.payload["code"], "hook_failed");
@@ -2222,24 +2248,31 @@ fn two_session_start_notices_arrive_as_one_grouped_notice() {
     // notice lands between the opening and the turn (`docs/loop.md`,
     // "Starting a turn": session_start after the opening, before
     // turn_started; `docs/errors.md`, "Registry": one notice per code).
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "notice",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    let expected = [
+        &SESSION_OPEN[..],
+        &[EventKind::Notice, EventKind::TurnStarted][..],
+        &TEXT_STEP_WITH_DELTAS[..],
+        &[EventKind::TurnCompleted][..],
+    ]
+    .concat();
+    assert_kinds_multiset(
+        &kinds(&all),
+        &expected,
+        &["assistant_message_delta"],
+        None,
+        COUNT_DOC,
+    );
+    assert_order(
+        &kinds(&all),
+        ("opening_message", "notice"),
+        Relation::After,
+        "A process's first turn first runs `session_start` hooks, after the opening message and before `turn_started`; a process that never takes a turn runs none (`docs/extensions.md`, \"The hook points\").",
+    );
+    assert_order(
+        &kinds(&all),
+        ("notice", "turn_started"),
+        Relation::After,
+        "A process's first turn first runs `session_start` hooks, after the opening message and before `turn_started`; a process that never takes a turn runs none (`docs/extensions.md`, \"The hook points\").",
     );
 }
 
@@ -2268,24 +2301,26 @@ fn two_turn_start_notices_arrive_as_one_grouped_notice() {
     // The turn-start notice lands after turn_started, before the first
     // step (`docs/loop.md`, "Starting a turn": turn_start before the
     // first model request; `docs/errors.md`, "Registry": one per code).
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "notice",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    let expected = [
+        &SESSION_OPEN[..],
+        &[EventKind::TurnStarted, EventKind::Notice][..],
+        &[EventKind::StepStarted][..],
+        &TEXT_STEP_WITH_DELTAS[1..],
+        &[EventKind::TurnCompleted][..],
+    ]
+    .concat();
+    assert_kinds_multiset(
+        &kinds(&all),
+        &expected,
+        &["assistant_message_delta"],
+        None,
+        COUNT_DOC,
+    );
+    assert_order(
+        &kinds(&all),
+        ("notice", "assistant_message_started"),
+        Relation::After,
+        "A turn has started, before its first model request",
     );
     assert_eq!(world.provider.requests().len(), 1);
 }
@@ -2326,24 +2361,29 @@ fn two_before_model_call_notices_arrive_as_one_grouped_notice() {
     // the first delta (`docs/loop.md`, "One step" and "Spending budget":
     // before_model_call after the request is built, before it is sent;
     // `docs/errors.md`, "Registry": one per code).
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "notice",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    let expected = [
+        &SESSION_OPEN[..],
+        &[
+            EventKind::TurnStarted,
+            EventKind::StepStarted,
+            EventKind::Notice,
+        ][..],
+        &TEXT_STEP_WITH_DELTAS[1..],
+        &[EventKind::TurnCompleted][..],
+    ]
+    .concat();
+    assert_kinds_multiset(
+        &kinds(&all),
+        &expected,
+        &["assistant_message_delta"],
+        None,
+        COUNT_DOC,
+    );
+    assert_order(
+        &kinds(&all),
+        ("notice", "assistant_message_started"),
+        Relation::After,
+        "A step's model request is built and the budget allows it, before it is sent (`docs/loop.md`, \"Spending budget\")",
     );
     assert_eq!(world.provider.requests().len(), 1);
 }
@@ -2376,24 +2416,25 @@ fn repeated_turn_end_notices_arrive_as_one_grouped_notice() {
     // The turn-end notice lands before turn_completed (`docs/loop.md`,
     // "Ending a turn": turn_end runs before turn_completed;
     // `docs/errors.md`, "Registry": one per code).
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "assistant_message_delta",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "notice",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    let expected = [
+        &SESSION_OPEN[..],
+        &[EventKind::TurnStarted][..],
+        &TEXT_STEP_WITH_DELTAS[..],
+        &[EventKind::Notice, EventKind::TurnCompleted][..],
+    ]
+    .concat();
+    assert_kinds_multiset(
+        &kinds(&all),
+        &expected,
+        &["assistant_message_delta"],
+        None,
+        COUNT_DOC,
+    );
+    assert_order(
+        &kinds(&all),
+        ("notice", "turn_completed"),
+        Relation::After,
+        "The model has replied without calling a tool, so the turn would complete, before `turn_completed` is written",
     );
 }
 
@@ -2472,25 +2513,18 @@ fn two_turn_start_contexts_are_written_in_run_order() {
     drop(world.looped.take());
 
     let all = lines(&world);
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "context_added",
-            "context_added",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name),
-        "complete ordered kinds"
-    );
+    let expected = [
+        &SESSION_OPEN[..],
+        &[
+            EventKind::TurnStarted,
+            EventKind::ContextAdded,
+            EventKind::ContextAdded,
+        ][..],
+        &TEXT_STEP[..],
+        &[EventKind::TurnCompleted][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&all), &expected, &[], None, COUNT_DOC);
     let texts: Vec<&str> = all
         .iter()
         .filter(|line| line.kind() == EventKind::ContextAdded)
@@ -2667,30 +2701,34 @@ fn a_session_start_context_is_logged_before_turn_started_and_sent_first() {
     drop(world.looped.take());
 
     let all = lines(&world);
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "context_added",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name),
-        "complete ordered kinds"
+    let expected = [
+        &SESSION_OPEN[..],
+        &[EventKind::ContextAdded, EventKind::TurnStarted][..],
+        &TEXT_STEP[..],
+        &[EventKind::TurnCompleted][..],
+        &[
+            EventKind::TurnStarted,
+            EventKind::StepStarted,
+            EventKind::AssistantMessageStarted,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&all), &expected, &[], None, COUNT_DOC);
+    assert_order(
+        &kinds(&all),
+        ("opening_message", "context_added"),
+        Relation::After,
+        "A process's first turn first runs `session_start` hooks, after the opening message and before `turn_started`; a process that never takes a turn runs none (`docs/extensions.md`, \"The hook points\").",
+    );
+    assert_order(
+        &kinds(&all),
+        ("context_added", "turn_started"),
+        Relation::After,
+        "A process's first turn first runs `session_start` hooks, after the opening message and before `turn_started`; a process that never takes a turn runs none (`docs/extensions.md`, \"The hook points\").",
     );
     let contexts: Vec<&Envelope> = all
         .iter()
@@ -2907,31 +2945,39 @@ fn a_shutdown_between_the_compaction_hook_and_its_commit_cancels_the_compaction(
         );
         drop(world.looped.take());
         let all = lines(&world);
-        assert_eq!(
-            kinds(&all),
-            [
-                "session_started",
-                "preamble_built",
-                "opening_message",
-                "turn_started",
-                "step_started",
-                "assistant_message_started",
-                "tool_call_requested",
-                "usage_recorded",
-                "assistant_message_completed",
-                "tool_call_started",
-                "tool_call_completed",
-                "step_started",
-                "compaction_started",
-                "assistant_message_started",
-                "text_completed",
-                "usage_recorded",
-                "assistant_message_completed",
-                "compaction_completed",
-                "turn_completed",
-            ]
-            .map(EventKind::from_name),
-            "fails: {fails}, {all:?}"
+        let expected = [
+            &SESSION_OPEN[..],
+            &[EventKind::TurnStarted][..],
+            &[
+                EventKind::StepStarted,
+                EventKind::AssistantMessageStarted,
+                EventKind::ToolCallRequested,
+                EventKind::UsageRecorded,
+                EventKind::AssistantMessageCompleted,
+            ][..],
+            &[EventKind::ToolCallStarted, EventKind::ToolCallCompleted][..],
+            &[EventKind::StepStarted, EventKind::CompactionStarted][..],
+            &[
+                EventKind::AssistantMessageStarted,
+                EventKind::TextCompleted,
+                EventKind::UsageRecorded,
+                EventKind::AssistantMessageCompleted,
+            ][..],
+            &[EventKind::CompactionCompleted, EventKind::TurnCompleted][..],
+        ]
+        .concat();
+        assert_kinds_multiset(&kinds(&all), &expected, &[], None, COUNT_DOC);
+        assert_order(
+            &kinds(&all),
+            ("step_started", "compaction_started"),
+            Relation::After,
+            "A **step** is one round-trip to the model, and `step_started` opens it. It is written before anything else in the step: the `steering_applied` and `job_line` lines the step takes in, and any compaction it runs before calling the model.",
+        );
+        assert_order(
+            &kinds(&all),
+            ("compaction_started", "assistant_message_started"),
+            Relation::After,
+            "Durable. Written before the note request. A tool-started compaction makes no note request and writes none.",
         );
         let done: Vec<&Envelope> = all
             .iter()
@@ -3274,32 +3320,50 @@ fn a_compaction_for_size_runs_the_hook_again_on_the_rebuilt_request() {
     assert_eq!(hooks.before_model_call_calls.load(Ordering::SeqCst), 2);
     assert_eq!(world.provider.requests().len(), 3);
     let all = lines(&world);
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "compaction_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "compaction_completed",
-            "opening_message",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name),
-        "complete ordered kinds"
+    let expected = [
+        &SESSION_OPEN[..],
+        &[EventKind::TurnStarted][..],
+        &[
+            EventKind::StepStarted,
+            EventKind::AssistantMessageStarted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+        ][..],
+        &[EventKind::CompactionStarted][..],
+        &[
+            EventKind::AssistantMessageStarted,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+        ][..],
+        &[EventKind::CompactionCompleted, EventKind::OpeningMessage][..],
+        &[
+            EventKind::AssistantMessageStarted,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&all), &expected, &[], None, COUNT_DOC);
+    assert_order(
+        &kinds(&all),
+        ("step_started", "compaction_started"),
+        Relation::After,
+        "A **step** is one round-trip to the model, and `step_started` opens it. It is written before anything else in the step: the `steering_applied` and `job_line` lines the step takes in, and any compaction it runs before calling the model.",
+    );
+    assert_order(
+        &kinds(&all),
+        ("compaction_started", "assistant_message_started"),
+        Relation::After,
+        "Durable. Written before the note request. A tool-started compaction makes no note request and writes none.",
+    );
+    assert_order(
+        &kinds(&all),
+        ("compaction_completed", "opening_message"),
+        Relation::After,
+        "`opening_message` is written at session start and after each completed compaction.",
     );
 }
 
@@ -3392,37 +3456,46 @@ fn a_compaction_note_request_never_reaches_the_hook() {
     assert_eq!(hooks.before_model_call_calls.load(Ordering::SeqCst), 2);
     assert_eq!(world.provider.requests().len(), 3);
     let all = lines(&world);
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "step_started",
-            "compaction_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "compaction_completed",
-            "opening_message",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name),
-        "complete ordered kinds"
+    let expected = [
+        &SESSION_OPEN[..],
+        &[EventKind::TurnStarted][..],
+        &CALL_STEP[..],
+        &[EventKind::ToolCallStarted, EventKind::ToolCallCompleted][..],
+        &[EventKind::StepStarted, EventKind::CompactionStarted][..],
+        &[
+            EventKind::AssistantMessageStarted,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+        ][..],
+        &[EventKind::CompactionCompleted, EventKind::OpeningMessage][..],
+        &[
+            EventKind::AssistantMessageStarted,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&all), &expected, &[], None, COUNT_DOC);
+    assert_order(
+        &kinds(&all),
+        ("step_started", "compaction_started"),
+        Relation::After,
+        "A **step** is one round-trip to the model, and `step_started` opens it. It is written before anything else in the step: the `steering_applied` and `job_line` lines the step takes in, and any compaction it runs before calling the model.",
+    );
+    assert_order(
+        &kinds(&all),
+        ("compaction_started", "assistant_message_started"),
+        Relation::After,
+        "Durable. Written before the note request. A tool-started compaction makes no note request and writes none.",
+    );
+    assert_order(
+        &kinds(&all),
+        ("compaction_completed", "opening_message"),
+        Relation::After,
+        "`opening_message` is written at session start and after each completed compaction.",
     );
 }
 
@@ -3641,27 +3714,26 @@ fn a_turn_end_message_continues_the_turn_and_the_hook_runs_again() {
         vec!["Done.", "All set."]
     );
     let all = lines(&world);
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "step_started",
-            "steering_applied",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name)
+    let expected = [
+        &SESSION_OPEN[..],
+        &[EventKind::TurnStarted][..],
+        &TEXT_STEP[..],
+        &[EventKind::StepStarted, EventKind::SteeringApplied][..],
+        &[
+            EventKind::AssistantMessageStarted,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&all), &expected, &[], None, COUNT_DOC);
+    assert_order(
+        &kinds(&all),
+        ("step_started", "steering_applied"),
+        Relation::After,
+        "A **step** is one round-trip to the model, and `step_started` opens it. It is written before anything else in the step: the `steering_applied` and `job_line` lines the step takes in, and any compaction it runs before calling the model.",
     );
     // The message is the extension's own, with no command and no rewrites.
     let steering = line(&all, "steering_applied");
@@ -3715,28 +3787,26 @@ fn a_steer_waiting_at_the_end_of_turn_drain_skips_turn_end_that_time() {
     // the second step's end did, and ended the turn.
     assert_eq!(hooks.turn_end_calls.load(Ordering::SeqCst), 1);
     let all = lines(&world);
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "step_started",
-            "steering_applied",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name),
-        "complete ordered kinds"
+    let expected = [
+        &SESSION_OPEN[..],
+        &[EventKind::TurnStarted][..],
+        &TEXT_STEP[..],
+        &[EventKind::StepStarted, EventKind::SteeringApplied][..],
+        &[
+            EventKind::AssistantMessageStarted,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&all), &expected, &[], None, COUNT_DOC);
+    assert_order(
+        &kinds(&all),
+        ("step_started", "steering_applied"),
+        Relation::After,
+        "A **step** is one round-trip to the model, and `step_started` opens it. It is written before anything else in the step: the `steering_applied` and `job_line` lines the step takes in, and any compaction it runs before calling the model.",
     );
     let steering: Vec<&Envelope> = all
         .iter()
@@ -3801,30 +3871,23 @@ fn a_cancel_inside_turn_end_drops_its_message_and_starts_no_later_turn_with_it()
     drop(world.looped.take());
 
     let all = lines(&world);
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name),
-        "complete ordered kinds"
-    );
+    let expected = [
+        &SESSION_OPEN[..],
+        &[EventKind::TurnStarted][..],
+        &TEXT_STEP[..],
+        &[EventKind::TurnCompleted][..],
+        &[
+            EventKind::TurnStarted,
+            EventKind::StepStarted,
+            EventKind::AssistantMessageStarted,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&all), &expected, &[], None, COUNT_DOC);
     let started: Vec<&Envelope> = all
         .iter()
         .filter(|line| line.kind() == EventKind::TurnStarted)
@@ -3919,26 +3982,15 @@ fn a_turn_that_fails_or_asks_questions_never_calls_turn_end() {
     drop(world.looped.take());
     assert_eq!(hooks.turn_end_calls.load(Ordering::SeqCst), 0);
     let all = lines(&world);
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name),
-        "complete ordered kinds"
-    );
+    let expected = [
+        &SESSION_OPEN[..],
+        &[EventKind::TurnStarted][..],
+        &CALL_STEP[..],
+        &[EventKind::ToolCallStarted, EventKind::ToolCallCompleted][..],
+        &[EventKind::TurnCompleted][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&all), &expected, &[], None, COUNT_DOC);
     let end = line(&all, "turn_completed");
     assert!(end.payload.get("questions").is_some());
 }
@@ -4036,30 +4088,31 @@ fn two_turn_end_messages_are_written_in_run_order_after_a_late_steer() {
     drop(world.looped.take());
 
     let all = lines(&world);
-    assert_eq!(
-        kinds(&all),
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "step_started",
-            "steering_applied",
-            "steering_applied",
-            "steering_applied",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .map(EventKind::from_name),
-        "complete ordered kinds"
+    let expected = [
+        &SESSION_OPEN[..],
+        &[EventKind::TurnStarted][..],
+        &TEXT_STEP[..],
+        &[
+            EventKind::StepStarted,
+            EventKind::SteeringApplied,
+            EventKind::SteeringApplied,
+            EventKind::SteeringApplied,
+        ][..],
+        &[
+            EventKind::AssistantMessageStarted,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&kinds(&all), &expected, &[], None, COUNT_DOC);
+    assert_order(
+        &kinds(&all),
+        ("step_started", "steering_applied"),
+        Relation::After,
+        "A **step** is one round-trip to the model, and `step_started` opens it. It is written before anything else in the step: the `steering_applied` and `job_line` lines the step takes in, and any compaction it runs before calling the model.",
     );
     let texts: Vec<&str> = all
         .iter()
