@@ -179,3 +179,13 @@ crates/hub/src/connection_tests.rs:5448-5448	fiber-5630	plan	2026-12-06T15:45:12
 crates/hub/src/connection_tests.rs:5453-5455	fiber-5630	plan	2026-12-06T15:45:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5630-pairing-code-foreign-hub	
 crates/hub/src/connection_tests.rs:5457-5457	fiber-5630	plan	2026-12-06T15:45:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5630-pairing-code-foreign-hub	
 crates/hub/src/connection_tests.rs:5499-5500	fiber-5630	plan	2026-12-06T15:45:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5630-pairing-code-foreign-hub	
+crates/tui/src/rules_view.rs	fiber-5185	plan	2026-12-06T16:05:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part7-rules-tools-footer	
+crates/tui/src/rules_view_tests.rs	fiber-5185	plan	2026-12-06T16:05:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part7-rules-tools-footer	
+crates/tui/src/snapshots/tui__rules_view__tests__rules_80x24.snap	fiber-5185	plan	2026-12-06T16:05:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part7-rules-tools-footer	
+crates/tui/src/tools_view.rs	fiber-5185	plan	2026-12-06T16:05:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part7-rules-tools-footer	
+crates/tui/src/tools_view_tests.rs	fiber-5185	plan	2026-12-06T16:05:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part7-rules-tools-footer	
+crates/tui/src/snapshots/tui__tools_view__tests__tools_80x24.snap	fiber-5185	plan	2026-12-06T16:05:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part7-rules-tools-footer	
+crates/tui/src/snapshots/tui__tools_view__tests__tools_no_switch_80x24.snap	fiber-5185	plan	2026-12-06T16:05:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part7-rules-tools-footer	
+crates/tui/src/app/config_views_tests.rs	fiber-5185	plan	2026-12-06T16:05:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part7-rules-tools-footer	
+crates/main/tests/screen_looks/swapped_panels_look.rs	fiber-5185	plan	2026-12-06T16:05:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part7-rules-tools-footer	
+docs/tui.md	fiber-5185	plan	2026-12-06T16:05:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part7-rules-tools-footer	
