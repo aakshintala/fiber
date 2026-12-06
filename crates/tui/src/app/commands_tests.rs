@@ -1317,6 +1317,20 @@ fn clearing_a_draft_does_not_arm_the_next_direct_ctrl_c() {
 }
 
 #[test]
+fn ctrl_c_twice_quits_through_the_clear_question() {
+    let mut app = attached();
+    app.open_clear(
+        contract::SessionId(SESSION.to_owned()),
+        "session".to_owned(),
+        "start".to_owned(),
+    );
+    let at = now();
+
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::None);
+    assert_eq!(app.on_key(Key::CtrlC, at), Effect::Quit);
+}
+
+#[test]
 fn start_carries_no_content() {
     let mut app = App::new(PathBuf::from("/w"));
     // A home with a model chosen, so Enter sends a `start` instead of

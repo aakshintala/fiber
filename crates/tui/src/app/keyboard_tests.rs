@@ -2079,6 +2079,21 @@ fn clearing_a_draft_with_ctrl_c_does_not_arm_the_next_press() {
 }
 
 #[test]
+fn ctrl_c_twice_quits_through_the_clear_question_on_a_stroke() {
+    let mut app = attached(80, 24);
+    app.open_clear(
+        contract::SessionId(SESSION.to_owned()),
+        "session".to_owned(),
+        "start".to_owned(),
+    );
+    let ctrl_c = Stroke::parse("ctrl+c").unwrap();
+    let at = now();
+
+    assert_eq!(app.on_press(ctrl_c, at), Effect::None);
+    assert_eq!(app.on_press(ctrl_c, at), Effect::Quit);
+}
+
+#[test]
 fn kitty_dispatch_reaches_both_the_kitty_and_fallback_bindings() {
     let canned = Keyed::canned();
     canned.run_handled.set(true);
