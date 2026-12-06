@@ -2079,6 +2079,26 @@ fn shell_output_marks_new_lines_while_scrolled_up() {
 }
 
 #[test]
+fn a_started_shell_row_marks_new_lines_while_scrolled_up() {
+    let now = fakes::clock::FakeClock::new().now();
+    let mut app = app();
+    app.set_size(60, 12);
+    attach(&mut app, now, "s_aaaaaaaaaaaaaaaa");
+    for n in 0..30 {
+        app.on_line(turn_started("s_aaaaaaaaaaaaaaaa", &format!("hi {n}")));
+        app.on_line(turn_completed("s_aaaaaaaaaaaaaaaa", "completed"));
+    }
+    app.on_key(Key::PageUp, now);
+    assert!(app.top().is_some());
+    assert!(!app.has_new());
+
+    // The start line is already folded; only its fresh live row marks the scroll.
+    app.on_line(shell_started("c_fresh", "srv"));
+
+    assert!(app.has_new());
+}
+
+#[test]
 fn an_answered_shell_command_marks_new_lines_while_scrolled_up() {
     // `command_accepted` changes no card either: the answered shell item
     // alone marks the scroll.
