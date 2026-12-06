@@ -39,6 +39,7 @@ use crate::mouse::Pointer;
 use crate::retry::Retry;
 use crate::screen::Screen;
 use crate::sources::{Reader, spawn_hub, spawn_resize};
+use crate::stroke::Code;
 use crate::{Connect, Input, OnAttach, clipboard, editor, files, osc, term};
 
 /// What keeps the terminal from running.
@@ -898,6 +899,24 @@ impl<B: Backend> Loop<B> {
         }
     }
 
+    /// Captures the state used to explain what Enter queues.
+    fn enter_snapshot(&self) -> EnterSnapshot {
+        EnterSnapshot {
+            pending: self
+                .app
+                .outbox
+                .pending
+                .iter()
+                .map(|(id, (kind, _))| (id.clone(), *kind))
+                .collect(),
+            empty_draft: self.app.input().is_empty(),
+            has_image: self.app.input().has_image(),
+            slash_prefix: self.app.input().expand().starts_with('/'),
+            link_up: self.app.outbox.is_up(),
+            session: self.app.session().cloned(),
+        }
+    }
+
     /// Records what Enter queued, or why the input box took it without a steer.
     fn log_enter_diagnostics(&self, before: EnterSnapshot) {
         let mut command_ids = self
@@ -979,22 +998,16 @@ impl<B: Backend> Loop<B> {
                 self.send_inner(&[line]);
             }
             let effect = match event {
-                Event::Stroke(stroke) => self.app.on_press_inner(stroke, self.clock.now()).0,
+                Event::Stroke(stroke) => {
+                    let before = (stroke.code == Code::Enter).then(|| self.enter_snapshot());
+                    let effect = self.app.on_press_inner(stroke, self.clock.now()).0;
+                    if let Some(before) = before {
+                        self.log_enter_diagnostics(before);
+                    }
+                    effect
+                }
                 Event::Key(key) => {
-                    let before = matches!(&key, Key::Enter).then(|| EnterSnapshot {
-                        pending: self
-                            .app
-                            .outbox
-                            .pending
-                            .iter()
-                            .map(|(id, (kind, _))| (id.clone(), *kind))
-                            .collect(),
-                        empty_draft: self.app.input().is_empty(),
-                        has_image: self.app.input().has_image(),
-                        slash_prefix: self.app.input().expand().starts_with('/'),
-                        link_up: self.app.outbox.is_up(),
-                        session: self.app.session().cloned(),
-                    });
+                    let before = matches!(&key, Key::Enter).then(|| self.enter_snapshot());
                     let effect = self.app.on_key_inner(key, self.clock.now());
                     if let Some(before) = before {
                         self.log_enter_diagnostics(before);
@@ -2668,6 +2681,45 @@ mod steer_diagnostic_tests {
                 .iter()
                 .any(|record| record[CODE_FIELD] == "steer_not_queued")
         );
+    }
+
+    #[test]
+    fn stroke_enter_from_parser_records_new_pending_steer() {
+        for bytes in [&b"\r"[..], &b"\x1b[13u"[..]] {
+            let (mut lp, home, session, _peer) = debug_loop(true, true);
+            type_text(&mut lp, "steer me");
+            let events = lp.parser.feed(bytes);
+            assert!(matches!(
+                events.as_slice(),
+                [Event::Stroke(stroke)] if stroke.code == crate::stroke::Code::Enter
+            ));
+            lp.handle_events_inner(events)
+                .expect("parser Enter stroke is handled");
+
+            let records = records(home.path());
+            let queued = records
+                .iter()
+                .filter(|record| record[CODE_FIELD] == "steer_queued")
+                .collect::<Vec<_>>();
+            assert_eq!(queued.len(), 1, "{records:?}");
+            let command_id = queued[0]["data"]["command_id"]
+                .as_str()
+                .expect("steer command id is recorded");
+            assert!(matches!(
+                lp.app.outbox.pending.get(command_id),
+                Some((Kind::Steer, _))
+            ));
+            assert_eq!(queued[0]["session_id"], session.0);
+            assert_eq!(
+                queued[0]["data"],
+                serde_json::json!({"command_id":command_id})
+            );
+            assert!(
+                !records
+                    .iter()
+                    .any(|record| record[CODE_FIELD] == "steer_not_queued")
+            );
+        }
     }
 
     #[test]
