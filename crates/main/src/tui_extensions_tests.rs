@@ -867,19 +867,25 @@ fn render_deadline_reports_typed_extension_failure_and_switches_off() {
     };
     assert_eq!(failure.kind, FailureKind::ExtensionFailed);
     assert_eq!(failure.extension, "slow");
-    // Switched off until rebuild: selection drops the timed-out VM with no
-    // new notice, and a later render never reaches it.
+    // A cooperative timeout switches the extension off and reports once.
+    let notices = renderer.take_pending();
+    assert_eq!(notices.len(), 1, "timeout notices: {notices:?}");
+    assert_eq!(notices[0].0, "extension_failed");
+    assert!(
+        notices[0].1.contains("slow"),
+        "timeout notices: {notices:?}"
+    );
     assert_eq!(
         renderer.fills_for(&ctx(None), "ledger_row"),
         SlotSelection::Absent
     );
-    assert!(renderer.take_pending().is_empty());
     assert!(!renderer.fills("ledger_row"));
     let Decision::NotForSession { .. } =
         renderer.render(&ctx(None), "ledger_row", &input, 80, &|_, _| vec![])
     else {
         panic!("off renderer stays inert")
     };
+    assert!(renderer.take_pending().is_empty(), "no repeated notice");
 }
 
 #[test]
