@@ -284,6 +284,11 @@ For one week after this gate lands, count pull-request CI failures where
 [#4272](https://github.com/aakshintala/fiber/issues/4272). Near zero means a
 follow-up can drop pull-request CI and keep the post-merge run.
 
+The test jobs set `FIBER_DEADLINE_BACKTRACE=1`, so a test that times out in
+`Deadline::recv_or_fail` adds the stuck process's stack to its failure
+(`docs/testing/running.md`, "Timeout stack traces"). On Linux the job
+installs `gdb` when the runner image lacks it.
+
 A failed binary-level test retries once. A pass on retry does not fail the
 run, except for a test the pull request touched (below): CI opens a flake
 issue for the test's file, or comments on the open one
@@ -677,20 +682,18 @@ artifact, both for a later pull request's base. A push runs every gating row, as
 release-size log reports each executable's size. A size history is one
 artifact per commit.
 
-One backstop runs and one waits. All pushes to `main` share a concurrency group
-(`ci-main`) with non-rehearsal nightly releases, and the group never cancels
-a running run, so the running backstop finishes, which lets `main` record
-a pass during a stream of merges. GitHub keeps one pending run per group:
-a newer push replaces a waiting backstop, and a nightly joining the group
-evicts a waiting push. The newest backstop's selection covers every commit it
-replaced, including commits evicted by a nightly, because it diffs from the
-last passing commit. A replaced or evicted commit stores no release binary pair
-until that next backstop runs; a pull request based on one compares against
-the nearest ancestor that has one ("On every pull request that changes code").
-When `main` is quiet, that next backstop does not run until the next push,
-so an evicted commit has no backstop result and no stored release binary
-until then. If nightly evictions keep happening, the remedy is to move the
-05:00Z nightly cron, not to widen the fence.
+All pushes to `main` share a concurrency group (`ci-main`) with non-rehearsal
+nightly releases. Neither workflow cancels a running run, so a running backstop
+finishes and lets `main` record a pass during a stream of merges. Release
+workflow runs use `queue: max`, which allows up to 100 pending runs per group;
+GitHub cancels further arrivals when the queue is full. Backstop pushes still
+coalesce: a newer push replaces a waiting backstop. The newest backstop's
+selection covers every commit it replaced because it diffs from the last
+passing commit. A replaced commit stores no release binary pair until that next
+backstop runs; a pull request based on it compares against the nearest ancestor
+that has one ("On every pull request that changes code"). When `main` is quiet,
+that next backstop does not run until the next push, so a replaced commit has
+no backstop result or stored release binary until then.
 
 The backstop runs no mutants. Each pull request already tests its own diff
 ("On every pull request that changes code"), and a second run on `main` would
@@ -799,12 +802,11 @@ which carry stand-in bytes while the release gate proves the real ones. Only
 A nightly shares the backstop pushes' concurrency group (`ci-main`). A
 nightly and a backstop push serialize in either order: whichever run starts
 first finishes before the other starts. The two never overlap while the
-nightly runs. GitHub keeps one pending run per group, so a push landing while
-a nightly waits replaces the queued nightly. A replaced run reads as
-cancelled, never green, so the pause (`docs/workflow.md`, "Merging") does not
-end falsely. The next scheduled nightly recovers. A rehearsal dispatch
-(`-f rehearse=true`) keeps its own group and never joins the hold. Stable
-push releases (the `release-push` group) still overlap nightlies.
+nightly runs. The release workflow uses `queue: max`, so a waiting nightly
+keeps its place among release runs, up to 100 pending runs per group. A full
+queue cancels further arrivals. A rehearsal dispatch (`-f rehearse=true`)
+keeps its own group and never joins the hold. Stable push releases (the
+`release-push` group) still overlap nightlies.
 
 ### The nightly update check
 
