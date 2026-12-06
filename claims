@@ -115,8 +115,6 @@ crates/tui/src/app/rewind_tests.rs	fiber-5675	plan	2026-12-06T17:46:21Z	roundhou
 crates/tui/src/app/select_tests.rs	fiber-5675	plan	2026-12-06T17:46:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5675-screen-row-helpers	
 crates/tui/src/app/status_command_tests.rs	fiber-5675	plan	2026-12-06T17:46:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5675-screen-row-helpers	
 crates/contract/src/	fiber-5162	grant	2026-12-06T17:56:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
-crates/hub/src/relay.rs	fiber-5162	grant	2026-12-06T17:56:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
-crates/doors/src/client.rs	fiber-5162	grant	2026-12-06T17:56:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
 crates/extensions/src/lib.rs:146-147	fiber-5271	plan	2026-12-06T18:29:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 crates/extensions/src/tui_vm.rs:152-153	fiber-5271	plan	2026-12-06T18:29:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 crates/extensions/src/tui_vm.rs:170-170	fiber-5271	plan	2026-12-06T18:29:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
@@ -198,3 +196,12 @@ crates/main/tests/extension_host/review_sweep.rs:1386-1386	fiber-5606	plan	2026-
 crates/main/tests/support/review_sweep.rs:477-478	fiber-5606	plan	2026-12-06T18:55:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
 crates/main/tests/support/review_sweep.rs:483-483	fiber-5606	plan	2026-12-06T18:55:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
 docs/workflow.md:245-247	fiber-5606	plan	2026-12-06T18:55:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
+crates/doors/src/client.rs:27-28	fiber-5162	plan	2026-12-06T18:59:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
+crates/doors/src/client.rs:1177-1182	fiber-5162	plan	2026-12-06T18:59:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
+crates/doors/src/client.rs:1187-1219	fiber-5162	plan	2026-12-06T18:59:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
+crates/doors/src/client.rs:1224-1232	fiber-5162	plan	2026-12-06T18:59:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
+crates/hub/src/relay.rs:43-44	fiber-5162	plan	2026-12-06T18:59:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
+crates/hub/src/relay.rs:175-181	fiber-5162	plan	2026-12-06T18:59:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
+crates/hub/src/relay.rs:186-207	fiber-5162	plan	2026-12-06T18:59:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
+crates/hub/src/relay.rs:209-227	fiber-5162	plan	2026-12-06T18:59:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
+crates/hub/src/relay.rs:232-240	fiber-5162	plan	2026-12-06T18:59:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5162-from-session-message	
