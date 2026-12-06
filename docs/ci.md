@@ -54,10 +54,9 @@ more jobs ran, and the macOS cap held jobs back for 85 of 3,250 queued
 minutes. A change that saves jobs, such as fewer mutants shards, shortens the
 queue; one that saves only macOS jobs does not.
 
-Nightly releases share the backstop pushes' concurrency group (`ci-main` in
-both `.github/workflows/release.yml` and `.github/workflows/ci.yml`). A
-nightly never overlaps a backstop run while either waits on the 5-slot macOS
-cap. The group does not cover the whole cap. Pull-request macOS jobs
+Nightly releases run in their own concurrency group (`release-nightly` in
+`.github/workflows/release.yml`). A nightly may overlap a backstop run and
+waits for a 5-slot macOS cap slot like any other queued job. The group does not cover the whole cap. Pull-request macOS jobs
 (`bug_red_macos` and `clippy_macos`), stable push releases (the `release-push` group), manually
 dispatched workflows, and other repositories on the account still use macOS
 slots beside a nightly.
@@ -683,12 +682,10 @@ release-size log reports each executable's size. A size history is one
 artifact per commit. The `backstop_report` job also waits for `stress`, so a
 stress failure files an issue without becoming a merge verdict.
 
-All pushes to `main` share a concurrency group (`ci-main`) with non-rehearsal
-nightly releases. Neither workflow cancels a running run, so a running backstop
-finishes and lets `main` record a pass during a stream of merges. Release
-workflow runs use `queue: max`, which allows up to 100 pending runs per group;
-GitHub cancels further arrivals when the queue is full. Backstop pushes still
-coalesce: a newer push replaces a waiting backstop. The newest backstop's
+All pushes to `main` share a concurrency group (`ci-main`), which never
+cancels a running run, so a running backstop finishes and lets `main` record
+a pass during a stream of merges. Backstop pushes coalesce: a newer push
+replaces a waiting backstop. The newest backstop's
 selection covers every commit it replaced because it diffs from the last
 passing commit. A replaced commit stores no release binary pair until that next
 backstop runs; a pull request based on it compares against the nearest ancestor
@@ -812,13 +809,12 @@ with its tag, in an always-run cleanup step; it does not prove the archives,
 which carry stand-in bytes while the release gate proves the real ones. Only
 `main` can run it: the `release` environment deploys only from `main`.
 
-A nightly shares the backstop pushes' concurrency group (`ci-main`). A
-nightly and a backstop push serialize in either order: whichever run starts
-first finishes before the other starts. The two never overlap while the
-nightly runs. The release workflow uses `queue: max`, so a waiting nightly
-keeps its place among release runs, up to 100 pending runs per group. A full
-queue cancels further arrivals. A rehearsal dispatch (`-f rehearse=true`)
-keeps its own group and never joins the hold. Stable push releases (the
+A nightly runs in its own concurrency group (`release-nightly`) and no
+longer shares the backstop pushes' group (`ci-main`). A nightly may overlap
+a backstop run, waiting for a macOS slot like pull-request jobs do. The
+nightly group uses `queue: max`: up to 100 pending runs, and a full queue
+cancels further arrivals. A rehearsal dispatch (`-f rehearse=true`)
+keeps its own group and never blocks a nightly. Stable push releases (the
 `release-push` group) still overlap nightlies.
 
 ### The nightly update check
