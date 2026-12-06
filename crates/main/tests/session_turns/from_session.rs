@@ -143,7 +143,7 @@ struct Ask {
 /// reaps the child when the test fails before its explicit wait.
 fn spawn_ask(setup: &Setup, args: &[&str]) -> Ask {
     use std::os::unix::process::CommandExt as _;
-    let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+    let mut command = Command::new(crate::support::fiber_release_binary());
     command
         .args(args)
         .current_dir(setup.workspace())
@@ -2019,7 +2019,8 @@ fn shell_started_ask_steered_by_the_shell_is_refused_from_session() {
     let (client, _) = connect_hub(&setup, &hub);
     let session = start_session(&client, &workspace, "hello");
     let first_sub = subscribe(&client, &session);
-    let fiber = env!("CARGO_BIN_EXE_fiber");
+    let fiber = crate::support::fiber_release_binary();
+    let fiber = fiber.to_str().unwrap();
     let fifo = setup
         .workspace()
         .join("ask.fifo")
@@ -2185,7 +2186,8 @@ s.sendall((json.dumps(steer) + "\n").encode())
 print(json.dumps(wait_for("c_fifo_steer")), flush=True)
 "#;
     let setup = Setup::new();
-    let fiber = env!("CARGO_BIN_EXE_fiber");
+    let fiber = crate::support::fiber_release_binary();
+    let fiber = fiber.to_str().unwrap();
     fs::write(
         setup.home().join("rules"),
         format!(

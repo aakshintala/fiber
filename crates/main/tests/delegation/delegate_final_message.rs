@@ -220,7 +220,7 @@ struct Ask {
 impl Ask {
     #[track_caller]
     fn start(setup: &support::Setup, prompt: &str) -> Self {
-        fakes::warm_up(Path::new(env!("CARGO_BIN_EXE_fiber")), &["--bogus"], 2);
+        fakes::warm_up(&crate::support::fiber_release_binary(), &["--bogus"], 2);
         let mut child = setup.fiber(&["ask", prompt]).spawn().unwrap();
         let group = child.id();
         let guard = KillGroup(group);

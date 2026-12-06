@@ -110,7 +110,7 @@ impl Setup {
     /// One `fiber` invocation: the environment every test runs under,
     /// with `PATH` holding no opener, so `open` cannot start.
     fn fiber(&self, args: &[&str], empty_path: &Path) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())

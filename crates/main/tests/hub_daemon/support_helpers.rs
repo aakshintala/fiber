@@ -2677,7 +2677,7 @@ mod fiber_binary_tests {
     }
 
     #[test]
-    fn keeper_bound_environment_uses_the_explicit_debug_helper() {
+    fn binary_test_paths_use_the_explicit_selector() {
         fn rust_sources(root: &Path, found: &mut Vec<PathBuf>) {
             for entry in std::fs::read_dir(root).unwrap() {
                 let entry = entry.unwrap();
@@ -2692,10 +2692,23 @@ mod fiber_binary_tests {
         }
 
         let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+        let debug_binary_sources = [
+            tests.join("support/mod.rs"),
+            tests.join("hub_daemon/support_helpers.rs"),
+            tests.join("timings/alloc_stats.rs"),
+            tests.join("timings/dhat_heap.rs"),
+        ];
         let mut sources = Vec::new();
         rust_sources(&tests, &mut sources);
         for path in sources {
             let source = std::fs::read_to_string(&path).unwrap();
+            if source.contains("env!(\"CARGO_BIN_EXE_fiber\")") {
+                assert!(
+                    debug_binary_sources.contains(&path),
+                    "{} uses CARGO_BIN_EXE_fiber instead of the release selector",
+                    path.display()
+                );
+            }
             let mut function = String::new();
             for line in source.lines() {
                 if line.trim_start().starts_with("fn ") {

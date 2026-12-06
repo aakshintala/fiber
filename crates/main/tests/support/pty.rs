@@ -1044,8 +1044,7 @@ impl Run {
     /// the journey suite's run, which the gate never builds. Same shape
     /// as [`Run::spawn_unseeded`] (no receipt seeding, cleared env plus
     /// caller env, `TERM=xterm-256color`, pty stdio, run deadline), but
-    /// the child binary is the given path instead of
-    /// `env!("CARGO_BIN_EXE_fiber")`.
+    /// the child binary is the given path instead of the shared selector.
     ///
     /// debt: factoring the child-spawn lifecycle stays inline until the
     /// additive-only overlap fence lifts, when the binary path folds
