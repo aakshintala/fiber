@@ -351,3 +351,7 @@ crates/loop/src/status_tests.rs:3328-3328	fiber-5484	plan	2026-12-06T20:31:43Z	r
 crates/loop/src/status_tests.rs:3376-3376	fiber-5484	plan	2026-12-06T20:31:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5484-status-reader-thread-state	
 crates/loop/src/status_tests.rs:3380-3391	fiber-5484	plan	2026-12-06T20:31:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5484-status-reader-thread-state	
 crates/loop/src/status_tests.rs:3392-3393	fiber-5484	plan	2026-12-06T20:31:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5484-status-reader-thread-state	
+slots.rs	fiber-4834	plan	2026-12-06T20:47:25Z	fiber:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
+docs/extensions.md	fiber-4834	plan	2026-12-06T20:47:25Z	fiber:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
+crates/extensions/src/tui_vm.rs	fiber-4834	plan	2026-12-06T20:47:25Z	fiber:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
+crates/extensions/src/tui_vm_tests.rs	fiber-4834	plan	2026-12-06T20:47:25Z	fiber:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
