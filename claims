@@ -305,3 +305,7 @@ crates/loop/src/reviewer_tests.rs:1143-1144	fiber-5606	plan	2026-12-06T07:57:15Z
 crates/loop/src/reviewer_tests.rs:1148-1148	fiber-5606	plan	2026-12-06T07:57:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
 crates/loop/src/reviewer_tests.rs:1179-1180	fiber-5606	plan	2026-12-06T07:57:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
 crates/loop/src/reviewer_tests.rs:1188-1188	fiber-5606	plan	2026-12-06T07:57:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
+.github/workflows/ci.yml	fiber-5089	grant	2026-12-06T08:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5089-mutants-past-base-red	
+xtask/src/select/plan.rs	fiber-5089	grant	2026-12-06T08:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5089-mutants-past-base-red	
+xtask/src/select/plan_tests.rs	fiber-5089	grant	2026-12-06T08:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5089-mutants-past-base-red	
+docs/ci.md	fiber-5089	grant	2026-12-06T08:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5089-mutants-past-base-red	
