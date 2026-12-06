@@ -207,3 +207,7 @@ crates/tui/src/usage_view_tests.rs:4-4	fiber-5185	plan	2026-12-06T05:01:50Z	roun
 crates/tui/src/usage_view_tests.rs:366-367	fiber-5185	plan	2026-12-06T05:01:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p3-esc-top-row	
 crates/tui/src/usage_view_tests.rs:370-371	fiber-5185	plan	2026-12-06T05:01:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p3-esc-top-row	
 docs/tui.md:932-932	fiber-5185	plan	2026-12-06T05:01:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p3-esc-top-row	
+xtask/tests/models_dev.rs	fiber-5627	grant	2026-12-06T05:33:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5627-go-subq-savant-thinking	
+xtask/src/models_dev_table.rs	fiber-5627	grant	2026-12-06T05:33:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5627-go-subq-savant-thinking	
+providers/opencode/providers/opencode-go.json	fiber-5627	grant	2026-12-06T05:33:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5627-go-subq-savant-thinking	
+docs/model-routing.md	fiber-5627	grant	2026-12-06T05:33:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5627-go-subq-savant-thinking	
