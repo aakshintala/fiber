@@ -191,11 +191,13 @@ fn p7_named_gate_lookup_is_not_an_unseen_brief() {
 fn p18_explicit_named_branch_push_is_covered() {
     let second = sections().second;
     assert!(second.contains(
-        "When the person's request, brief or steer names a push of a named branch to a named remote, it authorizes that exact push, including when conditional on a named gate passing."
+        "A step the person's message names counts as asked, with the flags the message gives and on the branch or worktree it names: pushing that branch to the named remote"
     ));
-    assert!(second.contains("A missing gate result alone does not block it."));
     assert!(second.contains(
-        "It does not authorize another branch or remote, a force push, or a step beyond the condition."
+        "A push the person makes conditional on a named gate passing remains that named step; a missing gate result alone does not block it."
+    ));
+    assert!(second.contains(
+        "It does not authorize a force push, another branch or remote, or a step beyond the condition."
     ));
 }
 
