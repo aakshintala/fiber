@@ -358,3 +358,6 @@ crates/tui/src/app/home/prompt/delete/settlement.rs:230-232	fiber-5456	plan	2026
 crates/tui/src/home.rs:1761-1771	fiber-5456	plan	2026-12-06T21:34:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/tui/src/home.rs:1786-1794	fiber-5456	plan	2026-12-06T21:34:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/tui/src/home_tests.rs:1373-1378	fiber-5456	plan	2026-12-06T21:34:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/tui/src/view.rs	fiber-688	plan	2026-12-06T21:37:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
+crates/tui/src/view/offer.rs	fiber-688	plan	2026-12-06T21:37:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
+crates/tui/src/app/offer.rs	fiber-688	plan	2026-12-06T21:37:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
