@@ -52,7 +52,7 @@ pub(crate) enum SessionView {
 
 /// The selected row in an open session view.
 #[derive(Debug)]
-pub(in crate::app) enum Open {
+pub(super) enum Open {
     /// `/usage`.
     Usage(List),
     /// `/quota`.
@@ -82,23 +82,23 @@ pub(in crate::app) enum Open {
 /// The session views' state, reset for each attachment.
 #[derive(Default)]
 pub(in crate::app) struct SessionViews {
-    open: Option<Open>,
-    usage: UsageFold,
-    rate: diag::RateFold,
-    context: ContextFold,
+    pub(super) open: Option<Open>,
+    pub(super) usage: UsageFold,
+    pub(super) rate: diag::RateFold,
+    pub(super) context: ContextFold,
     request: Option<(String, String)>,
-    diff: Option<(String, Diff)>,
-    diff_list: List,
-    figures_request: Option<String>,
-    figures: Option<changed_files_view::NumstatAnswer>,
+    pub(super) diff: Option<(String, Diff)>,
+    pub(super) diff_list: List,
+    pub(super) figures_request: Option<String>,
+    pub(super) figures: Option<changed_files_view::NumstatAnswer>,
     tracking_request: Option<String>,
-    tracking: Option<changed_files_view::Tracking>,
+    pub(super) tracking: Option<changed_files_view::Tracking>,
     /// Changed files paths whose latest diff answer read empty: the
     /// view learns a path is no-diff only from an `Empty` answer, so
     /// the set lives per view-open and its rows draw dim.
-    no_diff: BTreeSet<String>,
+    pub(super) no_diff: BTreeSet<String>,
     hooks_request: Option<String>,
-    hooks_rows: Option<Vec<contract::events::HookInfo>>,
+    pub(super) hooks_rows: Option<Vec<contract::events::HookInfo>>,
     /// The remote Changed files copy the editor holds: fetched from the
     /// hub file on Ctrl+G, written back when the editor returns.
     copy: Option<crate::remote::RemoteCopy>,
@@ -1315,7 +1315,7 @@ impl App {
 
     /// The local launch workspace, when the terminal has one: the
     /// root the Changed files paths read against.
-    fn workspace_root(&self) -> Option<&std::path::Path> {
+    pub(super) fn workspace_root(&self) -> Option<&std::path::Path> {
         match &self.home.launch.location {
             crate::LaunchLocation::Local { workspace, .. } => Some(workspace),
             crate::LaunchLocation::Remote { .. } => None,
