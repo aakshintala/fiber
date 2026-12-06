@@ -275,3 +275,7 @@ crates/tui/src/app/session_view_slots_tests.rs	fiber-4834	plan	2026-12-06T09:28:
 crates/tui/src/app/session_views.rs	fiber-4834	plan	2026-12-06T09:28:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
 crates/main/src/tui_extensions.rs	fiber-4834	plan	2026-12-06T09:28:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
 crates/main/src/tui_extensions_tests.rs	fiber-4834	plan	2026-12-06T09:28:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
+docs/model-routing.md	fiber-5551	grant	2026-12-06T09:32:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/src/models_dev.rs	fiber-5551	grant	2026-12-06T09:32:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/src/models_dev_tests.rs	fiber-5551	grant	2026-12-06T09:32:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/tests/models.rs	fiber-5551	grant	2026-12-06T09:32:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
