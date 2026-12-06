@@ -280,15 +280,30 @@ fn tools_ready(grid: &Grid, project: &str, everywhere: &str, on_everywhere: bool
     {
         return false;
     }
-    let Some(footer) = find_row(grid, "a change rebuilds the cache") else {
+    let Some(advice) = find_row(grid, "a change rebuilds the cache") else {
         return false;
     };
-    is_bold(grid, row_with(grid, "Built-in"), "Built-in")
+    let Some(footer) = find_row(grid, "↑↓ move · ←→ switch · Space toggle · Esc close")
+    else {
+        return false;
+    };
+    grid.rows
+        .first()
+        .is_some_and(|row| row.trim_end() == " Tools  /tools")
+        && grid
+            .rows
+            .last()
+            .is_some_and(|row| row.trim() == "↑↓ move · ←→ switch · Space toggle · Esc close")
+        && is_bold(grid, footer, "↑↓")
+        && is_dim(grid, footer, "move")
+        && is_bold(grid, footer, "Esc")
+        && is_dim(grid, footer, "close")
+        && is_bold(grid, row_with(grid, "Built-in"), "Built-in")
         && find_row(grid, "Extension · ")
             .is_some_and(|heading| is_bold(grid, heading, "Extension · "))
         && is_dim(
             grid,
-            footer,
+            advice,
             "a change rebuilds the cache (~84k tokens) on reload",
         )
 }
@@ -317,9 +332,14 @@ fn the_tools_view_matches_the_doc() {
         .trim_end()
         .to_owned();
     assert!(!read_text.contains('['), "{read_text}");
-    // The last row is the cost line; the old keys line is gone.
-    assert!(!grid.contents.contains("↑↓ move"), "{}", grid.contents);
-    assert!(!grid.contents.contains("choose a switch"));
+    // The reload advice sits above the footer, whose keys name the actions.
+    // settled: `tools_ready` checked the advice row.
+    assert!(
+        grid.contents
+            .contains("a change rebuilds the cache (~84k tokens) on reload")
+    );
+    // settled: `tools_ready` checked the title and footer.
+    assert!(!grid.contents.contains("Esc returns"));
     // The focused row has the gutter and no reverse video: the row's
     // switches draw as their own cells do.
     let (y, text) = tool_row(&grid).expect("the tool row");
@@ -348,6 +368,49 @@ fn the_tools_view_matches_the_doc() {
     let (y, text) = tool_row(&grid).expect("the tool row");
     assert!(reads_as_tool_row(&text, "[off]", "[on]", true), "{text}");
     assert_eq!(col_at(&grid, y, "[off]"), project_x);
+    run.write(b"\x03\x03\r");
+    assert_eq!(run.wait().status.code(), Some(0));
+
+    // With no MCP or extension tools, the built-in-only view replaces the
+    // cache advice with its always-on explanation and omits switch keys.
+    let setup = Setup::new();
+    write_json(
+        &setup.workspace().join("s.json"),
+        &json!({"steps": [{"text": ["Done."], "usage": {"input": PROMPT_TOKENS}}]}),
+    );
+    config(&setup, json!({}));
+    let mut run = turned(&setup);
+    run.write(b"/tools\r");
+    let grid = run.wait_screen("the built-in tools rows", |grid| {
+        let Some(note) = find_row(
+            grid,
+            "Built-in tools are always on. Tools from MCP servers and extensions get switches here.",
+        ) else {
+            return false;
+        };
+        let Some(footer) = find_row(grid, "↑↓ move · Esc close") else {
+            return false;
+        };
+        let Some(heading) = find_row(grid, "Built-in") else {
+            return false;
+        };
+        grid.rows
+            .first()
+            .is_some_and(|row| row.trim_end() == " Tools  /tools")
+            && grid.rows.last().is_some_and(|row| row.trim() == "↑↓ move · Esc close")
+            && is_bold(grid, heading, "Built-in")
+            && is_dim(
+                grid,
+                note,
+                "Built-in tools are always on. Tools from MCP servers and extensions get switches here.",
+            )
+            && is_bold(grid, footer, "↑↓")
+            && is_dim(grid, footer, "move")
+            && is_bold(grid, footer, "Esc")
+            && is_dim(grid, footer, "close")
+    });
+    // settled: the built-in-tools wait checked the no-switch footer.
+    assert!(!grid.contents.contains("Space toggle"), "{}", grid.contents);
     run.write(b"\x03\x03\r");
     assert_eq!(run.wait().status.code(), Some(0));
 }
@@ -388,8 +451,22 @@ fn the_rules_view_matches_the_doc() {
             && grid.cell(cross, y).fg == ERROR
             && find_row(grid, "Global").is_some_and(|h| is_bold(grid, h, "Global"))
             && find_row(grid, "This project").is_some_and(|h| is_bold(grid, h, "This project"))
-            && find_row(grid, "Ctrl+G opens the rules file")
-                .is_some_and(|f| is_dim(grid, f, "Ctrl+G opens the rules file"))
+            && find_row(
+                grid,
+                "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close",
+            )
+            .is_some_and(|footer| {
+                grid.rows.last().is_some_and(|row| {
+                    row.trim() == "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
+                }) && is_bold(grid, footer, "↑↓")
+                    && is_dim(grid, footer, "move")
+                    && is_bold(grid, footer, "Esc")
+                    && is_dim(grid, footer, "close")
+            })
+            && grid
+                .rows
+                .first()
+                .is_some_and(|row| row.trim_end() == " Rules  /rules")
             && grid.cell(x - 2, y).symbol == "›"
     });
     let y = row_with(&grid, "allow shell:git status");
@@ -403,6 +480,8 @@ fn the_rules_view_matches_the_doc() {
     assert!(!grid.cell(col_at(&grid, y, "✕"), y).inverse);
     assert!(x >= 2);
     assert!(!grid.contents.contains("Global rules"), "{}", grid.contents);
+    // settled: the rules wait checked the title and footer.
+    assert!(!grid.contents.contains("Esc returns"));
     // Delete revokes the selected rule: the row goes and the line leaves
     // the file. (The ✕ is a pointer target; a test clicks only a row
     // whose position a signal has fixed, and this view has no such
