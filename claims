@@ -395,3 +395,4 @@ crates/loop/src/reviewer_tests.rs:2021-2064	fiber-5157	plan	2026-12-06T08:41:21Z
 crates/loop/src/tool_timing_tests.rs:42-43	fiber-5157	plan	2026-12-06T08:41:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5157-loop-src-segments	
 crates/loop/src/tool_timing_tests.rs:6063-6099	fiber-5157	plan	2026-12-06T08:41:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5157-loop-src-segments	
 crates/loop/src/tool_timing_tests.rs:6290-6329	fiber-5157	plan	2026-12-06T08:41:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5157-loop-src-segments	
+crates/main/tests/tool_calls/tools.rs	fiber-4829	grant	2026-12-06T08:51:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4829-peak-rss-flake	
