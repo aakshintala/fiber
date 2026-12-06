@@ -2684,6 +2684,45 @@ mod steer_diagnostic_tests {
     }
 
     #[test]
+    fn stroke_enter_from_parser_records_new_pending_steer() {
+        for bytes in [&b"\r"[..], &b"\x1b[13u"[..]] {
+            let (mut lp, home, session, _peer) = debug_loop(true, true);
+            type_text(&mut lp, "steer me");
+            let events = lp.parser.feed(bytes);
+            assert!(matches!(
+                events.as_slice(),
+                [Event::Stroke(stroke)] if stroke.code == crate::stroke::Code::Enter
+            ));
+            lp.handle_events_inner(events)
+                .expect("parser Enter stroke is handled");
+
+            let records = records(home.path());
+            let queued = records
+                .iter()
+                .filter(|record| record[CODE_FIELD] == "steer_queued")
+                .collect::<Vec<_>>();
+            assert_eq!(queued.len(), 1, "{records:?}");
+            let command_id = queued[0]["data"]["command_id"]
+                .as_str()
+                .expect("steer command id is recorded");
+            assert!(matches!(
+                lp.app.outbox.pending.get(command_id),
+                Some((Kind::Steer, _))
+            ));
+            assert_eq!(queued[0]["session_id"], session.0);
+            assert_eq!(
+                queued[0]["data"],
+                serde_json::json!({"command_id":command_id})
+            );
+            assert!(
+                !records
+                    .iter()
+                    .any(|record| record[CODE_FIELD] == "steer_not_queued")
+            );
+        }
+    }
+
+    #[test]
     fn each_enter_in_a_batch_records_its_new_steer() {
         let (mut lp, home, _, _peer) = debug_loop(true, true);
         lp.handle_events_inner(vec![
