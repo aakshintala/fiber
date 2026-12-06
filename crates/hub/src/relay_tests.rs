@@ -6927,6 +6927,7 @@ mod shell_parent_refusal_tests {
             peer_pid: Some(PEER),
             pid: Some(SHELL),
             peer_error: None,
+            walk: None,
         };
         assert!(
             refusal(&valid, &script).is_none(),
@@ -6937,6 +6938,7 @@ mod shell_parent_refusal_tests {
             peer_pid: Some(PEER),
             pid: Some(SHELL),
             peer_error: None,
+            walk: None,
         };
         let denied = refusal(&invalid, &bare).expect("an incomplete bare parent is refused");
         assert_eq!(denied.code, contract::ErrorCode::FromSession);

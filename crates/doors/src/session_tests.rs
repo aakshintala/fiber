@@ -587,6 +587,7 @@ mod refusal_tests {
             peer_pid: None,
             pid: None,
             peer_error: Some("injected credential failure".to_owned()),
+            walk: None,
         };
         let (mut conn, rx) = attributed(&gate, attribution);
         crate::client::dispatch(&mut conn, steered("c_1"), "steer");
@@ -635,6 +636,7 @@ mod refusal_tests {
             peer_pid: Some(PEER),
             pid: Some(UNREADABLE),
             peer_error: None,
+            walk: None,
         };
         let (mut conn, rx) = attributed(&gate, attribution);
         crate::client::dispatch(&mut conn, steered("c_1"), "steer");
@@ -694,6 +696,7 @@ mod refusal_tests {
             peer_pid: Some(PEER),
             pid: Some(UNREADABLE),
             peer_error: None,
+            walk: None,
         };
         let (mut conn, rx) = attributed(&gate, attribution);
         crate::client::dispatch(&mut conn, steered("c_1"), "steer");
