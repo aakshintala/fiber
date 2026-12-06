@@ -10,7 +10,7 @@
 
 use std::collections::VecDeque;
 use std::io;
-use std::os::unix::process::CommandExt as _;
+use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::process::{Command, Stdio};
 use std::sync::{
     Arc, Barrier, Condvar, Mutex,
@@ -1410,6 +1410,61 @@ fn wait_ready(path: &std::path::Path) {
     );
 }
 
+fn ps_output(raw_status: i32, stdout: &str) -> std::process::Output {
+    std::process::Output {
+        status: std::process::ExitStatus::from_raw(raw_status),
+        stdout: stdout.as_bytes().to_vec(),
+        stderr: Vec::new(),
+    }
+}
+
+/// Checks a successful `ps` result for the wanted group and command columns.
+fn sleeper_found(output: &std::process::Output, want: &str) -> bool {
+    assert!(
+        output.status.success(),
+        "ps exited unsuccessfully: {}",
+        output.status
+    );
+    let text = String::from_utf8_lossy(&output.stdout);
+    text.lines().any(|line| {
+        let mut columns = line.split_whitespace();
+        columns.next() == Some(want) && columns.next() == Some("sleep")
+    })
+}
+
+#[test]
+fn sleeper_found_matches_the_wanted_group_and_sleep_command() {
+    let output = ps_output(0, " 1234 sleep\n");
+    assert!(sleeper_found(&output, "1234"));
+}
+
+#[test]
+fn sleeper_found_is_false_when_the_group_or_command_differs() {
+    let output = ps_output(0, " 9999 sleep\n 1234 sh\n");
+    assert!(!sleeper_found(&output, "1234"));
+}
+
+#[test]
+fn sleeper_found_rejects_unsuccessful_ps_status() {
+    let status = std::process::ExitStatus::from_raw(1 << 8);
+    let output = std::process::Output {
+        status,
+        stdout: Vec::new(),
+        stderr: Vec::new(),
+    };
+    let failure = std::panic::catch_unwind(|| sleeper_found(&output, "1234"))
+        .expect_err("an unsuccessful ps result fails before it is read as absent");
+    let message = failure
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| failure.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    assert!(
+        message.contains(&status.to_string()),
+        "the failure names the ps exit status: {message}"
+    );
+}
+
 /// Waits until the group's sleeper is listed: the stop must land after
 /// the grandchild's `sleep` exists, not just after its trap is armed;
 /// without this the runner never reports. Lists every process with its
@@ -1427,12 +1482,7 @@ fn wait_sleeper(pgid: u32) {
                     .args(["-e", "-o", "pgid=,comm="])
                     .output()
                     .expect("ps lists the processes");
-                let text = String::from_utf8_lossy(&out.stdout);
-                let listed = text.lines().any(|line| {
-                    let mut columns = line.split_whitespace();
-                    columns.next() == Some(want.as_str()) && columns.next() == Some("sleep")
-                });
-                if listed {
+                if sleeper_found(&out, &want) {
                     return;
                 }
                 thread::yield_now();
