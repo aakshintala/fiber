@@ -206,3 +206,4 @@ crates/tui/src/app/panel/quota.rs:80-89	fiber-5153	plan	2026-12-06T03:51:37Z	rou
 crates/tui/src/app/panel/quota.rs:91-91	fiber-5153	plan	2026-12-06T03:51:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
 crates/tui/src/app/panel/quota.rs:93-94	fiber-5153	plan	2026-12-06T03:51:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
 crates/tui/src/app/panel/quota.rs:97-179	fiber-5153	plan	2026-12-06T03:51:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
+crates/jobs/src/delegate/run_tests.rs	fiber-5625	grant	2026-12-06T04:00:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5625-sleeper-ps-status	
