@@ -12,7 +12,7 @@
 use contract::events::EventKind;
 use contract::{ActionId, Envelope, Seq, SessionId};
 
-use super::{Target, point_for, valid_session_id};
+use super::{Target, point_for};
 
 fn line(kind: &str, seq: u64, action: Option<&str>) -> Envelope {
     Envelope {
@@ -450,7 +450,7 @@ fn a_session_id_is_s_and_sixteen_lowercase_hex_digits() {
         ("0123456789abcdef", false),
         ("s_gggggggggggggggg", false),
     ] {
-        assert_eq!(valid_session_id(text), valid, "{text}");
+        assert_eq!(SessionId::parse(text).is_ok(), valid, "{text}");
     }
 }
 

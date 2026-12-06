@@ -40,17 +40,6 @@ pub(crate) struct Target {
     pub(crate) bound: Option<u64>,
 }
 
-/// Whether `text` is a session id: `s_` followed by 16 lowercase hex
-/// digits. Checked before any path is built from it, so a path never
-/// leaves `sessions/`.
-fn valid_session_id(text: &str) -> bool {
-    let hex = text.strip_prefix("s_").unwrap_or("");
-    hex.len() == 16
-        && hex
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
 impl Loop {
     /// Takes `rewind` while idle (`docs/events.md`, "Rewind"): the refusals
     /// in order, then the optional summary, then the stop, then `rewound`
@@ -182,7 +171,7 @@ impl Loop {
                 bound: None,
             })),
             Some(from) => {
-                if !valid_session_id(&from.0) {
+                if SessionId::parse(&from.0).is_err() {
                     return Ok(Err(Rejection {
                         code: ErrorCode::InvalidArguments,
                         message: format!(
