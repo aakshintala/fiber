@@ -206,3 +206,4 @@ crates/loop/prompt/reviewer.md	fiber-5606	grant	2026-12-06T01:00:06Z	roundhouse-
 crates/loop/src/reviewer_tests.rs	fiber-5606	grant	2026-12-06T01:00:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
 crates/fakes/src/process_group.rs	fiber-4986	grant	2026-12-06T01:00:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
 crates/fakes/src/process_group_tests.rs	fiber-4986	grant	2026-12-06T01:00:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
+research/poll-predicate-drops-error.md	fiber-4306	grant	2026-12-06T01:03:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4306-poll-predicates	
