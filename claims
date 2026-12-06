@@ -154,3 +154,12 @@ crates/tui/src/app.rs:2286-2293	fiber-5152	plan	2026-12-06T01:31:26Z	roundhouse-
 crates/tui/src/app.rs:2295-2295	fiber-5152	plan	2026-12-06T01:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
 crates/tui/src/app.rs:2297-2372	fiber-5152	plan	2026-12-06T01:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
 crates/tui/src/app.rs:2884-2979	fiber-5152	plan	2026-12-06T01:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
+crates/main/src/tui_extensions.rs	fiber-5274	plan	2026-12-06T01:41:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
+crates/main/src/tui_vm_thread.rs	fiber-5274	plan	2026-12-06T01:41:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
+crates/extensions/src/tui_vm.rs	fiber-5274	plan	2026-12-06T01:41:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
+crates/main/src/tui_extensions_tests.rs	fiber-5274	plan	2026-12-06T01:41:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
+crates/main/tests/extension_host/tui_extensions.rs	fiber-5274	plan	2026-12-06T01:41:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
+docs/tui.md	fiber-5274	plan	2026-12-06T01:41:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
+docs/extensions.md	fiber-5274	plan	2026-12-06T01:41:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
+docs/adr/0006-extension-runtime-lua.md	fiber-5274	plan	2026-12-06T01:41:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
+research/tui-vm-hop/README.md	fiber-5274	plan	2026-12-06T01:41:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
