@@ -21,6 +21,8 @@ fn unrelated_default_keeps_its_complete_unrelated_ancestry() {
         Err(ReadError::Unreadable {
             pid: Pid(0),
             what: "argv",
+            error_kind: std::io::ErrorKind::Other,
+            raw_os_error: None,
         })
     );
     assert_eq!(reader.argv(Pid(1)), Ok(vec![b"/sbin/init".to_vec()]));
@@ -29,6 +31,8 @@ fn unrelated_default_keeps_its_complete_unrelated_ancestry() {
         Err(ReadError::Unreadable {
             pid: Pid(2),
             what: "argv",
+            error_kind: std::io::ErrorKind::Other,
+            raw_os_error: None,
         })
     );
     assert_eq!(
@@ -36,6 +40,8 @@ fn unrelated_default_keeps_its_complete_unrelated_ancestry() {
         Err(ReadError::Unreadable {
             pid: PID,
             what: "argv",
+            error_kind: std::io::ErrorKind::Other,
+            raw_os_error: None,
         })
     );
 }
@@ -75,6 +81,8 @@ fn missing_scripted_entries_name_the_pid_and_read() {
         Err(ReadError::Unreadable {
             pid: PID,
             what: "euid",
+            error_kind: std::io::ErrorKind::Other,
+            raw_os_error: None,
         })
     );
     assert_eq!(
@@ -82,6 +90,8 @@ fn missing_scripted_entries_name_the_pid_and_read() {
         Err(ReadError::Unreadable {
             pid: PID,
             what: "parent",
+            error_kind: std::io::ErrorKind::Other,
+            raw_os_error: None,
         })
     );
     assert_eq!(
@@ -89,6 +99,8 @@ fn missing_scripted_entries_name_the_pid_and_read() {
         Err(ReadError::Unreadable {
             pid: PID,
             what: "argv",
+            error_kind: std::io::ErrorKind::Other,
+            raw_os_error: None,
         })
     );
 }
@@ -122,6 +134,8 @@ fn forced_unreadable_entries_override_configured_values() {
         Err(ReadError::Unreadable {
             pid: PID,
             what: "euid",
+            error_kind: std::io::ErrorKind::Other,
+            raw_os_error: None,
         })
     );
     assert_eq!(
@@ -129,6 +143,8 @@ fn forced_unreadable_entries_override_configured_values() {
         Err(ReadError::Unreadable {
             pid: PID,
             what: "parent",
+            error_kind: std::io::ErrorKind::Other,
+            raw_os_error: None,
         })
     );
     assert_eq!(
@@ -136,6 +152,8 @@ fn forced_unreadable_entries_override_configured_values() {
         Err(ReadError::Unreadable {
             pid: PID,
             what: "argv",
+            error_kind: std::io::ErrorKind::Other,
+            raw_os_error: None,
         })
     );
 }

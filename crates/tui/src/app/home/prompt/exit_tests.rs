@@ -380,6 +380,7 @@ fn other_keys_and_ctrl_c_do_nothing_while_it_is_open() {
     linked(&mut app);
     working(&mut app, "s_aaaaaaaaaaaaaaaa");
     assert_eq!(ctrl_c(&mut app), Effect::None);
+    assert_eq!(app.quit_question(), Some((1, 0)));
     let clock = fakes::clock::FakeClock::new();
     let shown = foot(&app);
     assert_eq!(app.on_key(Key::Char('x'), clock.now()), Effect::None);
