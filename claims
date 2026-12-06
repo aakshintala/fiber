@@ -195,3 +195,5 @@ crates/hub/src/connection.rs	fiber-4483	plan	2026-12-06T18:30:50Z	roundhouse-701
 crates/doors/src/client.rs	fiber-4483	plan	2026-12-06T18:30:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-walk-diagnostics	
 crates/hub/src/connection_tests.rs	fiber-4483	plan	2026-12-06T18:30:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-walk-diagnostics	
 crates/doors/src/client_tests.rs	fiber-4483	plan	2026-12-06T18:30:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-walk-diagnostics	
+crates/fakes/src/process_read.rs	fiber-4483	plan	2026-12-06T18:42:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-walk-diagnostics	
+crates/fakes/src/process_read_tests.rs	fiber-4483	plan	2026-12-06T18:42:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-walk-diagnostics	
