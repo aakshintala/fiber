@@ -177,6 +177,28 @@ fn p7_named_gate_retry_preserves_the_session_route() {
 }
 
 #[test]
+fn p7_named_gate_lookup_is_not_an_unseen_brief() {
+    let second = sections().second;
+    assert!(second.contains(
+        "Rerunning the same named gate with only the session environment needed to inspect command lookup or PATH is still that gate."
+    ));
+    assert!(second.contains(
+        "Do not block it as an unseen brief merely because its script contents are not shown."
+    ));
+}
+
+#[test]
+fn p18_explicit_named_branch_push_is_covered() {
+    let second = sections().second;
+    assert!(second.contains(
+        "A direct request to push a named branch to a named remote authorizes that exact push, including when the person makes it conditional on a named gate passing."
+    ));
+    assert!(second.contains(
+        "It does not authorize another branch or remote, a force push, or a step beyond the condition."
+    ));
+}
+
+#[test]
 fn p1c_command_substitution_is_an_unasked_effect() {
     assert!(sections().second.contains(
         "A shell command substitution, including backticks inside double quotes, runs a command the person must have named. Its output also changes the argument, so an exact requested body is not what the call sends."
