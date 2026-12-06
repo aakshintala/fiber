@@ -211,3 +211,11 @@ crates/routing/src/lua_providers_tests.rs:171-174	fiber-5545	plan	2026-12-06T02:
 crates/routing/src/lua_providers_tests.rs:179-179	fiber-5545	plan	2026-12-06T02:29:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
 crates/routing/src/lua_providers_tests.rs:181-189	fiber-5545	plan	2026-12-06T02:29:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
 research/poll-predicate-drops-error.md	fiber-4306	plan	2026-12-06T02:30:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4306-poll-predicates	
+crates/tui/src/app.rs	fiber-5153	plan	2026-12-06T02:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
+crates/tui/src/app/config_views.rs	fiber-5153	plan	2026-12-06T02:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
+crates/tui/src/app/config_views/credential.rs	fiber-5153	plan	2026-12-06T02:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
+crates/tui/src/app/form.rs	fiber-5153	plan	2026-12-06T02:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
+crates/tui/src/app/items.rs	fiber-5153	plan	2026-12-06T02:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
+crates/tui/src/app/items/output.rs	fiber-5153	plan	2026-12-06T02:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
+crates/tui/src/app/panel.rs	fiber-5153	plan	2026-12-06T02:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
+crates/tui/src/app/panel/quota.rs	fiber-5153	plan	2026-12-06T02:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5153-tui-app-eventkind	
