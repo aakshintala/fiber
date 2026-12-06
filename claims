@@ -348,3 +348,15 @@ crates/tui/src/app.rs	fiber-688	plan	2026-12-06T21:06:16Z	roundhouse-7010-plus-1
 crates/tui/src/app_focus.rs	fiber-688	plan	2026-12-06T21:13:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
 crates/tui/src/view/item_tests.rs	fiber-688	plan	2026-12-06T21:13:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
 crates/tui/src/view_tests.rs	fiber-688	plan	2026-12-06T21:13:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
+crates/hub/src/archive.rs	fiber-5456	plan	2026-12-06T21:16:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/hub/src/connection.rs	fiber-5456	plan	2026-12-06T21:16:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/hub/src/delete.rs	fiber-5456	plan	2026-12-06T21:16:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/hub/src/feed.rs	fiber-5456	plan	2026-12-06T21:16:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/hub/src/read_file.rs	fiber-5456	plan	2026-12-06T21:16:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/hub/src/relay.rs	fiber-5456	plan	2026-12-06T21:16:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/hub/src/relay/ack.rs	fiber-5456	plan	2026-12-06T21:16:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/hub/src/rewind.rs	fiber-5456	plan	2026-12-06T21:16:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/hub/src/sessions_stop.rs	fiber-5456	plan	2026-12-06T21:16:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/doors/src/sessions.rs	fiber-5456	plan	2026-12-06T21:16:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/hub/src/relay_tests.rs	fiber-5456	plan	2026-12-06T21:16:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/doors/src/sessions_tests.rs	fiber-5456	plan	2026-12-06T21:16:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
