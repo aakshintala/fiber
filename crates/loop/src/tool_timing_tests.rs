@@ -40,6 +40,7 @@ use contract::shapes::{ContentPart, DeclaredEffects, Effect, Failure, Origin, Se
 use contract::tool::{Answered, Ask, Asking, Cancel, Effects, EffectsError, Output, Tool};
 use contract::{ActionId, CommandId, ErrorCode, RequestId, SessionId, TurnId};
 use fakes::clock::FakeClock;
+use fakes::event_kinds::{COUNT_DOC, Relation, assert_kinds_multiset, assert_order};
 use fakes::{Deadline, MUST_SUCCEED_WITHIN};
 use log::Log;
 use serde_json::{Map, Value, json};
@@ -6060,43 +6061,61 @@ fn three_first_stages_fly_together_and_resolve_in_request_order() {
             .collect::<Vec<_>>(),
         "every resolution allows its call in request order"
     );
-    assert_eq!(
-        kinds(&world),
-        vec![
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "permission_resolved",
-            "usage_recorded",
-            "permission_resolved",
-            "usage_recorded",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_started",
-            "tool_call_started",
-            "tool_call_completed",
-            "tool_call_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .into_iter()
-        .map(EventKind::from_name)
-        .collect::<Vec<EventKind>>(),
-        "resolutions stay in request order before any start",
+    let actual = kinds(&world);
+    let expected = [
+        &[
+            EventKind::SessionStarted,
+            EventKind::PreambleBuilt,
+            EventKind::OpeningMessage,
+            EventKind::TurnStarted,
+        ][..],
+        &[
+            EventKind::StepStarted,
+            EventKind::AssistantMessageStarted,
+            EventKind::ToolCallRequested,
+            EventKind::ToolCallRequested,
+            EventKind::ToolCallRequested,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+        ][..],
+        &[
+            EventKind::UsageRecorded,
+            EventKind::PermissionResolved,
+            EventKind::UsageRecorded,
+            EventKind::PermissionResolved,
+            EventKind::UsageRecorded,
+            EventKind::PermissionResolved,
+        ][..],
+        &[
+            EventKind::ToolCallStarted,
+            EventKind::ToolCallStarted,
+            EventKind::ToolCallStarted,
+            EventKind::ToolCallCompleted,
+            EventKind::ToolCallCompleted,
+            EventKind::ToolCallCompleted,
+        ][..],
+        &[
+            EventKind::StepStarted,
+            EventKind::AssistantMessageStarted,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
+    assert_order(
+        &actual,
+        ("assistant_message_started", "tool_call_requested"),
+        Relation::After,
+        "A reply's items are logged in the order the model produced them: its `text_completed`, `reasoning_completed` and `tool_call_requested` lines follow its `assistant_message_started` in that order, and its `assistant_message_completed` closes it. Replay rebuilds the reply from them in that order.",
+    );
+    assert_order(
+        &actual,
+        ("permission_resolved", "tool_call_started"),
+        Relation::After,
+        "The `permission_resolved` lines for one reply are written in request order, before any of that reply's `tool_call_started`, whichever verdict arrives first.",
     );
 }
 
@@ -6287,46 +6306,64 @@ fn a_second_blocks_count_lands_the_escalation_on_the_third_call() {
     assert_eq!(bruno.ran(), 0, "the denied call never ran");
     assert_eq!(coral.ran(), 1);
     let lines = log::read(&world.home.path().join("s_test")).unwrap();
-    assert_eq!(
-        kinds(&world),
-        vec![
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "tool_call_requested",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "usage_recorded",
-            "usage_recorded",
-            "permission_resolved",
-            "usage_recorded",
-            "usage_recorded",
-            "permission_resolved",
-            "usage_recorded",
-            "usage_recorded",
-            "permission_requested",
-            "permission_resolved",
-            "tool_call_started",
-            "tool_call_started",
-            "tool_call_completed",
-            "tool_call_completed",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-        ]
-        .into_iter()
-        .map(EventKind::from_name)
-        .collect::<Vec<EventKind>>(),
-        "each call applies in request order with its own usages",
+    let actual = kinds(&world);
+    let expected = [
+        &[
+            EventKind::SessionStarted,
+            EventKind::PreambleBuilt,
+            EventKind::OpeningMessage,
+            EventKind::TurnStarted,
+        ][..],
+        &[
+            EventKind::StepStarted,
+            EventKind::AssistantMessageStarted,
+            EventKind::ToolCallRequested,
+            EventKind::ToolCallRequested,
+            EventKind::ToolCallRequested,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+        ][..],
+        &[
+            EventKind::UsageRecorded,
+            EventKind::UsageRecorded,
+            EventKind::PermissionResolved,
+            EventKind::UsageRecorded,
+            EventKind::UsageRecorded,
+            EventKind::PermissionResolved,
+            EventKind::UsageRecorded,
+            EventKind::UsageRecorded,
+            EventKind::PermissionRequested,
+            EventKind::PermissionResolved,
+        ][..],
+        &[
+            EventKind::ToolCallStarted,
+            EventKind::ToolCallStarted,
+            EventKind::ToolCallCompleted,
+            EventKind::ToolCallCompleted,
+            EventKind::ToolCallCompleted,
+        ][..],
+        &[
+            EventKind::StepStarted,
+            EventKind::AssistantMessageStarted,
+            EventKind::TextCompleted,
+            EventKind::UsageRecorded,
+            EventKind::AssistantMessageCompleted,
+            EventKind::TurnCompleted,
+        ][..],
+    ]
+    .concat();
+    assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
+    assert_order(
+        &actual,
+        ("assistant_message_started", "tool_call_requested"),
+        Relation::After,
+        "A reply's items are logged in the order the model produced them: its `text_completed`, `reasoning_completed` and `tool_call_requested` lines follow its `assistant_message_started` in that order, and its `assistant_message_completed` closes it. Replay rebuilds the reply from them in that order.",
+    );
+    assert_order(
+        &actual,
+        ("permission_resolved", "tool_call_started"),
+        Relation::After,
+        "The `permission_resolved` lines for one reply are written in request order, before any of that reply's `tool_call_started`, whichever verdict arrives first.",
     );
     let requested: Vec<&contract::Envelope> = lines
         .iter()

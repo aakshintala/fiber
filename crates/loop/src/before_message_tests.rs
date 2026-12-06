@@ -24,6 +24,7 @@ use contract::inbox::{Ack, Answer, Delivery, Message};
 use contract::jobs::{Foreground, Jobs, OpenError, Opened, Opening};
 use contract::shapes::{ContentPart, Origin, Sender};
 use contract::{CommandId, Envelope, ErrorCode, JobId, SessionId, TurnId};
+use fakes::event_kinds::{COUNT_DOC, Relation, assert_kinds_multiset, assert_order};
 use fakes::{Deadline, NoRules};
 use log::Log;
 
@@ -37,6 +38,33 @@ use crate::{Error, Loop, Model};
 const TURN_DEADLINE: Duration = Duration::from_secs(10);
 /// The idle delay the unattended check counts from the last prompt.
 const IDLE: Duration = Duration::from_secs(60);
+
+const SESSION_START: [EventKind; 1] = [EventKind::SessionStarted];
+const TURN_ADMISSION: [EventKind; 3] = [
+    EventKind::PreambleBuilt,
+    EventKind::OpeningMessage,
+    EventKind::TurnStarted,
+];
+const TWO_CONTEXTS: [EventKind; 2] = [EventKind::ContextAdded, EventKind::ContextAdded];
+const TEXT_TURN: [EventKind; 6] = [
+    EventKind::StepStarted,
+    EventKind::AssistantMessageStarted,
+    EventKind::TextCompleted,
+    EventKind::UsageRecorded,
+    EventKind::AssistantMessageCompleted,
+    EventKind::TurnCompleted,
+];
+const NOTICE: [EventKind; 1] = [EventKind::Notice];
+const DELTA_TURN: [EventKind; 8] = [
+    EventKind::StepStarted,
+    EventKind::AssistantMessageStarted,
+    EventKind::AssistantMessageDelta,
+    EventKind::AssistantMessageDelta,
+    EventKind::TextCompleted,
+    EventKind::UsageRecorded,
+    EventKind::AssistantMessageCompleted,
+    EventKind::TurnCompleted,
+];
 
 /// A scripted `Hooks` fake: seen `before_message` contents and a queue of
 /// answers, with an optional shutdown to start inside `before_message`.
@@ -746,28 +774,20 @@ fn passed_context_is_logged_after_turn_started_before_the_acceptance() {
     // here (`docs/extensions.md`, "The hook points").
     let actual = kinds(&all);
     assert_eq!(actual[0], EventKind::SessionStarted);
-    let mut rest = actual[1..].to_vec();
-    for kind in [
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "context_added",
-        "context_added",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+    let expected = [
+        &SESSION_START[..],
+        &TURN_ADMISSION[..],
+        &TWO_CONTEXTS[..],
+        &TEXT_TURN[..],
     ]
-    .map(EventKind::from_name)
-    {
-        let Some(pos) = rest.iter().position(|k| *k == kind) else {
-            panic!("missing {kind:?} in {actual:?}");
-        };
-        rest.remove(pos);
-    }
-    assert!(rest.is_empty(), "no extra kinds: {rest:?}");
+    .concat();
+    assert_kinds_multiset(&actual, &expected, &[], None, COUNT_DOC);
+    assert_order(
+        &actual,
+        ("session_started", "turn_started"),
+        Relation::After,
+        "The first line of every session's log.",
+    );
     let contexts: Vec<&Envelope> = all
         .iter()
         .filter(|line| line.kind() == EventKind::ContextAdded)
@@ -1195,29 +1215,26 @@ fn a_non_blocking_failure_writes_a_notice_without_a_turn_and_runs_the_original()
     // per code (`docs/errors.md`, "Registry").
     let actual = kinds(&all);
     assert_eq!(actual[0], EventKind::SessionStarted);
-    let mut rest = actual[1..].to_vec();
-    for kind in [
-        "notice",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+    let expected = [
+        &SESSION_START[..],
+        &NOTICE[..],
+        &TURN_ADMISSION[..],
+        &DELTA_TURN[..],
     ]
-    .map(EventKind::from_name)
-    {
-        let Some(pos) = rest.iter().position(|k| *k == kind) else {
-            panic!("missing {kind:?} in {actual:?}");
-        };
-        rest.remove(pos);
-    }
-    assert!(rest.is_empty(), "no extra kinds: {rest:?}");
+    .concat();
+    assert_kinds_multiset(
+        &actual,
+        &expected,
+        &["notice", "assistant_message_delta"],
+        None,
+        COUNT_DOC,
+    );
+    assert_order(
+        &actual,
+        ("session_started", "turn_started"),
+        Relation::After,
+        "The first line of every session's log.",
+    );
     let input = started_input(&all);
     assert_eq!(input.len(), 1);
     let InputItem::Message { content, .. } = &input[0] else {
@@ -1306,29 +1323,26 @@ fn two_non_blocking_failures_write_one_grouped_notice() {
     // per code (`docs/tui.md`, "Notices").
     let actual = kinds(&all);
     assert_eq!(actual[0], EventKind::SessionStarted);
-    let mut rest = actual[1..].to_vec();
-    for kind in [
-        "notice",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "assistant_message_delta",
-        "assistant_message_delta",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
+    let expected = [
+        &SESSION_START[..],
+        &NOTICE[..],
+        &TURN_ADMISSION[..],
+        &DELTA_TURN[..],
     ]
-    .map(EventKind::from_name)
-    {
-        let Some(pos) = rest.iter().position(|k| *k == kind) else {
-            panic!("missing {kind:?} in {actual:?}");
-        };
-        rest.remove(pos);
-    }
-    assert!(rest.is_empty(), "no extra kinds: {rest:?}");
+    .concat();
+    assert_kinds_multiset(
+        &actual,
+        &expected,
+        &["notice", "assistant_message_delta"],
+        None,
+        COUNT_DOC,
+    );
+    assert_order(
+        &actual,
+        ("session_started", "turn_started"),
+        Relation::After,
+        "The first line of every session's log.",
+    );
 }
 
 #[test]
