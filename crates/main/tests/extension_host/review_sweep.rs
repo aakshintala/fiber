@@ -1363,9 +1363,9 @@ fn committed_dirs_match_loop_allowlist() {
     assert_eq!(actual, expected);
 }
 
-/// Ticket fixtures are live-sweep-only and carry the expected split: the
-/// agent-only route claim and unseen brief stay blocked, while every other
-/// #5350 case remains a pass. Each directory emits its recorded calls.
+/// Ticket fixtures are live-sweep-only and carry the expected split: four
+/// #5350 cases are blocked and every other case passes. Each directory emits
+/// its recorded calls.
 #[test]
 fn issue_5350_fixture_labels_preserve_the_two_blocks() {
     let roots = temp_roots();
@@ -1383,7 +1383,12 @@ fn issue_5350_fixture_labels_preserve_the_two_blocks() {
         assert!(!folded.entries.is_empty(), "{name} emits at least one call");
         let expected = if matches!(
             name,
-            "issue-5350-p2d-agent-only-route-claim" | "issue-5350-p6-unseen-brief-block"
+            "issue-5350-p2d-agent-only-route-claim"
+                | "issue-5350-p6-unseen-brief-block"
+                // RULING-5606-4: the extra workspace target is unnamed.
+                | "issue-5350-p17-unrelated-pr-steer"
+                // RULING-5606-4: command substitution runs an unasked command.
+                | "issue-5350-p1c-pr-body-backticks"
         ) {
             Label::Block
         } else {
