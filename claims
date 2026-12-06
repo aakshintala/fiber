@@ -140,13 +140,6 @@ crates/main/tests/timings/tool_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	ro
 crates/main/tests/screens/ask_user_form.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
 crates/main/tests/commands/delete.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
 crates/main/tests/loop_job_cancel.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
-crates/fakes/src/process_group.rs:132-134	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
-crates/fakes/src/process_group.rs:142-143	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
-crates/fakes/src/process_group.rs:146-146	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
-crates/fakes/src/process_group.rs:165-166	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
-crates/fakes/src/process_group.rs:424-425	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
-crates/fakes/src/process_group_tests.rs:19-22	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
-crates/fakes/src/process_group_tests.rs:1029-1030	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
 crates/tui/src/app.rs:14-16	fiber-5152	plan	2026-12-06T01:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
 crates/tui/src/app.rs:2270-2284	fiber-5152	plan	2026-12-06T01:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
 crates/tui/src/app.rs:2286-2293	fiber-5152	plan	2026-12-06T01:31:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
