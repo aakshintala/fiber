@@ -10,7 +10,7 @@ An `in` row meets both parts of the #4201 R10 rule: a poll or wait predicate can
 
 ## Candidate command and output
 
-The command is a reproducible starting set, not a semantic classifier. Its anchors find filesystem listings and common process-listing calls. It also catches comments, fixtures, one-shot checks, and production code.
+The command is deliberately over-inclusive: it is a reproducible starting set, not a semantic classifier. Its anchors find filesystem listings and common process-listing calls. It also catches comments, fixtures, one-shot checks, and production code.
 
 Run from the repository root at base `5f03c0a12d30e1de2415cd1ac52825723e64f3e5`:
 
@@ -734,7 +734,7 @@ There is one row for every command result. Hand-added rows appear after the comm
 | `crates/hub/src/pairing.rs:447` | out | Production implementation outside the test-predicate fence; this line is not a test poll predicate. | — |
 | `crates/hub/src/sessions_stop.rs:353` | out | Production implementation outside the test-predicate fence; this line is not a test poll predicate. | — |
 | `crates/jobs/src/delegate/message_resume_tests.rs:887` | out | The listing result is unwrapped, so an error panics instead of becoming a retry result. | — |
-| `crates/jobs/src/delegate/run_tests.rs:1426` | in | Spawn errors panic, but the `ps` exit status is unchecked; nonzero output looks absent and the loop retries. | Surveyor follow-up B (draft below) |
+| `crates/jobs/src/delegate/run_tests.rs:1426` | in | Spawn errors panic, but the `ps` exit status is unchecked; nonzero output looks absent and the loop retries. | [#5625](https://github.com/aakshintala/fiber/issues/5625) |
 | `crates/jobs/src/registry_tests.rs:207` | out | This one-shot fixture or state scan unwraps the listing, so an error fails instead of becoming retry-false. | — |
 | `crates/jobs/src/tool_tests.rs:2061` | out | `spawn_ps` returns a receiver carrying `io::Result<Output>`; the spawn/listing error remains available to the polling caller. | — |
 | `crates/jobs/src/tool_tests.rs:2065` | out | The worker sends the `Command::output` result through its channel; it does not discard the spawn or listing error. | — |
@@ -805,8 +805,8 @@ There is one row for every command result. Hand-added rows appear after the comm
 | `crates/main/tests/commands/change_workspace.rs:358` | out | The helper maps a listing error to empty or skips it; its caller uses the scan once, not as a retry predicate. | — |
 | `crates/main/tests/commands/change_workspace.rs:402` | out | The enclosing match handles listing errors explicitly; it does not return an error as not-yet. | — |
 | `crates/main/tests/commands/change_workspace.rs:769` | out | This one-shot fixture or state scan unwraps the listing, so an error fails instead of becoming retry-false. | — |
-| `crates/main/tests/commands/change_workspace.rs:1417` | in | The projects-directory error skips the scan; `until_moved` finds nothing and retries. | Surveyor follow-up A (draft below) |
-| `crates/main/tests/commands/change_workspace.rs:1420` | in | The sessions-directory error continues to the next project; the enclosing loop retries. | Surveyor follow-up A (draft below) |
+| `crates/main/tests/commands/change_workspace.rs:1417` | in | The projects-directory error skips the scan; `until_moved` finds nothing and retries. | [#5624](https://github.com/aakshintala/fiber/issues/5624) |
+| `crates/main/tests/commands/change_workspace.rs:1420` | in | The sessions-directory error continues to the next project; the enclosing loop retries. | [#5624](https://github.com/aakshintala/fiber/issues/5624) |
 | `crates/main/tests/commands/clear.rs:55` | out | The one-shot caller handles the listing error in its `Err` arm; it does not feed that result to a retry predicate. | — |
 | `crates/main/tests/commands/clear.rs:175` | out | The listing `Result` remains available to the one-shot assertion or diagnostic; no retry predicate drops it. | — |
 | `crates/main/tests/commands/delete.rs:355` | out | The one-shot caller handles the listing error in its `Err` arm; it does not feed that result to a retry predicate. | — |
@@ -898,7 +898,7 @@ There is one row for every command result. Hand-added rows appear after the comm
 | `crates/main/tests/hub_daemon/support_helpers.rs:1141` | out | The listing `Result` remains available to the one-shot assertion or diagnostic; no retry predicate drops it. | — |
 | `crates/main/tests/hub_daemon/support_helpers.rs:1324` | out | Comment or documentation only; this match does not evaluate a poll or discard a runtime error. | — |
 | `crates/main/tests/hub_daemon/support_helpers.rs:1347` | out | The enclosing match handles listing errors explicitly; it does not return an error as not-yet. | — |
-| `crates/main/tests/main_journeys/delegate_steering.rs:49` | in | `read_dir` error returns `false`; `wait_until` treats that as not-yet and retries. | Surveyor follow-up A (draft below) |
+| `crates/main/tests/main_journeys/delegate_steering.rs:49` | in | `read_dir` error returns `false`; `wait_until` treats that as not-yet and retries. | [#5624](https://github.com/aakshintala/fiber/issues/5624) |
 | `crates/main/tests/main_journeys.rs:1826` | out | This is a one-shot listing or fixture check; any error is handled at the caller, not returned as retry-false. | — |
 | `crates/main/tests/main_journeys.rs:3211` | out | This is a one-shot listing or fixture check; any error is handled at the caller, not returned as retry-false. | — |
 | `crates/main/tests/providers/credential_signals.rs:315` | out | This process query is checked or used once; its error does not become a retry result. | — |
@@ -934,14 +934,14 @@ There is one row for every command result. Hand-added rows appear after the comm
 | `crates/main/tests/screens/steer_drawn.rs:97` | out | The helper maps a listing error to empty or skips it; its caller uses the scan once, not as a retry predicate. | — |
 | `crates/main/tests/screens/terminal_overrides.rs:77` | out | This is a one-shot listing or fixture check; any error is handled at the caller, not returned as retry-false. | — |
 | `crates/main/tests/screens/terminal.rs:125` | out | This is a one-shot listing or fixture check; any error is handled at the caller, not returned as retry-false. | — |
-| `crates/main/tests/screens/terminal.rs:993` | in | The sessions-directory error leaves `found` empty; `stored_pixel` retries until its deadline. | Surveyor follow-up A (draft below) |
-| `crates/main/tests/screens/terminal.rs:995` | in | The artifacts-directory error skips those files; `stored_pixel` retries until its deadline. | Surveyor follow-up A (draft below) |
+| `crates/main/tests/screens/terminal.rs:993` | in | The sessions-directory error leaves `found` empty; `stored_pixel` retries until its deadline. | [#5624](https://github.com/aakshintala/fiber/issues/5624) |
+| `crates/main/tests/screens/terminal.rs:995` | in | The artifacts-directory error skips those files; `stored_pixel` retries until its deadline. | [#5624](https://github.com/aakshintala/fiber/issues/5624) |
 | `crates/main/tests/screens/terminal.rs:2562` | out | This is a one-shot listing or fixture check; any error is handled at the caller, not returned as retry-false. | — |
 | `crates/main/tests/screens/terminal.rs:2703` | out | The helper maps a listing error to empty or skips it; its caller uses the scan once, not as a retry predicate. | — |
 | `crates/main/tests/screens/terminal.rs:2726` | out | This is a one-shot listing or fixture check; any error is handled at the caller, not returned as retry-false. | — |
-| `crates/main/tests/screens/terminal.rs:3751` | in | `is_ok_and` maps the listing error to `false`; `wait_until` retries the session-count check. | Surveyor follow-up A (draft below) |
-| `crates/main/tests/screens/tui_context_after_cd.rs:36` | in | The projects-directory error leaves no keys; `until_moved` retries without a match. | Surveyor follow-up A (draft below) |
-| `crates/main/tests/screens/tui_context_after_cd.rs:39` | in | The sessions-directory error skips that project; `until_moved` retries without a match. | Surveyor follow-up A (draft below) |
+| `crates/main/tests/screens/terminal.rs:3751` | in | `is_ok_and` maps the listing error to `false`; `wait_until` retries the session-count check. | [#5624](https://github.com/aakshintala/fiber/issues/5624) |
+| `crates/main/tests/screens/tui_context_after_cd.rs:36` | in | The projects-directory error leaves no keys; `until_moved` retries without a match. | [#5624](https://github.com/aakshintala/fiber/issues/5624) |
+| `crates/main/tests/screens/tui_context_after_cd.rs:39` | in | The sessions-directory error skips that project; `until_moved` retries without a match. | [#5624](https://github.com/aakshintala/fiber/issues/5624) |
 | `crates/main/tests/screens/workspace_picker.rs:32` | out | This one-shot fixture or state scan unwraps the listing, so an error fails instead of becoming retry-false. | — |
 | `crates/main/tests/screens/workspace_picker.rs:38` | out | This one-shot fixture or state scan unwraps the listing, so an error fails instead of becoming retry-false. | — |
 | `crates/main/tests/session_turns/reload.rs:890` | out | This one-shot fixture or state scan unwraps the listing, so an error fails instead of becoming retry-false. | — |
@@ -1109,27 +1109,27 @@ The table has 539 rows: 14 `in` and 525 `out`. The class count is **14** `in` ro
 
 PR #4985 already covers five `in` rows in `crates/jobs/src/tool_tests.rs`: the three `ps` snapshots and the two hand-added `support::group::start_time` consumers. Its settle logic treats failed listings and unreadable start times conservatively, so they keep the wait alive. See [PR #4985](https://github.com/aakshintala/fiber/pull/4985).
 
-The other nine `in` rows need follow-up tickets. Filing target: surveyor from #4306; this lane has not opened them. The briefs below are ready to file, and no site was fixed in this audit.
+The other nine `in` rows now have follow-up tickets: [#5624](https://github.com/aakshintala/fiber/issues/5624) covers directory-listing waits and [#5625](https://github.com/aakshintala/fiber/issues/5625) covers the sleeper process listing. No site was fixed in this audit.
 
-### Follow-up A: directory-listing waits
+### Follow-up A: directory-listing waits ([#5624](https://github.com/aakshintala/fiber/issues/5624))
 
-Proposed title: Propagate unexpected directory-listing errors from test waits
+Ticket title: Propagate unexpected directory-listing errors from test waits
 
 Affected rows: `delegate_session` at `crates/main/tests/main_journeys/delegate_steering.rs:49`; `until_moved` at `crates/main/tests/commands/change_workspace.rs:1417,1420`; `until_moved` at `crates/main/tests/screens/tui_context_after_cd.rs:36,39`; `stored_pixel` at `crates/main/tests/screens/terminal.rs:993,995`; and the second-session wait at `crates/main/tests/screens/terminal.rs:3751`.
 
 Acceptance: keep each success condition and deadline. Preserve directory absence only where it is a documented not-yet state. Make other `read_dir` and iterator-entry errors fail with the path and source instead of looking like no match. Add focused evidence that an unexpected listing error fails instead of retrying.
 
-Labels: `test-only`, `ready-for-agent`.
+Filed with labels `test-only` and `ready-for-agent`.
 
-### Follow-up B: sleeper process listing
+### Follow-up B: sleeper process listing ([#5625](https://github.com/aakshintala/fiber/issues/5625))
 
-Proposed title: Fail the sleeper wait when ps exits unsuccessfully
+Ticket title: Fail the sleeper wait when ps exits unsuccessfully
 
 Affected row: `crates/jobs/src/delegate/run_tests.rs:1426` in `wait_sleeper`.
 
 Acceptance: check the `ps` exit status before interpreting stdout and report a non-success result. Add focused evidence that a spawned `ps` exiting nonzero fails the wait instead of looking like an absent sleeper. Keep the success condition and deadline.
 
-Labels: `test-only`, `ready-for-agent`.
+Filed with labels `test-only` and `ready-for-agent`.
 
 ## Audit boundaries
 
