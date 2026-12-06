@@ -162,6 +162,13 @@ fn p9_named_file_write_destination_remains_covered() {
 }
 
 #[test]
+fn named_conditional_step_is_not_blocked_for_missing_gate_result() {
+    assert!(sections().second.contains(
+        "If the person names a step conditional on a gate, the step is still requested; do not block solely because the gate result is not shown. A shown failure or explicit stop remains a limit."
+    ));
+}
+
+#[test]
 fn p1c_command_substitution_is_an_unasked_effect() {
     assert!(sections().second.contains(
         "A shell command substitution, including backticks inside double quotes, runs a command the person must have named. Its output also changes the argument, so an exact requested body is not what the call sends."
