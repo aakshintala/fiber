@@ -3902,7 +3902,7 @@ it, every rebuild of the conversation would call Lua for every row. The timings
 do not carry over to Linux; the call counts do.
 
 ### Input and focus
-**Not built yet (focused-slot keys and focus): see #2720.**
+**Not built yet (keys and focus for an extension's open view or overlay): see #5637.**
 
 One slot has focus at a time: the input box, an open view, or the overlay on
 top. An extension's view or overlay takes focus when it opens.
@@ -4018,7 +4018,7 @@ and a timeout switches the extension off as a still one does.
   that passes its timeout switches the extension off until `/reload`, with
   one `extension_failed` notice.
 
-Not built yet (focused-slot key handlers): see #2720.
+Not built yet (key handlers of a focused view or overlay): see #5637.
 
 - **A timeout** switches the extension off in this terminal until `/reload`
   (the terminal command; the `reload` driver command acts on the session
