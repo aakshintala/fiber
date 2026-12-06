@@ -5018,12 +5018,66 @@ fn vendor_row_is_cautious_when_declared_provider_data_is_missing() {
     let extension_dir = setup.source("vendor-only", &package_manifest, &[]);
     assert!(!extension_dir.join("providers/fake.json").exists());
 
-    let vendor_row = serde_json::from_value(json!({
+    let vendor_rows: Vec<ModelData> = serde_json::from_value(json!([
+        {
+            "id": "vendor-only",
+            "protocol": "openai-responses",
+            "base_url": "http://127.0.0.1:1/v1"
+        },
+        {
+            "id": "empty-thinking",
+            "protocol": "openai-responses",
+            "base_url": "http://127.0.0.1:1/v1",
+            "thinking_levels": []
+        }
+    ]))
+    .unwrap();
+    let admitted = extensions::models_dev::merge_admission(
+        &setup.home(),
+        &extension_dir,
+        "fake",
+        vendor_rows,
+        false,
+    );
+
+    assert_eq!(admitted.len(), 2, "the vendor-listed rows are retained");
+    for model in &admitted {
+        assert!(model.is_new);
+        assert_eq!(model.input, ["text"]);
+        assert!(model.thinking_levels.is_empty());
+        assert!(model.thinking_default.is_none());
+        assert_eq!(model.context_window, Some(128_000));
+        assert_eq!(model.max_output_tokens, Some(8_192));
+        assert!(model.cost.is_none());
+    }
+}
+
+#[test]
+fn vendor_row_keeps_declared_thinking_when_catalog_data_is_missing() {
+    let setup = Setup::new();
+    let extension_dir = setup.source(
+        "declared-thinking",
+        &manifest("declared-thinking"),
+        &[json!({
+            "name": "fake",
+            "credential": {"env": "FIBER_TEST_UNSET_KEY"},
+            "models": [],
+            "models_dev": {"source": "fake"}
+        })],
+    );
+    let vendor_row: ModelData = serde_json::from_value(json!({
         "id": "vendor-only",
         "protocol": "openai-responses",
-        "base_url": "http://127.0.0.1:1/v1"
+        "base_url": "http://127.0.0.1:1/v1",
+        "thinking_levels": ["low", "high"],
+        "thinking_default": "high",
+        "context_window": 32_000,
+        "max_output_tokens": 4_000,
+        "input": ["text", "image"],
+        "cost": {"input": 0.1, "output": 0.2}
     }))
     .unwrap();
+
     let admitted = extensions::models_dev::merge_admission(
         &setup.home(),
         &extension_dir,
@@ -5032,12 +5086,15 @@ fn vendor_row_is_cautious_when_declared_provider_data_is_missing() {
         false,
     );
 
-    assert_eq!(admitted.len(), 1, "the vendor-listed row is retained");
+    assert_eq!(admitted.len(), 1);
     let model = &admitted[0];
     assert!(model.is_new);
+    assert_eq!(
+        model.thinking_levels,
+        [contract::ThinkingLevel::Low, contract::ThinkingLevel::High]
+    );
+    assert_eq!(model.thinking_default, Some(contract::ThinkingLevel::High));
     assert_eq!(model.input, ["text"]);
-    assert!(model.thinking_levels.is_empty());
-    assert!(model.thinking_default.is_none());
     assert_eq!(model.context_window, Some(128_000));
     assert_eq!(model.max_output_tokens, Some(8_192));
     assert!(model.cost.is_none());

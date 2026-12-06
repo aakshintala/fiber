@@ -2,7 +2,8 @@
 //! (`docs/tui.md`, "Swapped views").
 
 use super::{Category, Compaction, ContextFold, LARGEST_SHOWN, Sized, bar, categories, frame};
-use crate::swapped::{Ink, List, render};
+use crate::mouse::TargetId;
+use crate::swapped::{Ink, List, Spot, render};
 use crate::theme::Role;
 use contract::Envelope;
 use contract::events::EventKind;
@@ -637,7 +638,7 @@ fn with_a_rate_the_view_shows_each_category_and_sizes_results_in_tokens() {
     assert!(shown.contains("read  ~6 tokens"), "{shown}");
     assert_eq!(frame.title, "Context");
     assert_eq!(frame.command, "/context");
-    assert_eq!(frame.footer, "");
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
     assert_eq!(
         frame.below,
         ["Sizes are approximate: bytes at the session's own tokens-per-byte rate."]
@@ -795,10 +796,22 @@ fn the_context_view_snapshot_is_rendered_through_the_shared_frame() {
         List::default(),
         80,
     );
+    assert_eq!(view.footer, "↑↓/PgUp/PgDn move · Esc close");
+    assert!(view.footer_action);
+
     let area = Rect::new(0, 0, 80, 24);
     let mut buffer = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&view, area, &mut buffer, &mut targets);
+    let close_targets: Vec<_> = targets
+        .iter()
+        .filter(|target| target.id == TargetId::View(Spot::Close))
+        .collect();
+    assert_eq!(close_targets.len(), 1);
+    assert_eq!(
+        close_targets.first().map(|target| target.rect),
+        Some(Rect::new(20, 23, 9, 1))
+    );
     let screen = (0..area.height)
         .map(|y| {
             (0..area.width)

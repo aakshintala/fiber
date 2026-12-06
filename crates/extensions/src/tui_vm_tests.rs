@@ -2333,3 +2333,25 @@ fn focus_rejections_are_taken_once() {
     // The loader reports each rejection once: a second take finds none.
     assert!(vm.focus_rejections().is_empty());
 }
+
+#[test]
+fn timeout_accessors_preserve_declared_bounds() {
+    let (_, vm) = vm(
+        "fiber.slot('notice', { timeout = 100, render = function() return {} end, \
+         on_click = { timeout = 37, run = function() return true end } })\n\
+         fiber.slot('home', { timeout = 100, render = function() return {} end })\n\
+         fiber.command('do-work', { timeout = 41, run = function() end })\n\
+         fiber.on_focus({ timeout = 43, run = function() end })",
+    );
+
+    assert_eq!(TuiVm::load_timeout(), crate::lua::LOAD_TIMEOUT);
+    assert_eq!(
+        vm.click_timeouts(),
+        std::collections::BTreeMap::from([("notice".to_owned(), Duration::from_millis(37))])
+    );
+    assert_eq!(
+        vm.command_timeouts(),
+        std::collections::BTreeMap::from([("do-work".to_owned(), Duration::from_millis(41))])
+    );
+    assert_eq!(vm.focus_timeout(), Some(Duration::from_millis(43)));
+}

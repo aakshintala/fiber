@@ -238,11 +238,11 @@ smaller.
 ## How an extension runs
 
 A Lua VM runs one piece of code at a time, so each Lua extension in a session
-has one thread and one inbox, created the first time it is used. A TUI
-extension runs on the terminal's own thread instead (`docs/tui.md`, "How a TUI
-extension runs"). Hook calls, watcher
-deliveries, command invocations, timer firings and replies to host calls all
-arrive there.
+has one thread and one inbox, created the first time it is used. Hook calls,
+watcher deliveries, command invocations, timer firings and replies to host calls
+arrive there. A TUI extension runs on its own thread; the terminal waits
+synchronously until each callback's deadline (`docs/tui.md`, "How a TUI
+extension runs").
 
 **Session order is kept.** Hooks, watcher deliveries and commands form one
 stream, in the order they happened in the session. Each finishes, including

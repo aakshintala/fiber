@@ -7,8 +7,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::tui_vm_thread::{CallError, Registration, SpawnError, VmThread};
 use contract::clock::Clock;
-use extensions::{Span, TuiVm};
+use extensions::Span;
 use serde_json::{Value, json};
 use tui::ext::{
     Decision, FailureKind, LayoutInput, Load, RawRect, Renderer, SessionCtx, SessionVersion,
@@ -38,8 +39,7 @@ fn register_keys(
     notices: &mut Vec<(String, String)>,
 ) {
     let name = &candidate.manifest.name;
-    let vm = candidate.vm.borrow();
-    for rejection in vm.key_rejections() {
+    for rejection in &candidate.registration.key_rejections {
         notices.push((
             "extension_failed".into(),
             format!(
@@ -49,8 +49,8 @@ fn register_keys(
         ));
     }
     let mut seen = BTreeSet::new();
-    for binding in vm.key_bindings() {
-        let raw = binding.raw;
+    for binding in &candidate.registration.key_bindings {
+        let raw = binding.raw.clone();
         let Some(canonical) = tui::canonical_key(&raw) else {
             notices.push((
                 "extension_failed".into(),
@@ -123,8 +123,7 @@ fn register_keys(
 /// contender table is kept.
 fn register_focus(candidate: &Candidate, notices: &mut Vec<(String, String)>) {
     let name = &candidate.manifest.name;
-    let vm = candidate.vm.borrow();
-    for rejection in vm.focus_rejections() {
+    for rejection in &candidate.registration.focus_rejections {
         notices.push((
             "extension_failed".into(),
             format!(
@@ -173,8 +172,7 @@ fn register_commands(
     notices: &mut Vec<(String, String)>,
 ) {
     let name = &candidate.manifest.name;
-    let vm = candidate.vm.borrow();
-    for rejection in vm.command_rejections() {
+    for rejection in &candidate.registration.command_rejections {
         notices.push((
             "extension_failed".into(),
             format!(
@@ -184,7 +182,7 @@ fn register_commands(
         ));
     }
     let mut proposed = Vec::new();
-    for command in vm.commands() {
+    for command in &candidate.registration.commands {
         let key = format!("extensions.\"{name}\".commands.\"{}\"", command.name);
         let rename = config.text(&key, None);
         let (final_name, renamed) = match rename {
@@ -204,8 +202,8 @@ fn register_commands(
             None => (command.name.clone(), false),
         };
         proposed.push(ProposedCommand {
-            registered: command.name,
-            description: command.description,
+            registered: command.name.clone(),
+            description: command.description.clone(),
             final_name,
             renamed,
         });
@@ -509,7 +507,7 @@ impl Load for Loader {
             }
             match load_one(&dir, &config, &self.clock) {
                 Ok(Some(candidate)) => {
-                    for slot in candidate.vm.borrow().slots().keys() {
+                    for slot in candidate.registration.slots.keys() {
                         if let Some(winner) =
                             config.text(&format!("tui.slots.{}", json!(slot)), None)
                         {
@@ -524,7 +522,13 @@ impl Load for Loader {
                         .insert(candidate.manifest.name.clone(), candidate);
                 }
                 Ok(None) => {}
-                Err(error) => notices.push((
+                Err(SpawnError::Abandoned { extension }) => {
+                    composite
+                        .pending
+                        .borrow_mut()
+                        .push(abandoned_notice(&extension, "tui/init.lua"));
+                }
+                Err(SpawnError::Load(error)) => notices.push((
                     "extension_failed".into(),
                     format!("{}: {error}", dir.display()),
                 )),
@@ -581,8 +585,8 @@ fn load_one(
     dir: &Path,
     config: &config::Config,
     clock: &Arc<dyn Clock>,
-) -> Result<Option<Candidate>, extensions::Error> {
-    let manifest = config::read_manifest(dir)?;
+) -> Result<Option<Candidate>, SpawnError> {
+    let manifest = config::read_manifest(dir).map_err(extensions::Error::from)?;
     if config.flag(
         &format!("extensions.{}.enabled", json!(manifest.name)),
         None,
@@ -590,9 +594,13 @@ fn load_one(
     {
         return Ok(None);
     }
-    let vm = TuiVm::load_with_source(
+    let package = dir.to_owned();
+    let (vm, registration) = VmThread::spawn(
         &manifest.name,
-        || config::read_package_text(dir, "tui/init.lua", "tui/init.lua").map_err(Into::into),
+        move || {
+            config::read_package_text(&package, "tui/init.lua", "tui/init.lua")
+                .map_err(extensions::Error::from)
+        },
         Arc::clone(clock),
     )?;
     // The slots table reader walks `animate` at registration: a whole
@@ -600,16 +608,17 @@ fn load_one(
     // `animate` omits the slot; clamping at or above the floor is a
     // no-op, and the seam clamps defensively again at its dues and
     // asks (`docs/tui.md`, "Animation").
-    let mut anim = BTreeMap::new();
-    for slot in vm.slots().keys() {
-        if let Some(raw) = vm.animate(slot) {
-            anim.insert(slot.clone(), tui::ext::anim::effective_interval(raw));
-        }
-    }
+    let anim = registration
+        .animate
+        .iter()
+        .map(|(slot, raw)| (slot.clone(), tui::ext::anim::effective_interval(*raw)))
+        .collect();
     Ok(Some(Candidate {
         manifest,
         vm: RefCell::new(vm),
+        registration,
         off: std::cell::Cell::new(false),
+        abandoned: std::cell::Cell::new(false),
         anim,
     }))
 }
@@ -617,8 +626,10 @@ fn load_one(
 #[derive(Debug)]
 struct Candidate {
     manifest: config::Manifest,
-    vm: RefCell<TuiVm>,
+    vm: RefCell<VmThread>,
+    registration: Registration,
     off: std::cell::Cell<bool>,
+    abandoned: std::cell::Cell<bool>,
     /// Each animated slot's clamped interval, by slot: absent `animate`
     /// omits the slot.
     anim: BTreeMap<String, Duration>,
@@ -741,7 +752,7 @@ impl Renderer for Composite {
     }
     fn fills(&self, slot: &str) -> bool {
         self.candidates.values().any(|candidate| {
-            !candidate.off.get() && candidate.vm.borrow().slots().contains_key(slot)
+            !candidate.off.get() && candidate.registration.slots.contains_key(slot)
         })
     }
     fn fills_for(&self, ctx: &SessionCtx, slot: &str) -> SlotSelection {
@@ -756,7 +767,7 @@ impl Renderer for Composite {
         }
         let mut contenders = Vec::new();
         for (name, candidate) in &self.candidates {
-            if candidate.off.get() || !candidate.vm.borrow().slots().contains_key(slot) {
+            if candidate.off.get() || !candidate.registration.slots.contains_key(slot) {
                 continue;
             }
             if candidate.compatible(ctx) {
@@ -849,7 +860,15 @@ impl Renderer for Composite {
                 .map(|line| line.into_iter().map(to_vm).collect())
                 .collect()
         };
+        let Some(timeout) = candidate.registration.slots.get(slot).copied() else {
+            return Decision::NotForSession {
+                extension,
+                tui_version: String::new(),
+                half: SessionVersion::Unseen,
+            };
+        };
         match candidate.vm.borrow_mut().call(
+            timeout,
             slot,
             ctx.session_id.as_ref().map(|id| id.0.as_str()),
             &value,
@@ -863,7 +882,15 @@ impl Renderer for Composite {
                     .map(|line| line.into_iter().map(from_vm).collect())
                     .collect(),
             },
-            Err(error) => Decision::Fail(Self::failure(candidate, extension, error)),
+            Err(CallError::Abandoned) => {
+                self.abandon(candidate, &extension, "render");
+                Decision::NotForSession {
+                    extension,
+                    tui_version: String::new(),
+                    half: SessionVersion::Unseen,
+                }
+            }
+            Err(CallError::Vm(error)) => Decision::Fail(Self::failure(candidate, extension, error)),
         }
     }
     fn render_layout(
@@ -893,7 +920,15 @@ impl Renderer for Composite {
                 .map(|(region, rect)| (region.name().to_owned(), rect))
                 .collect()
         };
+        let Some(timeout) = candidate.registration.slots.get("layout").copied() else {
+            return Decision::NotForSession {
+                extension,
+                tui_version: String::new(),
+                half: SessionVersion::Unseen,
+            };
+        };
         match candidate.vm.borrow_mut().call_layout(
+            timeout,
             ctx.session_id.as_ref().map(|id| id.0.as_str()),
             &value,
             input.width,
@@ -916,7 +951,15 @@ impl Renderer for Composite {
                     }),
                 }
             }
-            Err(error) => Decision::Fail(Self::failure(candidate, extension, error)),
+            Err(CallError::Abandoned) => {
+                self.abandon(candidate, &extension, "layout");
+                Decision::NotForSession {
+                    extension,
+                    tui_version: String::new(),
+                    half: SessionVersion::Unseen,
+                }
+            }
+            Err(CallError::Vm(error)) => Decision::Fail(Self::failure(candidate, extension, error)),
         }
     }
     #[allow(
@@ -963,7 +1006,18 @@ impl Renderer for Composite {
                 .map(|line| line.into_iter().map(to_vm).collect())
                 .collect()
         };
+        let Some(timeout) = candidate.registration.slots.get(slot).copied() else {
+            return (
+                Decision::NotForSession {
+                    extension,
+                    tui_version: String::new(),
+                    half: SessionVersion::Unseen,
+                },
+                false,
+            );
+        };
         match candidate.vm.borrow_mut().call_animated(
+            timeout,
             slot,
             ctx.session_id.as_ref().map(|id| id.0.as_str()),
             &value,
@@ -983,7 +1037,18 @@ impl Renderer for Composite {
                 },
                 out.continues,
             ),
-            Err(error) => (
+            Err(CallError::Abandoned) => {
+                self.abandon(candidate, &extension, "render");
+                (
+                    Decision::NotForSession {
+                        extension,
+                        tui_version: String::new(),
+                        half: SessionVersion::Unseen,
+                    },
+                    false,
+                )
+            }
+            Err(CallError::Vm(error)) => (
                 Decision::Fail(Self::failure(candidate, extension, error)),
                 false,
             ),
@@ -1018,14 +1083,26 @@ impl Renderer for Composite {
             return tui::ext::KeyOutcome::NotHandled;
         };
         let slot = format!("key:{key}");
+        let Some(timeout) = candidate
+            .registration
+            .key_timeouts
+            .get(&winner.raw)
+            .copied()
+        else {
+            return tui::ext::KeyOutcome::NotHandled;
+        };
         match candidate
             .vm
             .borrow_mut()
-            .run_key(&winner.raw, session_id.0.as_str())
+            .run_key(timeout, &winner.raw, session_id.0.as_str())
         {
             Ok(true) => tui::ext::KeyOutcome::Handled,
             Ok(false) => tui::ext::KeyOutcome::NotHandled,
-            Err(extensions::Error::TuiTimeout) => {
+            Err(CallError::Abandoned) => {
+                self.abandon(candidate, &winner.extension, "key");
+                tui::ext::KeyOutcome::NotHandled
+            }
+            Err(CallError::Vm(extensions::Error::TuiTimeout)) => {
                 candidate.off.set(true);
                 self.pending.borrow_mut().push((
                     "extension_failed".into(),
@@ -1036,8 +1113,8 @@ impl Renderer for Composite {
                 ));
                 tui::ext::KeyOutcome::NotHandled
             }
-            Err(extensions::Error::TuiOff) => tui::ext::KeyOutcome::NotHandled,
-            Err(error) => {
+            Err(CallError::Vm(extensions::Error::TuiOff)) => tui::ext::KeyOutcome::NotHandled,
+            Err(CallError::Vm(error)) => {
                 let seen = KeyNoticeKey {
                     slot: slot.clone(),
                     extension: winner.extension.clone(),
@@ -1121,14 +1198,22 @@ impl Renderer for Composite {
         let Some(candidate) = self.candidates.get(&extension) else {
             return tui::ext::KeyOutcome::NotHandled;
         };
+        let Some(timeout) = candidate.registration.click_timeouts.get(slot).copied() else {
+            return tui::ext::KeyOutcome::NotHandled;
+        };
         match candidate.vm.borrow_mut().run_click(
+            timeout,
             slot,
             id,
             ctx.session_id.as_ref().map(|id| id.0.as_str()),
         ) {
             Ok(true) => tui::ext::KeyOutcome::Handled,
             Ok(false) => tui::ext::KeyOutcome::NotHandled,
-            Err(extensions::Error::TuiTimeout) => {
+            Err(CallError::Abandoned) => {
+                self.abandon(candidate, &extension, "click");
+                tui::ext::KeyOutcome::NotHandled
+            }
+            Err(CallError::Vm(extensions::Error::TuiTimeout)) => {
                 candidate.off.set(true);
                 self.pending.borrow_mut().push((
                     "extension_failed".into(),
@@ -1138,8 +1223,8 @@ impl Renderer for Composite {
                 ));
                 tui::ext::KeyOutcome::NotHandled
             }
-            Err(extensions::Error::TuiOff) => tui::ext::KeyOutcome::NotHandled,
-            Err(error) => {
+            Err(CallError::Vm(extensions::Error::TuiOff)) => tui::ext::KeyOutcome::NotHandled,
+            Err(CallError::Vm(error)) => {
                 // Key slots carry the `key:` prefix a slot name cannot
                 // take, so clicks share the hook-failure set with no
                 // collision: one notice per extension and slot.
@@ -1173,9 +1258,13 @@ impl Renderer for Composite {
             if session.is_some() && !candidate.compatible(ctx) {
                 continue;
             }
-            match candidate.vm.borrow_mut().run_focus(session) {
+            let Some(timeout) = candidate.registration.focus_timeout else {
+                continue;
+            };
+            match candidate.vm.borrow_mut().run_focus(timeout, session) {
                 Ok(()) => {}
-                Err(extensions::Error::TuiTimeout) => {
+                Err(CallError::Abandoned) => self.abandon(candidate, name, "on_focus"),
+                Err(CallError::Vm(extensions::Error::TuiTimeout)) => {
                     candidate.off.set(true);
                     self.pending.borrow_mut().push((
                         "extension_failed".into(),
@@ -1184,8 +1273,8 @@ impl Renderer for Composite {
                         ),
                     ));
                 }
-                Err(extensions::Error::TuiOff) => {}
-                Err(error) => {
+                Err(CallError::Vm(extensions::Error::TuiOff)) => {}
+                Err(CallError::Vm(error)) => {
                     let seen = FocusNoticeKey {
                         extension: name.clone(),
                     };
@@ -1224,13 +1313,26 @@ impl Renderer for Composite {
         // shares the hook-failure set with no collision: one notice per
         // extension and command.
         let slot = format!("command:{name}");
+        let Some(timeout) = candidate
+            .registration
+            .command_timeouts
+            .get(&winner.registered)
+            .copied()
+        else {
+            return tui::ext::KeyOutcome::NotHandled;
+        };
         match candidate.vm.borrow_mut().run_command(
+            timeout,
             &winner.registered,
             ctx.session_id.as_ref().map(|id| id.0.as_str()),
             args,
         ) {
             Ok(()) => tui::ext::KeyOutcome::Handled,
-            Err(extensions::Error::TuiTimeout) => {
+            Err(CallError::Abandoned) => {
+                self.abandon(candidate, &winner.extension, "command");
+                tui::ext::KeyOutcome::NotHandled
+            }
+            Err(CallError::Vm(extensions::Error::TuiTimeout)) => {
                 candidate.off.set(true);
                 self.pending.borrow_mut().push((
                     "extension_failed".into(),
@@ -1241,8 +1343,8 @@ impl Renderer for Composite {
                 ));
                 tui::ext::KeyOutcome::NotHandled
             }
-            Err(extensions::Error::TuiOff) => tui::ext::KeyOutcome::NotHandled,
-            Err(error) => {
+            Err(CallError::Vm(extensions::Error::TuiOff)) => tui::ext::KeyOutcome::NotHandled,
+            Err(CallError::Vm(error)) => {
                 let seen = KeyNoticeKey {
                     slot: slot.clone(),
                     extension: winner.extension.clone(),
@@ -1262,7 +1364,28 @@ impl Renderer for Composite {
     }
 }
 
+/// Uses PR #5295's shared wording for a TUI extension abandoned at a deadline.
+fn abandoned_notice(extension: &str, callback: &str) -> (String, String) {
+    (
+        "extension_abandoned".into(),
+        format!(
+            "Extension `{extension}` was abandoned: `{callback}` could not be stopped at its timeout. Its thread may still be using CPU; end the session or restart Fiber to reclaim it."
+        ),
+    )
+}
+
 impl Composite {
+    /// Records a worker the terminal could not stop at its callback deadline.
+    fn abandon(&self, candidate: &Candidate, extension: &str, callback: &str) {
+        if candidate.abandoned.replace(true) {
+            return;
+        }
+        candidate.off.set(true);
+        self.pending
+            .borrow_mut()
+            .push(abandoned_notice(extension, callback));
+    }
+
     /// Maps a callback failure exactly as a still call does: a timeout
     /// switches the extension off until `/reload`.
     fn failure(candidate: &Candidate, extension: String, error: extensions::Error) -> Failure {

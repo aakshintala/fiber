@@ -556,6 +556,11 @@ impl std::fmt::Debug for TuiVm {
 }
 
 impl TuiVm {
+    /// The bound applied while reading and initializing a TUI entry script.
+    pub fn load_timeout() -> Duration {
+        LOAD_TIMEOUT
+    }
+
     /// Runs `source`, the extension `name`'s entry script, and returns the VM
     /// holding the slots it registered. `fiber.slot` works only while the
     /// script runs.
@@ -806,6 +811,18 @@ impl TuiVm {
             .collect()
     }
 
+    /// Each registered click handler and its declared timeout, by slot.
+    pub fn click_timeouts(&self) -> BTreeMap<String, Duration> {
+        self.slots
+            .iter()
+            .filter_map(|(name, slot)| {
+                slot.on_click
+                    .as_ref()
+                    .map(|click| (name.clone(), click.timeout))
+            })
+            .collect()
+    }
+
     /// The slot's raw validated animation interval, if it animates. Absent
     /// `animate` stores none; a present one stores its whole milliseconds
     /// above 0, unclamped: the adapter normalizes to the tick floor.
@@ -852,10 +869,23 @@ impl TuiVm {
             .collect()
     }
 
+    /// Each registered command and its declared timeout, by name.
+    pub fn command_timeouts(&self) -> BTreeMap<String, Duration> {
+        self.commands
+            .iter()
+            .map(|(name, command)| (name.clone(), command.timeout))
+            .collect()
+    }
+
     /// The skipped `fiber.command` registrations, taken once: the loader
     /// reports each with one notice. A second call finds none.
     pub fn command_rejections(&self) -> Vec<CommandRejection> {
         self.command_rejections.take()
+    }
+
+    /// The registered focus handler's declared timeout, if one exists.
+    pub fn focus_timeout(&self) -> Option<Duration> {
+        self.focus.as_ref().map(|focus| focus.timeout)
     }
 
     /// The skipped `fiber.on_focus` registrations, taken once: the loader
@@ -890,7 +920,7 @@ impl TuiVm {
     /// (`docs/extensions.md`, "Commands and screens"). Its return value
     /// is ignored: `true`, `false` and `nil` pass, and any other value is
     /// the existing wrong-shape failure. A `host.http` yield performs
-    /// blocking on this thread and resumes with the reply; any other
+    /// blocking on the VM thread and resumes with the reply; any other
     /// yield is a rejected host call the terminal cannot answer. A
     /// timeout switches the VM off: every later call is [`Error::TuiOff`].
     /// No registration answers done with no notice.
@@ -912,8 +942,8 @@ impl TuiVm {
                 Ok(input)
             })
             .map_err(lua_error)?;
-        // Only `host.http` answers on the terminal thread: the scoped
-        // global leaves renderers and key handlers without host calls.
+        // Only `host.http` answers on the VM thread: the scoped global
+        // leaves renderers and key handlers without host calls.
         let host_table = self.lua.create_table().map_err(lua_error)?;
         let tag = self.lua.create_table().map_err(lua_error)?;
         let failure = crate::host::failure::install(&self.lua).map_err(lua_error)?;
@@ -932,7 +962,7 @@ impl TuiVm {
     }
 
     /// Drives the focus callback to its return, answering `host.http`
-    /// yields blocking on this thread and rejecting every other yield as
+    /// yields blocking on the VM thread and rejecting every other yield as
     /// a host call the terminal cannot answer. A finish past the deadline
     /// answers the timeout and switches the VM off, whatever path it took.
     fn drive_focus(
@@ -1412,9 +1442,9 @@ impl TuiVm {
 /// Runs `thread` once and returns its first value. Past `deadline` the result
 /// is a timeout, whatever came back, a finish after it included.
 // debt: a C call Lua cannot interrupt (a `__gc` finalizer, a backtracking
-// `string.find`) freezes the terminal, since no second thread can abandon
-// the VM; revisit when Part 3 measures a freeze, or when a TUI extension
-// may run untrusted Lua.
+// `string.find`) still runs to its end on the worker. The terminal abandons
+// a call at its callback deadline and a load at `load_timeout()`; revisit
+// when Part 3 measures a freeze, or when a TUI extension may run untrusted Lua.
 fn resume(
     deadline: &Deadline,
     thread: &Thread,
