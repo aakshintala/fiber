@@ -33,71 +33,62 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+#[allow(
+    unused_macros,
+    reason = "shared probe support serves binaries with different fixture table types"
+)]
 macro_rules! bytes_fixture {
-    ($path:literal) => {
-        ($crate::probes::repo_label($path), include_bytes!($path))
+    ($include:ident ! ($path:literal)) => {
+        ($crate::probes::repo_label($path), $include!($path))
     };
-    (file $path:literal) => {
-        ($crate::probes::file_label($path), include_bytes!($path))
+    (file $include:ident ! ($path:literal)) => {
+        ($crate::probes::file_label($path), $include!($path))
     };
-    (stem $path:literal) => {
-        ($crate::probes::stem_label($path), include_bytes!($path))
+    (stem $include:ident ! ($path:literal)) => {
+        ($crate::probes::stem_label($path), $include!($path))
     };
 }
+#[allow(
+    unused_imports,
+    reason = "shared probe support serves binaries with different fixture table types"
+)]
 pub(crate) use bytes_fixture;
 
+#[allow(
+    unused_macros,
+    reason = "shared probe support serves binaries with different fixture table types"
+)]
 macro_rules! str_fixture {
-    ($path:literal) => {
-        ($crate::probes::repo_label($path), include_str!($path))
+    ($include:ident ! ($path:literal)) => {
+        ($crate::probes::repo_label($path), $include!($path))
     };
-    (file $path:literal) => {
-        ($crate::probes::file_label($path), include_str!($path))
+    (file $include:ident ! ($path:literal)) => {
+        ($crate::probes::file_label($path), $include!($path))
     };
-    (stem $path:literal) => {
-        ($crate::probes::stem_label($path), include_str!($path))
+    (stem $include:ident ! ($path:literal)) => {
+        ($crate::probes::stem_label($path), $include!($path))
     };
 }
+#[allow(
+    unused_imports,
+    reason = "shared probe support serves binaries with different fixture table types"
+)]
 pub(crate) use str_fixture;
 
 /// A repository-relative label derived from a source-relative fixture path.
-pub(crate) fn repo_label(mut path: &str) -> &str {
-    while path.len() >= 3
-        && path.as_bytes()[0] == b'.'
-        && path.as_bytes()[1] == b'.'
-        && path.as_bytes()[2] == b'/'
-    {
-        path = &path[3..];
-    }
-    path
+pub(crate) fn repo_label(path: &str) -> &str {
+    path.trim_start_matches("../")
 }
 
 /// A file-name label derived from a source-relative fixture path.
 pub(crate) fn file_label(path: &str) -> &str {
-    let bytes = path.as_bytes();
-    let mut start = 0;
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'/' {
-            start = index + 1;
-        }
-        index += 1;
-    }
-    &path[start..]
+    path.rsplit('/').next().unwrap_or("")
 }
 
 /// A file-stem label derived from a source-relative fixture path.
 pub(crate) fn stem_label(path: &str) -> &str {
     let file = file_label(path);
-    let bytes = file.as_bytes();
-    let mut end = bytes.len();
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'.' {
-            end = index;
-        }
-        index += 1;
-    }
-    &file[..end]
+    file.rsplit_once('.').map_or(file, |(stem, _)| stem)
 }
 
 /// What a recorded exchange answered.

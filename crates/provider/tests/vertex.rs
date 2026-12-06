@@ -16,7 +16,10 @@
 #[path = "support/harness.rs"]
 mod harness;
 
-use std::sync::Arc;
+#[path = "support/probes.rs"]
+mod probes;
+
+use std::sync::{Arc, LazyLock};
 
 use contract::provider::{Delta, Finish, Provider, Reply, ReplyAction};
 use contract::shapes::Tokens;
@@ -49,174 +52,54 @@ impl Signer for Bearer {
 
 /// Every stream the probe recorded whole, compiled in (`docs/ci.md`,
 /// "Selection"): all but `gemini-search-cut.sse`, which Vertex ended early.
-const STREAMS: &[(&str, &[u8])] = &[
-    (
-        "gemini-imgparts-call.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-imgparts-call.sse"),
-    ),
-    (
-        "gemini-imgparts.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-imgparts.sse"),
-    ),
-    (
-        "gemini-models-gemini-3-flash-preview.sse",
-        include_bytes!(
-            "../../../research/vertex-probe/raw/gemini-models-gemini-3-flash-preview.sse"
-        ),
-    ),
-    (
-        "gemini-models-gemini-3.1-flash-lite.sse",
-        include_bytes!(
-            "../../../research/vertex-probe/raw/gemini-models-gemini-3.1-flash-lite.sse"
-        ),
-    ),
-    (
-        "gemini-models-gemini-3.1-pro-preview-customtools.sse",
-        include_bytes!(
-            "../../../research/vertex-probe/raw/gemini-models-gemini-3.1-pro-preview-customtools.sse"
-        ),
-    ),
-    (
-        "gemini-models-gemini-3.1-pro-preview.sse",
-        include_bytes!(
-            "../../../research/vertex-probe/raw/gemini-models-gemini-3.1-pro-preview.sse"
-        ),
-    ),
-    (
-        "gemini-models-gemini-3.5-flash-lite.sse",
-        include_bytes!(
-            "../../../research/vertex-probe/raw/gemini-models-gemini-3.5-flash-lite.sse"
-        ),
-    ),
-    (
-        "gemini-models-gemini-3.5-flash.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-models-gemini-3.5-flash.sse"),
-    ),
-    (
-        "gemini-models-gemini-3.7-flash.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-models-gemini-3.7-flash.sse"),
-    ),
-    (
-        "gemini-models-gemini-3.8-flash.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-models-gemini-3.8-flash.sse"),
-    ),
-    (
-        "gemini-models-gemini-4-argon.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-models-gemini-4-argon.sse"),
-    ),
-    (
-        "gemini-replay-id-long65.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-replay-id-long65.sse"),
-    ),
-    (
-        "gemini-replay-id-mismatch.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-replay-id-mismatch.sse"),
-    ),
-    (
-        "gemini-replay-id-odd.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-replay-id-odd.sse"),
-    ),
-    (
-        "gemini-replay-signed.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-replay-signed.sse"),
-    ),
-    (
-        "gemini-search-no-flag.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-search-no-flag.sse"),
-    ),
-    (
-        "gemini-search.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-search.sse"),
-    ),
-    (
-        "gemini-sysrole-model.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-sysrole-model.sse"),
-    ),
-    (
-        "gemini-sysrole-none.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-sysrole-none.sse"),
-    ),
-    (
-        "gemini-sysrole-user.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-sysrole-user.sse"),
-    ),
-    (
-        "gemini-thinking-replay.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-thinking-replay.sse"),
-    ),
-    (
-        "gemini-thinking.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-thinking.sse"),
-    ),
-    (
-        "gemini-tool.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini-tool.sse"),
-    ),
-    (
-        "gemini2-image-user-part.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini2-image-user-part.sse"),
-    ),
-    (
-        "gemini2-imgparts-call.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini2-imgparts-call.sse"),
-    ),
-    (
-        "gemini2-imgparts.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini2-imgparts.sse"),
-    ),
-    (
-        "gemini2-regional.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini2-regional.sse"),
-    ),
-    (
-        "gemini2-replay-id.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini2-replay-id.sse"),
-    ),
-    (
-        "gemini2-tool.sse",
-        include_bytes!("../../../research/vertex-probe/raw/gemini2-tool.sse"),
-    ),
-];
+static STREAMS: LazyLock<Vec<(&str, &[u8])>> = LazyLock::new(|| {
+    vec![
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-imgparts-call.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-imgparts.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-models-gemini-3-flash-preview.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-models-gemini-3.1-flash-lite.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-models-gemini-3.1-pro-preview-customtools.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-models-gemini-3.1-pro-preview.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-models-gemini-3.5-flash-lite.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-models-gemini-3.5-flash.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-models-gemini-3.7-flash.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-models-gemini-3.8-flash.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-models-gemini-4-argon.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-replay-id-long65.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-replay-id-mismatch.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-replay-id-odd.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-replay-signed.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-search-no-flag.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-search.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-sysrole-model.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-sysrole-none.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-sysrole-user.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-thinking-replay.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-thinking.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini-tool.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini2-image-user-part.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini2-imgparts-call.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini2-imgparts.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini2-regional.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini2-replay-id.sse")),
+        probes::bytes_fixture!(file include_bytes!("../../../research/vertex-probe/raw/gemini2-tool.sse")),
+    ]
+});
 
 /// The failures these tests serve, as the probe saved them, compiled in.
-const RECORDS: &[(&str, &str)] = &[
-    (
-        "claude-bad-location.json",
-        include_str!("../../../research/vertex-probe/raw/claude-bad-location.json"),
-    ),
-    (
-        "claude-bad-token.json",
-        include_str!("../../../research/vertex-probe/raw/claude-bad-token.json"),
-    ),
-    (
-        "claude-data-sharing.json",
-        include_str!("../../../research/vertex-probe/raw/claude-data-sharing.json"),
-    ),
-    (
-        "claude-unknown-model.json",
-        include_str!("../../../research/vertex-probe/raw/claude-unknown-model.json"),
-    ),
-    (
-        "gemini-429.json",
-        include_str!("../../../research/vertex-probe/raw/gemini-429.json"),
-    ),
-    (
-        "gemini-api-key-header.json",
-        include_str!("../../../research/vertex-probe/raw/gemini-api-key-header.json"),
-    ),
-    (
-        "gemini-bad-request.json",
-        include_str!("../../../research/vertex-probe/raw/gemini-bad-request.json"),
-    ),
-    (
-        "gemini-expired-token.json",
-        include_str!("../../../research/vertex-probe/raw/gemini-expired-token.json"),
-    ),
-    (
-        "gemini-unknown-model.json",
-        include_str!("../../../research/vertex-probe/raw/gemini-unknown-model.json"),
-    ),
-];
+static RECORDS: LazyLock<Vec<(&str, &str)>> = LazyLock::new(|| {
+    vec![
+        probes::str_fixture!(file include_str!("../../../research/vertex-probe/raw/claude-bad-location.json")),
+        probes::str_fixture!(file include_str!("../../../research/vertex-probe/raw/claude-bad-token.json")),
+        probes::str_fixture!(file include_str!("../../../research/vertex-probe/raw/claude-data-sharing.json")),
+        probes::str_fixture!(file include_str!("../../../research/vertex-probe/raw/claude-unknown-model.json")),
+        probes::str_fixture!(file include_str!("../../../research/vertex-probe/raw/gemini-429.json")),
+        probes::str_fixture!(file include_str!("../../../research/vertex-probe/raw/gemini-api-key-header.json")),
+        probes::str_fixture!(file include_str!("../../../research/vertex-probe/raw/gemini-bad-request.json")),
+        probes::str_fixture!(file include_str!("../../../research/vertex-probe/raw/gemini-expired-token.json")),
+        probes::str_fixture!(file include_str!("../../../research/vertex-probe/raw/gemini-unknown-model.json")),
+    ]
+});
 
 /// One recorded stream's bytes.
 fn stream(name: &str) -> &'static [u8] {
@@ -499,7 +382,7 @@ fn holds(bytes: &[u8]) -> (String, String, Vec<Value>, usize, Value) {
 #[test]
 fn every_recorded_vertex_stream_decodes_into_what_it_holds() {
     let (mut calls_seen, mut with_ids, mut thoughts) = (0, 0, 0);
-    for (label, bytes) in STREAMS {
+    for (label, bytes) in STREAMS.iter() {
         let (reply, _) = decoded(bytes);
         let reply = reply.unwrap_or_else(|e| panic!("{label}: {e}"));
         assert_eq!(reply.finish, Finish::Completed, "{label}");

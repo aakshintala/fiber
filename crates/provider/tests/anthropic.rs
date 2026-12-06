@@ -21,6 +21,7 @@ mod wire_tools;
 mod harness;
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use contract::events::{CacheLifetime, ReasoningCompleted, TextDelta, ToolCallRequested};
 use contract::provider::{
@@ -482,40 +483,35 @@ fn a_no_strict_model_strips_strict_from_rewound_tools() {
 /// Every probe recording compiled into this test, in the order the old
 /// directory walk read them: the raw directory sorted by file name.
 /// Names are repo-relative paths, used as parse labels.
-static RECORDINGS: &[(&str, &[u8])] = &[
-    (
-        "research/anthropic-messages-probe/raw/beta.json",
-        include_bytes!("../../../research/anthropic-messages-probe/raw/beta.json"),
-    ),
-    (
-        "research/anthropic-messages-probe/raw/cache.json",
-        include_bytes!("../../../research/anthropic-messages-probe/raw/cache.json"),
-    ),
-    (
-        "research/anthropic-messages-probe/raw/caller.json",
-        include_bytes!("../../../research/anthropic-messages-probe/raw/caller.json"),
-    ),
-    (
-        "research/anthropic-messages-probe/raw/choice.json",
-        include_bytes!("../../../research/anthropic-messages-probe/raw/choice.json"),
-    ),
-    (
-        "research/anthropic-messages-probe/raw/ptc.json",
-        include_bytes!("../../../research/anthropic-messages-probe/raw/ptc.json"),
-    ),
-    (
-        "research/anthropic-messages-probe/raw/stream.json",
-        include_bytes!("../../../research/anthropic-messages-probe/raw/stream.json"),
-    ),
-    (
-        "research/anthropic-messages-probe/raw/thinking-enabled.json",
-        include_bytes!("../../../research/anthropic-messages-probe/raw/thinking-enabled.json"),
-    ),
-];
+static RECORDINGS: LazyLock<Vec<(&str, &[u8])>> = LazyLock::new(|| {
+    vec![
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/anthropic-messages-probe/raw/beta.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/anthropic-messages-probe/raw/cache.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/anthropic-messages-probe/raw/caller.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/anthropic-messages-probe/raw/choice.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/anthropic-messages-probe/raw/ptc.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/anthropic-messages-probe/raw/stream.json"
+        )),
+        probes::bytes_fixture!(include_bytes!(
+            "../../../research/anthropic-messages-probe/raw/thinking-enabled.json"
+        )),
+    ]
+});
 
 /// The compiled-in bytes recorded under `name`.
 fn recording(name: &str) -> &'static [u8] {
-    probes::lookup(RECORDINGS, name)
+    probes::lookup(&RECORDINGS, name)
 }
 
 /// The exchanges the probe recording `name` holds.
@@ -523,8 +519,7 @@ fn parsed(name: &str) -> Vec<probes::Exchange> {
     probes::parse(name, recording(name)).unwrap()
 }
 
-#[test]
-fn fixture_label_derives_each_path_form() {
+fn assert_fixture_label_contract() {
     assert_eq!(probes::repo_label(""), "");
     assert_eq!(probes::repo_label(".."), "..");
     assert_eq!(probes::repo_label("../"), "");
@@ -552,12 +547,14 @@ fn fixture_label_derives_each_path_form() {
         probes::stem_label("research/raw/fixture.data.json"),
         "fixture.data"
     );
-}
 
-#[test]
-#[should_panic(expected = "unknown recording absent")]
-fn fixture_label_unknown_name_keeps_the_lookup_panic() {
-    probes::lookup(&[], "absent");
+    let panic = std::panic::catch_unwind(|| probes::lookup(&[], "absent"))
+        .expect_err("unknown recording should panic");
+    let message = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied());
+    assert_eq!(message, Some("unknown recording absent"));
 }
 
 fn decoded(bytes: &[u8]) -> (Result<Reply, provider::Error>, Vec<Delta>) {
@@ -684,8 +681,9 @@ fn expected(wrapper: &Value) -> Option<Expected> {
 
 #[test]
 fn every_probe_recording_decodes_into_the_actions_and_usage_it_holds() {
+    assert_fixture_label_contract();
     let (mut streams, mut checked, mut statuses, mut usages) = (0, 0, 0, 0);
-    for (name, bytes) in RECORDINGS {
+    for (name, bytes) in RECORDINGS.iter() {
         for exchange in probes::parse(name, bytes).unwrap() {
             let label = &exchange.label;
             let bytes = match exchange.response {
@@ -2664,7 +2662,9 @@ fn a_trailing_thinking_block_is_sent_with_no_cache_marker() {
 /// jig from the request Fiber builds for a model whose `web_search` is
 /// `web_search_20250305`, compiled in (`docs/ci.md`, "Selection").
 fn web_search_recording() -> Vec<u8> {
-    include_bytes!("recordings/anthropic-web-search.sse").to_vec()
+    probes::bytes_fixture!(file include_bytes!("recordings/anthropic-web-search.sse"))
+        .1
+        .to_vec()
 }
 
 #[test]
