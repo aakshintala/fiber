@@ -111,7 +111,8 @@ fn slash_doctor_opens_the_report_view_on_home_and_attached() {
     assert_eq!(frame.command, "/doctor");
     assert!(frame.below.is_empty());
     assert!(frame.field.is_none());
-    assert!(frame.footer.is_empty());
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
+    assert!(frame.footer_action);
     // One plain row per snapshot line: the view renders the capture
     // verbatim, so it never differs from the headless door's output.
     let expected: Vec<String> = report.lines().map(str::to_owned).collect();
@@ -143,6 +144,44 @@ fn slash_doctor_opens_the_report_view_on_home_and_attached() {
     let rows = screen(&app);
     assert!(rows.iter().any(|row| row.starts_with("  Doctor")));
     assert!(rows.iter().any(|row| row.contains("second line")));
+}
+
+#[test]
+fn doctor_frame_draws_title_only_and_footer_close_target() {
+    let view = super::doctor_view::Doctor::open("report");
+    let frame = view.frame();
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
+    assert!(frame.footer_action);
+
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buffer = Buffer::empty(area);
+    let mut targets = Vec::new();
+    crate::swapped::render(&frame, area, &mut buffer, &mut targets);
+    let row_text = |y| {
+        (0..area.width)
+            .map(|x| buffer[(x, y)].symbol())
+            .collect::<String>()
+            .trim_end()
+            .to_owned()
+    };
+    let title = row_text(0);
+    assert!(title.starts_with(" Doctor  /doctor"), "{title:?}");
+    assert!(!title.contains("Esc"), "{title:?}");
+    assert_eq!(row_text(23), "↑↓/PgUp/PgDn move · Esc close");
+
+    let close_targets: Vec<_> = targets
+        .iter()
+        .filter(|target| target.id == TargetId::View(Spot::Close))
+        .collect();
+    assert_eq!(close_targets.len(), 1, "{close_targets:?}");
+    let close = close_targets
+        .first()
+        .expect("the footer label is clickable");
+    assert_eq!(close.rect, Rect::new(20, 23, 9, 1));
+    let close_text = (close.rect.x..close.rect.right())
+        .map(|x| buffer[(x, close.rect.y)].symbol())
+        .collect::<String>();
+    assert_eq!(close_text, "Esc close");
 }
 
 #[test]

@@ -987,10 +987,11 @@ install still running.
 - **The doctor view,** `/doctor`: the report `fiber doctor` prints
   (`docs/invocation.md`, "Commands and flags"), captured when the view
   opens and shown one plain row per line, from the same code that prints
-  it, so the two never differ. The top row reads "Doctor" bold,
-  "  /doctor" dim and "Esc returns" dim, right-aligned. ↑ ↓ and
-  PageUp/PageDown scroll; Esc or a click on the top row returns to the
-  conversation. The report is captured in the terminal's own process, so
+  it, so the two never differ. The top row reads "Doctor" bold and
+  "/doctor" dim, with no Esc label. The footer reads
+  "↑↓/PgUp/PgDn move · Esc close". ↑↓ and PageUp/PageDown scroll; Esc or
+  a click on the footer's "Esc close" closes the view. The report is captured
+  in the terminal's own process, so
   on a remote terminal it describes the client machine, not the hub.
   When the capture fails, a notice says so and no view opens.
 - **The context breakdown:** one bar of context by category against the
