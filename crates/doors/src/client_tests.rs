@@ -1219,6 +1219,16 @@ mod attribution_tests {
     }
 
     #[test]
+    fn non_json_without_forwarded_marker_is_left_untouched() {
+        let bytes = b"plain text that is not json and has no marker at all";
+        let temp = fakes::TempDir::new("d");
+        assert_eq!(
+            take_forwarded_peer_pid(bytes, temp.path(), None, None),
+            Ok(None)
+        );
+    }
+
+    #[test]
     fn forwarded_peer_pid_is_stripped_only_from_the_session_hub() {
         let bytes = br#"{"id":"c_1","command":"prompt","__fiber_caller_pid":10}"#;
         let temp = fakes::TempDir::new("d");
