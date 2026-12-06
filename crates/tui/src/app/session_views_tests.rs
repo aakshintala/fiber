@@ -1850,13 +1850,11 @@ fn esc_and_the_cross_close_the_lists() {
             .iter()
             .find(|target| target.id == TargetId::View(ViewSpot::Close))
             .expect("footer Close target");
-        assert_eq!(close.rect.y, 23, "the close target is on the footer row");
-        assert!(
-            shown
-                .lines()
-                .nth(23)
-                .is_some_and(|line| line.contains("Esc close"))
-        );
+        let footer_row = shown
+            .lines()
+            .position(|line| line.contains("Esc close"))
+            .expect("the footer names the close key");
+        assert_eq!(usize::from(close.rect.y), footer_row);
         assert_eq!(app.on_click(close.id), Effect::None);
         assert!(!app.session_view_open());
     }
@@ -2717,12 +2715,13 @@ fn wheel_over_delegates_scrolls_the_list_not_the_conversation() {
     app.on_wheel(&wheel(10, 5, false));
     assert!(app.top().is_some(), "setup scrolled the conversation up");
     open_delegates(&mut app);
+    assert_eq!(selected(&app), 1, "focus starts on the first item row");
     let top = app.top();
     assert!(top.is_some(), "opening keeps the scrolled conversation");
     for _ in 0..3 {
         app.on_key(Key::Down, now());
     }
-    assert_eq!(selected(&app), 3);
+    assert_eq!(selected(&app), 4);
     let shown_top = app.session_view_screen(0).expect("a list frame").list.top();
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
@@ -2733,7 +2732,7 @@ fn wheel_over_delegates_scrolls_the_list_not_the_conversation() {
     );
     assert_eq!(
         selected(&app),
-        3,
+        4,
         "a selection still on screen stays where it was"
     );
 }
@@ -2750,12 +2749,13 @@ fn wheel_over_jobs_scrolls_the_list_not_the_conversation() {
     app.on_wheel(&wheel(10, 5, false));
     assert!(app.top().is_some(), "setup scrolled the conversation up");
     open_jobs(&mut app);
+    assert_eq!(selected(&app), 1, "focus starts on the first item row");
     let top = app.top();
     assert!(top.is_some(), "opening keeps the scrolled conversation");
     for _ in 0..3 {
         app.on_key(Key::Down, now());
     }
-    assert_eq!(selected(&app), 3);
+    assert_eq!(selected(&app), 4);
     let shown_top = app.session_view_screen(0).expect("a list frame").list.top();
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
@@ -2766,7 +2766,7 @@ fn wheel_over_jobs_scrolls_the_list_not_the_conversation() {
     );
     assert_eq!(
         selected(&app),
-        3,
+        4,
         "a selection still on screen stays where it was"
     );
 }

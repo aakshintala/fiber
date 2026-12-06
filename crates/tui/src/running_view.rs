@@ -10,6 +10,8 @@ use crate::theme::Role;
 
 type Row = Vec<(String, Option<Spot>, Ink)>;
 
+const RUNNING_VIEW_FOOTER: &str = "↑↓/PgUp/PgDn move · Enter/Space open · Esc close";
+
 /// The running delegates' two rows each, in start order.
 pub(crate) fn delegates_frame(app: &App, list: List) -> Frame {
     let delegates = app.panel_state().running_delegates();
@@ -20,6 +22,7 @@ pub(crate) fn delegates_frame(app: &App, list: List) -> Frame {
     }
     frame(
         "Running delegates",
+        "/delegates",
         "Delegates",
         count,
         rows,
@@ -63,7 +66,7 @@ pub(crate) fn all_delegates_frame(app: &App, list: List) -> Frame {
         )]);
     }
     Frame {
-        footer_action: false,
+        footer_action: true,
         joins: Vec::new(),
         chrome: None,
         title: "Delegates".to_owned(),
@@ -76,7 +79,7 @@ pub(crate) fn all_delegates_frame(app: &App, list: List) -> Frame {
             .into_iter()
             .collect(),
         field: None,
-        footer: String::new(),
+        footer: RUNNING_VIEW_FOOTER.to_owned(),
     }
 }
 
@@ -142,6 +145,7 @@ pub(crate) fn jobs_frame(app: &App, list: List) -> Frame {
         .collect();
     frame(
         "Running jobs",
+        "/jobs",
         "Jobs",
         count,
         rows,
@@ -219,6 +223,7 @@ fn bar(tokens: u64, window: u64) -> (usize, Role, u64) {
 
 fn frame(
     title: &str,
+    command: &str,
     heading: &str,
     count: usize,
     mut rows: Vec<Row>,
@@ -239,17 +244,17 @@ fn frame(
         )]);
     }
     Frame {
-        footer_action: false,
+        footer_action: true,
         joins: Vec::new(),
         chrome: None,
         title: title.to_owned(),
-        command: "delegates · jobs".to_owned(),
+        command: command.to_owned(),
         rows,
         list,
         gutter_mark: ratatui::style::Style::default(),
         below: none.then(|| empty.to_owned()).into_iter().collect(),
         field: None,
-        footer: String::new(),
+        footer: RUNNING_VIEW_FOOTER.to_owned(),
     }
 }
 
