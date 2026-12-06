@@ -321,15 +321,6 @@ crates/tui/src/approvals_tests.rs	fiber-688	plan	2026-12-06T20:23:34Z	roundhouse
 crates/tui/src/offer_tests.rs	fiber-688	plan	2026-12-06T20:23:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
 crates/tui/src/view/request_tests.rs	fiber-688	plan	2026-12-06T20:23:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
 crates/main/src/tui_extensions_tests.rs	fiber-688	plan	2026-12-06T20:23:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
-crates/main/src/tui_extensions.rs:893-893	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
-crates/main/src/tui_extensions.rs:962-962	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
-crates/main/src/tui_extensions.rs:1052-1052	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
-crates/main/src/tui_extensions.rs:1336-1340	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
-crates/main/src/tui_extensions.rs:1341-1342	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
-crates/main/src/tui_extensions_tests.rs:870-871	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
-crates/main/src/tui_extensions_tests.rs:876-876	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
-crates/main/src/tui_extensions_tests.rs:882-883	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
-crates/main/tests/extension_host/tui_extensions.rs:244-244	fiber-5690	plan	2026-12-06T20:25:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5690-extension-timeout-notice	
 crates/contract/src/ids.rs	fiber-5456	plan	2026-12-06T20:27:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/contract/src/ids_tests.rs	fiber-5456	plan	2026-12-06T20:27:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/contract/src/lib.rs	fiber-5456	plan	2026-12-06T20:27:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
