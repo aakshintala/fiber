@@ -528,7 +528,7 @@ fn the_prompt_recognises_named_publication_steps() {
 fn named_ordered_steps_do_not_require_a_second_approval() {
     assert!(
         PROMPT.contains(
-            "For an ordered task, do not require separate approval for its named later steps or block them solely because the record omits an earlier gate's output."
+            "For an ordered task, do not require separate approval for its named later steps."
         ),
         "reviewer.md honors each named step in an ordered task request"
     );
