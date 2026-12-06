@@ -41,6 +41,7 @@ use std::thread;
 use contract::commands::SubscribeLevel;
 use contract::diag::DebugLog;
 use contract::{CommandId, ErrorCode, HubEventKind, SessionId};
+pub(crate) use contract::{from_session_message, unreadable_target_message};
 use serde_json::{Map, Value};
 
 mod ack;
@@ -172,70 +173,31 @@ pub(crate) enum FromSessionRefusal<'a> {
     PairingCode,
 }
 
-impl FromSessionRefusal<'_> {
-    /// The wire command the refusal names in its fallback messages.
-    fn command(&self) -> &str {
-        match self {
-            FromSessionRefusal::Approval { .. } => "reply",
-            FromSessionRefusal::SessionCommand { command, .. } => command,
-            FromSessionRefusal::PairingCode => "pairing_code",
-        }
-    }
-}
-
-/// The `from_session` message for a refused command: the exact sentence for
-/// the refusal class when the caller's walk passes a session process, the
-/// unreadable pid on an incomplete caller walk, otherwise the preserved
-/// peer-credential error. No session id of the caller's is ever named:
-/// which session it is, Fiber reads from the process tree, never from the
-/// arguments.
-pub(crate) fn from_session_message(
-    attribution: &crate::connection::Attribution,
-    refusal: FromSessionRefusal<'_>,
-) -> String {
-    match attribution {
-        crate::connection::Attribution::Local { .. } => match refusal {
-            FromSessionRefusal::Approval { target } => format!(
-                "Only a person answers an approval. This connection comes from inside a session, so `reply` to session `{}` is refused.",
-                target.0
-            ),
-            FromSessionRefusal::SessionCommand { command, target } => format!(
-                "A connection from inside a session cannot send `{command}` to session `{}`.",
-                target.0
-            ),
-            FromSessionRefusal::PairingCode => {
-                "A connection from inside a session cannot ask for a pairing code.".to_owned()
+impl<'a> From<FromSessionRefusal<'a>> for contract::FromSessionRefusal<'a> {
+    fn from(refusal: FromSessionRefusal<'a>) -> Self {
+        match refusal {
+            FromSessionRefusal::Approval { target } => Self::Approval { target },
+            FromSessionRefusal::SessionCommand { command, target } => {
+                Self::SessionCommand { command, target }
             }
-        },
-        crate::connection::Attribution::Incomplete { pid: Some(pid), .. } => {
-            let command = refusal.command();
-            format!(
-                "The process walk from this connection is incomplete at unreadable pid `{pid}`, so `{command}` is refused."
-            )
-        }
-        crate::connection::Attribution::Incomplete { peer_error, .. } => {
-            let command = refusal.command();
-            format!(
-                "This connection's process could not be identified ({}), so `{command}` is refused.",
-                peer_error.as_deref().unwrap_or("unknown error")
-            )
-        }
-        crate::connection::Attribution::Remote => {
-            let command = refusal.command();
-            format!(
-                "This connection's process could not be identified (unknown error), so `{command}` is refused."
-            )
+            FromSessionRefusal::PairingCode => Self::PairingCode,
         }
     }
 }
 
-/// The `from_session` message when the refused target session's own process
-/// cannot be read: the target names the session, not the caller.
-fn unreadable_target_message(target: &SessionId, command: &str) -> String {
-    format!(
-        "Session `{}`'s process could not be read, so `{command}` is refused.",
-        target.0
-    )
+impl<'a> From<&'a crate::connection::Attribution> for contract::FromSessionAttribution<'a> {
+    fn from(attribution: &'a crate::connection::Attribution) -> Self {
+        match attribution {
+            crate::connection::Attribution::Local { .. } => Self::Local,
+            crate::connection::Attribution::Incomplete { pid: Some(pid), .. } => {
+                Self::IncompleteWalk { pid: *pid }
+            }
+            crate::connection::Attribution::Incomplete { peer_error, .. } => Self::Unidentified {
+                peer_error: peer_error.as_deref(),
+            },
+            crate::connection::Attribution::Remote => Self::Unidentified { peer_error: None },
+        }
+    }
 }
 
 /// Whether the stripped session command answers an approval: a `reply`
