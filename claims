@@ -312,3 +312,4 @@ crates/main/tests/mcp_serve.rs	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-70
 crates/main/Cargo.toml	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
 docs/mcp.md	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
 docs/delegates.md	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
+docs/invocation.md	fiber-600	grant	2026-12-06T22:09:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
