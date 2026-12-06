@@ -130,8 +130,6 @@ crates/tui/src/view/panel_tests.rs	fiber-688	plan	2026-12-06T01:42:33Z	roundhous
 crates/tui/src/view/status_rows.rs	fiber-688	plan	2026-12-06T01:42:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
 crates/tui/src/view/status_rows_tests.rs	fiber-688	plan	2026-12-06T01:42:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
 crates/main/src/tui_extensions_tests.rs	fiber-688	plan	2026-12-06T01:42:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
-crates/main/tests/hub_daemon/hub_start_overrides.rs:139-139	fiber-5612	plan	2026-12-06T01:43:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5612-attention-hub-kind	
-crates/main/tests/hub_daemon/hub_start_overrides.rs:146-146	fiber-5612	plan	2026-12-06T01:43:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5612-attention-hub-kind	
 crates/tui/src/rules_view.rs	fiber-5185	plan	2026-12-06T02:08:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p3-esc-top-row	
 crates/tui/src/rules_view_tests.rs	fiber-5185	plan	2026-12-06T02:08:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p3-esc-top-row	
 crates/tui/src/snapshots/tui__rules_view__tests__rules_80x24.snap	fiber-5185	plan	2026-12-06T02:08:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p3-esc-top-row	
