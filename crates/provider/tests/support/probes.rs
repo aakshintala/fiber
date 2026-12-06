@@ -300,36 +300,3 @@ fn chat_completion_stream(completion: &Value) -> Vec<u8> {
     stream.push_str(&format!("data: {tail}\n\ndata: [DONE]\n\n"));
     stream.into_bytes()
 }
-
-#[cfg(test)]
-mod fixture_label_tests {
-    use super::*;
-
-    #[test]
-    fn fixture_label_derives_each_path_form() {
-        assert_eq!(repo_label(""), "");
-        assert_eq!(repo_label(".."), "..");
-        assert_eq!(repo_label("../"), "");
-        assert_eq!(repo_label("research/fixture.json"), "research/fixture.json");
-        assert_eq!(
-            repo_label("../../research/fixture.json"),
-            "research/fixture.json"
-        );
-
-        assert_eq!(file_label(""), "");
-        assert_eq!(file_label("fixture.json"), "fixture.json");
-        assert_eq!(file_label("research/raw/fixture.json"), "fixture.json");
-        assert_eq!(file_label("research/raw/"), "");
-
-        assert_eq!(stem_label(""), "");
-        assert_eq!(stem_label("fixture"), "fixture");
-        assert_eq!(stem_label("fixture.json"), "fixture");
-        assert_eq!(stem_label("research/raw/fixture.data.json"), "fixture.data");
-    }
-
-    #[test]
-    #[should_panic(expected = "unknown recording absent")]
-    fn fixture_label_unknown_name_keeps_the_lookup_panic() {
-        lookup(&[], "absent");
-    }
-}

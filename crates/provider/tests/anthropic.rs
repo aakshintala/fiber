@@ -523,6 +523,43 @@ fn parsed(name: &str) -> Vec<probes::Exchange> {
     probes::parse(name, recording(name)).unwrap()
 }
 
+#[test]
+fn fixture_label_derives_each_path_form() {
+    assert_eq!(probes::repo_label(""), "");
+    assert_eq!(probes::repo_label(".."), "..");
+    assert_eq!(probes::repo_label("../"), "");
+    assert_eq!(
+        probes::repo_label("research/fixture.json"),
+        "research/fixture.json"
+    );
+    assert_eq!(
+        probes::repo_label("../../research/fixture.json"),
+        "research/fixture.json"
+    );
+
+    assert_eq!(probes::file_label(""), "");
+    assert_eq!(probes::file_label("fixture.json"), "fixture.json");
+    assert_eq!(
+        probes::file_label("research/raw/fixture.json"),
+        "fixture.json"
+    );
+    assert_eq!(probes::file_label("research/raw/"), "");
+
+    assert_eq!(probes::stem_label(""), "");
+    assert_eq!(probes::stem_label("fixture"), "fixture");
+    assert_eq!(probes::stem_label("fixture.json"), "fixture");
+    assert_eq!(
+        probes::stem_label("research/raw/fixture.data.json"),
+        "fixture.data"
+    );
+}
+
+#[test]
+#[should_panic(expected = "unknown recording absent")]
+fn fixture_label_unknown_name_keeps_the_lookup_panic() {
+    probes::lookup(&[], "absent");
+}
+
 fn decoded(bytes: &[u8]) -> (Result<Reply, provider::Error>, Vec<Delta>) {
     let mut deltas = Vec::new();
     let reply = decode(bytes, &mut |d| deltas.push(d));
