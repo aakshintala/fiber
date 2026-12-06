@@ -2318,3 +2318,79 @@ fn the_status_rows_builtin_lines_reach_a_decorating_renderer() {
     let (screen, _) = draw(&app, 160, 30);
     assert!(screen.contains("cache"), "{screen}");
 }
+
+/// The narrow Delegates slot keeps the built-in fit while capping its replacement.
+#[test]
+fn narrow_card_delegates_caps_replacement_at_fit() {
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    for (answer, expected) in [(1, 1), (2, 2), (3, 2)] {
+        let mut app = attached(100, 16);
+        app.on_line(idle(SESSION, "one"));
+        app.on_line(started("j_1", "alpha"));
+        app.on_line(delegated("j_1"));
+        let fit = app.narrow_fit().expect("a narrow fit");
+        assert_eq!(fit.delegates, 2);
+        let fake = std::rc::Rc::new(SlotRenderer::filling(
+            &["card:delegates"],
+            SlotScript::Replace(
+                (0..answer)
+                    .map(|at| vec![raw(&format!("narrow-delegate-{at}"))])
+                    .collect(),
+            ),
+        ));
+        app.install_renderer(fake.clone());
+
+        let (screen, _) = draw(&app, 100, 16);
+        // `docs/tui.md`, "The slots": the narrow replacement inherits the built-in's row cap.
+        assert_eq!(
+            screen
+                .lines()
+                .filter(|line| line.contains("narrow-delegate-"))
+                .count(),
+            expected
+        );
+        assert_eq!(app.narrow_fit(), Some(fit));
+        assert_eq!(fake.calls.borrow().len(), 1);
+    }
+}
+
+/// The narrow widget slot keeps the built-in fit while capping its replacement.
+#[test]
+fn narrow_card_widget_caps_replacement_at_builtin_count() {
+    use crate::ext::tests::{SlotRenderer, SlotScript, raw};
+    for (answer, expected) in [(0, 0), (1, 1), (2, 1)] {
+        let mut app = attached(100, 30);
+        app.on_line(widget("ex", "wid", &["source widget line"]));
+        let fit = app.narrow_fit().expect("a narrow fit");
+        assert_eq!(super::widget(&app, 100).len(), 1);
+        let fake = std::rc::Rc::new(SlotRenderer::filling(
+            &["card:ex/wid"],
+            SlotScript::Replace(
+                (0..answer)
+                    .map(|at| vec![raw(&format!("narrow-widget-{at}"))])
+                    .collect(),
+            ),
+        ));
+        app.install_renderer(fake.clone());
+
+        let (screen, targets) = draw(&app, 100, 30);
+        // `docs/tui.md`, "The slots": the narrow replacement inherits the built-in's row cap.
+        assert_eq!(
+            screen
+                .lines()
+                .filter(|line| line.contains("narrow-widget-"))
+                .count(),
+            expected
+        );
+        // `docs/tui.md`, "The slots": a card keeps its shared target on each replacement line.
+        assert_eq!(
+            targets
+                .iter()
+                .filter(|target| target.id == TargetId::Panel(Spot::Widget))
+                .count(),
+            usize::from(expected > 0)
+        );
+        assert_eq!(app.narrow_fit(), Some(fit));
+        assert_eq!(fake.calls.borrow().len(), 1);
+    }
+}

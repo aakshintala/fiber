@@ -120,19 +120,21 @@ with no extension in use creates no VM and pays no idle cost.
   `research/extension-process/`).
 
 - **TUI extensions are Lua too.** The part of an extension that draws in the
-  terminal runs the same embedding in the terminal's process
-  (`docs/tui.md`, "Extension seams"). One language covers both halves of a
-  package, and a TUI extension costs about 30 to 35 KiB of Lua state, where a
-  Bun process would cost about 20 MiB against the terminal's 8 MiB idle
+  terminal runs the same embedding in the terminal's process, with one worker
+  thread per extension. The terminal waits synchronously for each callback's
+  deadline and serves built-in rendering on its own thread
+  (`docs/tui.md`, "How a TUI extension runs"). One language covers both halves
+  of a package, and a TUI extension costs about 30 to 35 KiB of Lua state,
+  where a Bun process would cost about 20 MiB against the terminal's 8 MiB idle
   budget.
 
 - **A Lua extension in a session has its own thread and inbox.** Hooks, watcher events,
   timers and replies to host calls arrive there, and a host call suspends
   the calling code as a coroutine, so an extension can poll and wait without
   an async runtime ([ADR 0004](0004-blocking-threads-no-async-runtime.md)
-  binds Fiber's Rust code, not an extension's loop). A TUI extension runs on
-  the terminal's thread instead, because a renderer must answer inside the
-  frame that needs it.
+  binds Fiber's Rust code, not an extension's loop). A TUI extension uses its
+  own worker thread. The terminal waits synchronously until each callback's
+  declared deadline and serves built-in rendering on its thread.
 
 ## Rejected
 

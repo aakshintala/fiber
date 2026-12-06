@@ -533,6 +533,16 @@ fn top_run(grid: &Grid, name: &str) -> (u16, u16) {
 /// command, apart from right-padding. No row has ✕. Returns the run for
 /// the click that closes the view.
 fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
+    assert_top_row_with_footer_close(grid, name, command, false)
+}
+
+/// Asserts a swapped view's title-only top row and its footer close label.
+fn assert_top_row_with_footer_close(
+    grid: &Grid,
+    name: &str,
+    command: &str,
+    footer_close: bool,
+) -> (u16, u16) {
     let (first, last) = top_run(grid, name);
     assert!(last > first + 30, "the top row spans its row");
     for x in first..=last {
@@ -546,7 +556,21 @@ fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
         text.starts_with(&head),
         "the top row names its view: {text:?}"
     );
-    if name == "Usage" && command == "/usage" {
+    if footer_close {
+        assert_eq!(
+            text.trim_end(),
+            head,
+            "the title-only top row ends after its command: {text:?}"
+        );
+        assert!(
+            !text.contains("Esc returns"),
+            "no Esc returns on the title-only top row: {text:?}"
+        );
+        assert!(
+            grid.rows.iter().any(|row| row.contains("Esc close")),
+            "Esc close is in the footer"
+        );
+    } else if name == "Usage" && command == "/usage" {
         assert_eq!(
             text.trim_end(),
             head,
@@ -572,7 +596,7 @@ fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
     for dx in 0..command.chars().count() as u16 {
         assert!(grid.cell(command_at + dx, 0).dim, "the command is dim");
     }
-    if !(name == "Usage" && command == "/usage") {
+    if !footer_close && !(name == "Usage" && command == "/usage") {
         let esc_at = last - 10;
         for dx in 0..11 {
             assert!(grid.cell(esc_at + dx, 0).dim, "Esc returns is dim");
@@ -605,7 +629,7 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     // `/context`: the top row, the bold sizes, tool results in
     // `error`, and the compaction marker and label in `attention`.
     let grid = open_view(&mut run, "context");
-    assert_top_row(&grid, "Context", "/context");
+    assert_top_row_with_footer_close(&grid, "Context", "/context", true);
     // The sizes row names the window: the doc's "268k tokens" bold
     // with its dim tail. ("of the" tells it from the panel's "30% of
     // window".) The base row names no window, so this fails there.
@@ -657,12 +681,11 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     for dx in 0..4 {
         assert!(grid.cell(at + dx, read).dim, "the tool name is dim");
     }
-    // A click on the middle of the top row returns to the
-    // conversation: at the base only the ✕ closes, so the wait fails
-    // there.
-    run.click_where("the context top row", |grid| {
-        let (first, last) = top_run(grid, "Context");
-        Some(((first + last) / 2, 0))
+    // The footer's Esc close label is the context view's close target.
+    run.click_where("the context Esc close footer", |grid| {
+        let y = row_with_or(&grid.rows, "Esc close")?;
+        let x = col_at_or(grid, y, "Esc close")?;
+        Some((x.saturating_add(4), y))
     });
     run.wait_screen("the conversation back", |grid| {
         grid.contents.contains(REPLY)
