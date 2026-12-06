@@ -25,7 +25,9 @@
 //!   `HEAD_FAILURES` file plus the `BASE_LIST`, `BASE_FAILED` and
 //!   `BASE_EXECUTED` files set, a failed `test_linux` leg fails only on the
 //!   tests the head newly broke against the base commit
-//!   (`docs/ci.md`, "On every pull request that changes code").
+//!   (`docs/ci.md`, "On every pull request that changes code"). With
+//!   `--mutants-input`, writes a nextest profile excluding the head failures
+//!   proven to fail at base and prints whether that input is safe to run.
 //! - `ticket`: the resolved issue the pull request body on stdin prints: the
 //!   only one, or with several the first one labelled `bug`, else the first
 //! - `bug-filter FILE...`: the nextest filter and packages for the test files among FILE,
@@ -361,6 +363,35 @@ fn run(args: &[String]) -> Result<bool, String> {
             Ok(true)
         }
         "verdict" => {
+            if rest == ["--mutants-input"] {
+                let head_failures = match data_file("HEAD_FAILURES")? {
+                    None => Vec::new(),
+                    Some(text) => select::parse_head_failures(&text)?,
+                };
+                let base = match (
+                    data_file("BASE_LIST")?,
+                    data_file("BASE_FAILED")?,
+                    data_file("BASE_EXECUTED")?,
+                ) {
+                    (Some(list), Some(failed), Some(executed)) => select::BaseResults::Listed(
+                        select::classify_base(&head_failures, &list, &failed, &executed),
+                    ),
+                    _ => select::BaseResults::Untestable,
+                };
+                let touched_failed = std::env::var("TOUCHED_FAILED").as_deref() == Ok("true");
+                let breaks = select::new_breaks(&head_failures, &base);
+                let mutants_config = breaks.mutants_config_for(touched_failed).map(str::to_owned);
+                if let Some(config) = mutants_config {
+                    let path = std::env::var("MUTANTS_FILTER_OUT")
+                        .map_err(|e| format!("MUTANTS_FILTER_OUT: {e}"))?;
+                    fs::write(&path, config)
+                        .map_err(|e| format!("MUTANTS_FILTER_OUT {path}: {e}"))?;
+                    println!("eligible=true");
+                } else {
+                    println!("eligible=false");
+                }
+                return Ok(true);
+            }
             let jobs: BTreeMap<String, bool> = env_object("JOBS")?
                 .into_iter()
                 .map(|(k, v)| (k, v.as_bool() == Some(true)))
