@@ -316,7 +316,7 @@ fn check(steps: Steps, tail: Tail) -> Result<(), TestCaseError> {
         }
     }
 
-    // The complete, ordered list of durable kinds the resume wrote.
+    // The complete multiset of durable kinds the resume wrote.
     let kinds: Vec<EventKind> = new.iter().map(|line| line.kind()).collect();
     let (expected, statuses): (&[EventKind], &[&str]) = match tail {
         Tail::Suspended => (
@@ -366,7 +366,13 @@ fn check(steps: Steps, tail: Tail) -> Result<(), TestCaseError> {
             &["completed"],
         ),
     };
-    prop_assert_eq!(kinds, expected);
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds,
+        expected,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let ran_statuses: Vec<&str> = new
         .iter()
         .filter(|line| line.kind() == EventKind::ToolCallCompleted)

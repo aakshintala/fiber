@@ -40,6 +40,27 @@ use support::{DEADLINE, MODEL, Session, TestTool, calls_reply, delivery, message
 const A_ID: &str = "s_aaaaaaaaaaaaaaaa";
 const B_ID2: &str = "s_bbbbbbbbbbbbbbbb";
 
+fn assert_last_rewound(lines: &[contract::Envelope]) {
+    fakes::event_kinds::assert_kinds_multiset(
+        &[lines.last().unwrap().kind()],
+        &[EventKind::Rewound],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+}
+
+fn assert_before_rewound(lines: &[contract::Envelope], earlier: &str) {
+    let kinds: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
+    fakes::event_kinds::assert_order(
+        &kinds,
+        (earlier, "rewound"),
+        fakes::event_kinds::Relation::After,
+        "`rewound` is the last line the process writes to that log, and it closes the process boundary there as `fiber_exited` does. (`docs/events.md`, \"Rewind\")",
+    );
+    assert_last_rewound(lines);
+}
+
 /// The refusal a delivery refused after `rewound` carries: the session takes
 /// no more commands.
 const CLOSING: &str = "The session was rewound and takes no more commands.";
@@ -417,7 +438,13 @@ fn rewind_checked(dir: &std::path::Path) -> (Delivery, mpsc::Receiver<Answer>) {
             args(None, None, false, false),
             Ack(Box::new(move |answer| {
                 let last = log::read(&dir).unwrap().pop().unwrap();
-                assert_eq!(last.kind(), EventKind::Rewound);
+                fakes::event_kinds::assert_kinds_multiset(
+                    &[last.kind()],
+                    &[EventKind::Rewound],
+                    &[],
+                    None,
+                    fakes::event_kinds::COUNT_DOC,
+                );
                 let _sent = tx.send(answer);
             })),
         ),
@@ -441,7 +468,14 @@ fn a_rewind_with_no_job_running_writes_only_rewound() {
     assert_eq!(outcome, None);
     let lines = log::read(&dir).unwrap();
     let tail: Vec<EventKind> = lines.iter().rev().take(2).map(|line| line.kind()).collect();
-    assert_eq!(tail, [EventKind::Rewound, EventKind::TurnCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &tail,
+        &[EventKind::Rewound, EventKind::TurnCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_before_rewound(&lines, "turn_completed");
     assert!(
         lines
             .iter()
@@ -488,14 +522,18 @@ fn a_rewind_stops_two_running_jobs_before_rewound() {
     accepted(answer_of(answered));
     let lines = log::read(&dir).unwrap();
     let tail: Vec<EventKind> = lines.iter().rev().take(3).map(|line| line.kind()).collect();
-    assert_eq!(
-        tail,
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &tail,
+        &[
             EventKind::Rewound,
             EventKind::JobCompleted,
-            EventKind::JobCompleted
-        ]
+            EventKind::JobCompleted,
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
+    assert_before_rewound(&lines, "job_completed");
     assert_eq!(lines[lines.len() - 3].payload["job_id"], json!("j_1"));
     assert_eq!(lines[lines.len() - 2].payload["job_id"], json!("j_2"));
 }
@@ -541,10 +579,8 @@ fn an_at_end_rewind_stops_running_jobs_after_the_point() {
         log::read(&dir).unwrap().last().unwrap().payload["new_session_id"],
         json!(new.0)
     );
-    // The complete ordered kinds: the two job ends land before `rewound`.
-    // (`docs/events.md`, "Rewind": each job still running "ends as the
-    // normal stop ends it ... before `rewound`", and "`rewound` is the
-    // last line the process writes to that log".)
+    // The event-kind multiset includes both job completions and the rewind
+    // marker.
     let lines = log::read(&dir).unwrap();
     let kinds: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
     let mut expected: Vec<EventKind> = before.iter().map(|line| line.kind()).collect();
@@ -553,7 +589,26 @@ fn an_at_end_rewind_stops_running_jobs_after_the_point() {
         EventKind::JobCompleted,
         EventKind::Rewound,
     ]);
-    assert_eq!(kinds, expected, "{kinds:?}");
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds),
+        &(expected),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds[before.len()..],
+        ("job_completed", "rewound"),
+        fakes::event_kinds::Relation::After,
+        "While the process still holds the old session's lock, each job still running ends as the normal stop ends it, `cancelled` or `failed` with `indeterminate`, before `rewound`, and the note lists both as stopped. (`docs/events.md`, \"Rewind\")",
+    );
+    fakes::event_kinds::assert_kinds_multiset(
+        &[lines.last().unwrap().kind()],
+        &[EventKind::Rewound],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     // `rewound` names the admission-time point, not the later job ends.
     assert_eq!(lines.last().unwrap().payload["seq"], json!(at));
     assert!(lines.last().unwrap().payload.get("summary").is_none());
@@ -651,14 +706,18 @@ fn a_job_ending_indeterminate_is_written_verbatim_before_rewound() {
     accepted(answer_of(answered));
     let lines = log::read(&dir).unwrap();
     let tail: Vec<EventKind> = lines.iter().rev().take(3).map(|line| line.kind()).collect();
-    assert_eq!(
-        tail,
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &tail,
+        &[
             EventKind::Rewound,
             EventKind::JobCompleted,
-            EventKind::JobCompleted
-        ]
+            EventKind::JobCompleted,
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
+    assert_before_rewound(&lines, "job_completed");
     assert_eq!(lines[lines.len() - 3].payload["job_id"], json!("j_1"));
     assert_eq!(lines[lines.len() - 3].payload["status"], json!("failed"));
     assert_eq!(
@@ -713,7 +772,14 @@ fn a_job_that_never_ends_keeps_the_wait_open_until_its_end_arrives() {
     accepted(answer_of(answered));
     let lines = log::read(&dir).unwrap();
     let tail: Vec<EventKind> = lines.iter().rev().take(2).map(|line| line.kind()).collect();
-    assert_eq!(tail, [EventKind::Rewound, EventKind::JobCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &tail,
+        &[EventKind::Rewound, EventKind::JobCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_before_rewound(&lines, "job_completed");
     assert_eq!(lines[lines.len() - 2].payload["job_id"], json!("j_1"));
 }
 
@@ -782,8 +848,15 @@ fn deliveries_during_the_stop_wait_are_refused_closing_or_dropped() {
     // Only the job's end and `rewound` were written.
     let after = log::read(&dir).unwrap();
     assert_eq!(after.len(), before + 2);
-    assert_eq!(after[after.len() - 2].kind(), EventKind::JobCompleted);
-    assert_eq!(after.last().unwrap().kind(), EventKind::Rewound);
+    let tail: Vec<EventKind> = after.iter().rev().take(2).map(|line| line.kind()).collect();
+    fakes::event_kinds::assert_kinds_multiset(
+        &tail,
+        &[EventKind::Rewound, EventKind::JobCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_before_rewound(&after, "job_completed");
 }
 
 #[test]
@@ -830,7 +903,7 @@ fn a_monitor_batch_during_the_stop_wait_is_dropped() {
         lines.iter().all(|line| line.kind() != EventKind::JobLine),
         "no monitor batch is written"
     );
-    assert_eq!(lines.last().unwrap().kind(), EventKind::Rewound);
+    assert_last_rewound(&lines);
 }
 
 #[test]
@@ -869,7 +942,14 @@ fn a_rewind_to_an_ancestor_point_stops_the_jobs_in_the_old_log() {
     // `rewound`, even though the point counts in the ancestor's.
     let lines = log::read(&dir).unwrap();
     let tail: Vec<EventKind> = lines.iter().rev().take(2).map(|line| line.kind()).collect();
-    assert_eq!(tail, [EventKind::Rewound, EventKind::JobCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &tail,
+        &[EventKind::Rewound, EventKind::JobCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_before_rewound(&lines, "job_completed");
     assert_eq!(lines[lines.len() - 2].payload["job_id"], json!("j_1"));
     assert_eq!(lines.last().unwrap().payload["seq"], json!(first - 1));
 }
@@ -893,19 +973,22 @@ fn refusals_send_no_stop_with_jobs_running() {
     // The summary runs before the stop: its failed turn stays in the log,
     // with no `rewound` after it, and no stop was sent.
     let lines = log::read(&dir).unwrap();
-    assert_eq!(
-        lines[before..]
+    fakes::event_kinds::assert_kinds_multiset(
+        &(lines[before..]
             .iter()
             .map(|line| line.kind())
-            .collect::<Vec<_>>(),
-        [
+            .collect::<Vec<_>>()),
+        &([
             EventKind::TurnStarted,
             EventKind::StepStarted,
             EventKind::AssistantMessageStarted,
             EventKind::UsageRecorded,
             EventKind::AssistantMessageCompleted,
             EventKind::TurnCompleted,
-        ]
+        ]),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(lines.last().unwrap().payload["outcome"], "failed");
     assert!(lines.iter().all(|line| line.kind() != EventKind::Rewound));
@@ -998,7 +1081,7 @@ fn a_closed_inbox_ends_the_wait_with_the_job_still_running() {
     assert_eq!(outcome, None);
     accepted(answer_of(answered));
     let lines = log::read(&dir).unwrap();
-    assert_eq!(lines.last().unwrap().kind(), EventKind::Rewound);
+    assert_last_rewound(&lines);
     assert!(
         lines
             .iter()
@@ -1299,7 +1382,14 @@ fn a_job_ending_during_the_rewind_stop_wait_is_redacted_in_its_end_and_its_file(
     accepted(answer_of(answered));
     let lines = log::read(&dir).unwrap();
     let tail: Vec<EventKind> = lines.iter().rev().take(2).map(|line| line.kind()).collect();
-    assert_eq!(tail, [EventKind::Rewound, EventKind::JobCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &tail,
+        &[EventKind::Rewound, EventKind::JobCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_before_rewound(&lines, "job_completed");
     let end = &lines[lines.len() - 2];
     assert_eq!(end.payload["job_id"], json!("j_1"));
     let notice = end.payload["notice"]

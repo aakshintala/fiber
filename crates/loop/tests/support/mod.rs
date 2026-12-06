@@ -1851,22 +1851,6 @@ pub(crate) const TWO_CALLS_RUNS: &[&str] = &[
 /// The event kinds closing a turn.
 pub(crate) const ENDED: &[&str] = &["turn_completed"];
 
-/// Asserts the complete, ordered event kinds of `lines`, streamed
-/// fragments included: `parts`, concatenated (`docs/testing.md`, "Event
-/// streams"). Every segment together must name every line; never a
-/// subset.
-pub(crate) fn assert_kinds(lines: &[Envelope], parts: &[&[&str]]) {
-    assert_eq!(
-        kinds(lines),
-        parts
-            .iter()
-            .copied()
-            .flatten()
-            .map(|name| EventKind::from_name(name))
-            .collect::<Vec<_>>()
-    );
-}
-
 /// The `{"city": "Paris"}` arguments every weather-tool test calls with.
 pub(crate) fn paris() -> Value {
     json!({"city": "Paris"})

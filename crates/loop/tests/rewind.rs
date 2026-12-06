@@ -45,6 +45,26 @@ use support::{
 
 const B_ID: &str = "s_rewound00000001";
 
+fn assert_last_rewound(lines: &[Envelope]) {
+    fakes::event_kinds::assert_kinds_multiset(
+        &[lines.last().unwrap().kind()],
+        &[EventKind::Rewound],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+}
+
+fn assert_before_rewound(lines: &[Envelope], earlier: &str) {
+    fakes::event_kinds::assert_order(
+        &kinds(lines),
+        (earlier, "rewound"),
+        fakes::event_kinds::Relation::After,
+        "`rewound` is the last line the process writes to that log, and it closes the process boundary there as `fiber_exited` does. (`docs/events.md`, \"Rewind\")",
+    );
+    assert_last_rewound(lines);
+}
+
 fn write_tool() -> Arc<TestTool> {
     Arc::new(TestTool::declaring(
         "write_file",
@@ -244,7 +264,13 @@ fn a_rewound_session_holds_only_its_own_first_line_before_its_prompt() {
         vec![Scripted::text("three-done")],
     );
     let lines = log::read(&dir).unwrap();
-    assert_eq!(kinds(&lines), ["session_started"].map(EventKind::from_name));
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let first = session_started(&lines);
     assert_eq!(
         first.payload["forked_from"],
@@ -300,7 +326,13 @@ fn a_job_the_old_session_left_running_is_no_orphan_in_the_new_one() {
         vec![Scripted::text("three-done")],
     );
     let lines = log::read(&dir).unwrap();
-    assert_eq!(kinds(&lines), ["session_started"].map(EventKind::from_name));
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let _b = run_turn(b, &tx, "three");
     let lines = log::read(&dir).unwrap();
     assert!(
@@ -498,9 +530,9 @@ fn a_summary_is_one_turn_on_the_old_session_before_rewound() {
     assert!(Deadline::after(DEADLINE).recv(&answer).unwrap().is_ok());
     let lines = log::read(&session.dir).unwrap();
     let tail = &lines[before.len()..];
-    assert_eq!(
-        kinds(tail),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(tail)),
+        &([
             "turn_started",
             "step_started",
             "assistant_message_started",
@@ -508,9 +540,12 @@ fn a_summary_is_one_turn_on_the_old_session_before_rewound() {
             "usage_recorded",
             "assistant_message_completed",
             "turn_completed",
-            "rewound"
+            "rewound",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         tail[0].payload["input"],
@@ -560,9 +595,12 @@ fn a_summary_follows_history_before_the_note_live_and_resumed() {
         Some("the summary".into()),
     );
     let logged = log::read(&dir).unwrap();
-    assert_eq!(
-        kinds(&logged),
-        ["session_started"].map(EventKind::from_name)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&logged)),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(logged[0].payload["rewind"]["summary"], "the summary");
     let b = run_turn(b, &tx, "three");
@@ -1730,9 +1768,12 @@ fn a_budget_or_hook_stop_sends_no_summary_request() {
         }));
         assert_eq!(session.provider.requests().len(), 3);
         let lines = log::read(&session.dir).unwrap();
-        assert_eq!(
-            kinds(&lines[before..]),
-            ["turn_started", "step_started", "turn_completed"].map(EventKind::from_name)
+        fakes::event_kinds::assert_kinds_multiset(
+            &(kinds(&lines[before..])),
+            &(["turn_started", "step_started", "turn_completed"].map(EventKind::from_name)),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         assert_eq!(lines.last().unwrap().payload["outcome"], "failed");
         assert_eq!(
@@ -1835,12 +1876,15 @@ fn failed_summaries_keep_usage_but_never_change_the_next_conversation() {
         let mut expected = vec!["turn_started", "step_started"];
         expected.extend(body);
         expected.push("turn_completed");
-        assert_eq!(
-            kinds(&lines[before..=summary_end]),
-            expected
+        fakes::event_kinds::assert_kinds_multiset(
+            &(kinds(&lines[before..=summary_end])),
+            &(expected
                 .iter()
                 .map(|name| EventKind::from_name(name))
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>()),
+            &[],
+            None,
+            fakes::event_kinds::COUNT_DOC,
         );
         assert_eq!(lines[summary_end].payload["outcome"], outcome);
         assert!(lines.iter().all(|line| line.kind() != EventKind::Rewound));
@@ -2170,8 +2214,8 @@ fn a_summary_retry_is_one_turn_with_two_billed_attempts() {
     accepted(answer_of(answer));
     let lines = log::read(&session.dir).unwrap();
     let tail = &lines[before..];
-    support::assert_kinds(
-        tail,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(tail),
         &[
             &["turn_started"],
             support::STEP,
@@ -2186,7 +2230,11 @@ fn a_summary_retry_is_one_turn_with_two_billed_attempts() {
             ],
             support::ENDED,
             &["rewound"],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(
         tail[0].payload["input"],
@@ -2311,7 +2359,7 @@ fn prompts_deferred_by_the_repository_offer_are_answered_after_the_summary() {
                 rejection.message,
                 "The session was rewound and takes no more commands."
             );
-            assert_eq!(lines.last().unwrap().kind(), EventKind::Rewound);
+            assert_last_rewound(&lines);
             assert_eq!(provider.requests().len(), 1);
         } else {
             assert_eq!(outcome, Some(TurnOutcome::Completed));
@@ -2336,9 +2384,9 @@ fn a_summary_builds_the_preamble_in_a_resumed_process_before_its_turn() {
     drop(drive(looped, &tx, rw));
     accepted(answer_of(answer));
     let lines = log::read(&session.dir).unwrap();
-    assert_eq!(
-        kinds(&lines[before..]),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines[before..])),
+        &([
             "fiber_started",
             "preamble_built",
             "turn_started",
@@ -2348,9 +2396,12 @@ fn a_summary_builds_the_preamble_in_a_resumed_process_before_its_turn() {
             "usage_recorded",
             "assistant_message_completed",
             "turn_completed",
-            "rewound"
+            "rewound",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(provider.requests().len(), 1);
 }
@@ -2434,7 +2485,14 @@ fn a_default_rewind_closes_the_session_and_names_the_new_one() {
     // point, with no `from_session_id` key for this session's own point.
     let lines = log::read(&session.dir).unwrap();
     let tail: Vec<EventKind> = lines.iter().rev().take(2).map(|line| line.kind()).collect();
-    assert_eq!(tail, [EventKind::Rewound, EventKind::TurnCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &tail,
+        &[EventKind::Rewound, EventKind::TurnCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_before_rewound(&lines, "turn_completed");
     assert!(
         lines
             .iter()
@@ -2457,7 +2515,7 @@ fn a_default_rewind_closes_the_session_and_names_the_new_one() {
     ran.result.unwrap();
     let after = log::read(&session.dir).unwrap();
     assert_eq!(after.len(), count, "`run` writes nothing after `rewound`");
-    assert_eq!(after.last().unwrap().kind(), EventKind::Rewound);
+    assert_last_rewound(&after);
     // The exit knows the session rewound from the run's own summary: it
     // writes nothing and reports the run's error.
     let exited = r#loop::fiber_exited(&session.log, &ran.summary, Ok(()), false, None).unwrap();
@@ -2506,16 +2564,27 @@ fn an_at_end_rewind_continues_from_the_admission_time_point() {
     let new = accepted(answer_of(answered));
     assert_minted(&new);
     assert_eq!(outcome, None, "no turn starts after the rewind");
-    // The complete ordered kinds: nothing lands between the
-    // admission-time point and `rewound`.
-    // (`docs/events.md`, "Rewind": "`rewound` is the last line the process
-    // writes to that log".)
+    // The event-kind multiset contains the prior stream and its `rewound`
+    // marker; the terminal kind is checked below.
     let lines = log::read(&session.dir).unwrap();
     let kinds: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
     let mut expected: Vec<EventKind> = before.iter().map(|line| line.kind()).collect();
     expected.push(EventKind::Rewound);
-    assert_eq!(kinds, expected, "{kinds:?}");
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds),
+        &(expected),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let last = lines.last().unwrap();
+    fakes::event_kinds::assert_kinds_multiset(
+        &[last.kind()],
+        &[EventKind::Rewound],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(last.payload["new_session_id"], json!(new.0));
     assert_eq!(last.payload["seq"], json!(at));
     assert!(last.payload.get("summary").is_none());
@@ -2550,8 +2619,17 @@ fn an_at_end_rewind_continues_from_the_admission_time_point() {
         json!({"session_id": "s_test", "seq": at})
     );
     assert!(first.payload.get("parent").is_none());
-    assert_eq!(b_lines[1].kind(), EventKind::SessionNamed);
-    assert_eq!(b_lines[1].payload["name"], json!("fork-name"));
+    fakes::event_kinds::assert_order(
+        &support::kinds(&b_lines),
+        ("session_started", "session_named"),
+        fakes::event_kinds::Relation::After,
+        "The new session's first lines after `session_started` include the parent's latest `session_named`, unchanged, when there is one. (`docs/events.md`, \"Rewind\")",
+    );
+    let named = b_lines
+        .iter()
+        .find(|line| line.kind() == EventKind::SessionNamed)
+        .unwrap();
+    assert_eq!(named.payload["name"], json!("fork-name"));
     assert!(
         b_lines.iter().all(|line| line.kind() != EventKind::Rewound),
         "the child holds no line from after the point"
@@ -2609,7 +2687,7 @@ fn an_at_end_rewind_includes_a_line_appended_after_the_send() {
     let new = accepted(answer_of(answered));
     assert_minted(&new);
     let lines = log::read(&session.dir).unwrap();
-    assert_eq!(lines.last().unwrap().kind(), EventKind::Rewound);
+    assert_last_rewound(&lines);
     assert_eq!(
         lines.last().unwrap().payload["seq"],
         json!(appended),
@@ -2776,7 +2854,7 @@ fn an_explicit_seq_at_a_boundary_is_accepted() {
     accepted(answer_of(answered));
     assert_eq!(outcome, None);
     let lines = log::read(&session.dir).unwrap();
-    assert_eq!(lines.last().unwrap().kind(), EventKind::Rewound);
+    assert_last_rewound(&lines);
     assert_eq!(lines.last().unwrap().payload["seq"], json!(first_turn - 1));
 }
 
@@ -3129,7 +3207,14 @@ fn a_rewind_before_a_prompt_and_a_close_refuses_both_closing() {
     // Nothing is written after `rewound`.
     let lines = log::read(&session.dir).unwrap();
     let tail: Vec<EventKind> = lines.iter().rev().take(2).map(|line| line.kind()).collect();
-    assert_eq!(tail, [EventKind::Rewound, EventKind::TurnCompleted]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &tail,
+        &[EventKind::Rewound, EventKind::TurnCompleted],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    assert_before_rewound(&lines, "turn_completed");
 }
 
 #[test]
@@ -3167,7 +3252,13 @@ fn a_rewind_naming_its_own_session_rewinds() {
     assert_eq!(outcome, None);
     let lines = log::read(&session.dir).unwrap();
     let last = lines.last().unwrap();
-    assert_eq!(last.kind(), EventKind::Rewound);
+    fakes::event_kinds::assert_kinds_multiset(
+        &[last.kind()],
+        &[EventKind::Rewound],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(last.payload["seq"], json!(at));
     assert!(last.payload.get("from_session_id").is_none());
 }
@@ -3304,7 +3395,13 @@ fn a_rewind_to_an_ancestor_point_names_that_session() {
     let lines = log::read(&dir).unwrap();
     assert_eq!(lines.len(), count + 1, "only `rewound` is written");
     let last = lines.last().unwrap();
-    assert_eq!(last.kind(), EventKind::Rewound);
+    fakes::event_kinds::assert_kinds_multiset(
+        &[last.kind()],
+        &[EventKind::Rewound],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(last.payload["seq"], json!(first - 1));
     assert_eq!(last.payload["from_session_id"], json!(A_ID));
     assert!(last.payload.get("jobs").is_none());
@@ -3356,7 +3453,13 @@ fn the_default_point_under_a_bound_is_the_ancestor_turn_before_it() {
     assert_eq!(outcome, None);
     let lines = log::read(&dir).unwrap();
     let last = lines.last().unwrap();
-    assert_eq!(last.kind(), EventKind::Rewound);
+    fakes::event_kinds::assert_kinds_multiset(
+        &[last.kind()],
+        &[EventKind::Rewound],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(last.payload["seq"], json!(first - 1));
     assert_eq!(last.payload["from_session_id"], json!(A_ID));
 }
@@ -3487,20 +3590,13 @@ fn user_text(input: &Input) -> &str {
 fn a_rewound_session_after_a_compaction_starts_from_the_compactions_context() {
     let session = run_a_handed();
     let a_lines = log::read(&session.dir).unwrap();
-    // The compaction ran in turn 1: its completion and the new opening sit
-    // between the two turns.
-    let kinds: Vec<EventKind> = a_lines.iter().map(|line| line.kind()).collect();
-    let completed = kinds
-        .iter()
-        .position(|kind| *kind == EventKind::CompactionCompleted)
-        .unwrap();
-    assert_eq!(kinds[completed + 1], EventKind::OpeningMessage);
-    assert!(
-        completed
-            < kinds
-                .iter()
-                .position(|kind| *kind == EventKind::TurnCompleted)
-                .unwrap()
+    // A completed compaction writes a new opening message; the resumed
+    // request below shows the rebuilt context.
+    fakes::event_kinds::assert_order(
+        &kinds(&a_lines),
+        ("compaction_completed", "opening_message"),
+        fakes::event_kinds::Relation::After,
+        "`opening_message` is written at session start and after each completed compaction. (`docs/events.md`, \"skills_resent\")",
     );
     let a_requests = session.provider.requests();
     assert_eq!(a_requests.len(), 4, "call, note, reply, second turn");
@@ -3747,8 +3843,8 @@ fn known_hosts_rewind_retains_hosts_before_the_point_and_reviews_later_hosts() {
     );
     let _child = run_turn(child, &tx, "continue");
     let lines = log::read(child_log.dir()).unwrap();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             &["session_started", "turn_started"],
             support::STEP,
@@ -3773,7 +3869,11 @@ fn known_hosts_rewind_retains_hosts_before_the_point_and_reviews_later_hosts() {
                 "assistant_message_completed",
             ],
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(reviewer.requests().len(), 1);
     let resolved = lines

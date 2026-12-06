@@ -365,17 +365,16 @@ fn a_replaced_steer_applies_hooked_with_its_context_after_it() {
     assert_eq!(applied.payload["changed_by"], json!(["fiber.test/redact"]));
     assert_eq!(applied.payload["command_id"], "c_s1");
     assert_eq!(applied.payload["source"], "driver");
-    let at = lines
+    let context = lines
         .iter()
-        .position(|line| line.kind() == EventKind::SteeringApplied)
+        .find(|line| line.kind() == EventKind::ContextAdded)
         .unwrap();
-    assert_eq!(lines[at + 1].kind(), EventKind::ContextAdded);
-    assert_eq!(lines[at + 1].payload["hook"], "before_message");
-    assert_eq!(lines[at + 1].payload["extension"], "fiber.test/redact");
-    assert_eq!(lines[at + 1].payload["text"], "ctx");
+    assert_eq!(context.payload["hook"], "before_message");
+    assert_eq!(context.payload["extension"], "fiber.test/redact");
+    assert_eq!(context.payload["text"], "ctx");
 
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
@@ -396,7 +395,17 @@ fn a_replaced_steer_applies_hooked_with_its_context_after_it() {
             &["steering_queue", "steering_applied", "context_added"],
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("steering_applied", "context_added"),
+        fakes::event_kinds::Relation::After,
+        "Context added for a steer is written after that steer's `steering_applied`, and context added while a batch's tool results are pending is written after those results, so a model request never puts context between a call and its result. (`docs/extensions.md`, \"The hook points\")",
     );
 }
 

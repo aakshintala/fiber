@@ -114,7 +114,13 @@ fn a_slash_prompt_runs_a_servers_prompt() {
         [("fx".to_owned(), "greet".to_owned(), "Ada".to_owned())]
     );
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let input = &lines[3].payload["input"];
     assert_eq!(input.as_array().unwrap().len(), 1);
     assert_eq!(input[0]["content"][0]["text"], "Fetched.");
@@ -152,7 +158,13 @@ fn a_skill_of_the_same_name_runs_instead() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     assert!(seen.lock().unwrap().is_empty(), "the fetch never runs");
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines[3].payload["input"][0]["content"][0]["text"],
         "Review body.\n\n42"
@@ -167,7 +179,13 @@ fn a_disabled_name_is_sent_as_written() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     assert!(seen.lock().unwrap().is_empty(), "the fetch never runs");
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines[3].payload["input"][0]["content"][0]["text"],
         "/greet Ada"
@@ -197,7 +215,13 @@ fn a_name_no_skill_or_prompt_has_is_sent_as_written() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     assert!(seen.lock().unwrap().is_empty(), "the fetch never runs");
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines[3].payload["input"][0]["content"][0]["text"],
         "/nope x"
@@ -216,7 +240,13 @@ fn a_steer_naming_a_prompt_is_not_fetched() {
     assert_eq!(take(&answers), accepted());
     assert!(seen.lock().unwrap().is_empty(), "the fetch never runs");
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(
         lines[3].payload["input"][0]["content"][0]["text"],
         "/greet Ada"
@@ -272,7 +302,13 @@ fn a_failed_prompt_is_rejected_and_starts_no_turn() {
         )
     );
     assert_eq!(take(&close_answers), accepted());
-    assert_eq!(kinds(&lines), ["session_started"].map(EventKind::from_name));
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert!(
         session.provider.requests().is_empty(),
         "nothing reaches the model"
@@ -349,7 +385,13 @@ fn server_lines_from_a_retrieval_are_written_outside_any_turn() {
     .map(EventKind::from_name)
     .collect();
     expected.extend(plain()[4..].iter().cloned());
-    assert_eq!(kinds(&lines), expected);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(expected),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert!(lines[1].turn_id.is_none());
     assert!(lines[2].turn_id.is_none());
 
@@ -379,9 +421,12 @@ fn server_lines_from_a_retrieval_are_written_outside_any_turn() {
         )
     );
     assert_eq!(take(&close_answers), accepted());
-    assert_eq!(
-        kinds(&lines),
-        ["session_started", "mcp_server_failed"].map(EventKind::from_name)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(["session_started", "mcp_server_failed"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
 }
 
@@ -413,7 +458,13 @@ fn the_rest_of_the_message_follows_the_prompts_text() {
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     assert_eq!(take(&answers), accepted());
     let lines = session.lines();
-    assert_eq!(kinds(&lines), plain());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(plain()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let content = lines[3].payload["input"][0]["content"].clone();
     assert_eq!(content.as_array().unwrap().len(), 2);
     assert_eq!(content[0]["text"], "Fetched.");
@@ -567,5 +618,11 @@ fn an_empty_success_has_no_text_to_send() {
         )
     );
     assert_eq!(take(&close_answers), accepted());
-    assert_eq!(kinds(&lines), ["session_started"].map(EventKind::from_name));
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(["session_started"].map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }

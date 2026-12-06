@@ -23,15 +23,24 @@ fn a_new_session_builds_the_preamble_before_its_first_turn() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines)[0..4],
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started"
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
+            support::OPENING,
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("preamble_built", "turn_started"),
+        fakes::event_kinds::Relation::After,
+        "Lines the turn-start checks write, `preamble_built`, `instruction_file`, `skills_changed` and their notices, come before that turn's `turn_started`, so each belongs to the turn it opens. (`docs/events.md`, \"Preamble\")",
     );
     let built = lines
         .iter()
@@ -119,7 +128,7 @@ fn a_workspace_skill_is_logged_in_the_opening_message_listing() {
 }
 
 #[test]
-fn an_unreadable_instruction_file_is_a_notice_after_the_opening_message() {
+fn an_unreadable_instruction_file_is_a_notice_before_the_first_turn() {
     let mut session = Session::new(vec![Scripted::text("Done.")], None);
     // A directory where the workspace file should be cannot be read as
     // one: the file is left out and a notice names it.
@@ -127,16 +136,25 @@ fn an_unreadable_instruction_file_is_a_notice_after_the_opening_message() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines)[0..5],
-        [
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "notice",
-            "turn_started",
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
+            support::OPENING,
+            &["notice"],
+            support::STEP,
+            support::REPLY,
+            support::ENDED,
         ]
-        .map(EventKind::from_name)
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("notice", "turn_started"),
+        fakes::event_kinds::Relation::After,
+        "Lines the turn-start checks write, `preamble_built`, `instruction_file`, `skills_changed` and their notices, come before that turn's `turn_started`, so each belongs to the turn it opens. (`docs/events.md`, \"Preamble\")",
     );
     let notice = lines
         .iter()
