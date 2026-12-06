@@ -140,3 +140,7 @@ crates/main/src/tui_extensions.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhous
 crates/main/src/tui_extensions_tests.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 crates/extensions/src/tui_vm.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
 crates/extensions/src/tui_vm_tests.rs	fiber-5271	plan	2026-12-06T03:41:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5271-focused-slot-on-key	
+crates/main/tests/main_journeys/delegate_steering.rs	fiber-5624	grant	2026-12-06T03:49:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
+crates/main/tests/commands/change_workspace.rs	fiber-5624	grant	2026-12-06T03:49:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
+crates/main/tests/screens/tui_context_after_cd.rs	fiber-5624	grant	2026-12-06T03:49:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
+crates/main/tests/screens/terminal.rs	fiber-5624	grant	2026-12-06T03:49:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/tests/5624-wait-listing-errors	
