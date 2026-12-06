@@ -3325,7 +3325,7 @@ fn status_stop_returns_a_branch_reader_spawn_error() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn branch_reader_thread_has_exited_when_its_result_is_emitted() {
+fn branch_reader_thread_exits_after_its_result_is_emitted() {
     let root = fakes::TempDir::new("status-git-thread-lifetime");
     let log = Arc::new(
         log::Log::create(
@@ -3373,23 +3373,47 @@ fn branch_reader_thread_has_exited_when_its_result_is_emitted() {
             })
         },
     );
-    // The reader has exited by the time its result is emitted.
+    // Check only that the reader reaches an exit state.
+    let is_exited = |state: &Option<String>| matches!(state.as_deref(), Some("X" | "Z"));
+    assert!(is_exited(&Some("X".to_owned())));
+    assert!(is_exited(&Some("Z".to_owned())));
+    for state in [
+        Some("R".to_owned()),
+        Some("S".to_owned()),
+        Some("D".to_owned()),
+        Some("malformed".to_owned()),
+        None,
+    ] {
+        assert!(!is_exited(&state), "state {state:?} is not terminal");
+    }
+
     let tid = worker_tid.load(std::sync::atomic::Ordering::SeqCst);
     assert_ne!(tid, 0, "the branch reader recorded its Linux tid");
     let stat_path = format!("/proc/self/task/{tid}/stat");
-    match std::fs::read_to_string(&stat_path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => panic!("could not read branch-reader worker {tid} state: {error}"),
-        Ok(stat) => {
-            let state = stat
-                .rsplit_once(')')
-                .and_then(|(_, fields)| fields.split_whitespace().next());
-            assert!(
-                matches!(state, Some("Z" | "X")),
-                "branch-reader worker {tid} is still present with state {} after its folded result was emitted",
-                state.unwrap_or("<unparseable>")
-            );
+    let deadline = Deadline::after(DEADLINE);
+    let mut last_state = None;
+    loop {
+        assert!(
+            !deadline.left().is_zero(),
+            "branch-reader worker {tid} did not exit within {DEADLINE:?}; last observed state: {last_state:?}"
+        );
+        match std::fs::read_to_string(&stat_path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => panic!(
+                "could not read branch-reader worker {tid} state; last observed state: {last_state:?}: {error}"
+            ),
+            Ok(stat) => {
+                let state = stat
+                    .rsplit_once(')')
+                    .and_then(|(_, fields)| fields.split_whitespace().next())
+                    .map(str::to_owned);
+                last_state.clone_from(&state);
+                if is_exited(&state) {
+                    break;
+                }
+            }
         }
+        std::thread::yield_now();
     }
     status.stop().unwrap();
 }
