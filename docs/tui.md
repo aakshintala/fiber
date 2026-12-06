@@ -930,8 +930,8 @@ install still running.
   "By turn", "By model" and "By delegate" are bold headings, then one row
   each: "turn 3 · 120k in · 15k out · $1.35 billed · $0.00 subscription".
   The final body row is "budget left $17.90 of $20.00", dim. Its top row reads
-  "Usage" bold and "/usage" dim. The footer is
-  The footer reads "↑↓/PgUp/PgDn move · Esc close". Esc closes the view,
+  "Usage" bold and "/usage" dim. The footer reads
+  "↑↓/PgUp/PgDn move · Esc close". Esc closes the view,
   and clicking "Esc close" does the same.
 - **The quota view,** `/quota`: one row per entry of the `quota` answer
   (`docs/events.md`), in its order, with the same name, figure and bar as
