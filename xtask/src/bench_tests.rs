@@ -7527,6 +7527,26 @@ fn release_lower_only_replaces_budget_rows_inside_the_budgets_section() {
 }
 
 #[test]
+fn release_lower_replaces_budget_rows_after_a_subheading() {
+    let subheading = "### Session measurements";
+    let document = DOC.replacen(
+        "## Budgets\n\n",
+        &format!("## Budgets\n\n{subheading}\n\n"),
+        1,
+    );
+    let mut report = head();
+    report["metrics"]["session_idle_rss_kib"] = json!([5000, 5000, 5000, 5000, 5000]);
+
+    let lowered = lower_release_doc("release-sha", &document, Some("release-sha"), Some(&report));
+    let row = lowered
+        .0
+        .lines()
+        .find(|line| line.starts_with("| Session, idle, headless |"))
+        .unwrap();
+    assert!(row.contains("| 9.765625 MiB peak RSS |"), "{row}");
+}
+
+#[test]
 fn release_lower_preserves_multi_space_padding_around_a_changed_cell() {
     let original_row = DOC
         .lines()
