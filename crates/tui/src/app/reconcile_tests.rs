@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use super::super::{App, Link};
+use crate::app::testkit::home_rows as rows;
 use crate::app::testkit::{SESSION as S_A, hello, home_with};
 use crate::home::Launch;
 use crate::link::Line;
@@ -145,18 +146,6 @@ fn sessions_answer(id: &str, running: &[&str]) -> Line {
         "command_accepted",
         json!({"command_id": id, "result": {"live": live, "exited": []}}),
     )
-}
-
-/// The rows home draws.
-fn rows(app: &App) -> Vec<String> {
-    app.home_screen()
-        .map(|screen| {
-            crate::home::home_test_rows(&screen)
-                .into_iter()
-                .map(|(_, line)| line)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 #[test]

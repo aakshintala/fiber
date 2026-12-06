@@ -1,7 +1,7 @@
 //! Tests for the overlay frame: edges, padding, titles, bars, widths,
 //! placement and clipping.
 
-use crate::app::testkit;
+use crate::app::testkit::rows;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier};
@@ -51,7 +51,7 @@ fn drawn(overlay: &super::Overlay, area: Rect, place: Place) -> (Buffer, Rect, V
 fn edges_pad_title_body_and_footer() {
     let area = Rect::new(0, 0, 80, 24);
     let (buf, slab, _) = drawn(&overlay(), area, Place::Centre);
-    let shown = testkit::rows(&buf);
+    let shown = rows(&buf);
     // The slab is the content plus four columns: "second" is 6, the
     // footer 4, the title 5 with its ✕, so 40, centred at column 20.
     assert_eq!(slab, Rect::new(20, 7, 40, 10));
@@ -90,7 +90,7 @@ fn edges_pad_title_body_and_footer() {
 fn text_rows_open_and_close_with_two_blank_columns_and_no_stripe() {
     let area = Rect::new(0, 0, 80, 24);
     let (buf, slab, _) = drawn(&overlay(), area, Place::Centre);
-    let shown = testkit::rows(&buf);
+    let shown = rows(&buf);
     for y in [9, 11, 12, 14] {
         let row = &shown[y];
         let cells: Vec<char> = row.chars().collect();
@@ -232,7 +232,7 @@ fn dock_is_full_width_at_the_bottom() {
     let (buf, slab, _) = drawn(&overlay(), area, Place::Dock);
     assert_eq!(slab, Rect::new(0, 14, 80, 10));
     assert_eq!(buf.area, area);
-    let shown = testkit::rows(&buf);
+    let shown = rows(&buf);
     assert!(shown[23].chars().all(|ch| ch == '▀'), "{}", shown[23]);
 }
 
@@ -303,7 +303,7 @@ fn pad_and_gap_rows_blank_the_screen_behind() {
     let mut targets = Vec::new();
     let slab = draw(&mut buf, area, &overlay(), Place::Centre, &mut targets);
     assert_eq!(slab, Rect::new(20, 7, 40, 10));
-    let shown = testkit::rows(&buf);
+    let shown = rows(&buf);
     // The pad rows inside the edges and the gaps between sections
     // blank the conversation behind them instead of tinting its text.
     for y in [8u16, 10, 13, 15] {
@@ -381,7 +381,7 @@ fn short_areas_give_way_in_order() {
     let shown_at = |height: u16| {
         let area = Rect::new(0, 0, 80, height);
         let (buf, slab, _) = drawn(&framed(), area, Place::Centre);
-        (testkit::rows(&buf), slab)
+        (rows(&buf), slab)
     };
     // At 1 a single row, the title, with no edges.
     let (shown, _) = shown_at(1);
@@ -440,14 +440,10 @@ fn a_short_body_only_area_keeps_its_first_row() {
     };
     let area = Rect::new(0, 0, 80, 1);
     let (buf, _, _) = drawn(&framed, area, Place::Centre);
-    assert!(
-        testkit::rows(&buf)[0].contains("first"),
-        "{:?}",
-        testkit::rows(&buf)
-    );
+    assert!(rows(&buf)[0].contains("first"), "{:?}", rows(&buf));
     let area = Rect::new(0, 0, 80, 6);
     let (buf, _, _) = drawn(&framed, area, Place::Centre);
-    let shown = testkit::rows(&buf).join("\n");
+    let shown = rows(&buf).join("\n");
     assert!(shown.contains("second"), "{shown}");
 }
 
@@ -591,7 +587,7 @@ fn a_short_area_drops_all_wrapped_footer_rows_with_their_gap() {
     let area = Rect::new(0, 0, 40, 6);
     let (buf, slab, _) = drawn(&framed, area, Place::Centre);
     assert_eq!(slab.height, 5);
-    let shown = testkit::rows(&buf).join("\n");
+    let shown = rows(&buf).join("\n");
     assert!(shown.contains("row"), "{shown}");
     assert!(!shown.contains('a'), "{shown}");
     assert!(!shown.contains('x'), "{shown}");
@@ -719,7 +715,7 @@ fn no_color_draws_no_box_without_text_rows() {
         prefer: 71,
     };
     let (buf, _, _) = drawn(&bare, Rect::new(0, 0, 40, 2), Place::Dock);
-    let shown = testkit::rows(&buf);
+    let shown = rows(&buf);
     assert!(
         shown.iter().all(|row| row.chars().all(|ch| ch == ' ')),
         "{shown:?}"
@@ -738,7 +734,7 @@ fn a_lone_bottom_edge_draws_no_tint() {
         prefer: 71,
     };
     let (buf, _, _) = drawn(&bare, Rect::new(0, 0, 40, 2), Place::Dock);
-    let shown = testkit::rows(&buf);
+    let shown = rows(&buf);
     assert!(
         shown.iter().all(|row| row.chars().all(|ch| ch == ' ')),
         "{shown:?}"
@@ -769,7 +765,7 @@ fn no_color_drawn(area: Rect) -> (Buffer, Rect) {
 fn no_color_boxes_the_overlay_and_keeps_its_cells() {
     let area = Rect::new(0, 0, 80, 24);
     let (buf, slab) = no_color_drawn(area);
-    let shown = testkit::rows(&buf);
+    let shown = rows(&buf);
     // The slab keeps its centred rect: the box takes the kept edge rows
     // and side columns, never extra rows.
     assert_eq!(slab, Rect::new(20, 6, 40, 11));
@@ -955,7 +951,7 @@ fn exact_fit_ignores_the_offset_and_the_first_overflow_adds_scroll_keys() {
         placed.iter().map(|(_, at)| *at).collect::<Vec<_>>(),
         [0, 1, 2]
     );
-    assert!(!testkit::rows(&buf).join("\n").contains("PgUp/PgDn"));
+    assert!(!rows(&buf).join("\n").contains("PgUp/PgDn"));
     assert!(
         placed
             .iter()
@@ -969,7 +965,7 @@ fn exact_fit_ignores_the_offset_and_the_first_overflow_adds_scroll_keys() {
     assert_eq!(placed.iter().map(|(_, at)| *at).collect::<Vec<_>>(), [0]);
     let (last_y, _) = placed[0];
     assert_eq!(buf[(slab.right() - 1, last_y)].symbol(), "↓");
-    let footer_text = testkit::rows(&buf).join("\n");
+    let footer_text = rows(&buf).join("\n");
     assert!(footer_text.contains("PgUp/PgDn page"));
     assert!(footer_text.contains("↑↓ scroll"));
 }
@@ -981,7 +977,7 @@ fn footer_choices_suppress_arrow_scroll_labels() {
         footer.targets.push((0, u16::MAX, TargetId::Badge));
     }
     let (buf, _, _) = drawn_from(&framed, Rect::new(0, 0, 80, 11), 0);
-    let text = testkit::rows(&buf).join("\n");
+    let text = rows(&buf).join("\n");
     assert!(text.contains("PgUp/PgDn page"), "{text}");
     assert!(text.contains("wheel scroll"), "{text}");
     assert!(!text.contains("↑↓ scroll"), "{text}");
@@ -1049,7 +1045,7 @@ fn the_scroll_legend_gives_way_before_it_hides_the_last_body_row() {
 
     assert_eq!(placed.iter().map(|(_, at)| *at).collect::<Vec<_>>(), [0]);
     assert_eq!(buf[(slab.right() - 1, placed[0].0)].symbol(), "↓");
-    let shown = testkit::rows(&buf).join("\n");
+    let shown = rows(&buf).join("\n");
     assert!(shown.contains("Esc close"), "{shown}");
     assert!(!shown.contains("PgUp/PgDn page"), "{shown}");
 }
@@ -1068,7 +1064,7 @@ fn a_fixed_body_row_stays_above_the_scrolling_window() {
     assert_eq!(buf[(slab.right() - 1, placed[0].0)].symbol(), " ");
     assert_eq!(buf[(slab.right() - 2, placed[1].0)].symbol(), "↑");
     assert_eq!(buf[(slab.right() - 1, placed[1].0)].symbol(), "↓");
-    assert!(testkit::rows(&buf).join("\n").contains("PgUp/PgDn page"));
+    assert!(rows(&buf).join("\n").contains("PgUp/PgDn page"));
 }
 
 #[test]
@@ -1164,7 +1160,7 @@ fn an_overflow_frame_without_visible_body_rows_keeps_its_tiny_layout() {
     let (buf, _, _) = drawn_from(&framed, area, 0);
 
     assert!(
-        !testkit::rows(&buf).join("\n").contains("Esc close"),
+        !rows(&buf).join("\n").contains("Esc close"),
         "the scroll footer gives way when no body row fits"
     );
 }
@@ -1217,7 +1213,7 @@ fn a_scroll_legend_wraps_without_widening_the_overlay() {
     let (buf, slab, _) = drawn_from(&framed, Rect::new(0, 0, 80, 11), usize::MAX);
 
     assert_eq!(slab.width, 40);
-    let shown = testkit::rows(&buf).join("\n");
+    let shown = rows(&buf).join("\n");
     assert!(shown.contains("PgUp/PgDn page"), "{shown}");
     assert!(shown.contains("wheel scroll"), "{shown}");
 }
@@ -1247,7 +1243,7 @@ fn scroll_markers_leave_choice_gutters_and_targets_untouched() {
     assert!(targets.iter().any(|target| {
         target.id == TargetId::Badge && target.rect == Rect::new(slab.x + 2, first_y, 2, 1)
     }));
-    assert!(!testkit::rows(&buf).join("\n").contains("↑↓ scroll"));
+    assert!(!rows(&buf).join("\n").contains("↑↓ scroll"));
 }
 
 #[test]

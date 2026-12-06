@@ -15,7 +15,8 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-use crate::{row_text, support};
+use crate::row_text::row_text;
+use crate::support;
 
 use std::fs;
 
@@ -59,12 +60,12 @@ fn band_cells(grid: &Grid) -> Option<(u16, usize, usize, usize)> {
         return None;
     }
     // The content columns from the edge run above.
-    let above = row_text::row_text(grid, top_y);
+    let above = row_text(grid, top_y);
     let first = above.find('▄')?;
     let left = above[..first].chars().count();
     let last = above.rfind('▄')?;
     let right = above[..last].chars().count();
-    let text = row_text::row_text(grid, band);
+    let text = row_text(grid, band);
     // Left to right: " ⇄ ", "compaction", then the trigger after " · ".
     let head = " ⇄ compaction · automatic at 400k";
     let content: String = text.chars().skip(left).take(right - left + 1).collect();
@@ -161,10 +162,10 @@ fn the_compaction_band_matches_the_doc() {
     let width = right - left + 1;
     let (left, right) = (left as u16, right as u16);
     // The lower edge matches the upper one.
-    let below = row_text::row_text(&grid, band + 1);
+    let below = row_text(&grid, band + 1);
     let first = below.find('▀').expect("the lower edge");
     assert_eq!(below[..first].chars().count(), left as usize);
-    let text = row_text::row_text(&grid, band);
+    let text = row_text(&grid, band);
     let content: String = text.chars().skip(left as usize).take(width).collect();
     // Left to right: " ⇄ ", "compaction", then the trigger after " · ".
     let head = " ⇄ compaction · automatic at 400k";
@@ -227,7 +228,7 @@ fn the_compaction_band_matches_the_doc() {
             return false;
         }
         let closings: Vec<u16> = (0..48)
-            .filter(|y| row_text::row_text(grid, *y).contains('▣'))
+            .filter(|y| row_text(grid, *y).contains('▣'))
             .collect();
         closings.len() == 1
             && closings[0] > band
@@ -237,12 +238,12 @@ fn the_compaction_band_matches_the_doc() {
     let (band, left, _right, _) = band_cells(&grid).expect("the sized band");
     let left = left as u16;
     let closings: Vec<u16> = (0..48)
-        .filter(|y| row_text::row_text(&grid, *y).contains('▣'))
+        .filter(|y| row_text(&grid, *y).contains('▣'))
         .collect();
     assert_eq!(closings.len(), 1, "{closings:?}");
     assert!(closings[0] > band, "{closings:?}");
     assert!(
-        (0..band).all(|y| !row_text::row_text(&grid, y).contains('▣')),
+        (0..band).all(|y| !row_text(&grid, y).contains('▣')),
         "no ▣ above the band"
     );
     assert!(

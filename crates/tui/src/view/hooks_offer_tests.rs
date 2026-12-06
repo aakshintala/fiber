@@ -2,7 +2,8 @@
 //! line, the choices with Enter's focused, and their clicks.
 
 use super::draw;
-use crate::app::{App, Effect, testkit};
+use crate::app::testkit::row_text;
+use crate::app::{App, Effect};
 use crate::configure::Configure;
 use crate::configure_fake::Fake;
 use crate::keys::{Button, Key, Mouse, MouseKind};
@@ -132,14 +133,14 @@ fn offer_names_the_sorted_blocking_hooks() {
     assert!(shown.contains("click a choice"), "{shown}");
     // The names line stays dim.
     let y = (0..24)
-        .find(|y| testkit::row_text(&buf, *y).contains("blocking hooks:"))
+        .find(|y| row_text(&buf, *y).contains("blocking hooks:"))
         .expect("the names line draws");
     assert!(
         (0..80)
             .filter(|x| buf[(*x, y)].symbol() != " ")
             .all(|x| buf[(x, y)].modifier.contains(Modifier::DIM)),
         "{}",
-        testkit::row_text(&buf, y)
+        row_text(&buf, y)
     );
 }
 
@@ -154,7 +155,7 @@ fn enter_is_the_single_focused_choice() {
     draw(&app, area, &mut buf, &mut Vec::new());
     let mut focused = 0;
     for y in 0..24 {
-        let row = testkit::row_text(&buf, y);
+        let row = row_text(&buf, y);
         if row.contains("› Enter") {
             focused += 1;
             assert!(row.contains("install and start"), "{row}");

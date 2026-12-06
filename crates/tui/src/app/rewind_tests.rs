@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::app::Effect;
 use crate::app::commands::commands_testkit::{SESSION, attached, enter, sent, session_line};
+use crate::app::testkit::session_rows as rows;
 
 const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
 const ROOT: &str = "s_dddddddddddddddd";
@@ -223,16 +224,6 @@ fn hub_closed(session: &str) -> crate::link::Line {
             .into_iter()
             .collect(),
     })
-}
-
-/// The rewind rows' text.
-fn rows(app: &crate::app::App) -> Vec<String> {
-    app.session_view_screen(80)
-        .expect("the view is open")
-        .rows
-        .iter()
-        .map(|row| row.iter().map(|(text, _, _)| text.as_str()).collect())
-        .collect()
 }
 
 /// The selected point's holding session and seq, as the sent `rewind`

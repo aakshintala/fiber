@@ -43,21 +43,18 @@ pub(crate) fn now() -> Instant {
     fakes::clock::FakeClock::new().now()
 }
 
-/// One buffer row's cell symbols joined, including trailing blank cells.
 pub(crate) fn row_text(buf: &Buffer, y: u16) -> String {
     (buf.area.left()..buf.area.right())
         .map(|x| buf[(x, y)].symbol().to_owned())
         .collect()
 }
 
-/// The buffer's rows as text.
 pub(crate) fn rows(buf: &Buffer) -> Vec<String> {
     (buf.area.top()..buf.area.bottom())
         .map(|y| row_text(buf, y))
         .collect()
 }
 
-/// The rows home draws, as lines.
 pub(crate) fn home_rows(app: &App) -> Vec<String> {
     app.home_screen()
         .map(|screen| {
@@ -69,7 +66,6 @@ pub(crate) fn home_rows(app: &App) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The rows in the open session view.
 pub(crate) fn session_rows(app: &App) -> Vec<String> {
     app.session_view_screen(80)
         .expect("the view is open")
@@ -79,11 +75,9 @@ pub(crate) fn session_rows(app: &App) -> Vec<String> {
         .collect()
 }
 
-/// The screen's rows after rendering the app at its screen size.
 pub(crate) fn rendered_rows(app: &App) -> Vec<String> {
-    let area = Rect::new(0, 0, app.screen.width(), app.screen.height());
-    let mut buf = Buffer::empty(area);
-    crate::view::render(app, area, &mut buf, None);
+    let mut buf = Buffer::empty(Rect::new(0, 0, app.screen.width(), app.screen.height()));
+    crate::view::render(app, buf.area, &mut buf, None);
     rows(&buf)
 }
 

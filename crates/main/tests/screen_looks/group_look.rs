@@ -15,7 +15,8 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-use crate::{row_text, support};
+use crate::row_text::row_text;
+use crate::support;
 
 use std::fs;
 
@@ -140,7 +141,7 @@ fn ledger_row(grid: &Grid, gutter: u16, kind: &str, target: &str) -> u16 {
     let padded = format!("{kind:<9}");
     (0..48)
         .find(|y| {
-            let row = row_text::row_text(grid, *y);
+            let row = row_text(grid, *y);
             let chars: Vec<char> = row.chars().collect();
             chars.get(gutter as usize + 8..gutter as usize + 17)
                 == Some(&padded.chars().collect::<Vec<char>>()[..])
@@ -277,7 +278,7 @@ fn the_group_line_and_the_ledger_match_the_doc() {
         for x in gutter + 8..gutter + 17 {
             assert_eq!(grid.cell(x, y).fg, INFO, "kind ({x}, {y})");
         }
-        let row = row_text::row_text(grid, y);
+        let row = row_text(grid, y);
         assert!(content(grid, y, left, right).ends_with(result), "{row}");
         y
     };
@@ -285,7 +286,7 @@ fn the_group_line_and_the_ledger_match_the_doc() {
     for (target, result) in [("a.txt", "25 lines"), ("b.txt", "3 lines")] {
         let y = check_row(&grid, "read", target, result, "✓");
         assert_eq!(grid.cell(gutter + 6, y).fg, SUCCESS);
-        let row = row_text::row_text(&grid, y);
+        let row = row_text(&grid, y);
         let at = locate(&row, result).expect("the result");
         assert_dim(&grid, y, at, right - 1, "the read result");
     }
@@ -296,7 +297,7 @@ fn the_group_line_and_the_ledger_match_the_doc() {
     for x in gutter + 8..gutter + 17 {
         assert_eq!(grid.cell(x, search).fg, INFO);
     }
-    let row = row_text::row_text(&grid, search).trim_end().to_owned();
+    let row = row_text(&grid, search).trim_end().to_owned();
     // The tool reports how many lines matched.
     let result = if row.ends_with("1 match") {
         "1 match"
@@ -310,7 +311,7 @@ fn the_group_line_and_the_ledger_match_the_doc() {
     // result is dim.
     let edit = check_row(&grid, "edit", "a.txt", &format!("−{removed}"), "✓");
     assert_eq!(grid.cell(gutter + 6, edit).fg, SUCCESS);
-    let row = row_text::row_text(&grid, edit);
+    let row = row_text(&grid, edit);
     let plus = locate(&row, &format!("+{added}")).expect("the added count");
     let minus = locate(&row, &format!("−{removed}")).expect("the removed count");
     for x in plus..plus + added.chars().count() as u16 + 1 {
@@ -331,7 +332,7 @@ fn the_group_line_and_the_ledger_match_the_doc() {
     // cut with "…" so the result keeps its columns.
     let shell = check_row(&grid, "shell", "head -n 1", "running", "○");
     assert_eq!(grid.cell(gutter + 6, shell).fg, ATTENTION);
-    let row = row_text::row_text(&grid, shell);
+    let row = row_text(&grid, shell);
     assert!(row.contains('…'), "the long command is cut: {row:?}");
     let at = locate(&row, "running").expect("the result");
     for x in at..at + 7 {
@@ -438,7 +439,7 @@ fn the_group_line_and_the_ledger_match_the_doc() {
     let dot = grid.cell(gutter, y);
     assert_eq!(dot.symbol.as_str(), "●");
     assert!(dot.dim);
-    let row = row_text::row_text(&grid, y);
+    let row = row_text(&grid, y);
     let plus = locate(&row, &format!("+{added}")).expect("added");
     let minus = locate(&row, &format!("−{removed}")).expect("removed");
     for x in plus..plus + added.chars().count() as u16 + 1 {

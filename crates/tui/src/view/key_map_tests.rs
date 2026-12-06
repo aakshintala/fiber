@@ -1,7 +1,8 @@
 //! The key map overlay's drawing: snapshots, cell colours and input.
 
 use super::draw;
-use crate::app::{App, Effect, testkit};
+use crate::app::testkit::rows;
+use crate::app::{App, Effect};
 use crate::keys::Key;
 use crate::theme::Role;
 use contract::clock::Clock;
@@ -130,7 +131,7 @@ fn a_wrapped_tab_click_selects_the_tab_on_its_drawn_row() {
 fn tabs_stay_on_one_row_at_100_columns() {
     let mut app = attached_screen(100, 40);
     open(&mut app);
-    let shown = testkit::rows(&buffer(&app, 100, 40));
+    let shown = rows(&buffer(&app, 100, 40));
     assert!(
         shown
             .iter()
@@ -212,7 +213,7 @@ fn the_title_is_bold_accent_and_the_tabs_mark_the_choice() {
     let mut app = attached(80, 24);
     open(&mut app);
     let buf = buffer(&app, 80, 24);
-    let shown = testkit::rows(&buf);
+    let shown = rows(&buf);
     let title = shown
         .iter()
         .position(|row| row.contains("Key map"))
@@ -349,7 +350,7 @@ fn a_binding_taller_than_the_body_shows_its_top_cut() {
     let mut app = attached(40, 16);
     open(&mut app);
     let buf = buffer(&app, 40, 16);
-    let shown = testkit::rows(&buf);
+    let shown = rows(&buf);
     let inner = app.column_width().saturating_sub(4);
     let footer = crate::keymap::footer();
     let chrome = crate::keymap::chrome(app.conversation_height(), inner, &footer);
@@ -388,7 +389,7 @@ fn shrinking_keeps_the_focused_binding_whole() {
     // below the window.
     app.set_size(81, 30);
     let buf = buffer(&app, 80, 30);
-    let shown = testkit::rows(&buf);
+    let shown = rows(&buf);
     // The focused binding's height in the drawn layout.
     let keys = app.keys().clone();
     let map = app.keymap().expect("open").clone();
@@ -482,7 +483,7 @@ fn every_row_of_a_binding_keeps_its_columns_full_width() {
 fn a_map_showing_every_binding_marks_no_more_and_no_gutter() {
     let mut app = attached(200, 120);
     open(&mut app);
-    let shown = testkit::rows(&buffer(&app, 200, 120));
+    let shown = rows(&buffer(&app, 200, 120));
     assert!(shown.iter().all(|row| !row.contains("more")), "{shown:?}");
     assert!(
         shown.iter().all(|row| !row.starts_with("  ↓ ")),
@@ -499,7 +500,7 @@ fn a_scrolled_map_counts_the_bindings_below() {
         app.on_key(Key::Down, now);
     }
     assert!(app.keymap_top().unwrap_or(0) > 0);
-    let shown = testkit::rows(&buffer(&app, 80, 24));
+    let shown = rows(&buffer(&app, 80, 24));
     assert!(
         shown
             .iter()

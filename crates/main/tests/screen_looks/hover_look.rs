@@ -14,7 +14,8 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-use crate::{row_text, support};
+use crate::row_text::row_text;
+use crate::support;
 
 use std::sync::{Arc, Mutex};
 
@@ -91,14 +92,14 @@ fn hover_chips_look(config: serde_json::Value, surface: Colour, lifted: Colour, 
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
     let screen = run.wait_screen("the home session row", |screen| {
-        (0..48).any(|y| row_text::row_text(screen, y).contains("first"))
+        (0..48).any(|y| row_text(screen, y).contains("first"))
     });
 
     // The chip row carries the workspace chip, the model and thinking
     // chips, and the trailing hint. The workspace chip names the
     // launch directory.
     let chip = (0..48)
-        .find(|y| row_text::row_text(&screen, *y).contains("Enter starts a session"))
+        .find(|y| row_text(&screen, *y).contains("Enter starts a session"))
         .expect("the chip row");
     let segment = setup
         .workspace()
@@ -152,7 +153,7 @@ fn hover_chips_look(config: serde_json::Value, surface: Colour, lifted: Colour, 
 
     // The pointer over the model chip lifts it the same way; the
     // focused workspace chip stays lifted.
-    let row = row_text::row_text(&screen, chip);
+    let row = row_text(&screen, chip);
     let brackets: Vec<u16> = row
         .chars()
         .enumerate()
@@ -190,7 +191,7 @@ fn hover_chips_look(config: serde_json::Value, surface: Colour, lifted: Colour, 
     // A session row sits on no tint: the pointer over it draws the flat
     // hover colour.
     let srow = (0..48)
-        .find(|y| row_text::row_text(&screen, *y).contains("first"))
+        .find(|y| row_text(&screen, *y).contains("first"))
         .expect("the session row");
     let sx = find_col(&screen, srow, "first");
     run.write(format!("\x1b[<35;{};{}M", sx + 1, srow + 1).as_bytes());

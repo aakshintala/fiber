@@ -13,7 +13,8 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-use crate::{row_text, support};
+use crate::row_text::row_text;
+use crate::support;
 
 use std::fs;
 
@@ -37,7 +38,7 @@ const FRAME_END: &[u8] = b"\x1b[?2026l";
 #[track_caller]
 fn find_row(screen: &Grid, needle: &str) -> u16 {
     (0..48)
-        .find(|y| row_text::row_text(screen, *y).contains(needle))
+        .find(|y| row_text(screen, *y).contains(needle))
         .expect("the row on screen")
 }
 
@@ -125,7 +126,7 @@ fn links_and_the_image_line_take_the_link_look() {
     run.write(b"show me\r");
     // The turn's closing line arrives last, so the whole reply is drawn.
     let screen = run.wait_screen("the reply", |screen| {
-        (0..48).any(|y| row_text::row_text(screen, y).contains("▣ completed"))
+        (0..48).any(|y| row_text(screen, y).contains("▣ completed"))
     });
     run.turn_finished(from);
 
@@ -144,7 +145,7 @@ fn links_and_the_image_line_take_the_link_look() {
     // The table's body row shows the link's text, never its URL.
     let cell = (0..48)
         .find(|y| {
-            let row = row_text::row_text(&screen, *y);
+            let row = row_text(&screen, *y);
             row.contains("site") && !row.contains("the spec")
         })
         .expect("the table link row");
@@ -159,13 +160,13 @@ fn links_and_the_image_line_take_the_link_look() {
     run.write(b"\x0f");
     let screen = run.wait_screen("the image line", |screen| {
         (0..48).any(|y| {
-            let row = row_text::row_text(screen, y);
+            let row = row_text(screen, y);
             row.contains("▣ ") && row.contains("1×1")
         })
     });
     let art = (0..48)
         .find(|y| {
-            let row = row_text::row_text(&screen, *y);
+            let row = row_text(&screen, *y);
             row.contains("▣ ") && row.contains("1×1")
         })
         .expect("the image line");
@@ -223,7 +224,7 @@ fn links_and_the_image_line_take_the_link_look() {
         reversed_cells(next) != inverse
     });
     for _ in 0..48 {
-        if (0..48).any(|y| row_text::row_text(&screen, y).contains("Enter opens · y copies")) {
+        if (0..48).any(|y| row_text(&screen, y).contains("Enter opens · y copies")) {
             break;
         }
         // settled: walk wait frame; no input since.
@@ -236,10 +237,10 @@ fn links_and_the_image_line_take_the_link_look() {
         });
     }
     let screen = run.wait_screen("the focused link", |screen| {
-        (0..48).any(|y| row_text::row_text(screen, y).contains("Enter opens · y copies"))
+        (0..48).any(|y| row_text(screen, y).contains("Enter opens · y copies"))
     });
     let hinted: Vec<u16> = (0..48)
-        .filter(|y| row_text::row_text(&screen, *y).contains("Enter opens · y copies"))
+        .filter(|y| row_text(&screen, *y).contains("Enter opens · y copies"))
         .collect();
     assert_eq!(hinted.len(), 1, "one hint row, in {hinted:?}");
     let hint = hinted[0];
@@ -255,7 +256,7 @@ fn links_and_the_image_line_take_the_link_look() {
     // The focused link is the link on the row above the hint, on
     // `surface_raised` and still in accent. The row can hold two links
     // at once, so the tint decides, not the text.
-    let above = row_text::row_text(&screen, hint - 1);
+    let above = row_text(&screen, hint - 1);
     let mut focused = Vec::new();
     for needle in ["the spec", "https://example.com/plain", "site"] {
         if !above.contains(needle) {
@@ -295,10 +296,7 @@ fn hover(run: &mut Run, x: u16, y: u16) {
 fn frame_text(grid: &Grid, lo: u16, hi: u16, cells: &[(&str, u16, u16)]) -> String {
     let mut out = String::new();
     for y in lo..=hi {
-        out.push_str(&format!(
-            "  row {y}: {}\n",
-            row_text::row_text(grid, y).trim_end()
-        ));
+        out.push_str(&format!("  row {y}: {}\n", row_text(grid, y).trim_end()));
     }
     for (label, x, y) in cells {
         // settled: callers pass only grids a wait_screen returned.
@@ -336,7 +334,7 @@ fn focus_the_spec() -> (Setup, Run, Grid, u16, u16) {
     let from = run.output().len();
     run.write(b"show me\r");
     let reply = run.wait_screen("the reply", |screen| {
-        (0..48).any(|y| row_text::row_text(screen, y).contains("▣ completed"))
+        (0..48).any(|y| row_text(screen, y).contains("▣ completed"))
     });
     run.turn_finished(from);
 
@@ -356,7 +354,7 @@ fn focus_the_spec() -> (Setup, Run, Grid, u16, u16) {
         reversed_cells(next) != inverse
     });
     for _ in 0..48 {
-        if (0..48).any(|y| row_text::row_text(&screen, y).contains("Enter opens · y copies")) {
+        if (0..48).any(|y| row_text(&screen, y).contains("Enter opens · y copies")) {
             break;
         }
         // settled: walk wait frame; no input since.
@@ -369,14 +367,14 @@ fn focus_the_spec() -> (Setup, Run, Grid, u16, u16) {
         });
     }
     let screen = run.wait_screen("the focused link", |screen| {
-        (0..48).any(|y| row_text::row_text(screen, y).contains("Enter opens · y copies"))
+        (0..48).any(|y| row_text(screen, y).contains("Enter opens · y copies"))
     });
     let hinted: Vec<u16> = (0..48)
-        .filter(|y| row_text::row_text(&screen, *y).contains("Enter opens · y copies"))
+        .filter(|y| row_text(&screen, *y).contains("Enter opens · y copies"))
         .collect();
     assert_eq!(hinted.len(), 1, "one hint row, in {hinted:?}");
     let hint = hinted[0];
-    let above = row_text::row_text(&screen, hint - 1);
+    let above = row_text(&screen, hint - 1);
     let mut focused = Vec::new();
     for needle in ["the spec", "https://example.com/plain", "site"] {
         if !above.contains(needle) {
@@ -402,9 +400,9 @@ fn a_link_on_the_focused_row_takes_the_hover_tint() {
     let (_setup, mut run, focus, md, hint) = focus_the_spec();
     // The bare URL shares the focused row.
     assert!(
-        row_text::row_text(&focus, md).contains("https://example.com/plain"),
+        row_text(&focus, md).contains("https://example.com/plain"),
         "the bare URL shares the focused row, in {:?}",
-        row_text::row_text(&focus, md)
+        row_text(&focus, md)
     );
     let ux = find_col(&focus, md, "https://example.com/plain");
     let uy = md;
@@ -412,7 +410,7 @@ fn a_link_on_the_focused_row_takes_the_hover_tint() {
     // The table link cell's row bounds the frame dump below.
     let site = (0..48)
         .find(|y| {
-            let row = row_text::row_text(&focus, *y);
+            let row = row_text(&focus, *y);
             row.contains("site") && !row.contains("the spec")
         })
         .expect("the table link row");
@@ -465,7 +463,7 @@ fn a_link_on_the_focused_row_takes_the_hover_tint() {
         );
     }
     assert!(
-        row_text::row_text(&hovered, hint).contains("Enter opens · y copies"),
+        row_text(&hovered, hint).contains("Enter opens · y copies"),
         "the hint stays while hovering"
     );
 
@@ -481,7 +479,7 @@ fn a_hover_below_the_focused_link_keeps_its_lift() {
     // shows, so the row is the shifted one.
     let site = (0..48)
         .find(|y| {
-            let row = row_text::row_text(&focus, *y);
+            let row = row_text(&focus, *y);
             row.contains("site") && !row.contains("the spec")
         })
         .expect("the table link row");
@@ -519,7 +517,7 @@ fn a_hover_below_the_focused_link_keeps_its_lift() {
         "hovered cell ({sx}, {sy})"
     );
     assert!(
-        row_text::row_text(&hovered, hint).contains("Enter opens · y copies"),
+        row_text(&hovered, hint).contains("Enter opens · y copies"),
         "the hint stays while hovering"
     );
     let len = u16::try_from("the spec".len()).expect("the link fits its row");

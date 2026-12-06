@@ -11,7 +11,8 @@
     reason = "test helpers; a failure is the test's"
 )]
 
-use crate::{row_text, support};
+use crate::row_text::row_text;
+use crate::support;
 
 use support::pty::{Colour, Grid, Run, sgr_params};
 use support::{Setup, TRUECOLOUR};
@@ -36,7 +37,7 @@ fn symbols(screen: &Grid, y: u16, cols: std::ops::Range<u16>) -> String {
 #[track_caller]
 fn find_row(screen: &Grid, needle: &str) -> u16 {
     (0..48)
-        .find(|y| row_text::row_text(screen, *y).contains(needle))
+        .find(|y| row_text(screen, *y).contains(needle))
         .expect("the markdown row on screen")
 }
 
@@ -57,7 +58,7 @@ fn find_col(screen: &Grid, y: u16, needle: &str) -> u16 {
 /// Whether row `y` is an edge row of `glyph` in the code colour.
 #[track_caller]
 fn is_code_edge(screen: &Grid, y: u16, glyph: &str) -> bool {
-    let trimmed = row_text::row_text(screen, y).trim().to_owned();
+    let trimmed = row_text(screen, y).trim().to_owned();
     !trimmed.is_empty()
         && trimmed.chars().all(|ch| ch.to_string() == glyph)
         && (0..160).any(|x| screen.cell(x, y).fg == CODE_BG)
@@ -88,8 +89,8 @@ fn markdown_reply_uses_the_markdown_look() {
     run.write(b"render this\r");
     // The table's last line arrives last, so the whole reply is drawn.
     let screen = run.wait_screen("the markdown reply", |screen| {
-        (0..48).any(|y| row_text::row_text(screen, y).contains("9,804"))
-            && (0..48).any(|y| row_text::row_text(screen, y).contains("click to copy"))
+        (0..48).any(|y| row_text(screen, y).contains("9,804"))
+            && (0..48).any(|y| row_text(screen, y).contains("click to copy"))
     });
     let output = run.output();
 

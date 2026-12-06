@@ -7,7 +7,8 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use super::{notice_row, overlay_area};
-use crate::app::{App, Effect, testkit};
+use crate::app::testkit::row_text;
+use crate::app::{App, Effect};
 use crate::format;
 use crate::keys::{Key, Mouse, MouseKind};
 use crate::mouse::TargetId;
@@ -42,7 +43,7 @@ fn a_wide_cut_keeps_the_cross_in_the_last_column() {
     // a one-cell gap the pad fills, so the visible ✕ lands where its
     // dismiss target sits.
     let (buf, targets) = drawn(ErrorCode::IoFailed, &"界".repeat(10));
-    let row = testkit::row_text(&buf, 23);
+    let row = row_text(&buf, 23);
     // The row ends in the cross; the cell assertion below is what
     // bites, since joined cell text counts a wide glyph's filler.
     assert!(row.trim_end().ends_with('✕'), "{row:?}");
@@ -308,7 +309,7 @@ fn an_unknown_code_shows_its_label_and_text() {
     let code = ErrorCode::Other("disk_on_fire".to_owned());
     let text = "Boom.";
     let (buf, _) = drawn(code.clone(), text);
-    let row = testkit::row_text(&buf, 23);
+    let row = row_text(&buf, 23);
     assert!(row.contains("disk_on_fire"), "{row:?}");
     assert!(row.contains("Boom."), "{row:?}");
     let app = overlay_app(100, 30, &[(code, text)], false);
@@ -786,7 +787,7 @@ fn a_notice_replacement_draws_instead_of_the_row() {
     assert_eq!(fake.calls.borrow().len(), 1);
     assert_eq!(fake.calls.borrow()[0].1, "notice");
     assert_eq!(fake.calls.borrow()[0].2, 30);
-    let row = testkit::row_text(&buf, 23);
+    let row = row_text(&buf, 23);
     assert!(row.starts_with("custom"), "{row:?}");
     assert!(!row.contains('⚠'), "{row:?}");
     assert!(
@@ -839,8 +840,8 @@ fn a_notice_replacement_fills_the_last_available_rows() {
     super::draw(&app, area, &mut buf, &mut bottom, &mut targets, &bound);
 
     // (`docs/tui.md`, "What a renderer returns" and "The slots": a notice replacement paints fitting lines in order, reserves those rows, and spans its targets over the painted lines.)
-    assert!(testkit::row_text(&buf, 22).starts_with("first"));
-    assert!(testkit::row_text(&buf, 23).starts_with("last"));
+    assert!(row_text(&buf, 22).starts_with("first"));
+    assert!(row_text(&buf, 23).starts_with("last"));
     assert!(targets.iter().any(|target| {
         target.id == TargetId::Notice(0) && target.rect.y == 22 && target.rect.height == 1
     }));
@@ -874,8 +875,8 @@ fn a_three_line_notice_replacement_clips_to_available_rows_and_dismisses() {
     super::draw(&app, area, &mut buf, &mut bottom, &mut targets, &bound);
 
     // (`docs/tui.md`, "The slots": a notice replacement keeps its first fitting lines, reserves those rows, and spans its targets over them.)
-    assert!(testkit::row_text(&buf, 22).starts_with("first"));
-    assert!(testkit::row_text(&buf, 23).starts_with("second"));
+    assert!(row_text(&buf, 22).starts_with("first"));
+    assert!(row_text(&buf, 23).starts_with("second"));
     assert_eq!(24 - bottom, 2);
     assert!(targets.iter().any(|target| {
         target.id == TargetId::DismissNotice(0) && target.rect.y == 22 && target.rect.height == 2
@@ -902,8 +903,8 @@ fn a_notice_decorator_draws_the_built_in_row_under_its_badge() {
     );
     // The badge decorates the built-in row; the notice target covers both painted rows.
     assert_eq!(fake.builtins.borrow().as_slice(), &[25]);
-    assert!(testkit::row_text(&buf, 22).starts_with("BADGE"));
-    let row = testkit::row_text(&buf, 23);
+    assert!(row_text(&buf, 22).starts_with("BADGE"));
+    let row = row_text(&buf, 23);
     assert!(row.contains('⚠'), "{row:?}");
     assert!(
         targets.iter().any(|target| target.id == TargetId::Notice(0)
@@ -948,7 +949,7 @@ fn a_notice_error_falls_back_with_one_failure() {
         let mut bottom = area.bottom();
         let mut targets = Vec::new();
         super::draw(&app, area, &mut buf, &mut bottom, &mut targets, &bound);
-        let row = testkit::row_text(&buf, 23);
+        let row = row_text(&buf, 23);
         assert!(row.contains('⚠'), "{row:?}");
     }
     // (`docs/tui.md`, "When an extension fails": one notice names the extension and slot once until `/reload`.)
@@ -984,7 +985,7 @@ fn a_flat_notice_replacement_drops_every_style() {
     let (buf, _, _, moved) = seamed(ErrorCode::IoFailed, "a read failed", script(), true);
     // (`docs/tui.md`, "The slots": a notice replacement paints its fitting lines and reserves those rows.)
     assert_eq!(moved, 1);
-    assert!(testkit::row_text(&buf, 23).starts_with("custom"));
+    assert!(row_text(&buf, 23).starts_with("custom"));
     for x in 0..30 {
         let cell = &buf[(x, 23)];
         assert!(!cell.modifier.contains(Modifier::BOLD), "cell {x}");
@@ -1024,7 +1025,7 @@ fn an_extension_failed_notice_ignores_the_renderer() {
         SlotScript::Replace(vec![vec![raw("custom")]]),
         false,
     );
-    let row = testkit::row_text(&buf, 23);
+    let row = row_text(&buf, 23);
     assert!(row.contains('⚠'), "{row:?}");
     assert!(!row.contains("custom"), "{row:?}");
 }
@@ -1072,7 +1073,7 @@ fn draw_returns_exactly_the_painted_replacement_rows_keys() {
     assert_eq!(fake.frames.borrow().clone(), vec![0]);
     assert_eq!(keys.len(), 1);
     assert_eq!(keys.first().expect("one key").notice_id(), Some(0));
-    assert!(testkit::row_text(&buf, 23).contains("anim0-0"), "{buf:?}");
+    assert!(row_text(&buf, 23).contains("anim0-0"), "{buf:?}");
     // The key is the live animation: marking it schedules the notice.
     app.pages().ext.cache.mark_painted(&keys);
     assert_eq!(
@@ -1108,7 +1109,7 @@ fn draw_drops_rows_past_the_top_without_their_keys() {
     let (buf, keys) = draw_keys(&app, 30, 1, t0);
     assert_eq!(fake.frames.borrow().clone(), vec![0]);
     assert_eq!(keys.len(), 1);
-    assert!(testkit::row_text(&buf, 0).contains("anim0-0"), "{buf:?}");
+    assert!(row_text(&buf, 0).contains("anim0-0"), "{buf:?}");
 }
 
 #[test]
