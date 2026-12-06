@@ -798,3 +798,11 @@ crates/loop/tests/turn.rs:1352-1352	fiber-5482	plan	2026-12-06T01:05:18Z	roundho
 crates/loop/tests/turn.rs:1384-1385	fiber-5482	plan	2026-12-06T01:05:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
 crates/loop/tests/turn.rs:1391-1391	fiber-5482	plan	2026-12-06T01:05:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5482-loop-conversions-p2	
 crates/main/tests/hub_daemon/hub_start_overrides.rs	fiber-5612	grant	2026-12-06T01:14:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5612-attention-hub-kind	
+crates/main/tests/timings/hub_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
+crates/main/tests/timings/loop_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
+crates/main/tests/timings/picture_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
+crates/main/tests/timings/startup_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
+crates/main/tests/timings/tool_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
+crates/main/tests/screens/ask_user_form.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
+crates/main/tests/commands/delete.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
+crates/main/tests/loop_job_cancel.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
