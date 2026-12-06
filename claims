@@ -251,3 +251,10 @@ crates/tui/src/app/snapshots/tui__app__session_views__tests__jobs_list.snap	fibe
 crates/tui/src/app/snapshots/tui__app__session_views__tests__delegates_list.snap	fiber-5185	plan	2026-12-06T12:50:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part6-jobs-footer	
 crates/tui/src/app/snapshots/tui__app__session_views__tests__all_delegates_list.snap	fiber-5185	plan	2026-12-06T12:50:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part6-jobs-footer	
 docs/tui.md	fiber-5185	plan	2026-12-06T12:50:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part6-jobs-footer	
+crates/provider/tests/support/probes.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
+crates/provider/tests/gemini.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
+crates/provider/tests/responses.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
+crates/provider/tests/completions.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
+crates/provider/tests/vertex.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
+crates/provider/tests/anthropic.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
+crates/provider/src/error_tests.rs	fiber-5661	plan	2026-12-06T12:51:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5661-provider-fixture-names	
