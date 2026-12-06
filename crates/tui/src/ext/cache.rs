@@ -1,13 +1,14 @@
 //! Page-qualified renderer entries, shared failure memo and pending notices.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::anim::{AnimKey, effective_interval};
 use super::spans::{self, FittedLine};
-use super::{Decision, Failure, FailureKind, Input, LayoutInput, RawRect};
+use super::{Decision, Failure, FailureKind, Input, LayoutInput, RawRect, RawSpan};
 use crate::layout::{Region, RegionMap};
 use crate::mouse::Target;
 use crate::rows::Join;
@@ -145,7 +146,7 @@ type FailKey = (PageKey, String, u64, String, Option<String>);
 /// Ordinary entries by input and width: items file under no notice, a
 /// notice's successful closed-draw lines under its instance, so pruning
 /// that instance never touches item lines.
-type EntryKey = (FailKey, Option<usize>, u16);
+type EntryKey = (FailKey, Option<usize>, u16, Option<u64>);
 type AnimEntries = HashMap<AnimKey, HashMap<u16, Arc<Vec<FittedLine>>>>;
 
 /// One closed draw's stored result: the fitted lines at the frame they
@@ -307,7 +308,7 @@ impl Cache {
         if support::lock(&self.failed).contains(&key) {
             return None;
         }
-        let entry = (key.clone(), None, width);
+        let entry = (key.clone(), None, width, None);
         if let Some(hit) = support::lock(&self.entries).get(&entry).cloned() {
             return Some(hit);
         }
@@ -324,6 +325,91 @@ impl Cache {
                     Ok(mut lines) => {
                         self.associate_clicks(&mut lines, &key.0.session, extension, slot);
                         let lines = Arc::new(lines);
+                        support::lock(&self.entries).insert(entry, Arc::clone(&lines));
+                        Some(lines)
+                    }
+                    Err(error) => {
+                        self.fail(
+                            key,
+                            Failure {
+                                kind: FailureKind::HookFailed,
+                                extension: actual,
+                                message: error.to_string(),
+                            },
+                        );
+                        None
+                    }
+                }
+            }
+            Decision::Fail(failure) => {
+                if failure.extension == extension {
+                    self.fail(key, failure);
+                }
+                None
+            }
+            Decision::NotForSession { .. } => None,
+        }
+    }
+
+    /// The view slot's cached lines. Entries from a renderer that calls
+    /// `builtin` also include the built-in rows in their cache identity;
+    /// replacement-only entries depend on the projected input alone.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the slot, projected input, built-in rows and renderer form one view draw"
+    )]
+    pub(crate) fn view_lines(
+        &self,
+        page: PageKey,
+        slot: &str,
+        extension: &str,
+        half: Option<String>,
+        input: &Input<'_>,
+        width: u16,
+        builtin_rows: &[Vec<RawSpan>],
+        call: impl FnOnce(&dyn Fn(&Input<'_>, u16) -> Vec<Vec<RawSpan>>) -> Decision,
+    ) -> Option<Arc<Vec<FittedLine>>> {
+        let (input_key, flat) = key_of(input, slot);
+        let key = (page, slot.to_owned(), input_key, extension.to_owned(), half);
+        if support::lock(&self.failed).contains(&key) {
+            return None;
+        }
+        let replacement_entry = (key.clone(), None, width, None);
+        if let Some(hit) = support::lock(&self.entries)
+            .get(&replacement_entry)
+            .cloned()
+        {
+            return Some(hit);
+        }
+        let builtin_key = builtin_rows_key(builtin_rows);
+        let decorated_entry = (key.clone(), None, width, Some(builtin_key));
+        if let Some(hit) = support::lock(&self.entries).get(&decorated_entry).cloned() {
+            return Some(hit);
+        }
+
+        crate::work::add(|work| work.renderer_calls += 1);
+        let builtin_called = std::cell::Cell::new(false);
+        let builtin = |_: &Input<'_>, _: u16| {
+            builtin_called.set(true);
+            builtin_rows.to_vec()
+        };
+        match call(&builtin) {
+            Decision::Draw {
+                extension: actual,
+                lines,
+            } => {
+                if actual != extension {
+                    return None;
+                }
+                match spans::fit(&lines, width, flat) {
+                    Ok(mut lines) => {
+                        self.associate_clicks(&mut lines, &key.0.session, extension, slot);
+                        let lines = Arc::new(lines);
+                        let entry = if builtin_called.get() {
+                            decorated_entry
+                        } else {
+                            replacement_entry
+                        };
                         support::lock(&self.entries).insert(entry, Arc::clone(&lines));
                         Some(lines)
                     }
@@ -370,7 +456,7 @@ impl Cache {
         if support::lock(&self.failed).contains(&key) {
             return None;
         }
-        let entry = (key.clone(), None, input.width);
+        let entry = (key.clone(), None, input.width, None);
         if let Some(hit) = support::lock(&self.layout_entries).get(&entry).copied() {
             return Some(hit);
         }
@@ -634,7 +720,7 @@ impl Cache {
                 // the same width instead of calling again.
                 let frame = 0;
                 let promoted = promote
-                    .then(|| self.promoted(&(fail_key.clone(), notice_id, width), frame))
+                    .then(|| self.promoted(&(fail_key.clone(), notice_id, width, None), frame))
                     .flatten();
                 let drawn = match promoted {
                     Some((lines, continues)) => (lines, continues),
@@ -714,7 +800,7 @@ impl Cache {
                 if promote
                     && self.stored_entry(&key, width).is_none()
                     && let Some((lines, _)) =
-                        self.promoted(&(fail_key.clone(), notice_id, width), state.frame)
+                        self.promoted(&(fail_key.clone(), notice_id, width, None), state.frame)
                 {
                     self.store_frame(&key, width, lines, false)
                 } else if state.kind == AnimKind::Active && painted && due {
@@ -744,7 +830,9 @@ impl Cache {
                     // result at the same width and frame instead of
                     // calling again.
                     let promoted = promote
-                        .then(|| self.promoted(&(fail_key.clone(), notice_id, width), state.frame))
+                        .then(|| {
+                            self.promoted(&(fail_key.clone(), notice_id, width, None), state.frame)
+                        })
                         .flatten();
                     let drawn = match promoted {
                         Some((lines, continues)) => (lines, continues),
@@ -790,7 +878,7 @@ impl Cache {
             .states
             .get(key)
             .map(|state| state.frame);
-        let entry = (fail_key.clone(), notice_id, width);
+        let entry = (fail_key.clone(), notice_id, width, None);
         if frame.is_none()
             && let Some(hit) = support::lock(&self.entries).get(&entry).cloned()
         {
@@ -1073,9 +1161,9 @@ impl Cache {
         anim.line_counts.retain(|key, _| live(key));
         drop(anim);
         support::lock(&self.entries)
-            .retain(|(_, notice_id, _), _| notice_id.is_none_or(|id| live_ids.contains(&id)));
+            .retain(|(_, notice_id, _, _), _| notice_id.is_none_or(|id| live_ids.contains(&id)));
         support::lock(&self.closed)
-            .retain(|(_, notice_id, _), _| notice_id.is_none_or(|id| live_ids.contains(&id)));
+            .retain(|(_, notice_id, _, _), _| notice_id.is_none_or(|id| live_ids.contains(&id)));
         // The retain runs every frame: only a dropped instance pays the
         // registry scan.
         if self.stored_line_count() != before {
@@ -1117,7 +1205,7 @@ impl Cache {
             || anim.line_counts.keys().any(keyed)
             || support::lock(&self.entries)
                 .keys()
-                .any(|(_, notice_id, _)| *notice_id == Some(id))
+                .any(|(_, notice_id, _, _)| *notice_id == Some(id))
     }
 
     pub(crate) fn drop_entries(&self) {
@@ -1384,6 +1472,27 @@ fn validate_layout(
         return Err("layout output omits a shown region".to_owned());
     }
     Ok(map)
+}
+
+/// Hashes every returned built-in span field, preserving row and span boundaries.
+fn builtin_rows_key(rows: &[Vec<RawSpan>]) -> u64 {
+    let mut key = std::collections::hash_map::DefaultHasher::new();
+    rows.len().hash(&mut key);
+    for row in rows {
+        row.len().hash(&mut key);
+        for span in row {
+            span.text.hash(&mut key);
+            span.fg.hash(&mut key);
+            span.bg.hash(&mut key);
+            span.bold.hash(&mut key);
+            span.dim.hash(&mut key);
+            span.italic.hash(&mut key);
+            span.underline.hash(&mut key);
+            span.link.hash(&mut key);
+            span.click.hash(&mut key);
+        }
+    }
+    key.finish()
 }
 
 /// The entry key and flat flag for `input` in `slot`: the same key

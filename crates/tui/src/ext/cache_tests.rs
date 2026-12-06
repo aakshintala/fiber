@@ -115,6 +115,71 @@ fn view_and_home_inputs_share_projected_cache_behavior() {
 }
 
 #[test]
+fn view_builtin_rows_invalidate_only_decorating_renders() {
+    let cache = Cache::default();
+    let input = Input::View(ValueInput::new(
+        serde_json::json!({"version": "1", "flat": false}),
+        false,
+    ));
+    let first_rows = vec![vec![raw("first")]];
+    let changed_rows = vec![vec![raw("changed")]];
+    let draw = |rows: &[Vec<crate::ext::RawSpan>], decorate| {
+        cache.view_lines(
+            page(0),
+            "view:quota",
+            "test",
+            None,
+            &input,
+            20,
+            rows,
+            |builtin| {
+                if decorate {
+                    Decision::Draw {
+                        extension: "test".into(),
+                        lines: builtin(&input, 20),
+                    }
+                } else {
+                    Decision::Draw {
+                        extension: "test".into(),
+                        lines: vec![vec![raw("replacement")]],
+                    }
+                }
+            },
+        )
+    };
+
+    crate::work::take();
+    assert!(draw(&first_rows, true).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 1);
+    assert!(draw(&first_rows, true).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 0);
+    assert!(draw(&changed_rows, true).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 1);
+
+    let replacement_cache = Cache::default();
+    let replacement_draw = |rows: &[Vec<crate::ext::RawSpan>]| {
+        replacement_cache.view_lines(
+            page(0),
+            "view:quota",
+            "test",
+            None,
+            &input,
+            20,
+            rows,
+            |_| Decision::Draw {
+                extension: "test".into(),
+                lines: vec![vec![raw("replacement")]],
+            },
+        )
+    };
+    crate::work::take();
+    assert!(replacement_draw(&first_rows).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 1);
+    assert!(replacement_draw(&changed_rows).is_some());
+    assert_eq!(crate::work::take().renderer_calls, 0);
+}
+
+#[test]
 fn failed_home_render_is_cached_by_its_projected_input() {
     let cache = Cache::default();
     let calls = Cell::new(0usize);
