@@ -193,6 +193,44 @@ fn composition_keeps_a_refreshed_host_url_admitted_by_its_template() {
 }
 
 #[test]
+fn composition_preserves_a_refreshed_url_only_when_its_id_and_url_match() {
+    let (_root, _home, _workspace, config, providers) = templated_composition_fixture();
+    let previous = providers.get("acme").unwrap().models.clone();
+    let mut refreshed: Vec<config::ModelData> = serde_json::from_value(json!([
+        {
+            "id": "different",
+            "protocol": "openai-responses",
+            "base_url": "https://api.example/v1",
+            "context_window": 1000
+        },
+        {
+            "id": "m",
+            "protocol": "openai-responses",
+            "base_url": "https://other.example/v1",
+            "context_window": 1000
+        }
+    ]))
+    .unwrap();
+    let lookup = empty_lookup;
+
+    super::preserve_template_urls(
+        &providers,
+        "acme",
+        &previous,
+        &mut refreshed,
+        &config,
+        &lookup,
+    )
+    .unwrap();
+
+    let urls = refreshed
+        .iter()
+        .map(|model| model.base_url.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(urls, ["https://api.example/v1", "https://other.example/v1"]);
+}
+
+#[test]
 fn composition_reports_placeholder_settings_failure() {
     use std::fs;
 

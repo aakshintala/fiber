@@ -191,6 +191,22 @@ fn model_stage_lines(home: &Path) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// Every models.dev match-count line under the home's `logs/`.
+fn model_match_lines(home: &Path) -> Vec<serde_json::Value> {
+    let logs = home.join("logs");
+    let mut lines = Vec::new();
+    for entry in std::fs::read_dir(&logs).unwrap() {
+        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        for line in text.lines() {
+            let value: serde_json::Value = serde_json::from_str(line).unwrap();
+            if value["code"] == "models_dev_match" {
+                lines.push(value);
+            }
+        }
+    }
+    lines
+}
+
 /// Every `op_timing` line under the home's `logs/`, in file order.
 fn op_lines(home: &Path) -> Vec<serde_json::Value> {
     let logs = home.join("logs");
@@ -329,6 +345,28 @@ fn debug_model_stage_reasons_do_not_record_provider_configuration_values() {
         .join("\n");
     assert!(!serialized.contains(OMIT_REASON_MARKER));
     assert!(!serialized.contains(BASE_URL_MARKER));
+}
+
+#[test]
+fn debug_start_emits_catalog_match_only_at_catalog_application() {
+    let reads = Arc::new(crate::switch::Reads::default());
+    let (root, _, started) = parts_with_setup("debug", "scripted/s.json", reads, |home| {
+        std::fs::write(
+            home.join("config.json"),
+            json!({
+                "model": "scripted/s.json",
+                "diagnostics": {"level": "debug"},
+                "model_lists": {"models_dev": true}
+            })
+            .to_string(),
+        )
+        .unwrap();
+    });
+    started.unwrap();
+
+    let lines = model_match_lines(&root.path().join("home"));
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["code"], "models_dev_match");
 }
 
 #[test]
