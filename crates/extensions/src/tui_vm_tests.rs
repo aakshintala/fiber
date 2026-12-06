@@ -1439,6 +1439,22 @@ fn click_registration_matrix() {
 }
 
 #[test]
+fn view_on_key_on_a_builtin_is_reported_once_and_keeps_click_registration() {
+    let (_, mut vm) = vm("fiber.slot('view:settings', { timeout = 100, \
+         render = function() return {} end, \
+         on_key = { timeout = 50, run = function() return true end }, \
+         on_click = { timeout = 50, run = function(input) return input.click == 'badge' end } })");
+
+    let rejected = vm.key_rejections();
+    assert_eq!(rejected.len(), 1, "{rejected:?}");
+    assert!(rejected[0].reason.contains("view:settings"), "{rejected:?}");
+    assert!(rejected[0].reason.contains("on_key"), "{rejected:?}");
+    assert!(vm.key_rejections().is_empty(), "the notice is taken once");
+    assert!(vm.slots().contains_key("view:settings"));
+    assert!(vm.run_click("view:settings", "badge", Some("s1")).unwrap());
+}
+
+#[test]
 fn click_returns_and_wire() {
     for (body, handled) in [
         ("return true", true),

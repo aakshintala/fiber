@@ -1579,8 +1579,9 @@ the slot, and `animate` is present only on a slot that animates
 missing callback `timeout` does ("How an extension runs").
 
 `on_key` and `on_click` are optional, and each is `{ timeout, run }` with its
-own timeout. `on_key` acts only on a slot that takes focus: the input box, a
-view or an overlay. `run` receives `session_id` and one of three keys:
+own timeout. `on_key` acts only on a slot that takes focus: the input box, or
+a view or overlay the extension adds (`docs/tui.md`, "The slots"). `run`
+receives `session_id` and one of three keys:
 `{ key = "ctrl+o" }` for a named key in the canonical grammar of `keys`,
 `{ text = "a" }` for typed text, and `{ paste = "…" }` for a bracketed paste
 as one event holding the whole pasted text. `on_click` acts on any slot whose

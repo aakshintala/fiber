@@ -170,6 +170,24 @@ impl Picker {
         }
     }
 
+    /// The credential labels the body reads, without its query id,
+    /// selected row or below-row status.
+    pub(crate) fn slot_value(&self) -> serde_json::Value {
+        match &self.state {
+            State::Waiting(_) | State::Rejected(_) => serde_json::json!({"credentials": []}),
+            State::Answered(labels) => {
+                let mut value = serde_json::Map::from_iter([(
+                    "credentials".to_owned(),
+                    serde_json::json!(labels.credentials),
+                )]);
+                if let Some(current) = &labels.credential {
+                    value.insert("current".to_owned(), serde_json::json!(current));
+                }
+                serde_json::Value::Object(value)
+            }
+        }
+    }
+
     /// Draws in the shared swapped-view frame.
     pub(crate) fn frame(&self) -> Frame {
         let rows = self.answer().map_or_else(Vec::new, |answer| {

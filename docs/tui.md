@@ -3467,7 +3467,7 @@ the panel's scrolling. So every extension keeps what "History and paging" and
 itself is a separate client of the hub, not a TUI extension.
 
 ### The slots
-Built-in Configuration and Buffer views are not built yet; they are deferred to parts 6b-2 and 6b-3.
+Built-in Buffer views are not built yet; they are deferred to part 6b-3.
 
 | Slot | What it draws |
 |---|---|
@@ -3513,6 +3513,70 @@ Each slot's input holds exactly what its built-in renderer reads. Every input li
 **Built-in swapped views**
 
 Each built-in swapped view has a `view:<name>` slot. It receives source values and may call `builtin(input, width)` to decorate the built-in body rows. A replacement must return the same number of lines in the same order as those rows. The frame chrome, below text, footer, whole-row targets and terminal selection stay built in. Search, paging, scrolling and panel scrolling stay terminal-owned. When a renderer calls `builtin`, those rows join its cache key; a replacement-only renderer is cached by its projected input and width. Countdown text can change in Rust without adding a clock to the input.
+
+`/theme` opens the theme choices inside the settings view and uses `view:theme`. `/settings` uses `view:settings`, including when the view changes mode. The slot name stays the one chosen by the command that opened the view. `/keys` uses `view:keys`; the key-map overlay does not use a view slot.
+
+**`view:settings`** draws `/settings`.
+
+| Field | What it holds |
+|---|---|
+| `rows` | Setting rows with their key, source value, layer, tab, label, description, control and write scope; screen rows with their label, description, tab and command |
+| `view` | The active source state: selected tab, field key and layer, choice key and names, page values, saved panel cards, or file-browser path and entries |
+
+**`view:theme`** draws `/theme` and its theme choices.
+
+| Field | What it holds |
+|---|---|
+| `rows` | The same source setting and screen rows as `view:settings` |
+| `view` | The active source state, including choice names and the current theme when choices are open |
+
+**`view:tools`** draws `/tools`.
+
+| Field | What it holds |
+|---|---|
+| `tools` | Tool source rows returned by the configure seam |
+| `switches` | Per-tool project and everywhere enabled and disabled names, grouped by extension or MCP server |
+| `unlisted` | Extension or MCP tools without a matching switch row |
+
+**`view:skills`** draws `/skills`.
+
+| Field | What it holds |
+|---|---|
+| `skills` | Skill source rows returned by the configure seam |
+| `disabled` | Project and everywhere disabled skill names |
+| `text` | Whether a skill text view is open and, when open, its name, path and source text |
+
+**`view:rules`** draws `/rules`.
+
+| Field | What it holds |
+|---|---|
+| `global`, `project` | Each rule file and its source rows, including line, text and rule fields; an `added` timestamp remains epoch milliseconds |
+
+**`view:mcp`** draws `/mcp`.
+
+| Field | What it holds |
+|---|---|
+| `servers` | MCP server source rows returned by the configure seam |
+| `waiting` | Server names waiting for login |
+
+**`view:credential`** draws `/credentials`.
+
+| Field | What it holds |
+|---|---|
+| `credentials` | Sorted credential labels used to draw the rows; an unanswered request has an empty list |
+| `current` | The current credential label, only when the source answer includes one |
+
+**`view:doctor`** draws `/doctor`.
+
+| Field | What it holds |
+|---|---|
+| `lines` | The captured report, one source line per row |
+
+**`view:keys`** draws `/keys`.
+
+| Field | What it holds |
+|---|---|
+| `bindings` | Each action id, its effective key strokes and description |
 
 **`view:usage`** draws `/usage`.
 
