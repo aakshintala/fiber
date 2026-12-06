@@ -717,8 +717,22 @@ pub(crate) fn draw(
         select_frame(app, &frame, area, buf);
         None
     } else if let Some(frame) = app.session_view_screen(area.width) {
-        render(&frame, area, buf, targets);
-        select_frame(app, &frame, area, buf);
+        let bound = crate::view::notice_rows::frame_bound(app);
+        let projected = crate::app::session_view_slots::input(app, bound.flat);
+        let fitted = projected.as_ref().and_then(|(slot, input)| {
+            crate::view::view_slot::lines(
+                &bound,
+                &frame,
+                slot,
+                input,
+                crate::view::view_slot::body_width(&frame, area),
+            )
+        });
+        let view = fitted
+            .as_deref()
+            .map(|lines| (lines.as_slice(), bound.cache.as_ref()));
+        render_with_view(&frame, view, area, buf, targets);
+        select_frame_with_view(app, &frame, area, buf, fitted.as_deref().map(Vec::as_slice));
         None
     } else {
         None

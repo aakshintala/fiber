@@ -205,6 +205,23 @@ impl ContextFold {
             .sort_by_key(|largest| std::cmp::Reverse(largest.bytes));
         self.largest.truncate(LARGEST_SHOWN);
     }
+
+    /// The source fields the swapped-view slot reads, without formatted
+    /// rows or terminal-owned interaction state.
+    pub(crate) fn slot_value(&self) -> serde_json::Value {
+        serde_json::json!({
+            "preamble": self.preamble,
+            "system": self.system,
+            "tools": self.tools,
+            "results": self.results,
+            "largest": self.largest.iter().map(|largest| serde_json::json!({
+                "tool": largest.tool,
+                "bytes": largest.bytes,
+            })).collect::<Vec<_>>(),
+            "names": self.names,
+            "forked": self.forked,
+        })
+    }
 }
 
 /// A largest tool result, in text bytes.

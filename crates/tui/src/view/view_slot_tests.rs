@@ -134,9 +134,11 @@ fn replacement_keeps_frame_chrome_targets_and_selection_text() {
     );
     let (key, target) = targets
         .iter()
-        .find_map(|target| match target.id {
-            TargetId::Extension(key) => Some((key, target)),
-            _ => None,
+        .find_map(|target| {
+            let TargetId::Extension(key) = target.id else {
+                return None;
+            };
+            Some((key, target))
         })
         .expect("the extension click span is a target");
     assert_eq!(target.rect, Rect::new(0, 2, 8, 1));
