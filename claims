@@ -317,3 +317,4 @@ crates/cli/src/sessions.rs	fiber-5456	grant	2026-12-06T22:27:19Z	roundhouse-7010
 crates/cli/src/sessions_list.rs	fiber-5456	grant	2026-12-06T22:27:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/tools/src/session_message.rs	fiber-5456	grant	2026-12-06T22:27:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/tools/src/session_message_tests.rs	fiber-5456	grant	2026-12-06T22:28:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/cli/src/sessions_list_tests.rs	fiber-5456	grant	2026-12-06T22:31:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
