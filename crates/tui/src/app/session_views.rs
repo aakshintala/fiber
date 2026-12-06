@@ -185,6 +185,12 @@ impl App {
             self.reseat_files_list();
             return self.send_figures_request();
         }
+        if matches!(
+            view,
+            SessionView::Delegates | SessionView::Jobs | SessionView::AllDelegates
+        ) {
+            self.reseat_running_list();
+        }
         Effect::None
     }
 
@@ -202,6 +208,19 @@ impl App {
             return;
         };
         if let Some(Open::Files(list)) = self.session_views.open.as_mut() {
+            list.rest_on(&takes, rows, height);
+        }
+    }
+
+    /// Opens a running list with the first row that can open an item focused.
+    fn reseat_running_list(&mut self) {
+        let takes = self.session_view_list_takes();
+        let Some((rows, height)) = self.session_view_list_metrics() else {
+            return;
+        };
+        if let Some(Open::Delegates(list) | Open::Jobs(list) | Open::AllDelegates(list)) =
+            self.session_views.open.as_mut()
+        {
             list.rest_on(&takes, rows, height);
         }
     }
@@ -352,14 +371,26 @@ impl App {
         ) {
             // Enter resolves the selected row to its serial at key time,
             // where no press/release race exists; opening the item's view
-            // closes the list.
+            // closes the list. Only item rows take focus, and the ends stay
+            // put rather than wrapping.
             if key.is_enter_or_space() {
                 return Some(self.session_view_open_selected());
             }
+            let takes = self.session_view_list_takes();
             if let Some(Open::Delegates(list) | Open::Jobs(list) | Open::AllDelegates(list)) =
                 self.session_views.open.as_mut()
             {
-                list.key(key, rows, height);
+                let selected = list.selected();
+                let stays_at_end = (*key == Key::Up && takes.first() == Some(&selected))
+                    || (*key == Key::Down && takes.last() == Some(&selected));
+                if stays_at_end {
+                    list.rest_on(&takes, rows, height);
+                } else {
+                    list.key_over(key, rows, height, &takes);
+                    if *key == Key::PageUp || *key == Key::PageDown {
+                        list.rest_on(&takes, rows, height);
+                    }
+                }
             }
             return Some(Effect::None);
         }
@@ -404,9 +435,9 @@ impl App {
 
     /// Shifts the open session view's window one wheel step through its
     /// own entry point: the call's viewport and the rewind list through
-    /// theirs, every other list three rows with its selection kept while
-    /// shown. `None` with no view open. Never an Up/Down step: the keys
-    /// keep their own path.
+    /// theirs; running lists settle onto an item row, while other lists
+    /// keep their selection while shown. `None` with no view open. Never
+    /// an Up/Down step: the keys keep their own path.
     pub(in crate::app) fn session_view_wheel(&mut self, up: bool) -> Option<Effect> {
         if matches!(self.session_views.open, Some(Open::Call(_))) {
             return Some(self.call_view_wheel(up));
@@ -419,11 +450,16 @@ impl App {
             self.session_views.diff_list.wheel(up, rows, height, 3);
             return Some(Effect::None);
         }
+        let takes = self.session_view_list_takes();
+        if let Some(Open::Delegates(list) | Open::Jobs(list) | Open::AllDelegates(list)) =
+            self.session_views.open.as_mut()
+        {
+            list.wheel(up, rows, height, 3);
+            list.rest_on(&takes, rows, height);
+            return Some(Effect::None);
+        }
         if let Some(
-            Open::Delegates(list)
-            | Open::Jobs(list)
-            | Open::AllDelegates(list)
-            | Open::Files(list)
+            Open::Files(list)
             | Open::Usage(list)
             | Open::Quota(list)
             | Open::Context(list)
@@ -465,17 +501,20 @@ impl App {
             Some(Open::Delegates(_)) | Some(Open::Jobs(_)) | Some(Open::AllDelegates(_))
         ) {
             // A click on the text opens the row's serial, running or
-            // finished; a click on the blank tail only selects the row.
+            // finished; a row-area click settles focus on an item row.
             match spot {
                 Spot::Close => self.close_session_view(),
                 Spot::Item(serial) => return self.open_serial(serial),
                 Spot::Row(at) => {
-                    if let Some((rows, height)) = self.session_view_list_metrics()
-                        && let Some(
+                    if let Some((rows, height)) = self.session_view_list_metrics() {
+                        let takes = self.session_view_list_takes();
+                        if let Some(
                             Open::Delegates(list) | Open::Jobs(list) | Open::AllDelegates(list),
                         ) = self.session_views.open.as_mut()
-                    {
-                        list.select(at, rows, height);
+                        {
+                            list.select(at, rows, height);
+                            list.rest_on(&takes, rows, height);
+                        }
                     }
                 }
                 Spot::Cell(_, _) | Spot::Switch { .. } | Spot::Revoke(_) => {}
@@ -606,6 +645,15 @@ impl App {
             | Some(Open::Hooks(_))
             | None => Vec::new(),
         }
+    }
+
+    /// Running-list row indices that can open an item.
+    fn session_view_list_takes(&self) -> Vec<usize> {
+        self.session_view_list_serials()
+            .into_iter()
+            .enumerate()
+            .filter_map(|(at, serial)| serial.map(|_| at))
+            .collect()
     }
 
     /// The open session view's frame. Every view's row count except the

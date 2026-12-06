@@ -2,7 +2,7 @@
 source: crates/tui/src/app/session_views_tests.rs
 expression: shown
 ---
-  Delegates  /delegates                                              Esc returns
+  Delegates  /delegates
  ● task j_1
    3 calls · 6s · $0.42 · $0.75 sub
  ✓ task j_2
@@ -18,7 +18,7 @@ expression: shown
 ⋮
 
 
-
+ ↑↓/PgUp/PgDn move · Enter/Space open · Esc close
  ● task j_1
    3 calls · 6s · $0.42 · $0.75 sub
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
