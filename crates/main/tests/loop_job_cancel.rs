@@ -26,6 +26,35 @@ use log::{Log, Watcher};
 use r#loop::{Loop, Model, Permissions, PromptInputs, TurnCancel};
 use serde_json::{Map, Value, json};
 
+const CANCELLED_SESSION_KINDS: &[&str] = &[
+    "session_started",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+const CANCELLED_MODEL_REPLY_KINDS: &[&str] = &[
+    "assistant_message_delta",
+    "tool_call_arguments_delta",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+];
+const CANCELLED_TOOL_RESULT_KINDS: &[&str] =
+    &["tool_call_started", "tool_call_completed", "turn_completed"];
+
+fn assert_doc_order<T: Eq + std::fmt::Debug>(actual: &[T], expected: &[T], doc: &str) {
+    let mut start = 0;
+    for kind in expected {
+        let offset = actual[start..]
+            .iter()
+            .position(|actual| actual == kind)
+            .unwrap_or_else(|| panic!("missing or out-of-order {kind:?} ({doc})"));
+        start += offset + 1;
+    }
+}
+
 struct Session {
     looped: Option<Loop>,
     inbox: MpscSender<Delivery>,
@@ -351,24 +380,29 @@ fn cancelling_the_turn_leaves_its_delegates_running() {
     fakes::event_kinds::assert_kinds_multiset(
         &cut_kinds,
         &[
-            "session_started",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "assistant_message_delta",
-            "tool_call_arguments_delta",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "tool_call_started",
-            "tool_call_completed",
-            "turn_completed",
-        ],
+            CANCELLED_SESSION_KINDS,
+            CANCELLED_MODEL_REPLY_KINDS,
+            CANCELLED_TOOL_RESULT_KINDS,
+        ]
+        .concat(),
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
+    );
+    assert_doc_order(
+        &cut_kinds,
+        &[
+            EventKind::TurnStarted,
+            EventKind::StepStarted,
+            EventKind::AssistantMessageStarted,
+            EventKind::ToolCallArgumentsDelta,
+            EventKind::ToolCallRequested,
+            EventKind::AssistantMessageCompleted,
+            EventKind::ToolCallStarted,
+            EventKind::ToolCallCompleted,
+            EventKind::TurnCompleted,
+        ],
+        "`docs/loop.md`, \"One step\" and \"Ending a turn\"; `docs/events.md`, \"Actions\"",
     );
     assert_eq!(cut.last().unwrap().payload["outcome"], "interrupted");
     assert!(!stopped.load(Ordering::SeqCst));
@@ -404,6 +438,19 @@ fn cancelling_the_turn_leaves_its_delegates_running() {
         &[],
         None,
         fakes::event_kinds::COUNT_DOC,
+    );
+    assert_doc_order(
+        &line_kinds,
+        &[
+            EventKind::TurnStarted,
+            EventKind::StepStarted,
+            EventKind::JobCompleted,
+            EventKind::AssistantMessageStarted,
+            EventKind::TextCompleted,
+            EventKind::AssistantMessageCompleted,
+            EventKind::TurnCompleted,
+        ],
+        "`docs/events.md`, \"`job_completed`\", \"Actions\"; `docs/loop.md`, \"One step\" and \"Ending a turn\"",
     );
     let done = lines
         .iter()

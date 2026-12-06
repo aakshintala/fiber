@@ -239,6 +239,7 @@ impl Rules {
             self.list.blur()
         };
         Frame {
+            footer_action: false,
             joins: Vec::new(),
             chrome: None,
             title: "Rules".to_owned(),

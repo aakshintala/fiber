@@ -41,6 +41,32 @@ pub(crate) fn is_f_txt_changed_row(row: &str) -> bool {
     row.contains("f.txt") && row.contains("+1 −1")
 }
 
+/// Reads a directory's entries, preserving only an expected absence as not-yet.
+pub(crate) fn read_dir_entries<I>(
+    path: &Path,
+    entries: io::Result<I>,
+    missing_is_not_yet: bool,
+) -> Option<Vec<fs::DirEntry>>
+where
+    I: IntoIterator<Item = io::Result<fs::DirEntry>>,
+{
+    let entries = match entries {
+        Ok(entries) => entries,
+        Err(error) if missing_is_not_yet && error.kind() == ErrorKind::NotFound => return None,
+        Err(error) => panic!("failed to read directory {}: {error}", path.display()),
+    };
+    Some(
+        entries
+            .into_iter()
+            .map(|entry| {
+                entry.unwrap_or_else(|error| {
+                    panic!("failed to read an entry from {}: {error}", path.display())
+                })
+            })
+            .collect(),
+    )
+}
+
 pub(crate) mod hold;
 pub(crate) mod journey;
 pub(crate) mod lived_home;

@@ -725,6 +725,7 @@ fn crossterm_paints_the_swapped_page_background_at_each_depth() {
         let mut app = App::new(std::path::PathBuf::from("/w"));
         app.set_size(40, 10);
         let frame = crate::swapped::Frame {
+            footer_action: false,
             title: "Running jobs".to_owned(),
             command: "/jobs".to_owned(),
             rows: vec![

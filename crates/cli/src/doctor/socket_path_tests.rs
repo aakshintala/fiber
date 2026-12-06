@@ -102,7 +102,14 @@ fn an_overlong_home_blocks_startup_with_the_session_sentence() {
     fs::create_dir_all(&home).unwrap();
     setup.place_ready(&home);
 
-    let checked = startup(&home, &setup.workspace(), &[], &Setup::env(), &|_| false);
+    let checked = startup(
+        &home,
+        &setup.workspace(),
+        &[],
+        &Setup::env(),
+        &|_| false,
+        std::time::SystemTime::UNIX_EPOCH,
+    );
     let expected = expected_sentence();
     // The sentence carries no control character, so cleaning keeps it
     // byte for byte.
@@ -162,7 +169,14 @@ fn a_home_at_the_limit_still_starts() {
     fs::create_dir_all(&home).unwrap();
     setup.place_ready(&home);
 
-    let checked = startup(&home, &setup.workspace(), &[], &Setup::env(), &|_| false);
+    let checked = startup(
+        &home,
+        &setup.workspace(),
+        &[],
+        &Setup::env(),
+        &|_| false,
+        std::time::SystemTime::UNIX_EPOCH,
+    );
     assert!(
         checked.blocker.is_none(),
         "{:?}",
