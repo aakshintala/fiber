@@ -7,6 +7,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
 use super::{notice_row, overlay_area};
+use crate::app::testkit::row_text;
 use crate::app::{App, Effect};
 use crate::format;
 use crate::keys::{Key, Mouse, MouseKind};
@@ -34,13 +35,6 @@ fn drawn(code: ErrorCode, message: &str) -> (Buffer, Vec<crate::mouse::Target>) 
     let bound = super::frame_bound(&app);
     super::draw(&app, area, &mut buf, &mut bottom, &mut targets, &bound);
     (buf, targets)
-}
-
-/// The row's text from `buf`, trailing spaces kept.
-fn row_text(buf: &Buffer, y: u16) -> String {
-    (0..30u16)
-        .map(|x| buf[(x, y)].symbol().to_owned())
-        .collect()
 }
 
 #[test]

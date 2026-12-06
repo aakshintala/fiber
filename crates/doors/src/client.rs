@@ -25,6 +25,7 @@ use contract::inbox::{Ack, Answer, Delivery, Message, Rejection};
 use contract::shapes::{ContentPart, Origin, Sender};
 use contract::steering::Duplicate;
 use contract::{CommandId, Envelope, ErrorCode};
+pub(crate) use contract::{from_session_message, unreadable_target_message};
 use serde_json::Value;
 use support::lock;
 
@@ -1176,60 +1177,27 @@ pub(crate) enum FromSessionRefusal<'a> {
     },
 }
 
-impl FromSessionRefusal<'_> {
-    /// The wire command the refusal names in its fallback messages.
-    fn command(&self) -> &str {
-        match self {
-            FromSessionRefusal::Approval { .. } => "reply",
-            FromSessionRefusal::SessionCommand { command, .. } => command,
+impl<'a> From<FromSessionRefusal<'a>> for contract::FromSessionRefusal<'a> {
+    fn from(refusal: FromSessionRefusal<'a>) -> Self {
+        match refusal {
+            FromSessionRefusal::Approval { target } => Self::Approval { target },
+            FromSessionRefusal::SessionCommand { command, target } => {
+                Self::SessionCommand { command, target }
+            }
         }
     }
 }
 
-/// The `from_session` message for a refused command: the exact sentence for
-/// the refusal class when the caller's walk passes a session process, the
-/// unreadable pid on an incomplete caller walk, otherwise the preserved
-/// peer-credential error. No session id of the caller's is ever named:
-/// which session it is, Fiber reads from the process tree, never from the
-/// arguments.
-pub(crate) fn from_session_message(
-    attribution: &Attribution,
-    refusal: FromSessionRefusal<'_>,
-) -> String {
-    match attribution {
-        Attribution::Local { .. } => match refusal {
-            FromSessionRefusal::Approval { target } => format!(
-                "Only a person answers an approval. This connection comes from inside a session, so `reply` to session `{}` is refused.",
-                target.0
-            ),
-            FromSessionRefusal::SessionCommand { command, target } => format!(
-                "A connection from inside a session cannot send `{command}` to session `{}`.",
-                target.0
-            ),
-        },
-        Attribution::Incomplete { pid: Some(pid), .. } => {
-            let command = refusal.command();
-            format!(
-                "The process walk from this connection is incomplete at unreadable pid `{pid}`, so `{command}` is refused."
-            )
-        }
-        Attribution::Incomplete { peer_error, .. } => {
-            let command = refusal.command();
-            format!(
-                "This connection's process could not be identified ({}), so `{command}` is refused.",
-                peer_error.as_deref().unwrap_or("unknown error")
-            )
+impl<'a> From<&'a Attribution> for contract::FromSessionAttribution<'a> {
+    fn from(attribution: &'a Attribution) -> Self {
+        match attribution {
+            Attribution::Local { .. } => Self::Local,
+            Attribution::Incomplete { pid: Some(pid), .. } => Self::IncompleteWalk { pid: *pid },
+            Attribution::Incomplete { peer_error, .. } => Self::Unidentified {
+                peer_error: peer_error.as_deref(),
+            },
         }
     }
-}
-
-/// The `from_session` message when the refused target session's own process
-/// cannot be read: the target names the session, not the caller.
-pub(crate) fn unreadable_target_message(target: &contract::SessionId, command: &str) -> String {
-    format!(
-        "Session `{}`'s process could not be read, so `{command}` is refused.",
-        target.0
-    )
 }
 
 /// A refused socket command: the `from_session` code with its sentence.

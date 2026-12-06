@@ -3,6 +3,7 @@
 
 use super::commands_testkit::{attached, connected, enter, session_line, table_lines};
 use crate::app::Effect;
+use crate::app::testkit::session_rows as rows;
 use serde_json::json;
 
 #[test]
@@ -77,16 +78,6 @@ fn the_list_carries_the_status_row() {
             .iter()
             .any(|line| line == "/status  Opens the status view.  command")
     );
-}
-
-/// The status view's rows on `app`, each row's cells joined.
-fn rows(app: &crate::app::App) -> Vec<String> {
-    app.session_view_screen(80)
-        .expect("the view is open")
-        .rows
-        .iter()
-        .map(|row| row.iter().map(|(text, _, _)| text.as_str()).collect())
-        .collect()
 }
 
 #[test]

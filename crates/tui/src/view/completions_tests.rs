@@ -8,6 +8,7 @@ use ratatui::style::Modifier;
 use std::path::PathBuf;
 
 use super::{cut_left, match_in, range_text};
+use crate::app::testkit::row_text;
 use crate::app::{App, Effect, Surface};
 use crate::keys::{Key, Mouse, MouseKind};
 use crate::theme::Role;
@@ -97,13 +98,6 @@ fn barred(buf: &Buffer) -> Vec<u16> {
     let area = buf.area;
     (area.top()..area.bottom())
         .filter(|y| (area.left()..area.right()).any(|x| buf[(x, *y)].bg == Role::Accent.color()))
-        .collect()
-}
-
-/// The row's text, trailing spaces kept.
-fn row_text(buf: &Buffer, y: u16) -> String {
-    (0..buf.area.width)
-        .map(|x| buf[(x, y)].symbol().to_owned())
         .collect()
 }
 

@@ -4,6 +4,7 @@
 use super::{App, Effect};
 use crate::app::Waiting;
 use crate::app::outbox::RecentAsk;
+use crate::app::testkit::home_rows as rows;
 use crate::app::testkit::{SENDER, hello, home_with, sender_status};
 use crate::home::{Chip, Header, Launch, ListLine, PickerScreen, Spot, TypedScreen};
 use crate::keys::{Edit, Key};
@@ -597,18 +598,6 @@ fn commands(lines: Vec<String>) -> Vec<serde_json::Value> {
         .iter()
         .map(|line| serde_json::from_str(line).unwrap_or_else(|err| panic!("{line}: {err}")))
         .collect()
-}
-
-/// The rows home draws, as lines.
-fn rows(app: &App) -> Vec<String> {
-    app.home_screen()
-        .map(|screen| {
-            crate::home::home_test_rows(&screen)
-                .into_iter()
-                .map(|(_, line)| line)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// Every listed row's line, drawn or not: what the feed and `recent` folded.

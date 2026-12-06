@@ -16,6 +16,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use crate::row_text::row_text;
 use crate::support;
 
 use std::fs;
@@ -96,11 +97,6 @@ fn first_output_number(grid: &Grid) -> Option<u16> {
         .iter()
         .filter_map(|row| row.trim_start().get(..3)?.parse().ok())
         .min()
-}
-
-/// The row's cells as text, indexed by cell column.
-fn row_text(grid: &Grid, y: u16) -> String {
-    (0..160).map(|x| grid.cell(x, y).symbol.clone()).collect()
 }
 
 /// A click at cell (`x`, `y`).

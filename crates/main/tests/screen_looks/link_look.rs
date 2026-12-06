@@ -13,6 +13,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use crate::row_text::row_text;
 use crate::support;
 
 use std::fs;
@@ -32,12 +33,6 @@ const LIFTED_TURN: Colour = Colour::Rgb(36, 36, 43);
 /// every frame in mode 2026; `crates/main/tests/support/pty.rs` only
 /// snapshots whole frames).
 const FRAME_END: &[u8] = b"\x1b[?2026l";
-
-/// The row's symbols, one per cell.
-#[track_caller]
-fn row_text(screen: &Grid, y: u16) -> String {
-    (0..160).map(|x| screen.cell(x, y).symbol).collect()
-}
 
 /// The first row holding `needle` in consecutive cells.
 #[track_caller]

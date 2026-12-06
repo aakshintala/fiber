@@ -198,6 +198,86 @@ impl Rewind {
                 .collect()
         })
     }
+
+    /// The source values the swapped-view slot reads. The list selection
+    /// and scrolling stay terminal-owned.
+    pub(in crate::app) fn slot_value(&self, jobs: &[String], flat: bool) -> serde_json::Value {
+        let turns = self
+            .fold
+            .turns()
+            .iter()
+            .map(|turn| {
+                let bounds = turn
+                    .bounds
+                    .iter()
+                    .map(|bound| {
+                        let kind = match bound.kind {
+                            fold::BoundKind::Start => serde_json::json!({"kind": "start"}),
+                            fold::BoundKind::AfterInput => {
+                                serde_json::json!({"kind": "after_input"})
+                            }
+                            fold::BoundKind::AfterStep { step } => {
+                                serde_json::json!({"kind": "after_step", "step": step})
+                            }
+                            fold::BoundKind::End => serde_json::json!({"kind": "end"}),
+                        };
+                        serde_json::json!({
+                            "session": bound.session,
+                            "seq": bound.seq,
+                            "kind": kind,
+                            "summary": bound.summary,
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let mut row = serde_json::json!({
+                    "session": turn.session,
+                    "start": turn.start,
+                    "prompt": turn.prompt,
+                    "source": turn.source,
+                    "summary": turn.summary,
+                    "bounds": bounds,
+                });
+                if let Some(occurrence) = turn.occurrence
+                    && let Some(fields) = row.as_object_mut()
+                {
+                    fields.insert("occurrence".to_owned(), serde_json::json!(occurrence));
+                }
+                row
+            })
+            .collect::<Vec<_>>();
+        let action = match self.send.action(!self.fold.turns().is_empty()) {
+            send::Action::Refusal(message) => {
+                serde_json::json!({"kind": "refusal", "message": message})
+            }
+            send::Action::Sending => serde_json::json!({"kind": "sending"}),
+            send::Action::Disabled => serde_json::json!({"kind": "disabled"}),
+            send::Action::Ready => serde_json::json!({"kind": "ready"}),
+        };
+        let mut value = serde_json::json!({
+            "turns": turns,
+            "jobs": jobs,
+            "send": {
+                "summarise": self.send.summarise(),
+                "choices": self.send.choices_shown(),
+                "action": action,
+            },
+            "flat": flat,
+        });
+        if let Some((session, start)) = self.cursor.expanded()
+            && let Some(fields) = value.as_object_mut()
+        {
+            fields.insert(
+                "expanded".to_owned(),
+                serde_json::json!({"session": session, "start": start}),
+            );
+        }
+        if let Some(error) = self.fold.error()
+            && let Some(fields) = value.as_object_mut()
+        {
+            fields.insert("error".to_owned(), serde_json::json!(error));
+        }
+        value
+    }
 }
 
 /// The rewind view's frame for the session view screen.

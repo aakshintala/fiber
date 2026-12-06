@@ -105,6 +105,11 @@ impl Cursor {
         self.point.clone()
     }
 
+    /// The turn open into its step boundaries, if any.
+    pub(super) fn expanded(&self) -> Option<(SessionId, u64)> {
+        self.expanded.clone()
+    }
+
     /// Selects a turn's row, with the point on its first boundary.
     pub(super) fn select_turn(
         &mut self,

@@ -36,6 +36,11 @@ impl Rate {
         let tokens = u128::from(bytes) * u128::from(input_tokens) / u128::from(self.input_bytes);
         Some(u64::try_from(tokens).unwrap_or(u64::MAX))
     }
+
+    /// The source numerator and denominator for a projected view input.
+    pub fn source_values(&self) -> (Option<u64>, u64) {
+        (self.input_tokens, self.input_bytes)
+    }
 }
 
 /// What `log` keeps to fold the rate: the rate, the last build's model, and
