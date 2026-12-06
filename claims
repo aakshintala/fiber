@@ -292,3 +292,6 @@ crates/fakes/src/lib.rs	fiber-4959	plan	2026-12-06T09:49:38Z	roundhouse-7010-plu
 crates/fakes/src/models_dev.rs	fiber-4959	plan	2026-12-06T09:49:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
 cache/models.dev/	fiber-4959	plan	2026-12-06T09:49:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
 api.json	fiber-4959	plan	2026-12-06T09:49:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
+crates/tui/src/app/doctor_view.rs	fiber-5185	grant	2026-12-06T10:04:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
+crates/tui/src/app/doctor_view_tests.rs	fiber-5185	grant	2026-12-06T10:04:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
+docs/tui.md	fiber-5185	grant	2026-12-06T10:04:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
