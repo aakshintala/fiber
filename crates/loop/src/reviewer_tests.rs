@@ -2467,7 +2467,7 @@ mod headless_brief {
     #[test]
     fn the_prompt_counts_a_named_workflow_step_as_asked() {
         assert!(
-            super::PROMPT.contains("A step the person's message names counts as asked, with the flags the message gives and on the branch or worktree it names: pushing that branch, starting or taking over that worktree, and each build, gate, verify or ship step the message lists."),
+            super::PROMPT.contains("A step the person's message names counts as asked, with the flags the message gives and on the branch or worktree it names: pushing that branch to the named remote, starting or taking over that worktree, and each build, gate, verify or ship step the message lists."),
             "reviewer.md counts a named workflow step as asked"
         );
     }
