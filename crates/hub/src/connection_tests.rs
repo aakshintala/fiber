@@ -5442,19 +5442,24 @@ mod session_refusal_tests {
 
     fn session_walk() -> Script {
         let own = support::peer::Pid(std::process::id());
+        let session = support::peer::Pid(50);
         Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
-                (own, support::peer::Pid(1)),
+                (own, session),
+                (session, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
             .collect(),
-            euids: [(support::peer::Pid(1), support::peer::EffectiveUid(1000))]
-                .into_iter()
-                .collect(),
+            euids: [
+                (session, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
             argvs: [(
-                support::peer::Pid(1),
+                session,
                 vec![
                     b"/path/to/fiber".to_vec(),
                     b"session".to_vec(),
