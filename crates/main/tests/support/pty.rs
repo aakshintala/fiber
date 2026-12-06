@@ -31,7 +31,7 @@ use rustix::event::{PollFd, PollFlags, Timespec};
 use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
 use rustix::pty;
 
-use super::{Deadline, KillGroup, Setup, expired, spawn_watched};
+use super::{Deadline, KillGroup, Setup, expired, fiber_release_binary, spawn_watched};
 
 /// The driver's default terminal size: a test may pick the size its
 /// layout needs (the look tests use 160 by 48).
@@ -1140,7 +1140,7 @@ impl Run {
         let pixels = pixel_size.unwrap_or((0, 0));
         let terminal = open_with_pixels(cols, rows, pixels.0, pixels.1);
         let sessions = Watchdog::matching(setup.workspace().to_str().unwrap());
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(fiber_release_binary());
         command
             .current_dir(setup.workspace())
             .env_clear()

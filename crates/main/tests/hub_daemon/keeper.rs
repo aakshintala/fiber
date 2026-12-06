@@ -644,14 +644,19 @@ fn crash_after(
     settle: impl FnOnce(&std::path::Path),
 ) -> Crashed {
     let setup = &fixture.setup;
-    let mut ask = setup.fiber(&[
+    let args = [
         "ask",
         "--resume",
-        &fixture.id,
+        fixture.id.as_str(),
         "--model",
         "scripted/job.json",
         "start the job",
-    ]);
+    ];
+    let mut ask = if bound_ms.is_some() {
+        setup.fiber_debug_build(&args)
+    } else {
+        setup.fiber(&args)
+    };
     ask.current_dir(setup.workspace());
     if let Some(bound_ms) = bound_ms {
         ask.env("FIBER_KEEPER_BOUND_MS", bound_ms);
@@ -3677,7 +3682,7 @@ fn keeper_bound_timeout_resume_delivers_keeper_timeout() {
     // Shorten the keeper's post-crash bound for this test alone: the hook is
     // per-command environment, so nothing leaks into other tests. The keeper
     // inherits it because the session spawn sets only `FIBER_HOME`.
-    let mut ask = setup.fiber(&[
+    let mut ask = setup.fiber_debug_build(&[
         "ask",
         "--resume",
         id,
@@ -3802,7 +3807,7 @@ fn keeper_bound_holds_job_in_bound_without_resume() {
     let id = id_owned.as_str();
     // A long bound for this test alone: the in-bound observation lands well
     // before it. Per-command environment, so nothing leaks into other tests.
-    let mut ask = setup.fiber(&[
+    let mut ask = setup.fiber_debug_build(&[
         "ask",
         "--resume",
         id,

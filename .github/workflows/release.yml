@@ -490,6 +490,15 @@ jobs:
         run: |
           test -x "$RUNNER_TEMP/older-bin/fiber"
           echo "FIBER_OLDER_BIN=$RUNNER_TEMP/older-bin/fiber" >> "$GITHUB_ENV"
+      - name: Unpack the release binary for the full suite
+        run: |
+          archive="$RUNNER_TEMP/release/fiber-${{ matrix.target }}.tar.gz"
+          [ -f "$archive" ] || { printf 'release: %s\n' "the release archive is missing: $archive." >&2; exit 1; }
+          tar -xzf "$archive" -C "$RUNNER_TEMP/release" fiber
+          bin="$RUNNER_TEMP/release/fiber"
+          [ -x "$bin" ] || { printf 'release: %s\n' "the unpacked release fiber is not executable: $bin." >&2; exit 1; }
+          echo "FIBER_RELEASE_BIN=$bin" >> "$GITHUB_ENV"
+          printf 'FIBER_RELEASE_BIN=%s\n' "$bin"
       - name: The full test suite, with no selection
         # The ci profile retries a failed binary-level test once, as on a
         # pull request (docs/ci.md). The root commit as base selects
@@ -615,6 +624,15 @@ jobs:
         run: |
           test -x "$RUNNER_TEMP/older-bin/fiber"
           echo "FIBER_OLDER_BIN=$RUNNER_TEMP/older-bin/fiber" >> "$GITHUB_ENV"
+      - name: Unpack the release binary for the full suite
+        run: |
+          archive="$RUNNER_TEMP/release/fiber-${{ matrix.target }}.tar.gz"
+          [ -f "$archive" ] || { printf 'release: %s\n' "the release archive is missing: $archive." >&2; exit 1; }
+          tar -xzf "$archive" -C "$RUNNER_TEMP/release" fiber
+          bin="$RUNNER_TEMP/release/fiber"
+          [ -x "$bin" ] || { printf 'release: %s\n' "the unpacked release fiber is not executable: $bin." >&2; exit 1; }
+          echo "FIBER_RELEASE_BIN=$bin" >> "$GITHUB_ENV"
+          printf 'FIBER_RELEASE_BIN=%s\n' "$bin"
       - name: The full test suite, with no selection
         # The ci profile retries a failed binary-level test once, as on a
         # pull request (docs/ci.md). The root commit as base selects

@@ -17,6 +17,7 @@
 use std::fs;
 use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -88,6 +89,32 @@ pub(crate) use fakes::wire::{
     reason = "each test binary uses its own subset of the helpers"
 )]
 pub(crate) use fakes::write_record;
+
+/// Resolves the release-gate binary override, falling back to the debug
+/// binary unless it names an existing executable file.
+fn fiber_binary_for(release_bin: Option<&std::ffi::OsStr>) -> PathBuf {
+    let fallback = PathBuf::from(env!("CARGO_BIN_EXE_fiber"));
+    let Some(release_bin) = release_bin.filter(|path| !path.is_empty()) else {
+        return fallback;
+    };
+    let Ok(path) = fs::canonicalize(Path::new(release_bin)) else {
+        return fallback;
+    };
+    if fs::metadata(&path)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+    {
+        path
+    } else {
+        fallback
+    }
+}
+
+/// The release artifact when the gate supplied a valid override; otherwise
+/// the current test build's binary. This reads the test process environment,
+/// never a child's environment.
+pub(crate) fn fiber_release_binary() -> PathBuf {
+    fiber_binary_for(std::env::var_os("FIBER_RELEASE_BIN").as_deref())
+}
 
 /// The test's one deadline and its bounds, shared from `fakes`
 /// (`docs/testing.md`, "Waits and timeouts").
@@ -468,9 +495,19 @@ impl Setup {
     }
 
     /// One `fiber` invocation with `args`: the environment every test
-    /// runs under. Session spawns are refused under a Fiber session
-    /// ancestor. Stdio is piped; the caller decides how to wait.
+    /// runs under. Release gates may set `FIBER_RELEASE_BIN` to the unpacked
+    /// artifact; local and PR runs use the current test build. Session
+    /// spawns are refused under a Fiber session ancestor. Stdio is piped;
+    /// the caller decides how to wait.
     pub(crate) fn fiber(&self, args: &[&str]) -> Command {
+        let executable = fiber_release_binary();
+        self.fiber_at(&executable, args)
+    }
+
+    /// One invocation of the debug test build. `keeper_child.rs` sets the
+    /// debug-only `keeper_bound` from `FIBER_KEEPER_BOUND_MS`, which the
+    /// release binary ignores.
+    pub(crate) fn fiber_debug_build(&self, args: &[&str]) -> Command {
         self.fiber_at(Path::new(env!("CARGO_BIN_EXE_fiber")), args)
     }
 
@@ -3382,6 +3419,91 @@ pub(crate) fn held_wait_passes_after_release<R: Send + 'static>(
         }
         Err(mpsc::RecvTimeoutError::Disconnected) => {
             panic!("the waiter thread ended without reporting {what}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod fiber_binary_tests {
+    use super::{Path, PathBuf, fiber_binary_for, fs};
+    use std::ffi::OsStr;
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+    struct TempRoot(PathBuf);
+
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            drop(fs::remove_dir_all(&self.0));
+        }
+    }
+
+    #[test]
+    fn release_binary_override_requires_an_executable_file() {
+        let cwd = std::env::current_dir().unwrap();
+        let path = cwd.join(format!(
+            ".fiber-bin-{}-{}",
+            std::process::id(),
+            NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        let root = TempRoot(path);
+        let fallback = PathBuf::from(env!("CARGO_BIN_EXE_fiber"));
+        let executable = root.0.join("release-fiber");
+        fs::write(&executable, "artifact").unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(fiber_binary_for(Some(executable.as_os_str())), executable);
+        let relative = executable.strip_prefix(&cwd).unwrap();
+        assert_eq!(fiber_binary_for(Some(relative.as_os_str())), executable);
+
+        assert_eq!(fiber_binary_for(None), fallback);
+        assert_eq!(fiber_binary_for(Some(OsStr::new(""))), fallback);
+        assert_eq!(
+            fiber_binary_for(Some(root.0.join("missing").as_os_str())),
+            fallback
+        );
+        assert_eq!(fiber_binary_for(Some(root.0.as_os_str())), fallback);
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(fiber_binary_for(Some(executable.as_os_str())), fallback);
+    }
+
+    #[test]
+    fn keeper_bound_environment_uses_the_explicit_debug_helper() {
+        fn rust_sources(root: &Path, found: &mut Vec<PathBuf>) {
+            for entry in fs::read_dir(root).unwrap() {
+                let entry = entry.unwrap();
+                let path = entry.path();
+                let kind = entry.file_type().unwrap();
+                if kind.is_dir() {
+                    rust_sources(&path, found);
+                } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+
+        let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+        let mut sources = Vec::new();
+        rust_sources(&tests, &mut sources);
+        for path in sources {
+            let source = fs::read_to_string(&path).unwrap();
+            let mut function = String::new();
+            for line in source.lines() {
+                if line.trim_start().starts_with("fn ") {
+                    function.clear();
+                }
+                if line.contains(".env(\"FIBER_KEEPER_BOUND_MS\"") {
+                    assert!(
+                        function.contains(".fiber_debug_build("),
+                        "{} sets FIBER_KEEPER_BOUND_MS without selecting the debug build",
+                        path.display()
+                    );
+                }
+                function.push_str(line);
+                function.push('\n');
+            }
         }
     }
 }

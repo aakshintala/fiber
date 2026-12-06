@@ -785,8 +785,11 @@ anything builds. Before the release workflow publishes anything, it:
 - builds the release artifacts from the release commit, with `--locked`,
   one target per runner
 - runs the full test suite, with no selection, on all three platforms, with
-  binary-level tests run against those exact artifacts, including the built
-  binary's fresh-home install of the built docs and extensions archives
+  binary-level tests run against those exact artifacts, except the keeper
+  cases that shorten the post-crash bound, which need a debug-only setting
+  (`docs/tools.md`, "The keeper") and run against the gate's debug build;
+  this includes the built binary's fresh-home install of the built docs and
+  extensions archives
 - verifies both Linux musl release binaries are static PIEs and starts them
   with `--version` (in both the stable and nightly build jobs)
 - runs cargo-deny's advisory check
