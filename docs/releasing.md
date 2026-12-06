@@ -58,9 +58,10 @@ No step creates a tag before every earlier step has passed, so a failed
 release leaves no tag behind. A failed run is re-run from the Actions tab on
 the same commit. Nobody creates a version tag by hand.
 
-After a stable release, the workflow looks up the backstop report for that
-exact release commit. It opens or updates a pull request that lowers only
-ceilings above twice their measured values. If the report is missing, it logs
+After a stable release, the release workflow writes a patch that lowers every
+ceiling in `docs/performance.md` that the release measured at less than half
+its value, to the measured value times two, and lists the changes in its job
+summary. A pull request applies that patch. If the report is missing, it logs
 the absence and leaves every ceiling unchanged.
 
 ### Nightly pre-releases
@@ -81,10 +82,10 @@ same gate and the same signing. A nightly writes no `CHANGELOG.md` section
 and requires none; its notes are the `git log` range since the previous
 stable tag. Nightly benchmark jobs run the same Linux x86_64, Linux arm64 and
 macOS arm64 measurements as stable releases, but report every result without
-gating or lowering ceilings. Stable releases alone create ceiling-lowering
-pull requests because they key off `CHANGELOG.md` sections and version bumps
-that nightlies never write. There is no fallback that publishes from the
-last green commit.
+gating or lowering ceilings. Stable releases alone write the lowering patch
+because they key off `CHANGELOG.md` sections and version bumps that nightlies
+never write. A pull request applies the patch outside the workflow. There is
+no fallback that publishes from the last green commit.
 
 A red nightly pauses merges until a rerun passes (`docs/workflow.md`, "Merging"). A red nightly is any failed nightly-path run: the scheduled `0 5 * * *` run or a manual dispatch under the same check, except `rehearse=true` dispatches, which run only the `rehearsal` job. Preflight counts: the decide step fails the run when the tag listing fails, before `nightly-needed` is ever `publish`. Stable pushes never trigger the pause. The pause ends at the first passing nightly run that re-executes the failed scope: a same-commit rerun of the failed jobs from the Actions tab, or the next scheduled nightly on a main containing the fix. A green that skipped the failed scope does not end the pause: after a post-publish failure the next run recomputes preflight, finds the already-published tag, decides `skip`, and every later nightly job skips, so the run goes green without re-executing anything. The dedicated fix lane (aakshintala/switchyard#1261) takes the failure.
 

@@ -795,9 +795,10 @@ The Release is created as a draft and published last, with the version's
 `CHANGELOG.md` section as its notes; publishing is what creates
 `v<version>`, so a failure leaves no tag and no Release.
 
-After a stable release, the workflow looks up the backstop report for that
-exact release commit and opens or updates a pull request that lowers only
-ceilings above twice their measured values. If the report is missing, it logs
+After a stable release, the release workflow writes a patch that lowers every
+ceiling in `docs/performance.md` that the release measured at less than half
+its value, to the measured value times two, and lists the changes in its job
+summary. A pull request applies that patch. If the report is missing, it logs
 the absence and changes no ceilings. Nightly releases do not lower budgets.
 
 A rehearsal dispatch (`gh workflow run release.yml --ref main -f rehearse=true`)
