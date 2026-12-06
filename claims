@@ -200,3 +200,7 @@ crates/tui/src/app/doctor_view.rs:73-73	fiber-5185	plan	2026-12-06T10:39:59Z	rou
 crates/tui/src/app/doctor_view_tests.rs:114-114	fiber-5185	plan	2026-12-06T10:39:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
 crates/tui/src/app/doctor_view_tests.rs:147-148	fiber-5185	plan	2026-12-06T10:39:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
 docs/tui.md:990-993	fiber-5185	plan	2026-12-06T10:39:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
+crates/doors/tests/support/mod.rs	fiber-5656	grant	2026-12-06T10:45:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5656-doors-test-skeleton	
+crates/doors/src/session_tests.rs	fiber-5656	grant	2026-12-06T10:45:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5656-doors-test-skeleton	
+crates/doors/tests/socket.rs	fiber-5656	grant	2026-12-06T10:45:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5656-doors-test-skeleton	
+crates/doors/tests/levels.rs	fiber-5656	grant	2026-12-06T10:45:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5656-doors-test-skeleton	
