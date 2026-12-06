@@ -527,10 +527,11 @@ fn top_run(grid: &Grid, name: &str) -> (u16, u16) {
     (first, last)
 }
 
-/// Asserts row 0 reads `" {name}  {command}"` then `"Esc returns"`
-/// ending at the run's last cell: the whole run on `surface`, the name
-/// bold, the command and `"Esc returns"` dim, and no ✕ anywhere in
-/// it. Returns the run for the click that closes the view.
+/// Asserts row 0 names the view and command, with the whole run on
+/// `surface`, the name bold, and the command dim. Every view except
+/// `/usage` also ends with dim `Esc returns`; `/usage` ends after its
+/// command, apart from right-padding. No row has ✕. Returns the run for
+/// the click that closes the view.
 fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
     let (first, last) = top_run(grid, name);
     assert!(last > first + 30, "the top row spans its row");
@@ -545,10 +546,22 @@ fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
         text.starts_with(&head),
         "the top row names its view: {text:?}"
     );
-    assert!(
-        text.ends_with("Esc returns"),
-        "Esc returns ends the row: {text:?}"
-    );
+    if name == "Usage" && command == "/usage" {
+        assert_eq!(
+            text.trim_end(),
+            head,
+            "the /usage top row ends after its command: {text:?}"
+        );
+        assert!(
+            !text.contains("Esc returns"),
+            "no Esc returns on /usage top row: {text:?}"
+        );
+    } else {
+        assert!(
+            text.ends_with("Esc returns"),
+            "Esc returns ends the row: {text:?}"
+        );
+    }
     assert!(!text.contains('✕'), "no ✕ on the top row: {text:?}");
     let name_at = first + 1;
     for (dx, _cell) in name.chars().enumerate() {
@@ -559,9 +572,11 @@ fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
     for dx in 0..command.chars().count() as u16 {
         assert!(grid.cell(command_at + dx, 0).dim, "the command is dim");
     }
-    let esc_at = last - 10;
-    for dx in 0..11 {
-        assert!(grid.cell(esc_at + dx, 0).dim, "Esc returns is dim");
+    if !(name == "Usage" && command == "/usage") {
+        let esc_at = last - 10;
+        for dx in 0..11 {
+            assert!(grid.cell(esc_at + dx, 0).dim, "Esc returns is dim");
+        }
     }
     (first, last)
 }

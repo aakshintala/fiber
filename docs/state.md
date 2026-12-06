@@ -290,9 +290,14 @@ What is recorded:
   `command_id` and `written`, whether the TUI wrote the command line to the
   hub. `steer_answered` records `command_id` and `outcome` (`accepted` or
   `rejected`). On rejection, it also records `code`. `steering_queue_folded`
-  records `count`, the TUI queue's message count after the fold. The
-  diagnostic line carries the session id in `session_id`, not in `data`.
-  These records never hold steer text, images or other content.
+  records `count`, the TUI queue's message count after the fold.
+  `steer_queued` records the `command_id` for each new pending steer.
+  `steer_not_queued` records why Enter queued no steer: `slash-command`,
+  `link-down`, `empty-draft`, `prompt-queued`, `shell-command`,
+  `session-start`, `no-session` or `consumed`. Lines for an attached
+  session carry its id in `session_id`, not in `data`. Lines written before
+  a session attaches have no `session_id`. These records never hold steer text,
+  images or other content.
 - **At `debug`, session model composition:** `startup.models_loaded`,
   `startup.models_lua_added`, `startup.models_catalog_applied` and
   `startup.models_placeholders_filled` record the four startup stages in

@@ -1,7 +1,8 @@
 //! Tests for the usage view's fold and frame (`docs/tui.md`, "Swapped views").
 
 use super::{UsageFold, budget_row, frame};
-use crate::swapped::{List, render};
+use crate::mouse::TargetId;
+use crate::swapped::{List, Spot, render};
 use contract::events::{DelegateStarted, UsageRecorded};
 use contract::shapes::Tokens;
 use contract::{GenerationId, JobId, SessionId, TurnId};
@@ -364,10 +365,27 @@ fn the_usage_view_snapshot_is_rendered_through_the_shared_frame() {
         recorded("g1", "anthropic/claude-x", 1_234, Some(0.12), None),
     );
     let frame = frame(&fold, Some(5.0), List::default());
+    assert_eq!(frame.title, "Usage");
+    assert_eq!(frame.command, "/usage");
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
+    assert!(frame.footer_action);
+
     let area = Rect::new(0, 0, 80, 24);
     let mut buffer = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&frame, area, &mut buffer, &mut targets);
+    let close = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Close))
+        .expect("the footer's Esc close text is clickable");
+    assert_eq!(close.rect, Rect::new(20, 23, 9, 1));
+    assert_eq!(
+        targets
+            .iter()
+            .filter(|target| target.id == TargetId::View(Spot::Close))
+            .count(),
+        1
+    );
     let screen = (0..area.height)
         .map(|y| {
             (0..area.width)

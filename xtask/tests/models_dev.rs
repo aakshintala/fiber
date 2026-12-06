@@ -343,6 +343,11 @@ fn opencode_go_minimax_m4_has_its_sourced_thinking_levels() {
 }
 
 #[test]
+fn opencode_go_subq_savant_1_4_free_has_its_sourced_thinking_levels() {
+    assert_opencode_go_thinking_levels("subq-savant-1.4-free", &["low", "high", "max"]);
+}
+
+#[test]
 fn a_missing_from_file_is_an_error_writing_nothing() {
     let dir = TempDir::new("xtask-models-dev-missing");
     let missing = dir.path().join("nope.json");

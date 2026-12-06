@@ -898,6 +898,8 @@ for the reasons approvals are, and a reply naming a request that is no longer
 pending is rejected in the same way. An offer of a repository's code has its
 own pair too ("Repository code").
 
+A tool call that asks completes after its `interaction_resolved`.
+
 ### Repository code
 
 #### `repository_code_offered`
@@ -1065,6 +1067,10 @@ or `--credential` on a resume, is a `model_changed` whose `credential` differs.
 latest `preamble_built` before its point. `preamble_built` with reason
 `sandbox` follows a `/sandbox` toggle that changed the setting, with the
 shell tool's new description; a toggle that changes nothing builds nothing.
+
+Lines the turn-start checks write, `preamble_built`, `instruction_file`,
+`skills_changed` and their notices, come before that turn's `turn_started`, so
+each belongs to the turn it opens.
 
 ### Opening message
 

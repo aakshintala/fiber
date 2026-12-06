@@ -18,6 +18,7 @@ use crate::rules::{section, table_rows};
 
 mod attach;
 mod judge;
+mod lower;
 mod results;
 
 use std::collections::BTreeSet;
@@ -76,6 +77,24 @@ pub(crate) struct Report {
 pub(crate) struct Stored {
     pub(crate) commit: String,
     pub(crate) text: Result<String, String>,
+}
+
+/// Lowers only numeric ceilings whose exact release-commit report proves
+/// they are more than twice their measured value. Missing or mismatched
+/// evidence returns the input document unchanged.
+pub(crate) fn release_lower(
+    commit: &str,
+    document: &str,
+    report_commit: Option<&str>,
+    report: Option<&str>,
+) -> Result<(String, String), String> {
+    let evidence = match (report_commit, report) {
+        (Some(commit), Some(report)) => Some(lower::Evidence { commit, report }),
+        (None, None) => None,
+        _ => return Err("--report and its commit sidecar must be read together".to_owned()),
+    };
+    let outcome = lower::lower(commit, document, evidence)?;
+    Ok((outcome.document, outcome.message))
 }
 
 /// Judges `head` (and `base` on a pull request) against the budget table in
@@ -713,4 +732,4 @@ fn comment(
 
 #[cfg(test)]
 #[path = "bench_tests.rs"]
-mod tests;
+mod bench_tests;
