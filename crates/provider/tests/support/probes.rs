@@ -33,6 +33,64 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+#[allow(
+    unused_macros,
+    reason = "shared probe support serves binaries with different fixture table types"
+)]
+macro_rules! bytes_fixture {
+    ($include:ident ! ($path:literal)) => {
+        ($crate::probes::repo_label($path), $include!($path))
+    };
+    (file $include:ident ! ($path:literal)) => {
+        ($crate::probes::file_label($path), $include!($path))
+    };
+    (stem $include:ident ! ($path:literal)) => {
+        ($crate::probes::stem_label($path), $include!($path))
+    };
+}
+#[allow(
+    unused_imports,
+    reason = "shared probe support serves binaries with different fixture table types"
+)]
+pub(crate) use bytes_fixture;
+
+#[allow(
+    unused_macros,
+    reason = "shared probe support serves binaries with different fixture table types"
+)]
+macro_rules! str_fixture {
+    ($include:ident ! ($path:literal)) => {
+        ($crate::probes::repo_label($path), $include!($path))
+    };
+    (file $include:ident ! ($path:literal)) => {
+        ($crate::probes::file_label($path), $include!($path))
+    };
+    (stem $include:ident ! ($path:literal)) => {
+        ($crate::probes::stem_label($path), $include!($path))
+    };
+}
+#[allow(
+    unused_imports,
+    reason = "shared probe support serves binaries with different fixture table types"
+)]
+pub(crate) use str_fixture;
+
+/// A repository-relative label derived from a source-relative fixture path.
+pub(crate) fn repo_label(path: &str) -> &str {
+    path.trim_start_matches("../")
+}
+
+/// A file-name label derived from a source-relative fixture path.
+pub(crate) fn file_label(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or("")
+}
+
+/// A file-stem label derived from a source-relative fixture path.
+pub(crate) fn stem_label(path: &str) -> &str {
+    let file = file_label(path);
+    file.rsplit_once('.').map_or(file, |(stem, _)| stem)
+}
+
 /// What a recorded exchange answered.
 pub(crate) enum Recorded {
     /// A 200 stream's bytes.
