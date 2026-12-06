@@ -523,6 +523,9 @@ const OPENCODE_GO: Package = Package {
         ("qwen3.8-flash", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-qwen3.8-max.json
         ("qwen3.8-max", OFF_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-06): reasoning
+        // options for this unprobed id are low, high and max.
+        ("subq-savant-1.4-free", LOW_HIGH_MAX, None),
         // https://models.dev/api.json (fetched 2026-12-02): this OpenCode
         // Go entry has no reasoning options, so Fiber sends no level.
         ("step-5", NO_LEVELS, None),

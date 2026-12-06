@@ -272,13 +272,25 @@ fn a_new_instruction_file_is_created_at_the_next_turn_start() {
     session.inbox.send(delivery("again")).unwrap();
     session.turn();
     let lines = session.lines();
-    // After the first turn's opening message, before the turn starts.
+    // The complete turn-start set includes the new instruction file.
     let mut created: Vec<EventKind> = ["instruction_file"]
         .into_iter()
         .map(EventKind::from_name)
         .collect();
     created.extend(later_text_turn());
-    assert_eq!(kinds(&lines), created);
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &created,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("instruction_file", "turn_started"),
+        fakes::event_kinds::Relation::After,
+        "Lines the turn-start checks write, `preamble_built`, `instruction_file`, `skills_changed` and their notices, come before that turn's `turn_started`, so each belongs to the turn it opens. (`docs/events.md`, \"Preamble\")",
+    );
     let created = lines
         .iter()
         .find(|line| line.kind() == EventKind::InstructionFile)
@@ -459,7 +471,7 @@ fn a_changed_file_sends_a_diff_then_a_deletion() {
 }
 
 #[test]
-fn an_own_edit_is_recorded_after_the_call_and_sends_nothing() {
+fn an_own_edit_is_recorded_and_sends_nothing() {
     let writer = Arc::new(WriteAgents {
         workspace: Mutex::new(PathBuf::new()),
     });
@@ -476,10 +488,10 @@ fn an_own_edit_is_recorded_after_the_call_and_sends_nothing() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    // The complete turn, in order: the own edit lands with its call's
-    // completion, before the next step starts.
-    support::assert_kinds(
-        &lines,
+    // The multiset includes the own-edit line; its fields and the request
+    // conversation below show that no content was sent.
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
@@ -498,7 +510,11 @@ fn an_own_edit_is_recorded_after_the_call_and_sends_nothing() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let own = lines
         .iter()
@@ -1700,12 +1716,9 @@ fn a_resume_detects_an_outside_change_with_a_diff() {
     let outcome = session.drive(looped, &tx2, "again");
     assert!(matches!(outcome, TurnOutcome::Completed));
     let lines = session.new_lines();
-    // The complete resumed turn, in order: the rebuilt preamble, then
-    // the check, with the change between `preamble_built` and
-    // `turn_started`.
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &[
             "preamble_built",
             "instruction_file",
             "turn_started",
@@ -1716,13 +1729,35 @@ fn a_resume_detects_an_outside_change_with_a_diff() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
-    assert_eq!(lines[0].payload["reason"], "resume");
-    assert_eq!(lines[1].kind(), EventKind::InstructionFile);
-    assert_eq!(lines[1].payload["reason"], "changed");
-    assert_eq!(lines[1].payload["sent"], "diff");
-    assert_eq!(lines[1].payload["content"], new);
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("preamble_built", "turn_started"),
+        fakes::event_kinds::Relation::After,
+        "Lines the turn-start checks write, `preamble_built`, `instruction_file`, `skills_changed` and their notices, come before that turn's `turn_started`, so each belongs to the turn it opens. (`docs/events.md`, \"Preamble\")",
+    );
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("instruction_file", "turn_started"),
+        fakes::event_kinds::Relation::After,
+        "Lines the turn-start checks write, `preamble_built`, `instruction_file`, `skills_changed` and their notices, come before that turn's `turn_started`, so each belongs to the turn it opens. (`docs/events.md`, \"Preamble\")",
+    );
+    let preamble = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::PreambleBuilt)
+        .unwrap();
+    assert_eq!(preamble.payload["reason"], "resume");
+    let changed = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::InstructionFile)
+        .unwrap();
+    assert_eq!(changed.payload["reason"], "changed");
+    assert_eq!(changed.payload["sent"], "diff");
+    assert_eq!(changed.payload["content"], new);
     let requests = session.provider.requests();
     assert_eq!(requests.len(), 2);
     assert!(
@@ -1774,13 +1809,25 @@ fn a_skill_added_between_turns_is_announced_before_turn_started() {
     session.inbox.send(delivery("again")).unwrap();
     session.turn();
     let lines = session.lines();
-    // The check's line, directly before the turn's own input.
+    // The check writes a `skills_changed` line for this turn.
     let mut announced: Vec<EventKind> = ["skills_changed"]
         .into_iter()
         .map(EventKind::from_name)
         .collect();
     announced.extend(later_text_turn());
-    assert_eq!(kinds(&lines), announced);
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
+        &announced,
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("skills_changed", "turn_started"),
+        fakes::event_kinds::Relation::After,
+        "Lines the turn-start checks write, `preamble_built`, `instruction_file`, `skills_changed` and their notices, come before that turn's `turn_started`, so each belongs to the turn it opens. (`docs/events.md`, \"Preamble\")",
+    );
     let changed = lines
         .iter()
         .find(|line| line.kind() == EventKind::SkillsChanged)

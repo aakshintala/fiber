@@ -129,7 +129,7 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
         budget_row(&mut rows, budget, session.cost.unwrap_or(0.0));
     }
     Frame {
-        footer_action: false,
+        footer_action: true,
         joins: Vec::new(),
         chrome: None,
         title: "Usage".to_owned(),
@@ -139,7 +139,7 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
         gutter_mark: ratatui::style::Style::default(),
         below: Vec::new(),
         field: None,
-        footer: String::new(),
+        footer: "↑↓/PgUp/PgDn move · Esc close".to_owned(),
     }
 }
 

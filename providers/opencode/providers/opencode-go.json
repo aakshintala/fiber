@@ -909,6 +909,33 @@
       "protocol": "openai-completions",
       "subscription": true,
       "thinking_levels": []
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "store": false
+      },
+      "context_window": 4194304,
+      "cost": {
+        "cache_read": 0,
+        "input": 0,
+        "output": 0
+      },
+      "id": "subq-savant-1.4-free",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 4194304,
+      "name": "SubQ Savant 1.4 Free",
+      "protocol": "openai-responses",
+      "subscription": true,
+      "thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ]
     }
   ],
   "models_dev": {
@@ -1026,6 +1053,10 @@
         "subscription"
       ],
       "step-5": [
+        "compat",
+        "subscription"
+      ],
+      "subq-savant-1.4-free": [
         "compat",
         "subscription"
       ]
