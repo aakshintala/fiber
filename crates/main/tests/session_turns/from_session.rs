@@ -2213,7 +2213,7 @@ fn shell_started_ask_steered_by_the_shell_is_refused_from_session() {
     let session = start_session(&client, &workspace, "hello");
     let first_sub = subscribe(&client, &session);
     let fiber = crate::support::fiber_release_binary();
-    let fiber = fiber.to_str().unwrap();
+    let fiber = fakes::shell_quote(&fiber);
     let fifo = setup
         .workspace()
         .join("ask.fifo")
@@ -2380,7 +2380,7 @@ print(json.dumps(wait_for("c_fifo_steer")), flush=True)
 "#;
     let setup = Setup::new();
     let fiber = crate::support::fiber_release_binary();
-    let fiber = fiber.to_str().unwrap();
+    let fiber = fakes::shell_quote(&fiber);
     fs::write(
         setup.home().join("rules"),
         format!(

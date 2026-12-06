@@ -2702,16 +2702,37 @@ mod fiber_binary_tests {
         rust_sources(&tests, &mut sources);
         for path in sources {
             let source = std::fs::read_to_string(&path).unwrap();
-            if source.contains("env!(\"CARGO_BIN_EXE_fiber\")") {
+            let binary_selector = "env!(\"CARGO_BIN_EXE_fiber\")";
+            if source.contains(binary_selector) {
                 assert!(
                     debug_binary_sources.contains(&path),
                     "{} uses CARGO_BIN_EXE_fiber instead of the release selector",
                     path.display()
                 );
+                for line in source.lines().filter(|line| line.contains(binary_selector)) {
+                    let line = line.trim();
+                    let allowed = if path == tests.join("support/mod.rs") {
+                        matches!(
+                            line,
+                            "let fallback = PathBuf::from(env!(\"CARGO_BIN_EXE_fiber\"));"
+                                | "self.fiber_at(Path::new(env!(\"CARGO_BIN_EXE_fiber\")), args)"
+                        )
+                    } else if path == tests.join("hub_daemon/support_helpers.rs") {
+                        line == "let fallback = PathBuf::from(env!(\"CARGO_BIN_EXE_fiber\"));"
+                    } else {
+                        true
+                    };
+                    assert!(
+                        allowed,
+                        "{} has an unexpected CARGO_BIN_EXE_fiber use: {line}",
+                        path.display()
+                    );
+                }
             }
             let mut function = String::new();
             for line in source.lines() {
-                if line.trim_start().starts_with("fn ") {
+                let declaration = line.trim_start();
+                if declaration.starts_with("fn ") || declaration.starts_with("async fn ") {
                     function.clear();
                 }
                 if line.contains(".env(\"FIBER_KEEPER_BOUND_MS\"") {
