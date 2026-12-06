@@ -191,10 +191,6 @@ crates/support/src/peer.rs:251-253	fiber-5398	plan	2026-12-06T06:54:30Z	roundhou
 crates/support/src/peer.rs:270-274	fiber-5398	plan	2026-12-06T06:54:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 crates/support/src/peer_tests.rs:983-984	fiber-5398	plan	2026-12-06T06:54:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
 docs/permissions.md:905-905	fiber-5398	plan	2026-12-06T06:54:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5398-attribution-both-sockets	
-crates/tui/src/context_view.rs	fiber-5185	grant	2026-12-06T06:58:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
-crates/tui/src/context_view_tests.rs	fiber-5185	grant	2026-12-06T06:58:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
-crates/tui/src/snapshots/tui__context_view__tests__context_80x24.snap	fiber-5185	grant	2026-12-06T06:58:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
-docs/tui.md	fiber-5185	grant	2026-12-06T06:58:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
 crates/main/tests/commands/clear.rs	fiber-4503	grant	2026-12-06T07:01:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4503-refused-clear-flake	
 crates/tui/src/view/panel.rs:160-161	fiber-688	plan	2026-12-06T07:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
 crates/tui/src/view/panel.rs:178-179	fiber-688	plan	2026-12-06T07:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
@@ -309,3 +305,12 @@ crates/loop/src/reviewer_tests.rs:1188-1188	fiber-5606	plan	2026-12-06T07:57:15Z
 xtask/src/select/plan.rs	fiber-5089	grant	2026-12-06T08:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5089-mutants-past-base-red	
 xtask/src/select/plan_tests.rs	fiber-5089	grant	2026-12-06T08:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5089-mutants-past-base-red	
 docs/ci.md	fiber-5089	grant	2026-12-06T08:03:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/ci/5089-mutants-past-base-red	
+crates/tui/src/context_view.rs:497-497	fiber-5185	plan	2026-12-06T08:12:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
+crates/tui/src/context_view.rs:507-507	fiber-5185	plan	2026-12-06T08:12:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
+crates/tui/src/context_view_tests.rs:5-5	fiber-5185	plan	2026-12-06T08:12:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
+crates/tui/src/context_view_tests.rs:640-640	fiber-5185	plan	2026-12-06T08:12:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
+crates/tui/src/context_view_tests.rs:797-798	fiber-5185	plan	2026-12-06T08:12:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
+crates/tui/src/context_view_tests.rs:801-802	fiber-5185	plan	2026-12-06T08:12:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
+crates/tui/src/snapshots/tui__context_view__tests__context_80x24.snap:5-5	fiber-5185	plan	2026-12-06T08:12:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
+crates/tui/src/snapshots/tui__context_view__tests__context_80x24.snap:27-28	fiber-5185	plan	2026-12-06T08:12:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
+docs/tui.md:1019-1019	fiber-5185	plan	2026-12-06T08:12:14Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-p4-context-footer	
