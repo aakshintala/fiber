@@ -19,7 +19,6 @@ use std::path::{Path, PathBuf};
 
 use crate::connection::{Hub, Refused};
 use crate::feed::{Forgotten, invalid};
-use crate::relay::valid_session_id;
 use crate::resume::not_found;
 
 /// `delete`: removes `session`, and with `cascade` every session that
@@ -190,10 +189,7 @@ fn parse(args: &Map<String, Value>) -> Option<DeleteArgs> {
     {
         return None;
     }
-    let session = args.get("session")?.as_str()?;
-    if !valid_session_id(session) {
-        return None;
-    }
+    let session = SessionId::parse(args.get("session")?.as_str()?).ok()?;
     let cascade = match args.get("cascade") {
         None => false,
         Some(Value::Bool(cascade)) => *cascade,
@@ -209,18 +205,14 @@ fn parse(args: &Map<String, Value>) -> Option<DeleteArgs> {
         Some(Value::Array(elements)) => {
             let mut set = BTreeSet::new();
             for element in elements {
-                let text = element.as_str()?;
-                if !valid_session_id(text) {
-                    return None;
-                }
-                set.insert(SessionId(text.to_owned()));
+                set.insert(SessionId::parse(element.as_str()?).ok()?);
             }
             Some(set)
         }
         Some(_) => return None,
     };
     Some(DeleteArgs {
-        session: SessionId(session.to_owned()),
+        session,
         cascade,
         expect,
         dry_run,

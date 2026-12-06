@@ -19,7 +19,7 @@ use log::diag::Severity;
 use serde_json::Value;
 
 use crate::connection::{Hub, lock};
-use crate::relay::{attach, valid_session_id};
+use crate::relay::attach;
 use crate::start::{self, Bind};
 
 /// The session `session`'s log continues in: `Some` when its log's last
@@ -39,7 +39,7 @@ pub(crate) fn continued_in(dir: &Path) -> Option<SessionId> {
     if line.kind() == contract::events::EventKind::Moved {
         let moved: contract::events::Moved =
             serde_json::from_value(Value::Object(line.payload)).ok()?;
-        if !valid_session_id(&moved.new_session_id.0) {
+        if SessionId::parse(&moved.new_session_id.0).is_err() {
             return None;
         }
         return Some(moved.new_session_id);
@@ -49,7 +49,7 @@ pub(crate) fn continued_in(dir: &Path) -> Option<SessionId> {
     }
     let rewound: contract::events::Rewound =
         serde_json::from_value(Value::Object(line.payload)).ok()?;
-    if !valid_session_id(&rewound.new_session_id.0) {
+    if SessionId::parse(&rewound.new_session_id.0).is_err() {
         return None;
     }
     Some(rewound.new_session_id)

@@ -43,7 +43,6 @@ use support::lock;
 use crate::attention::{Attention, Seen};
 use crate::connection::{Hub, Refused, accept_result, reject, send as send_line};
 use crate::recent::{self, Left, RecentRow};
-use crate::relay::valid_session_id;
 use crate::tick::Tick;
 
 mod fanout;
@@ -554,7 +553,7 @@ impl Feed {
             .map(|dir| {
                 dir.filter_map(Result::ok)
                     .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                    .filter(|name| valid_session_id(name))
+                    .filter(|name| SessionId::parse(name).is_ok())
                     .collect()
             })
             .unwrap_or_default();

@@ -322,19 +322,6 @@ pub(crate) fn session_command_refusal(
     }
 }
 
-/// Whether `session` names a session the hub can reach: `s_` plus 16
-/// lowercase hex digits, the shape the hub mints and `parse_session_id`
-/// accepts. Anything else names no session, so it is rejected without
-/// touching the filesystem: an absolute path or `..` never escapes `run/`
-/// or a project's `sessions/`, and `"hub"` never routes back to the hub.
-pub(crate) fn valid_session_id(session: &str) -> bool {
-    let hex = session.strip_prefix("s_").unwrap_or("");
-    hex.len() == 16
-        && hex
-            .bytes()
-            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-}
-
 /// The credential label an opening `subscribe` asks the resumed session
 /// to start on: `None` when the command names no label. Only a subscribe
 /// whose args name `credential` is read here, as the closed command line
@@ -386,7 +373,7 @@ pub(crate) fn relay_command(
     relays: &Arc<Mutex<Relays>>,
     attribution: &crate::connection::Attribution,
 ) {
-    if !valid_session_id(session) {
+    if SessionId::parse(session).is_err() {
         not_found(writer, hub, id, session);
         return;
     }
@@ -1310,7 +1297,7 @@ fn replay_history(
     let ancestor: Option<log::Segment> = match args.session_id.as_ref().filter(|id| *id != &own) {
         None => None,
         Some(wanted) => {
-            if !valid_session_id(&wanted.0) {
+            if SessionId::parse(&wanted.0).is_err() {
                 refuse(
                     &ErrorCode::InvalidArguments,
                     &format!(

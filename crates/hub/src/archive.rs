@@ -18,7 +18,6 @@ use support::lock;
 use crate::connection::{Hub, Refused};
 use crate::feed::{Forgotten, invalid};
 use crate::recent::{self, Left, RecentRow};
-use crate::relay::valid_session_id;
 use crate::resume::not_found;
 
 /// Tries the archive path for a listing candidate without waiting for
@@ -220,10 +219,7 @@ fn parse(args: &Map<String, Value>) -> Option<SessionId> {
         return None;
     }
     let session = args.get("session")?.as_str()?;
-    if !valid_session_id(session) {
-        return None;
-    }
-    Some(SessionId(session.to_owned()))
+    SessionId::parse(session).ok()
 }
 
 /// The session's newest derived row, in file order.

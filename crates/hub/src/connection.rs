@@ -1723,10 +1723,10 @@ fn stop_keepers_ids(args: &Map<String, Value>) -> Result<Vec<SessionId>, ()> {
         let Value::String(id) = keeper else {
             return Err(());
         };
-        if !crate::relay::valid_session_id(id) {
+        let Ok(id) = SessionId::parse(id) else {
             return Err(());
-        }
-        ids.push(SessionId(id.clone()));
+        };
+        ids.push(id);
     }
     Ok(ids)
 }

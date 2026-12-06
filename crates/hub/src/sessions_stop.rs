@@ -32,7 +32,6 @@ use transport::{
 use crate::connection::Hub;
 
 pub(crate) mod transport;
-use crate::relay::valid_session_id;
 use crate::tick::Wait;
 use support::lock;
 
@@ -360,8 +359,8 @@ fn list(hub: &Hub) -> std::io::Result<Vec<SessionId>> {
     let mut ids = Vec::new();
     for entry in dir {
         let name = entry?.file_name().to_string_lossy().into_owned();
-        if valid_session_id(&name) {
-            ids.push(SessionId(name));
+        if let Ok(id) = SessionId::parse(&name) {
+            ids.push(id);
         }
     }
     ids.sort_by(|a, b| a.0.cmp(&b.0));

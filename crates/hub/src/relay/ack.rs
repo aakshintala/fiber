@@ -6,7 +6,7 @@ use contract::SessionId;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
-use super::{CommandState, Kept, Replayed, valid_session_id};
+use super::{CommandState, Kept, Replayed};
 use crate::connection::{Hub, lock};
 
 /// Whether `kept` still holds `id`: an acknowledgement for one it does
@@ -197,8 +197,7 @@ impl RawAck {
             result
                 .as_ref()
                 .and_then(|result| result.new_session_id.as_str())
-                .filter(|next| valid_session_id(next))
-                .map(|next| SessionId(next.to_owned()))
+                .and_then(|next| SessionId::parse(next).ok())
         } else {
             None
         };
