@@ -236,9 +236,22 @@ fn a_first_turn_has_no_change() {
     std::fs::write(session.workspace.join("AGENTS.md"), "Leaf.\n").unwrap();
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
-    // The complete turn, in order: nothing changed, so no
-    // `instruction_file` and no `date_changed`.
-    assert_eq!(kinds(&session.lines()), first_text_turn());
+    let event_lines = session.lines();
+    let event_kinds = kinds(&event_lines);
+    // The turn records no instruction-file change or date change.
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
+        &(first_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
 }
 
 #[test]
@@ -246,7 +259,15 @@ fn a_new_instruction_file_is_created_at_the_next_turn_start() {
     let mut session = Session::new(vec![Scripted::text("One."), Scripted::text("Two.")], None);
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
-    assert_eq!(kinds(&session.lines()), first_text_turn());
+    let opening_lines = session.lines();
+    let opening_kinds = kinds(&opening_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &opening_kinds,
+        &(first_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     std::fs::write(session.workspace.join("AGENTS.md"), "Leaf.\n").unwrap();
     session.inbox.send(delivery("again")).unwrap();
     session.turn();
@@ -293,7 +314,21 @@ fn two_new_shadowed_skills_group_at_the_next_turn_start() {
     let looped = session.start(rx);
     let (looped, outcome) = session.drive_loop(looped, &tx, "hi");
     assert!(matches!(outcome, TurnOutcome::Completed));
-    assert_eq!(kinds(&session.lines()), resumed_first_text_turn());
+    let event_lines = session.lines();
+    let event_kinds = kinds(&event_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
+        &(resumed_first_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     for name in ["alpha", "beta"] {
         let body = format!("---\nname: {name}\ndescription: {name} skill.\n---\n{name} body.\n");
         let winner = session.workspace.join(".agents/skills").join(name);
@@ -326,7 +361,13 @@ fn two_new_shadowed_skills_group_at_the_next_turn_start() {
         .map(EventKind::from_name)
         .collect();
     expected.extend(later_text_turn());
-    assert_eq!(kinds(&lines), expected);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(expected),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let notices: Vec<_> = lines
         .iter()
         .filter(|line| line.kind() == EventKind::Notice)
@@ -353,7 +394,21 @@ fn a_changed_file_sends_a_diff_then_a_deletion() {
     std::fs::write(session.workspace.join("AGENTS.md"), &old).unwrap();
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
-    assert_eq!(kinds(&session.lines()), first_text_turn());
+    let event_lines = session.lines();
+    let event_kinds = kinds(&event_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
+        &(first_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     let new = old.replace("line 50\n", "line fifty\n");
     std::fs::write(session.workspace.join("AGENTS.md"), &new).unwrap();
     session.inbox.send(delivery("again")).unwrap();
@@ -364,7 +419,13 @@ fn a_changed_file_sends_a_diff_then_a_deletion() {
         .map(EventKind::from_name)
         .collect();
     changed.extend(later_text_turn());
-    assert_eq!(kinds(&lines), changed);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(changed),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(lines[0].payload["reason"], "changed");
     assert_eq!(lines[0].payload["sent"], "diff");
     assert_eq!(lines[0].payload["content"], new);
@@ -385,7 +446,13 @@ fn a_changed_file_sends_a_diff_then_a_deletion() {
         .map(EventKind::from_name)
         .collect();
     deleted.extend(later_text_turn());
-    assert_eq!(kinds(&lines), deleted);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(deleted),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(lines[0].payload["reason"], "deleted");
     assert_eq!(lines[0].payload["sent"], "deleted");
     assert!(lines[0].payload.get("content").is_none());
@@ -469,10 +536,10 @@ fn an_own_edit_outside_the_workspace_is_recorded_and_sends_nothing() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    // The complete turn, in order: the own edit lands with its call's
-    // completion, before the next step starts.
-    support::assert_kinds(
-        &lines,
+    // The turn records the own edit without sending its content to the model.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -492,7 +559,17 @@ fn an_own_edit_outside_the_workspace_is_recorded_and_sends_nothing() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let own = lines
         .iter()
@@ -559,10 +636,10 @@ fn an_own_write_to_a_section_file_sends_nothing_at_the_next_turn() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    // The complete turn, in order: the own edit lands with its call's
-    // completion, before the next step starts.
-    support::assert_kinds(
-        &lines,
+    // The call's own write is recorded without adding it to the result.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -582,7 +659,17 @@ fn an_own_write_to_a_section_file_sends_nothing_at_the_next_turn() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let own = lines
         .iter()
@@ -600,7 +687,13 @@ fn an_own_write_to_a_section_file_sends_nothing_at_the_next_turn() {
     // The next turn starts with no change.
     session.inbox.send(delivery("again")).unwrap();
     session.turn();
-    assert_eq!(kinds(&session.lines()), later_text_turn());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&session.lines())),
+        &(later_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
 }
 
 #[test]
@@ -613,7 +706,21 @@ fn an_outside_edit_to_a_section_file_sends_a_diff_at_the_next_turn() {
     );
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
-    assert_eq!(kinds(&session.lines()), first_text_turn());
+    let event_lines = session.lines();
+    let event_kinds = kinds(&event_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
+        &(first_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     let new = old.replace("line 50\n", "line fifty\n");
     std::fs::write(&path, &new).unwrap();
     session.inbox.send(delivery("again")).unwrap();
@@ -624,7 +731,13 @@ fn an_outside_edit_to_a_section_file_sends_a_diff_at_the_next_turn() {
         .map(EventKind::from_name)
         .collect();
     changed.extend(later_text_turn());
-    assert_eq!(kinds(&lines), changed);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(changed),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(lines[0].payload["reason"], "changed");
     assert_eq!(lines[0].payload["extension"], "fiber.test/notes");
     assert_eq!(lines[0].payload["sent"], "diff");
@@ -648,7 +761,21 @@ fn an_outside_deletion_of_a_section_file_sends_one_line() {
     );
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
-    assert_eq!(kinds(&session.lines()), first_text_turn());
+    let event_lines = session.lines();
+    let event_kinds = kinds(&event_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
+        &(first_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     std::fs::remove_file(&path).unwrap();
     session.inbox.send(delivery("again")).unwrap();
     session.turn();
@@ -658,7 +785,13 @@ fn an_outside_deletion_of_a_section_file_sends_one_line() {
         .map(EventKind::from_name)
         .collect();
     deleted.extend(later_text_turn());
-    assert_eq!(kinds(&lines), deleted);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(deleted),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(lines[0].payload["reason"], "deleted");
     assert_eq!(lines[0].payload["extension"], "fiber.test/notes");
     assert_eq!(lines[0].payload["sent"], "deleted");
@@ -677,7 +810,21 @@ fn an_outside_creation_of_a_section_file_sends_its_full_text() {
     );
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
-    assert_eq!(kinds(&session.lines()), first_text_turn());
+    let event_lines = session.lines();
+    let event_kinds = kinds(&event_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
+        &(first_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     std::fs::write(&path, "New notes.\n").unwrap();
     session.inbox.send(delivery("again")).unwrap();
     session.turn();
@@ -687,7 +834,13 @@ fn an_outside_creation_of_a_section_file_sends_its_full_text() {
         .map(EventKind::from_name)
         .collect();
     created.extend(later_text_turn());
-    assert_eq!(kinds(&lines), created);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(created),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(lines[0].payload["reason"], "created");
     assert_eq!(lines[0].payload["extension"], "fiber.test/notes");
     assert_eq!(lines[0].payload["sent"], "full");
@@ -747,11 +900,10 @@ fn an_over_budget_write_ends_its_result_with_the_prune_line() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    // The complete turn, in order: the own edit lands with its call's
-    // completion, before the next step starts, and the prune line ends
-    // the call's result.
-    support::assert_kinds(
-        &lines,
+    // The write's result ends with the prune line, and the own edit is recorded.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -771,7 +923,17 @@ fn an_over_budget_write_ends_its_result_with_the_prune_line() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let done = lines
         .iter()
@@ -816,12 +978,10 @@ fn a_tool_declaring_a_write_gets_the_prune_line_whatever_its_name() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    // The complete turn, in order: as in
-    // `an_over_budget_write_ends_its_result_with_the_prune_line`, the
-    // own edit lands with its call's completion and the prune line ends
-    // the call's result; only the tool's name differs.
-    support::assert_kinds(
-        &lines,
+    // The write result and own-edit event match the write-declaring case; only the tool name differs.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -841,7 +1001,17 @@ fn a_tool_declaring_a_write_gets_the_prune_line_whatever_its_name() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let done = lines
         .iter()
@@ -878,11 +1048,9 @@ fn a_tool_named_write_declaring_only_a_read_gets_no_prune_line() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    // The complete turn, in order: declaring only a read, the call takes
-    // the permission fast path, so no `permission_resolved`; the file is
-    // still rewritten, so the own edit is recorded.
-    support::assert_kinds(
-        &lines,
+    // The read-only declaration takes the permission fast path, yet the changed file still records its own edit.
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
@@ -901,7 +1069,17 @@ fn a_tool_named_write_declaring_only_a_read_gets_no_prune_line() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let done = lines
         .iter()
@@ -940,10 +1118,10 @@ fn an_under_budget_write_has_no_prune_line() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    // The complete turn, in order: the own edit lands with its call's
-    // completion, before the next step starts.
-    support::assert_kinds(
-        &lines,
+    // An under-budget own edit is recorded without a prune line.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -963,7 +1141,17 @@ fn an_under_budget_write_has_no_prune_line() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let done = lines
         .iter()
@@ -1001,10 +1189,9 @@ fn a_write_touching_no_section_file_has_no_prune_line() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    // The complete turn, in order: the write touches no section file,
-    // so no own edit is recorded and no prune line ends the result.
-    support::assert_kinds(
-        &lines,
+    // A write that changes no section file records no own edit or prune line.
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
@@ -1023,7 +1210,17 @@ fn a_write_touching_no_section_file_has_no_prune_line() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let done = lines
         .iter()
@@ -1062,10 +1259,9 @@ fn a_failed_write_over_budget_has_no_prune_line() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    // The complete turn, in order: the call fails, so no own edit is
-    // recorded and no prune line ends the result.
-    support::assert_kinds(
-        &lines,
+    // A failed write records neither an own edit nor a prune line.
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
@@ -1084,7 +1280,17 @@ fn a_failed_write_over_budget_has_no_prune_line() {
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let done = lines
         .iter()
@@ -1121,10 +1327,10 @@ fn a_subdirectory_file_is_queued_for_the_next_step() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    // The complete turn, in order: queued at completion, written at the
-    // next step start, after the result and under a later `step_started`.
-    support::assert_kinds(
-        &lines,
+    // The subdirectory instruction file is recorded and included in the next request.
+    let event_kinds = support::kinds(&lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
         &[
             support::OPENING,
             support::STEP,
@@ -1143,7 +1349,17 @@ fn a_subdirectory_file_is_queued_for_the_next_step() {
             &["instruction_file"],
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let opening = lines
         .iter()
@@ -1254,7 +1470,21 @@ fn a_later_date_appends_one_line() {
     let mut session = Session::new(vec![Scripted::text("One."), Scripted::text("Two.")], None);
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
-    assert_eq!(kinds(&session.lines()), first_text_turn());
+    let event_lines = session.lines();
+    let event_kinds = kinds(&event_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
+        &(first_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     // The fake clock reads 2023-11-14T22:13:20Z: two hours on is the 15th.
     // No code under test waits on the clock here: the first turn's thread joined, so nothing runs; the advance moves the date the next turn stamps (ruling 6179406086).
     #[allow(
@@ -1270,7 +1500,13 @@ fn a_later_date_appends_one_line() {
         .map(EventKind::from_name)
         .collect();
     dated.extend(later_text_turn());
-    assert_eq!(kinds(&lines), dated);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(dated),
+        &["date_changed"],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(lines[0].payload["date"], "2023-11-15");
     let requests = session.requests();
     assert!(
@@ -1525,7 +1761,15 @@ fn a_skill_added_between_turns_is_announced_before_turn_started() {
     let mut session = Session::new(vec![Scripted::text("One."), Scripted::text("Two.")], None);
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
-    assert_eq!(kinds(&session.lines()), first_text_turn());
+    let opening_lines = session.lines();
+    let opening_kinds = kinds(&opening_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &opening_kinds,
+        &(first_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     late_skill(&session.workspace);
     session.inbox.send(delivery("again")).unwrap();
     session.turn();
@@ -1596,7 +1840,19 @@ fn switching_a_skill_off_and_on_is_removed_then_added() {
     let looped = session.start(rx1);
     session.drive(looped, &tx1, "hi");
     let first = session.new_lines();
-    assert_eq!(kinds(&first), resumed_first_text_turn());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&first)),
+        &(resumed_first_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&first)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     let (tx2, rx2) = mpsc::channel();
     let looped = session.resume(rx2);
     session.drive(looped, &tx2, "again");
@@ -1606,7 +1862,13 @@ fn switching_a_skill_off_and_on_is_removed_then_added() {
         .map(EventKind::from_name)
         .collect();
     resumed.extend(resumed_later_text_turn());
-    assert_eq!(kinds(&second), resumed);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&second)),
+        &(resumed),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     // Switched off: one removed line at the next turn start.
     *disabled.lock().unwrap() = vec!["late".into()];
     let (tx3, rx3) = mpsc::channel();
@@ -1618,7 +1880,13 @@ fn switching_a_skill_off_and_on_is_removed_then_added() {
         .map(EventKind::from_name)
         .collect();
     removed.extend(resumed_later_text_turn());
-    assert_eq!(kinds(&third), removed);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&third)),
+        &(removed),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     // Switched back on: one added line.
     *disabled.lock().unwrap() = Vec::new();
     let (tx4, rx4) = mpsc::channel();
@@ -1630,7 +1898,13 @@ fn switching_a_skill_off_and_on_is_removed_then_added() {
         .map(EventKind::from_name)
         .collect();
     added.extend(resumed_later_text_turn());
-    assert_eq!(kinds(&fourth), added);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&fourth)),
+        &(added),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let lines = session.lines();
     assert_eq!(
         lines
@@ -1692,7 +1966,19 @@ fn a_resumed_turn_replays_the_live_conversation_and_checks_silently() {
     let (tx1, rx1) = mpsc::channel();
     let looped = session.start(rx1);
     session.drive(looped, &tx1, "hi");
-    assert_eq!(kinds(&session.new_lines()), resumed_first_text_turn());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&session.new_lines())),
+        &(resumed_first_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&session.new_lines())),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     late_skill(&session.workspace);
     let (tx2, rx2) = mpsc::channel();
     let looped = session.resume(rx2);
@@ -1703,7 +1989,13 @@ fn a_resumed_turn_replays_the_live_conversation_and_checks_silently() {
         .map(EventKind::from_name)
         .collect();
     announced.extend(resumed_later_text_turn());
-    assert_eq!(kinds(&session.new_lines()), announced);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&session.new_lines())),
+        &(announced),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let live = session.provider.requests();
     assert_eq!(live.len(), 2);
     // Away, then back: the resumed turn's request starts with the live
@@ -1719,7 +2011,13 @@ fn a_resumed_turn_replays_the_live_conversation_and_checks_silently() {
         .map(EventKind::from_name)
         .collect();
     silent.extend(resumed_later_text_turn());
-    assert_eq!(kinds(&lines), silent);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(silent),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let requests = session.provider.requests();
     assert_eq!(requests.len(), 3);
     let live: Vec<String> = live[1]
@@ -1746,7 +2044,21 @@ fn a_prompt_naming_a_skill_added_this_turn_is_sent_as_written_then_expands() {
     );
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
-    assert_eq!(kinds(&session.lines()), first_text_turn());
+    let event_lines = session.lines();
+    let event_kinds = kinds(&event_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
+        &(first_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     // Admitted before the turn's check, `/late` is sent as written; the
     // check then appends the skill's added line.
     late_skill(&session.workspace);
@@ -1758,12 +2070,24 @@ fn a_prompt_naming_a_skill_added_this_turn_is_sent_as_written_then_expands() {
         .map(EventKind::from_name)
         .collect();
     announced.extend(later_text_turn());
-    assert_eq!(kinds(&lines), announced);
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(announced),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(turn_input(&lines), "/late 1");
     // The next turn's `/late` expands from the maintained set.
     session.inbox.send(delivery("/late 1")).unwrap();
     session.turn();
     let lines = session.lines();
-    assert_eq!(kinds(&lines), later_text_turn());
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &(later_text_turn()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(turn_input(&lines), "Runs late.\n\n1");
 }

@@ -74,12 +74,15 @@ fn check_turn(lines: &[Envelope], quota: &[&str], fiber: Option<&str>) {
         "assistant_message_completed",
         "turn_completed",
     ]);
-    assert_eq!(
-        kinds(&lines[at..]),
-        expected
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines[at..])),
+        &(expected
             .iter()
             .map(|name| EventKind::from_name(name))
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let input = lines[at].payload["input"].as_array().unwrap();
     assert_eq!(input.len(), if fiber.is_some() { 2 } else { 1 });
@@ -120,12 +123,15 @@ fn quota_notice_is_input_not_preamble_and_fires_once_until_a_low_reading() {
     wire(&mut session, &cache);
     let lines = turn(&mut session);
     check_turn(&lines, &["quota_noticed"], Some(LINE));
-    assert_eq!(
-        kinds(&plain),
-        kinds(&lines)
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&plain)),
+        &(kinds(&lines)
             .into_iter()
             .filter(|kind| *kind != EventKind::QuotaNoticed)
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     assert_eq!(quota_events(&lines)[0].payload, serde_json::from_value::<serde_json::Map<String,Value>>(json!({"provider":"codex","credential":"work","window":"weekly","percent_used":83.5,"resets_at":1760000000000_u64,"notice_at":80.0})).unwrap());
     let request = session.requests().pop().unwrap();

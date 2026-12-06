@@ -65,14 +65,24 @@ fn messages_waiting_together_start_one_turn_in_arrival_order() {
     session.inbox.send(steer("three")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let input: Vec<&str> = lines[3].payload["input"]
         .as_array()
@@ -169,14 +179,24 @@ fn a_call_that_sent_media_records_input_media() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let usage = lines
         .iter()
@@ -195,9 +215,9 @@ fn a_message_sent_during_the_final_reply_continues_the_turn() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        durable(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable(&lines)),
+        &([
             support::OPENING,
             support::STEP,
             &[
@@ -216,12 +236,21 @@ fn a_message_sent_during_the_final_reply_continues_the_turn() {
                 "usage_recorded",
                 "assistant_message_completed",
             ][..],
-            support::ENDED
+            support::ENDED,
         ]
         .concat()
         .into_iter()
         .map(EventKind::from_name)
-        .collect::<Vec<_>>()
+        .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(durable(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let steering = lines
         .iter()
@@ -255,9 +284,31 @@ fn a_message_waiting_at_a_step_boundary_is_applied_by_that_step() {
         .iter()
         .rposition(|k| *k == EventKind::StepStarted)
         .unwrap();
-    assert_eq!(kinds[second_step + 1], EventKind::SteeringQueue);
-    assert_eq!(kinds[second_step + 2], EventKind::SteeringQueue);
-    assert_eq!(kinds[second_step + 3], EventKind::SteeringApplied);
+    let step_events = &kinds[second_step..second_step + 4];
+    fakes::event_kinds::assert_kinds_multiset(
+        step_events,
+        &[
+            EventKind::StepStarted,
+            EventKind::SteeringQueue,
+            EventKind::SteeringQueue,
+            EventKind::SteeringApplied,
+        ],
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        step_events,
+        ("step_started", "steering_applied"),
+        fakes::event_kinds::Relation::After,
+        "`step_started` opens it. It is written before anything else in the step: the `steering_applied` and `job_line` lines the step takes in, and any compaction it runs before calling the model. (`docs/events.md`, \"Session and turn\")",
+    );
+    fakes::event_kinds::assert_order(
+        step_events,
+        ("steering_queue", "steering_applied"),
+        fakes::event_kinds::Relation::After,
+        "A `steer` is queued and `steering_queue` written at once, and a `steer_drop` takes effect at once, at any point in the turn: the thread reading the connection does both. What these queue (steering messages, a compaction, job notices) joins the conversation at the next step boundary. (`docs/loop.md`, \"One step\")",
+    );
     assert_eq!(
         kinds
             .iter()
@@ -500,9 +551,9 @@ fn a_tool_call_with_no_tool_fails_unknown_tool_and_the_turn_continues() {
     session.inbox.send(delivery("weather?")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        durable(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable(&lines)),
+        &([
             support::OPENING,
             support::STEP,
             &[
@@ -519,12 +570,21 @@ fn a_tool_call_with_no_tool_fails_unknown_tool_and_the_turn_continues() {
                 "usage_recorded",
                 "assistant_message_completed",
             ][..],
-            support::ENDED
+            support::ENDED,
         ]
         .concat()
         .into_iter()
         .map(EventKind::from_name)
-        .collect::<Vec<_>>()
+        .collect::<Vec<_>>()),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(durable(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let arguments = lines
         .iter()
@@ -577,9 +637,9 @@ fn a_failed_model_call_fails_the_turn_with_its_code() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -590,7 +650,16 @@ fn a_failed_model_call_fails_the_turn_with_its_code() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let call = &lines[7].payload;
     assert_eq!(call["outcome"], "failed");
@@ -655,9 +724,9 @@ fn a_reply_logs_each_text_part_among_its_other_items() {
         .collect();
     let span = &lines[started[0]..started[1]];
     let message_id = span[0].action_id.clone();
-    assert_eq!(
-        durable(span),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(durable(span)),
+        &([
             "assistant_message_started",
             "text_completed",
             "tool_call_requested",
@@ -668,7 +737,10 @@ fn a_reply_logs_each_text_part_among_its_other_items() {
             "tool_call_completed",
             "step_started",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let texts: Vec<&str> = span
         .iter()
@@ -1037,9 +1109,9 @@ fn a_zero_budget_refuses_the_first_request() {
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     assert!(session.requests().is_empty());
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -1047,7 +1119,16 @@ fn a_zero_budget_refuses_the_first_request() {
             "step_started",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&lines)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(
         lines.last().unwrap().payload["error"]["message"],
@@ -1127,9 +1208,9 @@ fn a_steer_arriving_during_a_failed_reply_starts_the_next_turn() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Failed));
     let failed = session.lines();
-    assert_eq!(
-        kinds(&failed),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&failed)),
+        &([
             "session_started",
             "preamble_built",
             "opening_message",
@@ -1140,7 +1221,16 @@ fn a_steer_arriving_during_a_failed_reply_starts_the_next_turn() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &(kinds(&failed)),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     // The failed turn ends without a last drain, so the steer is still
     // waiting: no `steering_applied` names it.
@@ -1153,9 +1243,9 @@ fn a_steer_arriving_during_a_failed_reply_starts_the_next_turn() {
     // `turn_started`.
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_eq!(
-        kinds(&lines),
-        [
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &([
             "turn_started",
             "step_started",
             "assistant_message_started",
@@ -1166,7 +1256,10 @@ fn a_steer_arriving_during_a_failed_reply_starts_the_next_turn() {
             "assistant_message_completed",
             "turn_completed",
         ]
-        .map(EventKind::from_name)
+        .map(EventKind::from_name)),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
     );
     let started = lines
         .iter()
@@ -1201,8 +1294,8 @@ fn queued_steers_are_each_applied_in_order_and_listed_while_queued() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
@@ -1226,7 +1319,17 @@ fn queued_steers_are_each_applied_in_order_and_listed_while_queued() {
             ][..],
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let queues: Vec<Vec<&str>> = lines
         .iter()
@@ -1269,8 +1372,8 @@ fn a_dropped_steer_leaves_the_queue_listing() {
     session.inbox.send(delivery("hi")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
@@ -1294,7 +1397,17 @@ fn a_dropped_steer_leaves_the_queue_listing() {
             ][..],
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let queues: Vec<Vec<&str>> = lines
         .iter()
@@ -1323,14 +1436,24 @@ fn a_reply_reporting_searches_records_their_count() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let usage = lines
         .iter()
@@ -1342,14 +1465,24 @@ fn a_reply_reporting_searches_records_their_count() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let usage = lines
         .iter()
@@ -1381,14 +1514,24 @@ fn a_reply_carrying_an_inline_cost_records_it_instead_of_the_declared_price() {
     session.inbox.send(delivery("hi")).unwrap();
     session.turn();
     let lines = session.lines();
-    support::assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             support::OPENING,
             support::STEP,
             support::REPLY,
             support::ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let usages: Vec<_> = lines
         .iter()

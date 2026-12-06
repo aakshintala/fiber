@@ -685,6 +685,7 @@ pub(crate) fn frame(
         Style::default()
     };
     Frame {
+        footer_action: false,
         joins: Vec::new(),
         chrome: Some(Chrome {
             top: Vec::new(),
@@ -849,6 +850,7 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
     ]];
     framed.extend(rows);
     Frame {
+        footer_action: false,
         joins: Vec::new(),
         chrome: None,
         title: format!("Changed files › {} · diff against HEAD", safe_line(path)),

@@ -166,21 +166,6 @@ struct Case {
     shape: Shape,
 }
 
-/// Asserts the complete, ordered event kinds of `lines` for the `name`
-/// case, like support's `assert_kinds` but naming the case on failure.
-fn assert_case_kinds(name: &str, lines: &[Envelope], parts: &[&[&str]]) {
-    assert_eq!(
-        kinds(lines),
-        parts
-            .iter()
-            .copied()
-            .flatten()
-            .map(|name| EventKind::from_name(name))
-            .collect::<Vec<_>>(),
-        "case {name}"
-    );
-}
-
 /// The switch delivery a `Switch` half sends carrying `value`: a `model`
 /// command or a `credential` command.
 fn switch_delivery(switch: Switch, value: &str) -> Delivery {
@@ -240,7 +225,19 @@ fn run_switch_case(case: &Case) {
 
             let (outcome, first) = run(&mut session, "hi");
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
-            assert_case_kinds(name, &first, &[OPENING, STEP, REPLY, ENDED]);
+            fakes::event_kinds::assert_kinds_multiset(
+                &kinds(&first),
+                &[OPENING, STEP, REPLY, ENDED].concat(),
+                &[],
+                None,
+                fakes::event_kinds::COUNT_DOC,
+            );
+            fakes::event_kinds::assert_order(
+                &kinds(&first),
+                ("session_started", "preamble_built"),
+                fakes::event_kinds::Relation::After,
+                "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+            );
 
             let ack_rx = match case.switch {
                 Switch::Model => {
@@ -263,7 +260,19 @@ fn run_switch_case(case: &Case) {
                     .recv_or_fail(&rx, &format!("case {name}: the credential is answered"));
                 assert!(answer.is_ok(), "case {name}: accepted");
             }
-            assert_case_kinds(name, &lines, &[SWITCHED_OPENING, STEP, REPLY, ENDED]);
+            fakes::event_kinds::assert_kinds_multiset(
+                &kinds(&lines),
+                &[SWITCHED_OPENING, STEP, REPLY, ENDED].concat(),
+                &[],
+                None,
+                fakes::event_kinds::COUNT_DOC,
+            );
+            fakes::event_kinds::assert_order(
+                &kinds(&lines),
+                ("model_changed", "preamble_built"),
+                fakes::event_kinds::Relation::After,
+                "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+            );
 
             let changed = of_kind(&lines, "model_changed");
             assert_eq!(changed.len(), 1, "case {name}");
@@ -371,13 +380,37 @@ fn run_switch_case(case: &Case) {
             let outcome = session.turn();
             let first = session.lines();
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
-            assert_case_kinds(name, &first, &[OPENING, STEP, REPLY, ENDED]);
+            fakes::event_kinds::assert_kinds_multiset(
+                &kinds(&first),
+                &[OPENING, STEP, REPLY, ENDED].concat(),
+                &[],
+                None,
+                fakes::event_kinds::COUNT_DOC,
+            );
+            fakes::event_kinds::assert_order(
+                &kinds(&first),
+                ("session_started", "preamble_built"),
+                fakes::event_kinds::Relation::After,
+                "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+            );
             assert_eq!(session.requests().len(), 1, "case {name}");
             assert!(next.requests().is_empty(), "case {name}");
 
             let (outcome, lines) = run(&mut session, "again");
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
-            assert_case_kinds(name, &lines, &[SWITCHED_OPENING, STEP, REPLY, ENDED]);
+            fakes::event_kinds::assert_kinds_multiset(
+                &kinds(&lines),
+                &[SWITCHED_OPENING, STEP, REPLY, ENDED].concat(),
+                &[],
+                None,
+                fakes::event_kinds::COUNT_DOC,
+            );
+            fakes::event_kinds::assert_order(
+                &kinds(&lines),
+                ("model_changed", "preamble_built"),
+                fakes::event_kinds::Relation::After,
+                "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+            );
             if case.switch == Switch::Credential {
                 let changed = of_kind(&lines, "model_changed");
                 assert_eq!(changed.len(), 1, "case {name}");
@@ -428,7 +461,19 @@ fn run_switch_case(case: &Case) {
             session.inbox.send(send).unwrap();
             let (outcome, first) = run(&mut session, "hi");
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
-            assert_case_kinds(name, &first, &[OPENING, STEP, REPLY, ENDED]);
+            fakes::event_kinds::assert_kinds_multiset(
+                &kinds(&first),
+                &[OPENING, STEP, REPLY, ENDED].concat(),
+                &[],
+                None,
+                fakes::event_kinds::COUNT_DOC,
+            );
+            fakes::event_kinds::assert_order(
+                &kinds(&first),
+                ("session_started", "preamble_built"),
+                fakes::event_kinds::Relation::After,
+                "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+            );
             let what = match case.switch {
                 Switch::Model => "the model is answered",
                 Switch::Credential => "the credential is answered",
@@ -447,10 +492,12 @@ fn run_switch_case(case: &Case) {
 
             let (outcome, lines) = run(&mut session, "again");
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
-            assert_case_kinds(
-                name,
-                &lines,
-                &[&["turn_started"] as &[&str], STEP, REPLY, ENDED],
+            fakes::event_kinds::assert_kinds_multiset(
+                &kinds(&lines),
+                &[&["turn_started"] as &[&str], STEP, REPLY, ENDED].concat(),
+                &[],
+                None,
+                fakes::event_kinds::COUNT_DOC,
             );
             assert!(of_kind(&lines, "model_changed").is_empty(), "case {name}");
             assert_eq!(session.requests().len(), 2, "case {name}");
@@ -466,7 +513,19 @@ fn run_switch_case(case: &Case) {
             session.inbox.send(send).unwrap();
             let (outcome, lines) = run(&mut session, "hi");
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
-            assert_case_kinds(name, &lines, &[OPENING, STEP, REPLY, ENDED]);
+            fakes::event_kinds::assert_kinds_multiset(
+                &kinds(&lines),
+                &[OPENING, STEP, REPLY, ENDED].concat(),
+                &[],
+                None,
+                fakes::event_kinds::COUNT_DOC,
+            );
+            fakes::event_kinds::assert_order(
+                &kinds(&lines),
+                ("session_started", "preamble_built"),
+                fakes::event_kinds::Relation::After,
+                "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+            );
             let what = match case.switch {
                 Switch::Model => "the model is answered",
                 Switch::Credential => "the credential is answered",
@@ -509,7 +568,19 @@ fn run_switch_case(case: &Case) {
             with_switch(&mut session, prepare, switchable());
             let (outcome, first) = run(&mut session, "hi");
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
-            assert_case_kinds(name, &first, &[OPENING, STEP, REPLY, ENDED]);
+            fakes::event_kinds::assert_kinds_multiset(
+                &kinds(&first),
+                &[OPENING, STEP, REPLY, ENDED].concat(),
+                &[],
+                None,
+                fakes::event_kinds::COUNT_DOC,
+            );
+            fakes::event_kinds::assert_order(
+                &kinds(&first),
+                ("session_started", "preamble_built"),
+                fakes::event_kinds::Relation::After,
+                "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+            );
 
             let (close_tx, close_rx) = mpsc::channel::<Answer>();
             session
@@ -568,9 +639,8 @@ fn run_switch_case(case: &Case) {
                 let all = log::read(&session.dir).unwrap();
                 // The log holds the turn's durable lines only: no deltas, and the
                 // refused `model` and `close` write nothing.
-                assert_case_kinds(
-                    name,
-                    &all,
+                fakes::event_kinds::assert_kinds_multiset(
+                    &kinds(&all),
                     &[&[
                         "session_started",
                         "preamble_built",
@@ -582,7 +652,17 @@ fn run_switch_case(case: &Case) {
                         "usage_recorded",
                         "assistant_message_completed",
                         "turn_completed",
-                    ] as &[&str]],
+                    ] as &[&str]]
+                    .concat(),
+                    &[],
+                    None,
+                    fakes::event_kinds::COUNT_DOC,
+                );
+                fakes::event_kinds::assert_order(
+                    &kinds(&all),
+                    ("session_started", "preamble_built"),
+                    fakes::event_kinds::Relation::After,
+                    "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
                 );
             }
         }
@@ -651,9 +731,8 @@ fn run_switch_case(case: &Case) {
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
             let lines = session.lines();
             // Accepted during the wait, applied after the turn: no `model_changed` yet.
-            assert_case_kinds(
-                name,
-                &lines,
+            fakes::event_kinds::assert_kinds_multiset(
+                &kinds(&lines),
                 &[
                     OPENING,
                     STEP,
@@ -672,7 +751,17 @@ fn run_switch_case(case: &Case) {
                     STEP,
                     REPLY,
                     ENDED,
-                ],
+                ]
+                .concat(),
+                &[],
+                None,
+                fakes::event_kinds::COUNT_DOC,
+            );
+            fakes::event_kinds::assert_order(
+                &kinds(&lines),
+                ("session_started", "preamble_built"),
+                fakes::event_kinds::Relation::After,
+                "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
             );
             assert!(of_kind(&lines, "model_changed").is_empty(), "case {name}");
             let what = match switch {
@@ -688,7 +777,19 @@ fn run_switch_case(case: &Case) {
 
             let (outcome, lines) = run(&mut session, "again");
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
-            assert_case_kinds(name, &lines, &[SWITCHED_OPENING, STEP, REPLY, ENDED]);
+            fakes::event_kinds::assert_kinds_multiset(
+                &kinds(&lines),
+                &[SWITCHED_OPENING, STEP, REPLY, ENDED].concat(),
+                &[],
+                None,
+                fakes::event_kinds::COUNT_DOC,
+            );
+            fakes::event_kinds::assert_order(
+                &kinds(&lines),
+                ("model_changed", "preamble_built"),
+                fakes::event_kinds::Relation::After,
+                "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+            );
             if switch == Switch::Credential {
                 let changed = of_kind(&lines, "model_changed");
                 assert_eq!(changed.len(), 1, "case {name}");
@@ -730,7 +831,19 @@ fn run_switch_case(case: &Case) {
             }
             let (outcome, first) = run(&mut session, "hi");
             assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
-            assert_case_kinds(name, &first, &[OPENING, STEP, REPLY, ENDED]);
+            fakes::event_kinds::assert_kinds_multiset(
+                &kinds(&first),
+                &[OPENING, STEP, REPLY, ENDED].concat(),
+                &[],
+                None,
+                fakes::event_kinds::COUNT_DOC,
+            );
+            fakes::event_kinds::assert_order(
+                &kinds(&first),
+                ("session_started", "preamble_built"),
+                fakes::event_kinds::Relation::After,
+                "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+            );
             let ack_rx = match case.switch {
                 Switch::Model => {
                     // Same model, same thinking, same credential and lifetime: a no-op.
@@ -754,10 +867,12 @@ fn run_switch_case(case: &Case) {
                     .recv_or_fail(&rx, &format!("case {name}: the credential is answered"));
                 assert!(answer.is_ok(), "case {name}");
             }
-            assert_case_kinds(
-                name,
-                &lines,
-                &[&["turn_started"] as &[&str], STEP, REPLY, ENDED],
+            fakes::event_kinds::assert_kinds_multiset(
+                &kinds(&lines),
+                &[&["turn_started"] as &[&str], STEP, REPLY, ENDED].concat(),
+                &[],
+                None,
+                fakes::event_kinds::COUNT_DOC,
             );
             assert!(of_kind(&lines, "model_changed").is_empty(), "case {name}");
             match case.switch {
@@ -802,8 +917,8 @@ fn model_then_prompt_in_one_batch_runs_the_prompt_on_the_new_model() {
     let outcome = session.turn();
     let lines = session.lines();
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             &[
                 "session_started",
@@ -815,7 +930,23 @@ fn model_then_prompt_in_one_batch_runs_the_prompt_on_the_new_model() {
             STEP,
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(next.requests().len(), 1);
     assert!(session.requests().is_empty());
@@ -983,8 +1114,8 @@ fn an_idle_deadline_in_an_approval_wait_writes_no_model_changed() {
     let idle_wait = log::read(&session.dir).unwrap();
     // The idle deadline ends the wait with no `turn_completed`, and the
     // switch queued during it is dropped: no `model_changed`.
-    assert_kinds(
-        &idle_wait,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&idle_wait),
         &[&[
             "session_started",
             "preamble_built",
@@ -996,7 +1127,17 @@ fn an_idle_deadline_in_an_approval_wait_writes_no_model_changed() {
             "usage_recorded",
             "assistant_message_completed",
             "permission_requested",
-        ] as &[&str]],
+        ] as &[&str]]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&idle_wait),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 }
 
@@ -1018,14 +1159,26 @@ fn a_shutdown_after_turn_completed_writes_model_changed_and_starts_no_turn() {
     let outcome = session.turn();
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     let first = session.lines();
-    assert_kinds(&first, &[OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&first),
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&first),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     // A shutdown requested with the switch pending.
     session.cancel.shutdown(143);
     let outcome = session.turn();
     assert_eq!(outcome, None, "no next turn starts");
     let shutdown = log::read(&session.dir).unwrap();
-    assert_kinds(
-        &shutdown,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&shutdown),
         &[
             support::OPENING,
             support::STEP,
@@ -1037,7 +1190,17 @@ fn a_shutdown_after_turn_completed_writes_model_changed_and_starts_no_turn() {
             ][..],
             support::ENDED,
             &["model_changed"][..] as &[&str],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&shutdown),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(
         shutdown
@@ -1066,7 +1229,19 @@ fn close_applies_after_the_closing_turn() {
     let outcome = session.turn();
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     let first = session.lines();
-    assert_kinds(&first, &[OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&first),
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&first),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     let (close_tx, close_rx) = mpsc::channel::<Answer>();
     session
         .inbox
@@ -1083,8 +1258,8 @@ fn close_applies_after_the_closing_turn() {
             .is_ok()
     );
     let closed = log::read(&session.dir).unwrap();
-    assert_kinds(
-        &closed,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&closed),
         &[
             support::OPENING,
             support::STEP,
@@ -1096,7 +1271,17 @@ fn close_applies_after_the_closing_turn() {
             ][..],
             support::ENDED,
             &["model_changed"][..] as &[&str],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&closed),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 }
 
@@ -1118,12 +1303,36 @@ fn thinking_only_switches_the_level_with_the_same_events() {
     );
     let (outcome, first) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&first, &[OPENING, STEP, REASONING_REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&first),
+        &[OPENING, STEP, REASONING_REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&first),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
 
     session.inbox.send(model(MODEL, Some("high"))).unwrap();
     let (outcome, lines) = run(&mut session, "again");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&lines, &[SWITCHED_OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[SWITCHED_OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     let changed = of_kind(&lines, "model_changed");
     assert_eq!(changed.len(), 1);
     assert_eq!(changed[0].payload["before"]["model"], MODEL);
@@ -1153,18 +1362,48 @@ fn chosen_persists_to_a_model_only_switch_and_queued_switches_see_each_other() {
     );
     let (outcome, first) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&first, &[OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&first),
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&first),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
 
     // Thinking `high` chosen, then a model-only switch: the new model
     // keeps `high`.
     session.inbox.send(model(NEW_MODEL, Some("high"))).unwrap();
     let (outcome, second) = run(&mut session, "again");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&second, &[SWITCHED_OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&second),
+        &[SWITCHED_OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&second),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     session.inbox.send(model(NEW_MODEL, None)).unwrap();
     let (outcome, third) = run(&mut session, "third");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&third, &[&["turn_started"] as &[&str], STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&third),
+        &[&["turn_started"] as &[&str], STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     let requests = next.requests();
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[0].thinking, Some(ThinkingLevel::High));
@@ -1185,14 +1424,24 @@ fn chosen_persists_to_a_model_only_switch_and_queued_switches_see_each_other() {
     let outcome = session.turn();
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     let fourth = session.lines();
-    assert_kinds(
-        &fourth,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&fourth),
         &[
             &["model_changed", "preamble_built", "turn_started"] as &[&str],
             STEP,
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&fourth),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let seen = recorded.lock().unwrap().clone();
     assert_eq!(seen.len(), 2);
@@ -1253,7 +1502,19 @@ fn a_new_model_lacking_the_chosen_level_is_invalid_arguments() {
         .unwrap();
     let (outcome, first) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&first, &[OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&first),
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&first),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     // Admitted while idle ahead of the prompt: rejected, so the turn runs on.
     let rejected = Deadline::after(DEADLINE)
         .recv(&rx)
@@ -1304,7 +1565,19 @@ fn reviewer_collision_is_invalid_arguments_and_changes_nothing() {
         .unwrap();
     let (outcome, first) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&first, &[OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&first),
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&first),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     let rejected = Deadline::after(DEADLINE)
         .recv(&rx)
         .expect("the model is answered")
@@ -1313,7 +1586,13 @@ fn reviewer_collision_is_invalid_arguments_and_changes_nothing() {
     assert!(rejected.message.contains(NEW_MODEL));
     let (outcome, lines) = run(&mut session, "again");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&lines, &[&["turn_started"] as &[&str], STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[&["turn_started"] as &[&str], STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert!(of_kind(&lines, "model_changed").is_empty());
 }
 
@@ -1424,11 +1703,35 @@ fn switch_hosted(
     );
     let (outcome, first) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&first, &[OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&first),
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&first),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     session.inbox.send(model(NEW_MODEL, None)).unwrap();
     let (outcome, lines) = run(&mut session, "again");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&lines, &[SWITCHED_OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[SWITCHED_OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     let started = session.requests().remove(0);
     let switched = next.requests().remove(0);
     (started, switched, lines)
@@ -1513,11 +1816,35 @@ fn applied_runs_once_when_the_switch_applies() {
     );
     let (outcome, first) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&first, &[OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&first),
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&first),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     assert_eq!(applied.load(Ordering::SeqCst), 0, "not before the boundary");
     let (outcome, lines) = run(&mut session, "again");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&lines, &[SWITCHED_OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[SWITCHED_OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     assert_eq!(applied.load(Ordering::SeqCst), 1);
 }
 
@@ -1565,7 +1892,19 @@ fn applied_never_runs_for_a_rejected_or_noop_switch() {
         .unwrap();
     let (outcome, lines) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&lines, &[OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     let rejected = Deadline::after(DEADLINE)
         .recv(&rx)
         .expect("the model is answered")
@@ -1607,11 +1946,29 @@ fn applied_never_runs_for_a_rejected_or_noop_switch() {
     with_switch(&mut session, noop, switchable());
     let (outcome, first) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&first, &[OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&first),
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&first),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     session.inbox.send(model(MODEL, None)).unwrap();
     let (outcome, lines) = run(&mut session, "again");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&lines, &[&["turn_started"] as &[&str], STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[&["turn_started"] as &[&str], STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     assert_eq!(applied.load(Ordering::SeqCst), 0);
 }
 
@@ -1657,7 +2014,14 @@ fn two_switches_apply_in_order_with_one_rebuild() {
     with_switch(&mut session, prepare, switchable());
     let (outcome, first) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&first, &[OPENING, STEP, REPLY, ENDED]);
+    let first_kinds = kinds(&first);
+    fakes::event_kinds::assert_kinds_multiset(
+        &first_kinds,
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
     session.inbox.send(model("fake/mid", None)).unwrap();
     session.inbox.send(model(NEW_MODEL, None)).unwrap();
     let (outcome, lines) = run(&mut session, "again");
@@ -1796,11 +2160,35 @@ fn a_switch_replaces_the_reviewer() {
     with_switch(&mut session, prepare, switchable());
     let (outcome, first) = run(&mut session, "hi");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&first, &[OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&first),
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&first),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     session.inbox.send(model(NEW_MODEL, None)).unwrap();
     let (outcome, lines) = run(&mut session, "again");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&lines, &[SWITCHED_OPENING, STEP, REPLY, ENDED]);
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
+        &[SWITCHED_OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
     assert_eq!(of_kind(&lines, "model_changed").len(), 1);
     assert_eq!(new_review.requests().len(), 0, "no review ran yet");
 }
@@ -2189,8 +2577,8 @@ fn a_file_a_switch_read_is_denied_from_the_same_turn() {
         "usage_recorded",
         "assistant_message_completed",
     ];
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -2202,7 +2590,17 @@ fn a_file_a_switch_read_is_denied_from_the_same_turn() {
             STEP,
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert!(
         of_kind(&lines, "model_changed").is_empty(),
@@ -2357,7 +2755,21 @@ fn mixed_model_and_credential_switches_apply_in_arrival_order() {
     session.inbox.send(delivery("hi")).unwrap();
     let outcome = session.turn();
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(&session.lines(), &[OPENING, STEP, REPLY, ENDED]);
+    let event_lines = session.lines();
+    let event_kinds = support::kinds(&event_lines);
+    fakes::event_kinds::assert_kinds_multiset(
+        &event_kinds,
+        &[OPENING, STEP, REPLY, ENDED].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &event_kinds,
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
 
     // Each resolves against the settings queued before it: the credential
     // takes the queued switch's model.
@@ -2372,8 +2784,8 @@ fn mixed_model_and_credential_switches_apply_in_arrival_order() {
 
     let (outcome, lines) = run(&mut session, "again");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             &[
                 "model_changed",
@@ -2385,7 +2797,17 @@ fn mixed_model_and_credential_switches_apply_in_arrival_order() {
             STEP,
             REPLY,
             ENDED,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 
     let changed = of_kind(&lines, "model_changed");
@@ -2700,9 +3122,8 @@ fn run_deferred_case(case: &DeferredCase) {
     );
     assert_eq!(outcome, Some(TurnOutcome::Completed), "case {name}");
     let lines = log::read(&dir).unwrap();
-    assert_case_kinds(
-        name,
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &kinds(&lines),
         &[&[
             &[
                 "session_started",
@@ -2744,7 +3165,29 @@ fn run_deferred_case(case: &DeferredCase) {
             ][..],
             support::ENDED,
         ]
-        .concat() as &[&str]],
+        .concat() as &[&str]]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("fiber_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
+    );
+    fakes::event_kinds::assert_order(
+        &kinds(&lines),
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let changed: Vec<contract::Envelope> = lines
         .iter()

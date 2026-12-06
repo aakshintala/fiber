@@ -136,14 +136,27 @@ fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
         line["kind"] == "fiber_exited"
     });
     stream.extend(tail);
-    let clients = stream
+    let mut session_events = Vec::with_capacity(stream.len());
+    for line in &stream {
+        let hub_line: contract::HubLine =
+            serde_json::from_value(line.clone()).expect("the stream line has a typed kind");
+        if hub_line.kind() == contract::HubEventKind::Attention {
+            // `attention` is best effort, and a session can exit before the
+            // hub sees it idle (`docs/invocation.md`, "Attention"). Set it
+            // aside unless it is the line under test (`docs/testing.md`,
+            // "Event streams").
+            continue;
+        }
+        session_events.push(line.clone());
+    }
+    let clients = session_events
         .iter()
         .filter(|line| line["kind"] == "clients")
         .count();
     assert_eq!(clients, 1, "{stream:?}");
     let mut expected = vec!["clients"];
     expected.extend(EXPECTED_KINDS);
-    support::assert_kinds_multiset(&stream, &expected, &["clients"], None, COUNT_DOC);
+    support::assert_kinds_multiset(&session_events, &expected, &["clients"], None, COUNT_DOC);
     support::assert_session_process_boundaries(
         &session_log(&setup, &id),
         &id,

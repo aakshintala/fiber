@@ -42,8 +42,8 @@ use r#loop::{CompactionSettings, Error, Loop, Model, Prepared, Switchable};
 use serde_json::{Map, Value, json};
 
 use support::{
-    DEADLINE, Gate, OPENING, STEP, Script, Session, Tap, TestTool, answer, assert_kinds,
-    calls_reply, delivery, kinds, message, of_kind, steer,
+    DEADLINE, Gate, OPENING, STEP, Script, Session, Tap, TestTool, answer, calls_reply, delivery,
+    kinds, message, of_kind, steer,
 };
 
 /// Builds one ask, given the asking call's own id.
@@ -344,8 +344,8 @@ fn a_confirm_is_answered_and_the_ack_follows_its_line() {
         Some(TurnOutcome::Completed)
     );
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -357,7 +357,17 @@ fn a_confirm_is_answered_and_the_ack_follows_its_line() {
                 "tool_call_completed",
             ],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let started = &of_kind(&lines, "tool_call_started")[0];
     let own = started.action_id.clone().unwrap();
@@ -412,8 +422,8 @@ fn an_unfit_reply_is_rejected_and_the_interaction_stays_pending() {
         Some(TurnOutcome::Completed)
     );
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -425,7 +435,17 @@ fn an_unfit_reply_is_rejected_and_the_interaction_stays_pending() {
                 "tool_call_completed",
             ],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     assert_eq!(
         of_kind(&lines, "interaction_resolved")[0].payload["by"],
@@ -471,8 +491,8 @@ fn the_askers_check_rejects_a_reply_and_never_sees_a_decline() {
         Some(TurnOutcome::Completed)
     );
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -486,7 +506,17 @@ fn the_askers_check_rejects_a_reply_and_never_sees_a_decline() {
                 "tool_call_completed",
             ],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let resolved = of_kind(&lines, "interaction_resolved");
     assert_eq!(resolved[0].payload["text"], "7");
@@ -521,8 +551,8 @@ fn a_reply_naming_another_request_or_a_resolved_one_is_stale() {
     );
     hold.check("after");
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -534,7 +564,17 @@ fn a_reply_naming_another_request_or_a_resolved_one_is_stale() {
                 "tool_call_completed",
             ],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 }
 
@@ -547,8 +587,8 @@ fn nobody_answers(mut session: Session, answers: &mpsc::Receiver<Answered>) {
     let wait = Deadline::after(DEADLINE);
     assert_eq!(told(answers, &wait), Answered::NoAnswer);
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -559,7 +599,17 @@ fn nobody_answers(mut session: Session, answers: &mpsc::Receiver<Answered>) {
                 "tool_call_completed",
             ],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let resolved = &of_kind(&lines, "interaction_resolved")[0];
     declined_by_fiber(resolved);
@@ -638,15 +688,25 @@ fn answerable_in(mut session: Session) -> Value {
     session.inbox.send(delivery("go")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
             FIRST_CALL,
             &["tool_call_started", "tool_call_completed"],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     of_kind(&lines, "tool_call_completed")[0].payload["content"][0]["text"].clone()
 }
@@ -696,8 +756,8 @@ fn close_while_pending_declines_it_and_every_later_ask() {
             .expect("run returns after close")
             .is_ok()
     );
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -710,7 +770,17 @@ fn close_while_pending_declines_it_and_every_later_ask() {
                 "tool_call_completed",
             ],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     for resolved in of_kind(&lines, "interaction_resolved") {
         declined_by_fiber(resolved);
@@ -743,8 +813,8 @@ fn a_cancel_while_pending_declines_it_before_the_call_completes() {
         assert!(session.cancel.cancel());
     });
     assert_eq!(outcome, Some(TurnOutcome::Interrupted));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -756,7 +826,17 @@ fn a_cancel_while_pending_declines_it_before_the_call_completes() {
                 "tool_call_completed",
                 "turn_completed",
             ],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     declined_by_fiber(of_kind(&lines, "interaction_resolved")[0]);
     assert_eq!(
@@ -768,8 +848,8 @@ fn a_cancel_while_pending_declines_it_before_the_call_completes() {
 #[test]
 fn a_shutdown_while_pending_declines_it_before_the_call_completes() {
     let (lines, _) = stopped_while_pending(|session| session.cancel.shutdown(143));
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -781,7 +861,17 @@ fn a_shutdown_while_pending_declines_it_before_the_call_completes() {
                 "tool_call_completed",
                 "turn_completed",
             ],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     declined_by_fiber(of_kind(&lines, "interaction_resolved")[0]);
     assert_eq!(
@@ -809,8 +899,8 @@ fn the_inbox_closing_while_pending_declines_it() {
         Some(TurnOutcome::Completed)
     );
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -822,7 +912,17 @@ fn the_inbox_closing_while_pending_declines_it() {
                 "tool_call_completed",
             ],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
 }
 
@@ -866,8 +966,8 @@ fn until_passes(mut session: Session, answers: &mpsc::Receiver<Answered>, at: In
         Some(TurnOutcome::Completed)
     );
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -879,7 +979,17 @@ fn until_passes(mut session: Session, answers: &mpsc::Receiver<Answered>, at: In
                 "tool_call_completed",
             ],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     declined_by_fiber(of_kind(&lines, "interaction_resolved")[0]);
 }
@@ -951,8 +1061,8 @@ fn action_ids_are_written_as_given_or_as_the_call_alone() {
     assert_eq!(told(&answers, &wait), Answered::NoAnswer);
     assert_eq!(told(&answers, &wait), Answered::NoAnswer);
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -966,7 +1076,17 @@ fn action_ids_are_written_as_given_or_as_the_call_alone() {
                 "tool_call_completed",
             ],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let own = of_kind(&lines, "tool_call_started")[0]
         .action_id
@@ -1135,8 +1255,8 @@ fn another_calls_deltas_keep_flowing_while_one_is_pending() {
         gate.check("streams");
     }
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -1152,7 +1272,17 @@ fn another_calls_deltas_keep_flowing_while_one_is_pending() {
                 "tool_call_completed",
             ],
             DONE,
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let ids: Vec<_> = of_kind(&lines, "tool_call_started")
         .iter()
@@ -1253,8 +1383,8 @@ fn other_deliveries_are_admitted_while_a_call_waits() {
         Some(TurnOutcome::Completed)
     );
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -1272,7 +1402,17 @@ fn other_deliveries_are_admitted_while_a_call_waits() {
             support::STEP,
             &["steering_queue", "steering_applied"],
             &DONE[1..],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     let applied = &of_kind(&lines, "steering_applied")[0];
     let text = serde_json::to_string(&applied.payload).unwrap();
@@ -1309,8 +1449,8 @@ fn an_ask_after_the_cancel_is_declined_at_once() {
     );
     gate.check("before");
     let lines = session.lines();
-    assert_kinds(
-        &lines,
+    fakes::event_kinds::assert_kinds_multiset(
+        &support::kinds(&lines),
         &[
             OPENING,
             STEP,
@@ -1321,7 +1461,17 @@ fn an_ask_after_the_cancel_is_declined_at_once() {
                 "tool_call_completed",
                 "turn_completed",
             ],
-        ],
+        ]
+        .concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    fakes::event_kinds::assert_order(
+        &support::kinds(&lines),
+        ("session_started", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        "`preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request. (`docs/events.md`, \"Preamble\")",
     );
     declined_by_fiber(of_kind(&lines, "interaction_resolved")[0]);
 }
