@@ -163,3 +163,9 @@ docs/tui.md	fiber-5274	plan	2026-12-06T01:41:15Z	roundhouse-7010-plus-1:/srv/lan
 docs/extensions.md	fiber-5274	plan	2026-12-06T01:41:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
 docs/adr/0006-extension-runtime-lua.md	fiber-5274	plan	2026-12-06T01:41:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
 research/tui-vm-hop/README.md	fiber-5274	plan	2026-12-06T01:41:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5274-tui-vm-thread	
+docs/tui.md	fiber-688	plan	2026-12-06T01:42:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
+crates/tui/src/view/panel.rs	fiber-688	plan	2026-12-06T01:42:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
+crates/tui/src/view/panel_tests.rs	fiber-688	plan	2026-12-06T01:42:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
+crates/tui/src/view/status_rows.rs	fiber-688	plan	2026-12-06T01:42:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
+crates/tui/src/view/status_rows_tests.rs	fiber-688	plan	2026-12-06T01:42:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
+crates/main/src/tui_extensions_tests.rs	fiber-688	plan	2026-12-06T01:42:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
