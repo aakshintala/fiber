@@ -88,8 +88,6 @@ crates/main/tests/extension_host/review_sweep.rs:1386-1386	fiber-5606	plan	2026-
 crates/main/tests/support/review_sweep.rs:477-478	fiber-5606	plan	2026-12-06T14:37:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
 crates/main/tests/support/review_sweep.rs:483-483	fiber-5606	plan	2026-12-06T14:37:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
 docs/workflow.md:245-247	fiber-5606	plan	2026-12-06T14:37:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
-crates/hub/src/connection.rs	fiber-5630	grant	2026-12-06T14:40:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5630-pairing-code-foreign-hub	
-crates/hub/src/connection_tests.rs	fiber-5630	grant	2026-12-06T14:40:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5630-pairing-code-foreign-hub	
 crates/diag/src/rate.rs:38-39	fiber-4834	plan	2026-12-06T14:45:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
 crates/main/src/tui_extensions.rs:1418-1418	fiber-4834	plan	2026-12-06T14:45:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
 crates/main/src/tui_extensions_tests.rs:6-7	fiber-4834	plan	2026-12-06T14:45:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
@@ -182,3 +180,11 @@ crates/main/tests/screens/terminal.rs	fiber-5157	grant	2026-12-06T15:06:22Z	roun
 crates/main/tests/screens/terminal_overrides.rs	fiber-5157	grant	2026-12-06T15:06:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-final	
 crates/loop/src/util_tests.rs	fiber-5669	grant	2026-12-06T15:19:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5669-driven-test-world	
 crates/loop/src/test_world.rs	fiber-5669	grant	2026-12-06T15:19:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5669-driven-test-world	
+crates/hub/src/connection.rs:927-927	fiber-5630	plan	2026-12-06T15:44:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5630-pairing-code-foreign-hub	
+crates/hub/src/connection.rs:930-930	fiber-5630	plan	2026-12-06T15:44:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5630-pairing-code-foreign-hub	
+crates/hub/src/connection.rs:932-946	fiber-5630	plan	2026-12-06T15:44:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5630-pairing-code-foreign-hub	
+crates/hub/src/connection_tests.rs:5444-5445	fiber-5630	plan	2026-12-06T15:44:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5630-pairing-code-foreign-hub	
+crates/hub/src/connection_tests.rs:5448-5448	fiber-5630	plan	2026-12-06T15:44:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5630-pairing-code-foreign-hub	
+crates/hub/src/connection_tests.rs:5453-5455	fiber-5630	plan	2026-12-06T15:44:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5630-pairing-code-foreign-hub	
+crates/hub/src/connection_tests.rs:5457-5457	fiber-5630	plan	2026-12-06T15:44:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5630-pairing-code-foreign-hub	
+crates/hub/src/connection_tests.rs:5499-5500	fiber-5630	plan	2026-12-06T15:44:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5630-pairing-code-foreign-hub	
