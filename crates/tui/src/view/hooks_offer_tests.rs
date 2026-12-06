@@ -2,7 +2,7 @@
 //! line, the choices with Enter's focused, and their clicks.
 
 use super::draw;
-use crate::app::{App, Effect};
+use crate::app::{App, Effect, testkit};
 use crate::configure::Configure;
 use crate::configure_fake::Fake;
 use crate::keys::{Button, Key, Mouse, MouseKind};
@@ -108,13 +108,6 @@ fn offer(app: &mut App, names: Vec<String>) {
     assert!(app.hooks_offer_open());
 }
 
-/// The drawn rows of `buf`.
-fn row_text(buf: &Buffer, y: u16, width: u16) -> String {
-    (0..width)
-        .map(|x| buf[(x, y)].symbol().to_owned())
-        .collect()
-}
-
 /// The offer shows its title, its sorted sanitized names, both choices
 /// and what the mouse does.
 #[test]
@@ -139,14 +132,14 @@ fn offer_names_the_sorted_blocking_hooks() {
     assert!(shown.contains("click a choice"), "{shown}");
     // The names line stays dim.
     let y = (0..24)
-        .find(|y| row_text(&buf, *y, 80).contains("blocking hooks:"))
+        .find(|y| testkit::row_text(&buf, *y).contains("blocking hooks:"))
         .expect("the names line draws");
     assert!(
         (0..80)
             .filter(|x| buf[(*x, y)].symbol() != " ")
             .all(|x| buf[(x, y)].modifier.contains(Modifier::DIM)),
         "{}",
-        row_text(&buf, y, 80)
+        testkit::row_text(&buf, y)
     );
 }
 
@@ -161,7 +154,7 @@ fn enter_is_the_single_focused_choice() {
     draw(&app, area, &mut buf, &mut Vec::new());
     let mut focused = 0;
     for y in 0..24 {
-        let row = row_text(&buf, y, 80);
+        let row = testkit::row_text(&buf, y);
         if row.contains("› Enter") {
             focused += 1;
             assert!(row.contains("install and start"), "{row}");

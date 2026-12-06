@@ -8,7 +8,7 @@ use ratatui::style::Modifier;
 use std::path::PathBuf;
 
 use super::{cut_left, match_in, range_text};
-use crate::app::{App, Effect, Surface};
+use crate::app::{App, Effect, Surface, testkit};
 use crate::keys::{Key, Mouse, MouseKind};
 use crate::theme::Role;
 use contract::clock::Clock;
@@ -100,13 +100,6 @@ fn barred(buf: &Buffer) -> Vec<u16> {
         .collect()
 }
 
-/// The row's text, trailing spaces kept.
-fn row_text(buf: &Buffer, y: u16) -> String {
-    (0..buf.area.width)
-        .map(|x| buf[(x, y)].symbol().to_owned())
-        .collect()
-}
-
 /// The fixture session skills behind `slash_list_with_skills()`: one row
 /// each after the built-ins.
 const FIXTURE_SKILLS: usize = 17;
@@ -152,7 +145,7 @@ fn slash_eight_of_long_list() {
     let bars = barred(&buf);
     // The first match is focused (`docs/tui.md`, "Rules").
     assert_eq!(bars.len(), 1, "{shown}");
-    assert!(row_text(&buf, bars[0]).contains("home"), "{shown}");
+    assert!(testkit::row_text(&buf, bars[0]).contains("home"), "{shown}");
 }
 
 #[test]
@@ -346,9 +339,9 @@ fn slash_filtered() {
     // the name the bold ends.
     let buf = buffer(&app, 160, 48);
     let reload = (0..48)
-        .find(|y| row_text(&buf, *y).contains("reload"))
+        .find(|y| testkit::row_text(&buf, *y).contains("reload"))
         .expect("the reload row");
-    let row = row_text(&buf, reload);
+    let row = testkit::row_text(&buf, reload);
     let at = row.find("reload").expect("the name");
     for (n, ch) in ["r", "e"].iter().enumerate() {
         let x = u16::try_from(at + n).unwrap_or(u16::MAX);
@@ -371,9 +364,9 @@ fn slash_hint() {
     // The theme row is past the focused one, so its hint keeps its own
     // colour: the argument hint in `attention`, the tag dim.
     let row = (0..48)
-        .find(|y| row_text(&buf, *y).contains("Opens the theme picker"))
+        .find(|y| testkit::row_text(&buf, *y).contains("Opens the theme picker"))
         .expect("the theme row");
-    let text = row_text(&buf, row);
+    let text = testkit::row_text(&buf, row);
     let hint = text.find("[<name>]").expect("the hint");
     for n in 0.."[<name>]".len() {
         let x = u16::try_from(hint + n).unwrap_or(u16::MAX);
@@ -401,7 +394,7 @@ fn the_slash_row_names_share_one_column_and_the_bar_is_black_on_accent() {
     let mut starts = Vec::new();
     for name in ["home", "hooks", "help", "thinking"] {
         let row = (0..48)
-            .map(|y| row_text(&buf, y))
+            .map(|y| testkit::row_text(&buf, y))
             .find(|row| row.contains(name))
             .unwrap_or_else(|| panic!("the {name} row\n{shown}"));
         // Cell columns, not byte indices: the focused row's gutter
@@ -415,7 +408,7 @@ fn the_slash_row_names_share_one_column_and_the_bar_is_black_on_accent() {
     let bars = barred(&buf);
     assert_eq!(bars.len(), 1, "{shown}");
     let y = bars[0];
-    assert!(row_text(&buf, y).contains("home"), "{shown}");
+    assert!(testkit::row_text(&buf, y).contains("home"), "{shown}");
     let across: Vec<u16> = (0..160)
         .filter(|x| buf[(*x, y)].bg == Role::Accent.color())
         .collect();
@@ -444,7 +437,7 @@ fn at() {
     let buf = buffer(&app, 160, 48);
     let bars = barred(&buf);
     assert_eq!(bars.len(), 1);
-    assert!(row_text(&buf, bars[0]).contains("src/main.rs"));
+    assert!(testkit::row_text(&buf, bars[0]).contains("src/main.rs"));
 }
 
 #[test]
@@ -457,7 +450,7 @@ fn at_path() {
     let buf = buffer(&app, 160, 48);
     let bars = barred(&buf);
     assert_eq!(bars.len(), 1);
-    assert!(row_text(&buf, bars[0]).contains("~/proj/sub/"));
+    assert!(testkit::row_text(&buf, bars[0]).contains("~/proj/sub/"));
 }
 
 #[test]
@@ -470,7 +463,7 @@ fn a_long_directory_row_keeps_its_trailing_slash_when_cut() {
     let buf = buffer(&app, 40, 24);
     let bars = barred(&buf);
     assert_eq!(bars.len(), 1, "{shown}");
-    let row = row_text(&buf, bars[0]);
+    let row = testkit::row_text(&buf, bars[0]);
     assert!(row.contains('…'), "the row is cut\n{shown}");
     assert!(row.trim_end().ends_with('/'), "{shown}");
 }
@@ -532,7 +525,7 @@ fn narrow_at_cuts_from_the_left_so_the_file_name_stays() {
     insta::assert_snapshot!("narrow-at", screen(&app, 100, 40));
     let buf = buffer(&app, 100, 40);
     let row = (0..40)
-        .map(|y| row_text(&buf, y))
+        .map(|y| testkit::row_text(&buf, y))
         .find(|row| row.contains("name.rs"))
         .expect("the cut row");
     assert!(row.contains('…'), "{row}");
@@ -559,9 +552,9 @@ fn multibyte_paths_keep_their_match_bold_after_the_cut() {
     // colours: the "s" of "main.rs" bold in `accent`, past the name
     // the bold ends. The row is ASCII, so bytes are columns.
     let row = (0..24)
-        .find(|y| row_text(&buf, *y).contains("main.rs"))
+        .find(|y| testkit::row_text(&buf, *y).contains("main.rs"))
         .expect("the path row");
-    let text = row_text(&buf, row);
+    let text = testkit::row_text(&buf, row);
     let at = text.find("main.rs").expect("the name") + 6;
     let x = u16::try_from(at).unwrap_or(u16::MAX);
     assert_eq!(buf[(x, row)].symbol(), "s");
@@ -665,7 +658,7 @@ fn the_panel_draws_over_the_conversation() {
     let shown = screen(&app, 80, 24);
     let bars = barred(&buf);
     assert_eq!(bars.len(), 1, "{shown}");
-    assert!(row_text(&buf, bars[0]).contains("home"), "{shown}");
+    assert!(testkit::row_text(&buf, bars[0]).contains("home"), "{shown}");
 }
 
 #[test]
@@ -850,7 +843,10 @@ fn short_conversation_slash_keeps_its_selection_barred() {
     // The selected match stays focused (`docs/tui.md`, "Slash commands").
     assert_eq!(bars.len(), 1, "{shown}");
     // `/hooks` follows `/tools` (`docs/tui.md`, "Slash commands"): ten downs bar `/context`.
-    assert!(row_text(&buf, bars[0]).contains("context"), "{shown}");
+    assert!(
+        testkit::row_text(&buf, bars[0]).contains("context"),
+        "{shown}"
+    );
     // The range counts matching entries, not just visible rows; the total
     // follows the command table and fixture skill rows.
     let total = slash_total();
@@ -886,7 +882,10 @@ fn short_at_keeps_its_selection_barred() {
     let shown = screen(&app, 80, 12);
     let bars = barred(&buf);
     assert_eq!(bars.len(), 1, "{shown}");
-    assert!(row_text(&buf, bars[0]).contains("sc.rs"), "{shown}");
+    assert!(
+        testkit::row_text(&buf, bars[0]).contains("sc.rs"),
+        "{shown}"
+    );
     assert!(shown.contains("of 10"), "{shown}");
 }
 
