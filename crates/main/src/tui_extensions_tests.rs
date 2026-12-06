@@ -2921,6 +2921,48 @@ impl contract::clock::Clock for WorkerDeadlineClock {
     fn subscribe(&self, _waker: std::sync::Weak<dyn contract::clock::Wake>) {}
 }
 
+/// Keeps the VM worker at its origin while every terminal read sees a time
+/// past its deadline, so a C-bound callback stays silent until abandoned.
+struct FrozenWorkerDeadlineClock {
+    origin: std::time::Instant,
+    terminal: std::thread::ThreadId,
+}
+
+impl FrozenWorkerDeadlineClock {
+    fn new(origin: std::time::Instant) -> Self {
+        Self {
+            origin,
+            terminal: std::thread::current().id(),
+        }
+    }
+}
+
+impl contract::clock::Clock for FrozenWorkerDeadlineClock {
+    fn now(&self) -> std::time::Instant {
+        if std::thread::current().id() == self.terminal {
+            self.origin + std::time::Duration::from_millis(200)
+        } else {
+            self.origin
+        }
+    }
+
+    fn wall(&self) -> std::time::SystemTime {
+        std::time::SystemTime::UNIX_EPOCH
+    }
+
+    fn sleep(&self, _duration: std::time::Duration) {}
+
+    fn wait_until(
+        &self,
+        until: Option<std::time::Instant>,
+        wait: &mut dyn FnMut(Option<std::time::Duration>),
+    ) {
+        wait(until.map(|at| at.saturating_duration_since(self.now())));
+    }
+
+    fn subscribe(&self, _waker: std::sync::Weak<dyn contract::clock::Wake>) {}
+}
+
 /// A clock that jumps 200 ms on every read: any callback spanning two
 /// reads outlasts a 100 ms deadline, pinning the timeout mapping with no
 /// host seam and no real-clock wait.
@@ -3882,26 +3924,6 @@ fn unseen_ctx() -> SessionCtx {
     }
 }
 
-/// A loader on its own clock-jumping temp dir, for timeout tests.
-fn jumping_loader() -> (fakes::TempDir, Loader) {
-    let dir = fakes::TempDir::new("fiber-tui-command-timeout");
-    let sources = config::Sources {
-        home: dir.path().join("home"),
-        workspace: dir.path().join("workspace"),
-        project: config::ProjectKey::new("p").unwrap(),
-        overrides: Vec::new(),
-    };
-    std::fs::create_dir_all(&sources.home).unwrap();
-    std::fs::create_dir_all(&sources.workspace).unwrap();
-    let origin = FakeClock::new();
-    let clock = std::sync::Arc::new(JumpClock {
-        origin: origin.now(),
-        step: std::time::Duration::from_millis(200),
-        calls: std::sync::atomic::AtomicU64::new(0),
-    });
-    (dir, Loader::new(sources, clock))
-}
-
 #[test]
 fn command_surfaces_with_description() {
     let (_dir, loader) = fixture();
@@ -4194,17 +4216,33 @@ fn command_incompatible_halves_are_excluded() {
 
 #[test]
 fn command_timeout_abandons_worker_with_one_notice() {
-    let (_dir, loader) = jumping_loader();
+    let dir = fakes::TempDir::new("fiber-tui-command-timeout");
+    let sources = config::Sources {
+        home: dir.path().join("home"),
+        workspace: dir.path().join("workspace"),
+        project: config::ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    };
+    std::fs::create_dir_all(&sources.home).unwrap();
+    std::fs::create_dir_all(&sources.workspace).unwrap();
+    let origin = FakeClock::new().now();
+    let clock = std::sync::Arc::new(FrozenWorkerDeadlineClock::new(origin));
+    let loader = Loader::new(sources, clock);
     package(
         &loader,
         "slow",
         None,
-        Some("fiber.command('ledger-diff', { timeout = 100, run = function() return true end })"),
+        Some(concat!(
+            "fiber.command('ledger-diff', { timeout = 100, run = function() ",
+            "local text=string.rep(' ',10000)..'x'..string.rep(' ',10000)..'x'; ",
+            "string.match(text,'^%s*(.-)%s*$'); ",
+            "return true end })",
+        )),
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
-    // The jump clock moves past the deadline before the worker answers, so
-    // the terminal abandons it and switches the extension off.
+    // The worker's clock stays at its origin inside the C-bound match, while
+    // the terminal sees a past-deadline read and abandons the silent worker.
     assert_eq!(
         renderer.run_tui_command(&ctx(None), "ledger-diff", ""),
         KeyOutcome::NotHandled
