@@ -202,3 +202,17 @@ crates/tui/src/view/view_slot.rs	fiber-4834	plan	2026-12-06T14:45:17Z	roundhouse
 crates/tui/src/view/view_slot_tests.rs	fiber-4834	plan	2026-12-06T14:45:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
 docs/tui.md:3467-3467	fiber-4834	plan	2026-12-06T14:45:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
 docs/tui.md:3508-3508	fiber-4834	plan	2026-12-06T14:45:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
+crates/tui/src/jigs.rs	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
+crates/tui/src/jigs_tests.rs	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
+crates/tui/src/jigs.rs::fold_batch	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
+crates/tui/src/window.rs	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
+crates/tui/src/pages.rs	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
+crates/tui/src/turn/card.rs	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
+crates/tui/src/markdown/reply.rs	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
+crates/tui/src/paging_tests.rs	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
+crates/tui/src/window/usage_tests.rs	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
+crates/tui/src/pages_tests.rs	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
+crates/tui/src/turn/card_tests.rs	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
+crates/tui/src/markdown/reply_tests.rs	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
+docs/performance.md	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
+xtask/tests/class_data/	fiber-3652	plan	2026-12-06T14:52:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
