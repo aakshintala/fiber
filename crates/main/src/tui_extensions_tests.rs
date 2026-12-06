@@ -3,8 +3,8 @@ use super::*;
 use contract::clock::{Clock, Wake};
 use fakes::clock::FakeClock;
 use tui::ext::{
-    AnswerDisposition, Decision, FocusedInput, HomeInput, KeyOutcome, LayoutInput, LedgerResult,
-    RawRect, RawSpan, TuiCommand, TurnCardState, TurnGroupState, ValueInput,
+    AnswerDisposition, Decision, FocusedInput, KeyOutcome, LayoutInput, LedgerResult, RawRect,
+    RawSpan, TuiCommand, TurnCardState, TurnGroupState, ValueInput,
 };
 use tui::layout::Region;
 
