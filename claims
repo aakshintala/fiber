@@ -132,7 +132,6 @@ crates/loop/prompt/reviewer.md	fiber-5606	grant	2026-12-06T01:00:06Z	roundhouse-
 crates/loop/src/reviewer_tests.rs	fiber-5606	grant	2026-12-06T01:00:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
 research/poll-predicate-drops-error.md	fiber-4306	grant	2026-12-06T01:03:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4306-poll-predicates	
 crates/tui/src/app_tests.rs	fiber-5152	grant	2026-12-06T01:04:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
-crates/main/tests/hub_daemon/hub_start_overrides.rs	fiber-5612	grant	2026-12-06T01:14:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5612-attention-hub-kind	
 crates/main/tests/timings/hub_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
 crates/main/tests/timings/loop_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
 crates/main/tests/timings/picture_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
@@ -169,3 +168,5 @@ crates/tui/src/view/panel_tests.rs	fiber-688	plan	2026-12-06T01:42:33Z	roundhous
 crates/tui/src/view/status_rows.rs	fiber-688	plan	2026-12-06T01:42:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
 crates/tui/src/view/status_rows_tests.rs	fiber-688	plan	2026-12-06T01:42:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
 crates/main/src/tui_extensions_tests.rs	fiber-688	plan	2026-12-06T01:42:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
+crates/main/tests/hub_daemon/hub_start_overrides.rs:139-139	fiber-5612	plan	2026-12-06T01:43:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5612-attention-hub-kind	
+crates/main/tests/hub_daemon/hub_start_overrides.rs:146-146	fiber-5612	plan	2026-12-06T01:43:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5612-attention-hub-kind	
