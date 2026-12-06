@@ -212,3 +212,4 @@ crates/main/tests/screens/terminal_overrides.rs:128-129	fiber-5157	plan	2026-12-
 crates/main/tests/screens/terminal_overrides.rs:130-136	fiber-5157	plan	2026-12-06T16:37:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-final	
 crates/main/tests/screens/terminal_overrides.rs:138-156	fiber-5157	plan	2026-12-06T16:37:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-final	
 crates/main/tests/screens/terminal_overrides.rs:157-158	fiber-5157	plan	2026-12-06T16:37:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-final	
+crates/tui/src/markdown.rs	fiber-3652	plan	2026-12-06T16:38:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/3652-fold-per-mib	
