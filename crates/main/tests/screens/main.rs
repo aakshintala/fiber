@@ -9,6 +9,8 @@
 
 #[path = "../support/hub_start.rs"]
 mod hub_start;
+#[path = "../support/row_text.rs"]
+mod row_text;
 #[path = "../support/mod.rs"]
 mod support;
 

@@ -9,6 +9,7 @@ use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 
 use super::draw;
+use crate::app::testkit::row_text;
 use crate::app::{App, Effect};
 use crate::completion_rows::Completions;
 use crate::keys::Key;
@@ -108,13 +109,6 @@ fn barred(buf: &Buffer) -> Vec<u16> {
         .collect()
 }
 
-/// The row's text, trailing spaces kept.
-fn row_text(buf: &Buffer, width: u16, y: u16) -> String {
-    (0..width)
-        .map(|x| buf[(x, y)].symbol().to_owned())
-        .collect()
-}
-
 /// Renders `app` at `width` by `height` as text.
 fn screen(app: &App, width: u16, height: u16) -> String {
     let area = Rect::new(0, 0, width, height);
@@ -198,7 +192,7 @@ fn the_panel_titles_counts_and_bars_exactly_its_selection() {
     // Exactly one barred row, and it opens with the gutter.
     let bars = barred(&buf);
     assert_eq!(bars.len(), 1, "{shown}");
-    let row = row_text(&buf, 80, bars[0]);
+    let row = row_text(&buf, bars[0]);
     let text = row.trim_start();
     assert!(text.starts_with("› "), "{row:?}");
     // Recall order is newest first: the selection opens on "roll back".
@@ -260,7 +254,7 @@ fn a_short_screen_shows_the_selected_entry() {
     let shown = crate::view::text(&buf);
     let bars = barred(&buf);
     assert_eq!(bars.len(), 1, "{shown}");
-    assert!(row_text(&buf, 80, bars[0]).contains("fix two"), "{shown}");
+    assert!(row_text(&buf, bars[0]).contains("fix two"), "{shown}");
 }
 
 #[test]
@@ -323,7 +317,7 @@ fn the_window_keeps_a_late_selection_in_view() {
     // order is newest first, so index 7 is the oldest, "fix 1".
     let bars = barred(&buf);
     assert_eq!(bars.len(), 1, "{shown}");
-    assert!(row_text(&buf, 80, bars[0]).contains("fix 1"), "{shown}");
+    assert!(row_text(&buf, bars[0]).contains("fix 1"), "{shown}");
 }
 
 #[test]
@@ -353,14 +347,14 @@ fn narrow_areas_keep_the_forty_column_floor() {
     for width in [41u16, 40] {
         let (buf, _, _) = drawn(&completions, width, 24);
         let edge = (0..24)
-            .map(|y| row_text(&buf, width, y))
+            .map(|y| row_text(&buf, y))
             .find(|row| row.contains('▄'))
             .expect("no top edge");
         assert_eq!(edge.chars().filter(|ch| *ch == '▄').count(), 40);
     }
     let (buf, _, _) = drawn(&completions, 39, 24);
     let edge = (0..24)
-        .map(|y| row_text(&buf, 39, y))
+        .map(|y| row_text(&buf, y))
         .find(|row| row.contains('▄'))
         .expect("no top edge");
     assert_eq!(edge.chars().filter(|ch| *ch == '▄').count(), 39);
@@ -385,7 +379,7 @@ fn wrapped_matches_before_a_late_selection_keep_the_selection() {
     let shown = crate::view::text(&buf);
     let bars = barred(&buf);
     assert!(!bars.is_empty(), "the selection shows: {shown}");
-    assert!(row_text(&buf, 40, bars[0]).contains("fix 1"), "{shown}");
+    assert!(row_text(&buf, bars[0]).contains("fix 1"), "{shown}");
 }
 
 #[test]
@@ -417,7 +411,7 @@ fn a_tall_selected_entry_keeps_a_narrow_slab() {
     let bars = barred(&buf);
     assert_eq!(bars.len(), 1, "{}", crate::view::text(&buf));
     assert!(
-        row_text(&buf, 80, bars[0]).contains("fix"),
+        row_text(&buf, bars[0]).contains("fix"),
         "{}",
         crate::view::text(&buf)
     );
@@ -440,7 +434,7 @@ fn an_entry_exactly_filling_the_room_shows_alone() {
     let shown = crate::view::text(&buf);
     let bars = barred(&buf);
     assert_eq!(bars.len(), 1, "{shown}");
-    assert!(row_text(&buf, 80, bars[0]).contains("fix two"), "{shown}");
+    assert!(row_text(&buf, bars[0]).contains("fix two"), "{shown}");
     assert!(!shown.contains("fix one"), "{shown}");
 }
 
@@ -456,7 +450,7 @@ fn an_entry_one_row_short_of_the_room_keeps_its_neighbour() {
     let shown = crate::view::text(&buf);
     let bars = barred(&buf);
     assert_eq!(bars.len(), 2, "{shown}");
-    assert!(row_text(&buf, 80, bars[0]).contains("fix"), "{shown}");
+    assert!(row_text(&buf, bars[0]).contains("fix"), "{shown}");
     assert!(shown.contains("fix small"), "{shown}");
 }
 
@@ -481,7 +475,7 @@ fn the_window_fills_its_rows_down_from_the_first_match() {
     let shown = crate::view::text(&buf);
     let bars = barred(&buf);
     assert_eq!(bars.len(), 1, "{shown}");
-    assert!(row_text(&buf, 80, bars[0]).contains("fix three"), "{shown}");
+    assert!(row_text(&buf, bars[0]).contains("fix three"), "{shown}");
     assert!(shown.contains("fix two"), "{shown}");
 }
 
@@ -500,6 +494,6 @@ fn the_window_fills_its_rows_up_to_a_late_selection() {
     let shown = crate::view::text(&buf);
     let bars = barred(&buf);
     assert_eq!(bars.len(), 1, "{shown}");
-    assert!(row_text(&buf, 80, bars[0]).contains("fix 1"), "{shown}");
+    assert!(row_text(&buf, bars[0]).contains("fix 1"), "{shown}");
     assert!(shown.contains("fix 2"), "{shown}");
 }

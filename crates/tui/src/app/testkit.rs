@@ -22,6 +22,8 @@ use crate::home::{Launch, LaunchLocation};
 use crate::link::Line;
 use crate::remote::{Remote, Router};
 use fakes::Deadline;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
 
 /// The session every app test attaches to.
 pub(crate) const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
@@ -39,6 +41,44 @@ pub(crate) fn hello() -> Line {
 /// The injected clock's now.
 pub(crate) fn now() -> Instant {
     fakes::clock::FakeClock::new().now()
+}
+
+pub(crate) fn row_text(buf: &Buffer, y: u16) -> String {
+    (buf.area.left()..buf.area.right())
+        .map(|x| buf[(x, y)].symbol().to_owned())
+        .collect()
+}
+
+pub(crate) fn rows(buf: &Buffer) -> Vec<String> {
+    (buf.area.top()..buf.area.bottom())
+        .map(|y| row_text(buf, y))
+        .collect()
+}
+
+pub(crate) fn home_rows(app: &App) -> Vec<String> {
+    app.home_screen()
+        .map(|screen| {
+            crate::home::home_test_rows(&screen)
+                .into_iter()
+                .map(|(_, line)| line)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn session_rows(app: &App) -> Vec<String> {
+    app.session_view_screen(80)
+        .expect("the view is open")
+        .rows
+        .iter()
+        .map(|row| row.iter().map(|(text, _, _)| text.as_str()).collect())
+        .collect()
+}
+
+pub(crate) fn rendered_rows(app: &App) -> Vec<String> {
+    let mut buf = Buffer::empty(Rect::new(0, 0, app.screen.width(), app.screen.height()));
+    crate::view::render(app, buf.area, &mut buf, None);
+    rows(&buf)
 }
 
 /// A canonical local launch at `/w` for tests.
