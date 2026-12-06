@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::super::{App, Effect, Link, Phase};
 use super::UNANSWERED;
+use crate::app::testkit::home_rows as rows;
 use crate::home::Spot;
 use crate::keys::Key;
 use crate::link::Line;
@@ -443,18 +444,6 @@ fn started(app: &mut App, session: &str) -> Vec<Value> {
     ));
     assert_eq!(names(&lines), ["subscribe", "commands", "prompt"]);
     lines
-}
-
-/// The rows home draws.
-fn rows(app: &App) -> Vec<String> {
-    app.home_screen()
-        .map(|screen| {
-            crate::home::home_test_rows(&screen)
-                .into_iter()
-                .map(|(_, line)| line)
-                .collect()
-        })
-        .unwrap_or_default()
 }
 
 /// The key of the row home draws first.

@@ -12,6 +12,7 @@
     reason = "test helpers; a failure is the test's"
 )]
 
+use crate::row_text::row_text;
 use crate::support;
 
 use std::fs;
@@ -101,11 +102,6 @@ fn find_row(rows: &[String], needle: &str) -> Option<u16> {
     rows.iter()
         .position(|row| row.contains(needle))
         .map(|y| y as u16)
-}
-
-/// The row's cells as text, indexed by cell column.
-fn row_text(grid: &Grid, y: u16) -> String {
-    (0..160).map(|x| grid.cell(x, y).symbol.clone()).collect()
 }
 
 /// The turn card's edges on row `y`: the maximal run of card background

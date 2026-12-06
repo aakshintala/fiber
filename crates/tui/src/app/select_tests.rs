@@ -8,6 +8,7 @@ use ratatui::layout::Rect;
 use serde_json::{Value, json};
 
 use super::COPY_FAILED;
+use crate::app::testkit::rendered_rows as rows;
 use crate::app::testkit::{SESSION, hello, now};
 use crate::app::{App, Effect, SurfaceId, Target};
 use crate::home::Launch;
@@ -91,19 +92,6 @@ fn draw(app: &App) -> (Buffer, Vec<mouse::Target>) {
     let mut buf = Buffer::empty(area);
     let targets = crate::view::render(app, area, &mut buf, None);
     (buf, targets)
-}
-
-/// The screen's rows as text.
-fn rows(app: &App) -> Vec<String> {
-    let (buf, _) = draw(app);
-    let area = buf.area;
-    (area.top()..area.bottom())
-        .map(|y| {
-            (area.left()..area.right())
-                .map(|x| buf.cell((x, y)).map_or(" ", |cell| cell.symbol()))
-                .collect()
-        })
-        .collect()
 }
 
 /// The screen cell where `needle` first shows, by column count.

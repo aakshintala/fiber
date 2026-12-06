@@ -2,6 +2,7 @@
 //! choices with Enter's focused, and their clicks.
 
 use super::draw;
+use crate::app::testkit::row_text;
 use crate::app::{App, Effect};
 use crate::keys::{Button, Key, Mouse, MouseKind};
 use crate::link::Line;
@@ -97,13 +98,6 @@ fn screen(app: &App, width: u16, height: u16) -> String {
     crate::view::text(&buf)
 }
 
-/// The drawn rows of `buf`, and whether each non-blank cell is `modifier`.
-fn row_text(buf: &Buffer, y: u16, width: u16) -> String {
-    (0..width)
-        .map(|x| buf[(x, y)].symbol().to_owned())
-        .collect()
-}
-
 /// Enter is the single focused choice (`docs/tui.md`, "Clearing").
 #[test]
 fn clear_names_the_approval_wait_with_enter_barred() {
@@ -125,11 +119,11 @@ fn clear_names_the_approval_wait_with_enter_barred() {
     assert!(shown.contains("click a choice"), "{shown}");
     // The wait line stays dim.
     let wait = (0..24)
-        .map(|y| row_text(&buf, y, 80))
+        .map(|y| row_text(&buf, y))
         .find(|row| row.contains("waits on an approval"))
         .expect("the wait line draws");
     let y = (0..24)
-        .find(|y| row_text(&buf, *y, 80).contains("waits on an approval"))
+        .find(|y| row_text(&buf, *y).contains("waits on an approval"))
         .expect("the wait line draws");
     assert!(
         (0..80)
@@ -141,7 +135,7 @@ fn clear_names_the_approval_wait_with_enter_barred() {
     // choice reads dim.
     let mut barred = 0;
     for y in 0..24 {
-        let row = row_text(&buf, y, 80);
+        let row = row_text(&buf, y);
         if row.contains("› ") {
             barred += 1;
             assert!(row.contains("Enter"), "{row}");
@@ -241,9 +235,9 @@ fn clear_wait_text_can_be_drag_selected_and_copied() {
     let mut initial = Buffer::empty(area);
     let targets = crate::view::render(&app, area, &mut initial, None);
     let row = (0..24)
-        .find(|y| row_text(&initial, *y, 80).contains(text))
+        .find(|y| row_text(&initial, *y).contains(text))
         .expect("the Clear wait text is drawn");
-    let line = row_text(&initial, row, 80);
+    let line = row_text(&initial, row);
     let col =
         u16::try_from(line.find(text).expect("the wait text column")).expect("a screen column");
     let end = col.saturating_add(u16::try_from(text.len()).expect("text width")) - 1;
