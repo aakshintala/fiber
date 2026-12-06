@@ -258,10 +258,6 @@ crates/tui/src/app/session_view_slots_tests.rs	fiber-4834	plan	2026-12-06T09:28:
 crates/tui/src/app/session_views.rs	fiber-4834	plan	2026-12-06T09:28:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
 crates/main/src/tui_extensions.rs	fiber-4834	plan	2026-12-06T09:28:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
 crates/main/src/tui_extensions_tests.rs	fiber-4834	plan	2026-12-06T09:28:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b1-view-slots	
-docs/model-routing.md	fiber-5551	grant	2026-12-06T09:32:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
-crates/extensions/src/models_dev.rs	fiber-5551	grant	2026-12-06T09:32:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
-crates/extensions/src/models_dev_tests.rs	fiber-5551	grant	2026-12-06T09:32:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
-crates/extensions/tests/models.rs	fiber-5551	grant	2026-12-06T09:32:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
 crates/config/src/cache.rs	fiber-4959	plan	2026-12-06T09:44:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
 crates/config/src/lib.rs	fiber-4959	plan	2026-12-06T09:44:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
 crates/support/Cargo.toml	fiber-4959	plan	2026-12-06T09:44:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
@@ -295,3 +291,16 @@ api.json	fiber-4959	plan	2026-12-06T09:49:38Z	roundhouse-7010-plus-1:/srv/lanes/
 crates/tui/src/app/doctor_view.rs	fiber-5185	grant	2026-12-06T10:04:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
 crates/tui/src/app/doctor_view_tests.rs	fiber-5185	grant	2026-12-06T10:04:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
 docs/tui.md	fiber-5185	grant	2026-12-06T10:04:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5185-part5-doctor-footer	
+crates/extensions/src/models_dev.rs:638-639	fiber-5551	plan	2026-12-06T10:06:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/src/models_dev_tests.rs:462-462	fiber-5551	plan	2026-12-06T10:06:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/src/models_dev_tests.rs:476-477	fiber-5551	plan	2026-12-06T10:06:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/src/models_dev_tests.rs:486-487	fiber-5551	plan	2026-12-06T10:06:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/src/models_dev_tests.rs:502-502	fiber-5551	plan	2026-12-06T10:06:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/src/models_dev_tests.rs:503-504	fiber-5551	plan	2026-12-06T10:06:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/tests/models.rs:5021-5021	fiber-5551	plan	2026-12-06T10:06:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/tests/models.rs:5024-5024	fiber-5551	plan	2026-12-06T10:06:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/tests/models.rs:5026-5027	fiber-5551	plan	2026-12-06T10:06:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/tests/models.rs:5035-5035	fiber-5551	plan	2026-12-06T10:06:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/tests/models.rs:5037-5038	fiber-5551	plan	2026-12-06T10:06:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+crates/extensions/tests/models.rs:5039-5040	fiber-5551	plan	2026-12-06T10:06:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
+docs/model-routing.md:975-978	fiber-5551	plan	2026-12-06T10:06:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5551-cautious-keeps-declared-thinking	
