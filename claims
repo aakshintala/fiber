@@ -295,3 +295,10 @@ crates/extensions/tests/models.rs	fiber-4959	plan	2026-12-06T09:44:20Z	roundhous
 crates/main/src/model_list_tests.rs	fiber-4959	plan	2026-12-06T09:44:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
 crates/main/src/parts_tests.rs	fiber-4959	plan	2026-12-06T09:44:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
 crates/main/src/reload_tests.rs	fiber-4959	plan	2026-12-06T09:44:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/4959-drop-write-models-dev	
+crates/loop/prompt/reviewer.md	fiber-5606	plan	2026-12-06T09:47:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
+crates/loop/src/reviewer_tests.rs	fiber-5606	plan	2026-12-06T09:47:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
+crates/main/tests/support/review_sweep.rs	fiber-5606	plan	2026-12-06T09:47:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
+crates/main/tests/extension_host/review_sweep.rs	fiber-5606	plan	2026-12-06T09:47:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
+docs/workflow.md	fiber-5606	plan	2026-12-06T09:47:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
+crates/loop/src/prompt_tests.rs	fiber-5606	plan	2026-12-06T09:47:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
+crates/main/examples/review_sweep.rs	fiber-5606	plan	2026-12-06T09:47:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-part2-p17-block	
