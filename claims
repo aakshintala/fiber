@@ -133,8 +133,6 @@ crates/routing/src/lua_providers_tests.rs:179-179	fiber-5545	plan	2026-12-06T00:
 crates/routing/src/lua_providers_tests.rs:181-189	fiber-5545	plan	2026-12-06T00:49:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5545-shared-provider-composition	
 crates/loop/prompt/reviewer.md	fiber-5606	grant	2026-12-06T01:00:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
 crates/loop/src/reviewer_tests.rs	fiber-5606	grant	2026-12-06T01:00:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5606-reviewer-named-steps	
-crates/fakes/src/process_group.rs	fiber-4986	grant	2026-12-06T01:00:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
-crates/fakes/src/process_group_tests.rs	fiber-4986	grant	2026-12-06T01:00:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
 research/poll-predicate-drops-error.md	fiber-4306	grant	2026-12-06T01:03:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4306-poll-predicates	
 crates/tui/src/app.rs	fiber-5152	grant	2026-12-06T01:04:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
 crates/tui/src/app_tests.rs	fiber-5152	grant	2026-12-06T01:04:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5152-eventkind-classifier	
@@ -806,3 +804,10 @@ crates/main/tests/timings/tool_timing.rs	fiber-5157	plan	2026-12-06T01:15:12Z	ro
 crates/main/tests/screens/ask_user_form.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
 crates/main/tests/commands/delete.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
 crates/main/tests/loop_job_cancel.rs	fiber-5157	plan	2026-12-06T01:15:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-timings-screens-kinds	
+crates/fakes/src/process_group.rs:132-134	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
+crates/fakes/src/process_group.rs:142-143	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
+crates/fakes/src/process_group.rs:146-146	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
+crates/fakes/src/process_group.rs:165-166	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
+crates/fakes/src/process_group.rs:424-425	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
+crates/fakes/src/process_group_tests.rs:19-22	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
+crates/fakes/src/process_group_tests.rs:1029-1030	fiber-4986	plan	2026-12-06T01:22:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4986-reused-pgid	
