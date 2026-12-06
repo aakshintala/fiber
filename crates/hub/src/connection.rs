@@ -924,26 +924,12 @@ pub(crate) enum Attribution {
 impl Attribution {
     /// Whether the connection may belong to a session: an owned local
     /// connection, or an incomplete local one, failing closed.
-    fn session_owned(&self, read: &dyn support::peer::ProcessRead) -> bool {
+    fn session_owned(&self, _read: &dyn support::peer::ProcessRead) -> bool {
         match self {
             Attribution::Local {
-                peer_pid,
                 session_process_pids,
-            } => {
-                if !session_process_pids.is_empty() {
-                    return true;
-                }
-                // `pairing_code` is refusal 3, which stays out of #5398.
-                // Keep its existing whole-tree check while session-targeted
-                // refusals use the receiving-hub boundary.
-                support::peer::walk_ancestors(
-                    *peer_pid,
-                    read,
-                    contract::session_process::is_session_process,
-                    contract::session_process::is_keeper_process,
-                )
-                .map_or(true, |walk| !walk.matched_pids.is_empty())
-            }
+                ..
+            } => !session_process_pids.is_empty(),
             Attribution::Incomplete { .. } => true,
             Attribution::Remote => false,
         }

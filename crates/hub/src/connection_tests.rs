@@ -5442,19 +5442,24 @@ mod session_refusal_tests {
 
     fn session_walk() -> Script {
         let own = support::peer::Pid(std::process::id());
+        let session = support::peer::Pid(50);
         Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
-                (own, support::peer::Pid(1)),
+                (own, session),
+                (session, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
             .collect(),
-            euids: [(support::peer::Pid(1), support::peer::EffectiveUid(1000))]
-                .into_iter()
-                .collect(),
+            euids: [
+                (session, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
             argvs: [(
-                support::peer::Pid(1),
+                session,
                 vec![
                     b"/path/to/fiber".to_vec(),
                     b"session".to_vec(),
@@ -5495,6 +5500,74 @@ mod session_refusal_tests {
         assert_eq!(line["payload"]["command_id"], "c_p");
         let message = line["payload"]["message"].as_str().unwrap();
         assert_eq!(message, PAIRING_REFUSAL, "{message}");
+    }
+
+    #[test]
+    fn pairing_code_from_a_foreign_hub_session_caller_is_minted() {
+        let boundary = support::peer::Pid(30);
+        let foreign_hub_session = support::peer::Pid(40);
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (PEER, support::peer::Pid(20)),
+                (support::peer::Pid(20), boundary),
+                (boundary, foreign_hub_session),
+                (foreign_hub_session, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(1000)),
+                (boundary, support::peer::EffectiveUid(1000)),
+                (foreign_hub_session, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (support::peer::Pid(20), vec![b"/bin/sh".to_vec()]),
+                (boundary, vec![b"/bin/sh".to_vec()]),
+                (foreign_hub_session, host_argv()),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let mut rig = Rig::new(script);
+        let read = super::super::read_for(&rig.hub);
+        let attribution = attribute_peer_at_boundary(Ok(PEER), boundary, read.as_ref());
+        let Attribution::Local {
+            session_process_pids,
+            ..
+        } = &attribution
+        else {
+            panic!("the receiving hub reaches its boundary");
+        };
+        assert!(session_process_pids.is_empty());
+
+        let closer = crate::feed::Closer {
+            stream: crate::connection::lock(&rig.writer).try_clone().unwrap(),
+            web: None,
+        };
+        super::super::on_command(
+            br#"{"id":"c_p","command":"pairing_code","args":{"device":"probe"}}"#,
+            &rig.hub,
+            &rig.writer,
+            &closer,
+            &rig.relays,
+            &crate::pairing::Who::Local,
+            &mut super::super::Remote::default(),
+            None,
+            &attribution,
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["kind"], "command_accepted", "{line}");
+        assert_eq!(line["payload"]["command_id"], "c_p");
+        assert_eq!(
+            line["payload"]["result"]["code"].as_str().unwrap().len(),
+            10
+        );
     }
 
     #[test]

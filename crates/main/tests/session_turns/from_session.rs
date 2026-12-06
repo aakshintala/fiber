@@ -1694,11 +1694,11 @@ fn nested_delegate_message_accepted_while_shell_steers_refused() {
     guard.wait_gone();
 }
 
-/// A fake session-process ancestor adds refusals: the probe runs under a
-/// fake `fiber session --id=<fake>` on the PATH, so steering the fake id
-/// is refused while an unrelated session stays allowed.
+/// A fake `fiber session --id=<fake>` ancestor is not a session hosted by
+/// this hub. Pairing-code requests remain allowed when no session of this
+/// hub sits on the process walk.
 #[test]
-fn fake_session_argv_ancestor_adds_refusal() {
+fn fake_session_argv_ancestor_does_not_refuse_pairing_code() {
     let setup = Setup::new();
     let server = fakes::ProviderServer::start([hello(), hello(), hello(), hello()]).unwrap();
     let probe = write_probe(&setup);
@@ -1713,16 +1713,15 @@ fn fake_session_argv_ancestor_adds_refusal() {
     let second = start_session(&client, &workspace, "second");
     let second_sub = subscribe(&client, &second);
     let fake = "s_abcdef0123456789";
-    // A fake `fiber` executable: a symlink to the shell, so the kernel
-    // runs the shell with argv[0] naming `fiber`. The shell then runs the
-    // `session` script in the same process, keeping the session-shaped
-    // argument vector the predicate recognizes. A shebang script would not
-    // do: its argv[0] names the interpreter, never `fiber`.
+    // The symlink and shell preserve a fake `fiber session` argv on the
+    // ancestor. They do not make it a process hosting a session of this
+    // hub: `docs/permissions.md`, "Sessions on the sockets", counts only
+    // sessions belonging to the receiving hub.
     std::os::unix::fs::symlink("/bin/sh", setup.workspace().join("fiber")).unwrap();
     fs::write(setup.workspace().join("session"), "shift\n\"$@\" & wait\n").unwrap();
-    // A pairing code needs no session target: refusal 3 fires on any
-    // session-shaped ancestor, so the fake alone refuses it. The probe is a
-    // direct child of the test, so the fake is its only session ancestor.
+    // No session of this hub sits on the walk to this pairing-code request,
+    // so the hub accepts it. A real same-hub session's refusal is covered by
+    // `shell_child_pairing_code_is_refused_from_session`.
     let id_flag = format!("--id={fake}");
     let pairing = json!({
         "id": "c_probe_fake",
@@ -1744,15 +1743,7 @@ fn fake_session_argv_ancestor_adds_refusal() {
             &pairing,
         ],
     );
-    assert_eq!(answer["kind"], "command_rejected", "{answer}");
-    assert_eq!(answer["payload"]["code"], "from_session", "{answer}");
-    assert!(
-        answer["payload"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("pairing code"),
-        "{answer}"
-    );
+    assert_eq!(answer["kind"], "command_accepted", "{answer}");
     let answer = probe_answer_to(
         &client,
         &first,
