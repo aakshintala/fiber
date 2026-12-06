@@ -317,3 +317,6 @@ crates/tui/src/view/status_rows_tests.rs:2320-2321	fiber-688	plan	2026-12-06T08:
 docs/tui.md:3676-3677	fiber-688	plan	2026-12-06T08:31:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
 docs/tui.md:3905-3905	fiber-688	plan	2026-12-06T08:31:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
 docs/tui.md:4021-4021	fiber-688	plan	2026-12-06T08:31:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-5c-card-slots	
+crates/loop/tests/approved_code.rs	fiber-5482	grant	2026-12-06T08:36:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-part4-approved-code-order	
+crates/loop/tests/quota_notice.rs	fiber-5482	grant	2026-12-06T08:36:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-part4-approved-code-order	
+crates/loop/tests/questions.rs	fiber-5482	grant	2026-12-06T08:36:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5482-part4-approved-code-order	
