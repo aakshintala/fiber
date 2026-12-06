@@ -232,10 +232,11 @@ impl Drop for Finish {
 
 fn take_forwarded_peer_pid(
     bytes: &[u8],
+    _home: &std::path::Path,
     hub_pid: Option<support::peer::Pid>,
     socket_peer_pid: Option<support::peer::Pid>,
     read: &dyn support::peer::ProcessRead,
-) -> Result<Option<(Vec<u8>, support::peer::Pid)>, ()> {
+) -> Result<Option<(Vec<u8>, support::peer::Pid, support::peer::Pid)>, ()> {
     if !bytes
         .windows(FORWARDED_PEER_PID.len())
         .any(|window| window == FORWARDED_PEER_PID.as_bytes())
@@ -265,13 +266,14 @@ fn take_forwarded_peer_pid(
         return Err(());
     }
     let bytes = serde_json::to_vec(&value).map_err(|_| ())?;
-    Ok(Some((bytes, peer_pid)))
+    Ok(Some((bytes, peer_pid, hub_pid)))
 }
 
 fn on_line(bytes: &[u8], conn: &mut Conn) {
     let read = read_for(&conn.gate);
     let forwarded = match take_forwarded_peer_pid(
         bytes,
+        &conn.gate.home,
         conn.gate.hub_pid,
         conn.attribution.as_ref().and_then(Attribution::peer_pid),
         read.as_ref(),
@@ -284,7 +286,7 @@ fn on_line(bytes: &[u8], conn: &mut Conn) {
     };
     let command_bytes = forwarded
         .as_ref()
-        .map_or(bytes, |(line, _)| line.as_slice());
+        .map_or(bytes, |(line, _, _)| line.as_slice());
     let line = match crate::drive::classify(command_bytes) {
         Ok(line) => line,
         Err(id) => {
@@ -315,8 +317,9 @@ fn on_line(bytes: &[u8], conn: &mut Conn) {
             return;
         }
     };
-    let forwarded_attribution = forwarded
-        .map(|(_, peer_pid)| attribute_peer_until(Ok(peer_pid), conn.gate.hub_pid, read.as_ref()));
+    let forwarded_attribution = forwarded.map(|(_, peer_pid, _)| {
+        attribute_peer_until(Ok(peer_pid), conn.gate.hub_pid, read.as_ref())
+    });
     let attribution = forwarded_attribution.or_else(|| conn.attribution.clone());
     dispatch_with_attribution(conn, parsed, &name, attribution.as_ref());
 }
