@@ -93,6 +93,15 @@ What Fiber owes a caller, which is the gap list this record opens:
 8. **An answer records who gave it.** With two people answering one
    assistant's questions, the log says which of them approved a call.
 
+9. **Memory scoped by audience.** An audience is the set of people who may
+   see a session's subject. A household of two has three: each person alone,
+   and both. The caller passes an audience key at start, and the session
+   reads and writes only that audience's memory store, with no shared
+   machine store, so a role can't carry what it read for one audience into
+   another's. Running one Fiber home per audience would do the same with no
+   Fiber work, but it gives one hub per audience. The hub is meant to be the
+   one supervisor.
+
 What already holds, so it isn't on the list: headless start with no person and
 no terminal, supervised sessions whose escalations become refusals
 (`docs/permissions.md`, "Supervised sessions"), the caller's environment
