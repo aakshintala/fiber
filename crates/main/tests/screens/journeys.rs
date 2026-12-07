@@ -194,6 +194,24 @@ fn mcp_server_report(name: &str, directory: &Path) -> String {
     )
 }
 
+/// The failure-only stall report for the two-held-server waits: each held
+/// server's probe, whether the first model request reached the fake, and
+/// the session log tail. Every read falls back to naming itself, so the
+/// report survives whatever state the stall left behind; it runs only on
+/// failure and borrows nothing the run's own grid holds.
+fn mcp_stall_report(
+    alpha_dir: &Path,
+    beta_dir: &Path,
+    model: &ProviderServer,
+    setup: &Setup,
+) -> String {
+    let alpha = mcp_server_report("alpha", alpha_dir);
+    let beta = mcp_server_report("beta", beta_dir);
+    let model_requests = model.requests().len();
+    let tail = session_mcp_tail(setup);
+    format!("{alpha}\n{beta}\nmodel requests received: {model_requests}\n{tail}")
+}
+
 /// The tail of the session log for a startup stall: the last lines' kinds,
 /// and every line settling an MCP server, so the report names the stuck
 /// read or start from the session's side. Never panics: no session, or an
@@ -1251,36 +1269,30 @@ fn the_working_line_shows_mcp_startup_progress() {
     run.wait_screen("the first frame", |screen| shows(screen, "›"));
     run.ready();
     run.write(b"say hi\r");
-    // The report rides only a failure: it owns the fixture directories and
-    // borrows the model fake and the session home, never the run's own grid.
+    // The report rides only a failure: the owned fixture directories and
+    // shared reads of the model fake and the session home go in per wait,
+    // never the run's own grid.
     let alpha_dir = alpha.directory.clone();
     let beta_dir = beta.directory.clone();
-    let report = || {
-        let alpha = mcp_server_report("alpha", &alpha_dir);
-        let beta = mcp_server_report("beta", &beta_dir);
-        let model_requests = model.requests().len();
-        let tail = session_mcp_tail(&setup);
-        format!("{alpha}\n{beta}\nmodel requests received: {model_requests}\n{tail}")
-    };
     alpha.wait_held(setup.deadline, "alpha");
     beta.wait_held(setup.deadline, "beta");
     run.wait_screen_reporting(
         "both MCP servers connecting",
         |screen| shows(screen, "Connecting 2 MCP servers…"),
-        &report,
+        || mcp_stall_report(&alpha_dir, &beta_dir, &model, &setup),
     );
 
     alpha.release(setup.deadline, "alpha");
     run.wait_screen_reporting(
         "one MCP server connecting",
         |screen| shows(screen, "Connecting 1 MCP server…"),
-        &report,
+        || mcp_stall_report(&alpha_dir, &beta_dir, &model, &setup),
     );
     beta.release(setup.deadline, "beta");
     run.wait_screen_reporting(
         "the model request running",
         |screen| working_elapsed(&screen.contents),
-        &report,
+        || mcp_stall_report(&alpha_dir, &beta_dir, &model, &setup),
     );
     assert!(
         model.await_partial(1, setup.deadline),
