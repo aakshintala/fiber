@@ -1431,7 +1431,7 @@ fn on_fork(
     hub: &Arc<Hub>,
     writer: &Arc<Mutex<UnixStream>>,
 ) {
-    let Some(source) = source.filter(|source| crate::relay::valid_session_id(source)) else {
+    let Some(source) = source.and_then(|source| SessionId::parse(source).ok()) else {
         reject(
             writer,
             hub,
@@ -1451,7 +1451,6 @@ fn on_fork(
         );
         return;
     };
-    let source = SessionId(source.to_owned());
     let Some((_, source_dir)) = crate::recent::lookup_logged(&hub.home, &source) else {
         reject(
             writer,
