@@ -386,7 +386,11 @@ fn every_reviewer_stage_asks_for_the_lowest_declared_thinking_level() {
             Scripted::text("check"),
             Scripted::text("fine\nallow"),
         ],
-        vec![ThinkingLevel::High, ThinkingLevel::Minimal],
+        vec![
+            ThinkingLevel::High,
+            ThinkingLevel::Minimal,
+            ThinkingLevel::Medium,
+        ],
     );
     let lines = go(&mut session);
     fakes::event_kinds::assert_kinds_multiset(
@@ -414,13 +418,9 @@ fn every_reviewer_stage_asks_for_the_lowest_declared_thinking_level() {
 
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 3);
-    for (n, request) in requests.iter().enumerate() {
-        assert_eq!(
-            request.thinking,
-            Some(ThinkingLevel::Minimal),
-            "request {n}"
-        );
-    }
+    assert_eq!(requests[0].thinking, Some(ThinkingLevel::Minimal));
+    assert_eq!(requests[1].thinking, Some(ThinkingLevel::Minimal));
+    assert_eq!(requests[2].thinking, Some(ThinkingLevel::Medium));
     assert_eq!(requests[0].max_output_tokens, Some(4096));
     assert_eq!(requests[1].max_output_tokens, Some(4096));
     assert_eq!(requests[2].max_output_tokens, None);
