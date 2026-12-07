@@ -811,17 +811,11 @@ exits on the pending escalation and raises it again when resumed
   so without this a parent's model could talk a delegate's reviewer into an
   action the parent's own reviewer never judged. The parent's reviewer judges
   the prompt or message against the parent's own person's messages.
-- Each Fiber delegate has its own reviewer, which judges that delegate's
+- Each delegate has its own reviewer, which judges that delegate's
   calls.
 - An escalation from a delegate is a block, as for any headless run, and the
   delegate carries on. It is never relayed up the tree.
 - A model never answers a delegate's approval, the parent's model included.
-
-A delegate on another harness is judged by that harness, in its own auto
-mode (`docs/delegates.md`, "Harness extensions"). The credential deny and
-standing rules do not reach inside it: the harness's own rules, as the person
-configured them, apply there. A harness and model are offered as a delegate
-only when their auto mode is declared to work.
 
 ## Supervised sessions
 
