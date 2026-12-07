@@ -164,7 +164,7 @@ struct AskedDelivery {
 /// result: the file written, `artifact_absolute` stays and `artifact` names
 /// the file, unless a hook's own artifact file already holds that name
 /// (`hook_file`); the file not written, neither names it. A finish naming
-/// file, neither names it. The delegate's session
+/// no file is left alone. The delegate's session
 /// directory must exist: nothing here creates one.
 fn write_final_file(finished: &mut DelegateFinished, hook_file: bool) {
     let Some(file) = finished.artifact_absolute.as_deref().map(Path::new) else {

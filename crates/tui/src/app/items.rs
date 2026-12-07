@@ -689,13 +689,10 @@ impl App {
         let delegate = match record.delegate {
             Some(delegate) => delegate,
             _ => {
-                let message = if record.delegate.is_some() {
-                    "This delegate takes no steering here."
-                } else {
-                    "A job takes no input here."
-                };
-                self.notices
-                    .push(ErrorCode::InvalidArguments, message.to_owned());
+                self.notices.push(
+                    ErrorCode::InvalidArguments,
+                    "A job takes no input here.".to_owned(),
+                );
                 return Some(Effect::None);
             }
         };

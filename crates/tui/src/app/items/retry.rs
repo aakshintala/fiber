@@ -81,14 +81,13 @@ impl App {
             .any(|(started, _)| started.delegate_session_id == *session)
     }
 
-    /// The open fiber delegate's session, if any.
+    /// The open delegate's session, if any.
     fn open_delegate_session(&self) -> Option<SessionId> {
         let open = self.items.open.as_ref()?;
         self.items
             .jobs
             .get(&open.job_id)
             .and_then(|record| record.delegate.as_ref())
-            .filter(|delegate| delegate.harness == "fiber")
             .map(|delegate| delegate.session.clone())
     }
 
