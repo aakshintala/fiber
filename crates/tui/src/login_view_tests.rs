@@ -339,6 +339,42 @@ fn the_list_marks_key_and_browser() {
 }
 
 #[test]
+fn tag_targets_cover_only_drawn_tags() {
+    // Secrets carry no tag, so a secrets-only list has tag_width 0 and
+    // pushes no tag target: every body target covers a drawn cell.
+    let secret = LoginTarget {
+        name: "acme.api_key".to_owned(),
+        kind: LoginKind::Secret,
+        label: None,
+    };
+    let lonely = Login::open(&ctx(&fake_with(vec![secret])));
+    let (framed, _) = lonely.list_framed(Rect::new(0, 0, 80, 24));
+    assert!(!framed.body.is_empty());
+    for row in &framed.body {
+        assert!(
+            row.targets.iter().all(|(start, end, _)| start < end),
+            "no degenerate tag target: {:?}",
+            row.targets
+                .iter()
+                .map(|(start, end, _)| (*start, *end))
+                .collect::<Vec<_>>()
+        );
+    }
+    // Above the edge, a tagged provider keeps its tag target over the
+    // drawn tag: the name column spans the widest name ("acme.api_key",
+    // 12), so "key" sits at 16..19 and "browser" at 16..23.
+    let mixed = Login::open(&ctx(&fake_with(targets())));
+    let (framed, _) = mixed.list_framed(Rect::new(0, 0, 80, 24));
+    let covered: Vec<(u16, u16)> = framed
+        .body
+        .iter()
+        .flat_map(|row| row.targets.iter().map(|(start, end, _)| (*start, *end)))
+        .collect();
+    assert!(covered.contains(&(16, 19)), "{covered:?}");
+    assert!(covered.contains(&(16, 23)), "{covered:?}");
+}
+
+#[test]
 fn the_wrapped_list_footer_keeps_a_focused_row_in_the_body_window() {
     let fake = fake_with(many_targets());
     let mut login = Login::open(&ctx_h(&fake, 12));

@@ -523,12 +523,12 @@ impl Login {
                 }
                 row.spans.push(Span::styled(format!("  ✓ {label}"), mark));
                 let mark_start = tag_start.saturating_add(tag_width).saturating_add(2);
+                // No `> 0` guard: "✓ {label}".trim_end() always keeps "✓",
+                // so the mark is always at least one column wide.
                 let mark_width = u16::try_from(format::width(format!("✓ {label}").trim_end()))
                     .unwrap_or(u16::MAX);
-                if mark_width > 0 {
-                    row.targets
-                        .push((mark_start, mark_start.saturating_add(mark_width), id));
-                }
+                row.targets
+                    .push((mark_start, mark_start.saturating_add(mark_width), id));
             }
         }
         let mut choices = choices.into_iter();

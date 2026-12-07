@@ -217,6 +217,28 @@ fn wrapped_whole_footer_target_clips_to_each_drawn_row() {
 }
 
 #[test]
+fn a_target_covering_only_zero_width_cells_carries_no_target() {
+    // Below the edge, an empty target carries nothing
+    // (`empty_target_does_not_appear_on_wrapped_rows`); above it, one
+    // drawn cell keeps its target
+    // (`wrapped_middle_target_stays_on_its_own_row`). At the edge, the
+    // target spans columns but no drawn cell: the zero-width space takes
+    // no column, so the first wrapped row keeps no target either.
+    // "a\u{200b}" is one column wide and "bb" two, so inner 2 wraps
+    // each entry onto its own row.
+    let mut footer = hint("a\u{200b} · bb");
+    assert_eq!(crate::format::width("a\u{200b}"), 1);
+    footer.targets.push((1, 2, crate::mouse::TargetId::Badge));
+    let fitted = rows(&footer, 2);
+    assert_eq!(
+        fitted.iter().map(text).collect::<Vec<_>>(),
+        ["a\u{200b}", "bb"]
+    );
+    assert!(fitted[0].targets.is_empty());
+    assert!(fitted[1].targets.is_empty());
+}
+
+#[test]
 fn empty_target_does_not_appear_on_wrapped_rows() {
     let mut footer = hint("a · b");
     footer.targets.push((2, 2, crate::mouse::TargetId::Badge));

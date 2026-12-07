@@ -481,60 +481,13 @@ enum Slot {
     EdgeBottom,
 }
 
-/// The footer's rows at the overlay's inner width.
+/// The footer's rows at the overlay's inner width. `footer::rows` already
+/// carries each target onto the wrapped row drawing its cells, so there is
+/// nothing left to propagate here.
 fn footer_rows(footer: Option<&Row>, slab_width: u16) -> Vec<Row> {
-    let Some(footer) = footer else {
-        return Vec::new();
-    };
-    let inner_w = inner(slab_width);
-    let mut rows = self::footer::rows(footer, inner_w);
-    for &(start, end, id) in &footer.targets {
-        if id != TargetId::View(crate::swapped::Spot::Esc) || start >= end || end - start > inner_w
-        {
-            continue;
-        }
-        let Some(label) = footer_target_text(footer, start, end) else {
-            continue;
-        };
-        let label_width = usize::from(end - start);
-        for row in &mut rows {
-            let text: String = row.spans.iter().map(|span| span.content.as_ref()).collect();
-            let Some(byte_start) = text.rfind(&label) else {
-                continue;
-            };
-            let row_start = cells(&text[..byte_start]);
-            let row_end = row_start.saturating_add(label_width);
-            if row_end > usize::from(inner_w) {
-                continue;
-            }
-            let target = (
-                u16::try_from(row_start).unwrap_or(u16::MAX),
-                u16::try_from(row_end).unwrap_or(u16::MAX),
-                id,
-            );
-            if !row.targets.contains(&target) {
-                row.targets.push(target);
-            }
-            break;
-        }
-    }
-    rows
-}
-
-/// The text covered by a footer target, when its bounds are on cell edges.
-fn footer_target_text(footer: &Row, start: u16, end: u16) -> Option<String> {
-    let mut column = 0usize;
-    let mut text = String::new();
-    for ch in footer.spans.iter().flat_map(|span| span.content.chars()) {
-        let next = column.saturating_add(cells(&ch.to_string()));
-        if column >= usize::from(start) && next <= usize::from(end) {
-            text.push(ch);
-        } else if column < usize::from(end) && next > usize::from(start) {
-            return None;
-        }
-        column = next;
-    }
-    (cells(&text) == usize::from(end - start)).then_some(text)
+    footer
+        .map(|footer| self::footer::rows(footer, inner(slab_width)))
+        .unwrap_or_default()
 }
 
 /// The laid-out slab, stack, fitted footer and visible overflow markers.
