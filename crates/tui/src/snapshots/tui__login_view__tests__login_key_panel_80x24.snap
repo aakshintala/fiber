@@ -18,6 +18,6 @@ expression: "text_of(&buf, 80, 24).join(\"\\n\")"
 
 
 
-                   Tab key or label · Enter submit · Esc back
+                   Tab/Shift+Tab move · Enter save · Esc back
 
                  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

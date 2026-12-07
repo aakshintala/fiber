@@ -820,6 +820,28 @@ fn draw_home_replacement(
     }
 }
 
+/// Draws the workspace picker over the attached read-only conversation.
+pub(crate) fn draw_read_only_picker(
+    app: &App,
+    area: Rect,
+    buf: &mut Buffer,
+    targets: &mut Vec<Target>,
+) -> Option<Rect> {
+    let screen = app.read_only_picker_screen()?;
+    let typed = screen.typed.as_ref()?;
+    Some(picker::draw_typed_picker(
+        app,
+        typed,
+        &screen.recents,
+        screen.focus,
+        screen.escapes,
+        (area, area.bottom()),
+        app.workspace_picker_top(),
+        buf,
+        targets,
+    ))
+}
+
 /// Draws home's `screen` into `area` of `buf`: the one-row logo, the box
 /// with the completion panel above it, the session list under the box,
 /// and the foot hint on the last row, with the notice rows over the rows

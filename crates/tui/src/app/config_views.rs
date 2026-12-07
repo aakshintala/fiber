@@ -790,7 +790,7 @@ impl App {
             }
             // Only the model picker draws cells with targets of their
             // own; here a cell is never pushed.
-            Spot::Cell(_, _) => Act::Stay,
+            Spot::Cell(_, _) | Spot::Esc => Act::Stay,
         };
         self.config_act_then_requests(act)
     }

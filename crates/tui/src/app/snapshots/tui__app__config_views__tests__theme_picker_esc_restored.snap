@@ -2,7 +2,7 @@
 source: crates/tui/src/app/config_views_tests.rs
 expression: painted_text(&restored)
 ---
-  Settings  /settings                                                Esc returns
+  Settings  /settings
  Changes save automatically
 
   Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -20,7 +20,7 @@ expression: painted_text(&restored)
 
  About tui.theme.
  tui.theme · set in global · Applies now.
- ←→ tab · / search · Enter change · Tab layer · Delete reset
+ ←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

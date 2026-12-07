@@ -63,6 +63,7 @@ pub(crate) mod copy;
 mod delegates;
 pub(crate) mod doctor_view;
 mod drag;
+mod extension_surface;
 mod find;
 #[path = "app_focus.rs"]
 mod focus;
@@ -428,6 +429,8 @@ pub(crate) struct App {
     config_views: config_views::ConfigViews,
     /// The attached session's views (`docs/tui.md`, "Swapped views").
     session_views: session_views::SessionViews,
+    /// The one extension-owned view or overlay opened by a TUI handler.
+    extension_surface: extension_surface::State,
     /// The `/rewind` view's state (`docs/tui.md`, "Rewind").
     rewind: rewind::Rewind,
     /// The open delegate or job view and the per-job fold (`docs/tui.md`,
@@ -554,6 +557,7 @@ impl App {
             attention: attention::State::default(),
             config_views: config_views::ConfigViews::default(),
             session_views: session_views::SessionViews::default(),
+            extension_surface: extension_surface::State::default(),
             rewind: rewind::Rewind::default(),
             items: items::Items::default(),
             reconnect: reconnect::Reconnect::default(),
@@ -625,7 +629,7 @@ impl App {
     /// ([`Surface`]): the first that handles it wins, and a key none of
     /// them takes reaches the input box. Home's own screen keys, Ctrl+C
     /// and the rail's keys sit between the surfaces they always have.
-    fn route_key(&mut self, key: Key, now: Instant) -> Effect {
+    fn route_key(&mut self, key: Key, now: Option<Instant>) -> Effect {
         self.copied = false;
         let order = self.top_surfaces();
         // The import report owns its keys while it is on top, ahead of
@@ -664,6 +668,11 @@ impl App {
         {
             return effect;
         }
+        // `/keys` takes Escape before the input route, matching the path
+        // used by its physical stroke and by a footer click.
+        if key == Key::Esc && self.top_surface() == Surface::KeysScreen {
+            return self.keys_screen_esc();
+        }
         // Ctrl+L opens the picker ahead of the views and home.
         if key == Key::CtrlL {
             return self.open_model_picker(crate::model_picker::Mode::Choose);
@@ -683,7 +692,7 @@ impl App {
             return effect;
         }
         if key == Key::CtrlC {
-            return self.on_ctrl_c(now);
+            return now.map_or(Effect::None, |now| self.on_ctrl_c(now));
         }
         self.armed_at = None;
         if let Some(effect) = self.rail_key(&key) {
@@ -933,6 +942,7 @@ impl App {
     /// "Input and focus"). Home runs with no session; a session screen
     /// carries the session and its halves.
     pub(crate) fn fire_focus_change(&mut self, session: Option<SessionId>) {
+        self.close_extension_overlay_on_session_change(session.as_ref());
         let Some(renderer) = self.handle.get() else {
             return;
         };
@@ -1540,17 +1550,21 @@ impl App {
     /// The approval panel built at `width`, for a placement calculation.
     pub(crate) fn panel_at(&self, width: u16) -> Option<Panel> {
         let width = crate::surface::inset(width);
-        self.queue.panel_with(width, &|id| {
-            let name = self.home.sessions.row(id).map(|row| row.name.clone());
-            if name.as_deref().is_some_and(|name| !name.is_empty()) {
-                return name;
-            }
-            if self.session().is_some_and(|session| session == id) {
-                self.name().map(str::to_owned)
-            } else {
-                None
-            }
-        })
+        self.queue.panel_with_flat(
+            width,
+            &|id| {
+                let name = self.home.sessions.row(id).map(|row| row.name.clone());
+                if name.as_deref().is_some_and(|name| !name.is_empty()) {
+                    return name;
+                }
+                if self.session().is_some_and(|session| session == id) {
+                    self.name().map(str::to_owned)
+                } else {
+                    None
+                }
+            },
+            self.screen.pages().ext.flat,
+        )
     }
 
     /// The badge row while the panel is closed and requests wait
@@ -1838,6 +1852,13 @@ impl App {
                 let Some(answer) = answer else {
                     return Vec::new();
                 };
+                if answer.waiting == Some(Waiting::Fork)
+                    && let Some(accepted) = read!(hub, CommandAccepted)
+                {
+                    return self
+                        .rewind_send_accepted(&accepted, &Waiting::Fork)
+                        .unwrap_or_default();
+                }
                 let id = answer.id;
                 match &answer.waiting {
                     Some(Waiting::History) => {

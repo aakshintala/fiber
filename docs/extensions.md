@@ -72,7 +72,7 @@ An extension is one directory. Its manifest, `extension.json`, states
   only the commands the manifest declares. Any other registration from a lazy
   start stops the extension loading with the notice `extension_failed`, as a
   replacement or provider the manifest does not declare does. An extension
-  that also registers tools, hooks, watchers, harnesses or search backends
+  that also registers tools, hooks, watchers or search backends
   leaves `commands` out of its manifest and registers its commands at session
   start
 - the files in its data directories whose text goes in the opening message,
@@ -302,16 +302,11 @@ extension sends the same calls as messages.
 ```
 fiber.tool(name, { description, input_schema, effects, timeout, run, keep? })
 fiber.provider(name, { models, quota, credential, sign, cost })
-fiber.harness(name, { auto, models, command, line, quota })
 fiber.search_backend(name, { timeout, run })
 fiber.hook(point, { phase, on_failure, timeout, run })
 fiber.watch(kinds, { timeout, run })
 fiber.command(name, { description, timeout, run })
 ```
-
-`fiber.harness` is not built yet: see #545.
-
-What a harness declares is `docs/delegates.md`, "Harness extensions".
 
 A tool's `effects` is a table, `{ effects, paths?, reversible, hosts? }` as
 `docs/permissions.md`, "Effects", and `docs/tools.md`, "What a tool declares",
@@ -340,7 +335,7 @@ a list of `{ title, url, snippet }` results, every field a string. An empty
 list is a success; anything else fails the call `tool_error`, naming the
 backend, its extension and the result's position.
 
-A tool, harness, search backend, hook or watcher registers before the
+A tool, search backend, hook or watcher registers before the
 session's tool set is fixed (`docs/prompt-cache.md`, "Tools"), which is why
 every enabled Lua extension with `init.lua` runs it at session start ("Loading,
 and cost when nothing is loaded"), except a lazy extension whose manifest
@@ -1571,6 +1566,10 @@ session half's extension state and what that half sends with `host.emit`, and
 sends driver commands, including its own extension's commands. A crash in a
 TUI extension cannot stop the session (`docs/invocation.md`, "Processes").
 
+TUI extensions are a preview in v0.0.1. The slots built so far work; the rest
+of the TUI slot work moves to v0.0.2 (#688), and the slot contract may change
+there, when v0.0.2 decides how apps are packaged (#5736).
+
 A TUI extension registers each slot it fills with `fiber.slot(name, {
 timeout, render, animate, on_key, on_click })`, the same shape as
 `fiber.command` above: `timeout` in milliseconds is required, `render` draws
@@ -1578,21 +1577,40 @@ the slot, and `animate` is present only on a slot that animates
 (`docs/tui.md`, "Animation"). A missing `timeout` fails at registration, as a
 missing callback `timeout` does ("How an extension runs").
 
-`on_key` and `on_click` are optional, and each is `{ timeout, run }` with its
-own timeout. `on_key` acts on focused slots. The input box is currently the
-only slot whose keys reach extensions; routing for extension-added views and
-overlays is not built yet (`docs/tui.md`, "Input and focus"). A replaced
-built-in view keeps terminal key handling, so its `on_key` declaration is
-skipped with one notice. `run` receives `session_id` and one of three keys:
-`{ key = "ctrl+o" }` for a named key in the canonical grammar of `keys`,
-`{ text = "a" }` for typed text, and `{ paste = "…" }` for a bracketed paste
-as one event holding the whole pasted text. `on_click` acts on any slot whose
-spans carry `click` ids, and `run` receives `{ session_id = "…", click =
-"<id>" }`. Each returns `true` when it handled the input, as `fiber.key`'s
-`run` does below. Enter on a click target that has focus in navigate mode
-calls `on_click` as a click does (`docs/tui.md`, "Input and focus").
+`on_key` and `on_click` are optional, each `{ timeout, run }` with its own
+timeout. `on_key` acts on the focused slot. `on_click` acts on slots whose
+spans carry `click` ids. A replaced built-in view keeps terminal key handling,
+so its `on_key` declaration is skipped with one notice. `on_key` receives
+`session_id` and one of three inputs: `{ key = "ctrl+o" }` for a named key in
+the canonical grammar of `keys`, `{ text = "a" }` for typed text, or
+`{ paste = "…" }` for one bracketed paste containing the whole text.
+`on_click` receives `{ session_id = "…", click = "<id>" }`. A `true` return
+handles input; `false` and `nil` let the terminal handle it. Enter on a focused
+click target in navigate mode calls `on_click`, as a click does
+(`docs/tui.md`, "Input and focus").
 
-`on_key`, `on_click`, `fiber.key`'s `run` and `fiber.command`'s `run` make no host call: the terminal needs each answer before the next input. A host call from one raises a Lua error.
+The terminal currently routes only Esc to an extension-owned view or overlay.
+Esc closes that surface, and clicks still reach its `on_click` handler. Other
+keys keep their existing terminal routes until #5637 adds broader routing.
+
+`fiber.command`'s `run`, `fiber.key`'s `run`, `on_key` and `on_click` can open
+a view or overlay by returning a table such as
+`{ open = "view:inspector", value = { title = "Run" } }` or
+`{ open = "overlay:prompt", value = { text = "Confirm?" } }`. The named slot
+must be registered by the same extension with `fiber.slot`, and `value` must
+be a table. The terminal copies the `value` table unchanged. An invalid
+return shape or a slot the extension did not register is a wrong-shape
+failure; the terminal shows one `hook_failed` notice for that handler until
+`/reload`. Opening a surface takes focus; opening the same active slot again
+replaces its value without reopening it or moving focus. Only the active
+slot's own `on_key` or `on_click` can close it with `{ close = true }`. A close
+result cannot close another extension's surface. The terminal handles Esc
+itself; until #5637 adds broader routing, clicks are the only extension input
+callbacks routed from an open surface.
+
+`on_key`, `on_click`, `fiber.key`'s `run` and `fiber.command`'s `run` make no
+host call: the terminal needs each answer before the next input. A host call
+from one raises a Lua error.
 
 `fiber.on_focus({ timeout, run })` runs `run` when the session on screen
 changes, with `{ session_id = "…" }`, or no `session_id` key on home. It
@@ -1605,14 +1623,14 @@ A TUI extension adds a slash command with `fiber.command(name, {
 description, timeout, run })` in `tui/init.lua`, and `run` runs in the
 terminal's VM. It receives `{ session_id = "…", args = "…" }`: the session
 on screen, with no `session_id` key on home, and the text after the name,
-`""` when there is none. Only a `true`, `false` or `nil` return is ignored;
-any other value is a wrong-shape failure. `run` makes no host
-call, as the key handler's does not. The terminal shows one
-`/` list, and a name registered twice, by either half of any extensions,
-follows the rule above: neither gets it, a `notice` names both, and the
-configuration rename applies. A TUI command never takes a built-in
-command's name, so `/quit` and `/reload` stay reachable. Naming one records
-one rejection and skips that registration.
+`""` when there is none. It can return the open table described above. A
+`true`, `false` or `nil` return keeps its existing behavior and is ignored;
+any other return value is a wrong-shape failure. `run` makes no host call, as
+the key handler's does not. The terminal shows one `/` list, and a name
+registered twice, by either half of any extensions, follows the rule above:
+neither gets it, a `notice` names both, and the configuration rename applies.
+A TUI command never takes a built-in command's name, so `/quit` and `/reload`
+stay reachable. Naming one records one rejection and skips that registration.
 
 An animated slot declares `animate = { interval_ms = N }`, a whole number of
 milliseconds above 0: below 120 ms the terminal fires at 120 ms instead. Any
@@ -1628,12 +1646,14 @@ until `/reload`, exactly as a still call does.
 A TUI extension binds whole-screen keys with `fiber.key(name, spec)`,
 registered only while the extension loads, where `spec` is
 `{ timeout, run }` or `{ action, variant }`. `run` is a function taking
-exactly `{ session_id = "…" }` and returning `true` when it handled the
-key; `timeout` is its whole milliseconds above 0. `action` is a built-in
-action id with its optional `variant`, as `keys` binds them
-(`docs/tui.md`, "Bindings"); `clear_then_quit` is never bindable. Any
-other shape records one rejection naming the offending field, skips that
-registration, and loads on. The same canonical names as `keys` apply:
+exactly `{ session_id = "…" }`. It returns `true` to handle the key,
+`false` or `nil` to let the terminal handle it, or an open table as described
+above. Any other return value is a wrong-shape failure. `timeout` is a whole
+number of milliseconds above 0. `action` is a built-in action id with its
+optional `variant`, as `keys` binds them (`docs/tui.md`, "Bindings");
+`clear_then_quit` is never bindable. Any other registration shape records one
+rejection naming the offending field, skips that registration and loads on.
+The same canonical names as `keys` apply:
 `Ctrl+O` reads as `ctrl+shift+o` with that modifier, while a second
 spelling of one key, such as `control+o` for `ctrl+o`, is a duplicate and
 keeps the first.
@@ -1679,7 +1699,7 @@ Each Lua extension gets its own Lua VM and thread. At session start, every
 installed Lua extension with `init.lua` that is enabled for the project runs it,
 except a lazy extension whose manifest declares `commands` ("Commands and
 screens"),
-because a tool, hook, watcher, harness or search backend must register before
+because a tool, hook, watcher or search backend must register before
 the session's tool set is fixed (`docs/prompt-cache.md`, "Tools"), and Fiber
 cannot know a non-provider extension's registrations without running it. Each started
 extension costs about 120 to 150 KiB and a thread for the whole session. These cost
@@ -1882,12 +1902,10 @@ under `providers/` or `extensions/` in Fiber's own repository has one, and a
 new package adds one. `fiber extension install openrouter` means
 `github.com/aakshintala/fiber/providers/openrouter`. Today the provider short
 names are `anthropic`, `openai`, `gemini`, `codex`, `openrouter`, `opencode`,
-`databricks`, `muse`, `bedrock`, `vertex` and `azure`, and `claude`,
-`cursor-agent`, `hooks`, `init`, `memory`, `export` and `codemode` are short names for
-`github.com/aakshintala/fiber/extensions/<name>`. A harness's short name is
-the name it registers (`docs/delegates.md`, "Harness extensions").
-`azure`, `claude` and `cursor-agent` are not built yet: see #224, #545 and
-#546.
+`databricks`, `muse`, `bedrock`, `vertex` and `azure`, and `hooks`, `init`,
+`memory`, `export` and `codemode` are short names for
+`github.com/aakshintala/fiber/extensions/<name>`.
+`azure` is not built yet: see #224.
 A short name also names the extension's directories in Fiber home
 (`docs/state.md`, "What each part holds").
 
@@ -2015,8 +2033,7 @@ start ("Loading, and cost when nothing is loaded").
 
 ### A fresh install
 
-A fresh install has every first-party extension: the ten built providers,
-the Claude Code and cursor-agent harnesses (not built yet: see #545 and #546), `hooks`, `init` (`docs/system-prompt.md`, "Skills"), `memory` (`docs/memory.md`), `export` and `codemode` ("Code mode"). They arrive in the release's extensions archive, which `install.sh`
+A fresh install has every first-party extension: the ten built providers, `hooks`, `init` (`docs/system-prompt.md`, "Skills"), `memory` (`docs/memory.md`), `export` and `codemode` ("Code mode"). They arrive in the release's extensions archive, which `install.sh`
 installs into Fiber home's `extensions/` (`docs/releasing.md`), so a first run needs no
 `git` and no network beyond the download. They are ordinary extensions,
 recorded under their full names: nothing is compiled in, and

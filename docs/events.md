@@ -1432,7 +1432,7 @@ Durable. Written after `job_started`, for each run.
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `job_id` | string | yes | the delegate's job |
-| `delegate_session_id` | string | yes | the delegate's `session_id`; on another harness, the harness's own session id, which Fiber sets before it starts |
+| `delegate_session_id` | string | yes | the delegate's `session_id` |
 | `harness` | string | yes | the harness, such as `fiber` |
 | `model` | string | yes | the model reference, with any role resolved |
 | `workspace` | string | yes | the delegate's workspace |

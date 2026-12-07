@@ -30,20 +30,22 @@ use contract::{JobId, SessionId};
 
 pub(in crate::app) const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 
-/// The 19 surfaces, top first, as the ticket orders them. The hooks
+/// The 22 surfaces, top first, as the ticket orders them. The hooks
 /// offer asserts apart below: see #3000's `overlay integration` ruling
 /// (the offer takes precedence over background questions) for its place
 /// above the delete question and the input box; `docs/tui.md`, "Keys",
 /// "Rules" names the Overlay context. `docs/tui.md`, "Feedback report"
 /// specifies Feedback above Notice and below Picker and ConfigView.
-const ORDER: [Surface; 20] = [
+const ORDER: [Surface; 22] = [
     Surface::Quit,
     Surface::Report,
+    Surface::ExtensionOverlay,
     Surface::KeysScreen,
     Surface::Keymap,
     Surface::Picker,
     Surface::ConfigView,
     Surface::SessionView,
+    Surface::ExtensionView,
     Surface::DeleteQuestion,
     Surface::WorkspacePicker,
     Surface::Panel,
@@ -60,15 +62,17 @@ const ORDER: [Surface; 20] = [
 ];
 
 /// The surfaces [`open`] can open on a session.
-pub(in crate::app) const ON_SESSION: [Surface; 18] = [
+pub(in crate::app) const ON_SESSION: [Surface; 20] = [
     Surface::HooksOffer,
     Surface::Quit,
     Surface::Report,
+    Surface::ExtensionOverlay,
     Surface::KeysScreen,
     Surface::Keymap,
     Surface::Picker,
     Surface::ConfigView,
     Surface::SessionView,
+    Surface::ExtensionView,
     Surface::Panel,
     Surface::Offer,
     Surface::Search,
@@ -82,14 +86,16 @@ pub(in crate::app) const ON_SESSION: [Surface; 18] = [
 ];
 
 /// The surfaces [`open`] can open on home.
-pub(in crate::app) const ON_HOME: [Surface; 11] = [
+pub(in crate::app) const ON_HOME: [Surface; 13] = [
     Surface::HooksOffer,
     Surface::Quit,
     Surface::Report,
+    Surface::ExtensionOverlay,
     Surface::KeysScreen,
     Surface::Keymap,
     Surface::Picker,
     Surface::ConfigView,
+    Surface::ExtensionView,
     Surface::DeleteQuestion,
     Surface::WorkspacePicker,
     Surface::Feedback,
@@ -307,6 +313,20 @@ fn launch(app: &mut App, surface: Surface) {
             let _ = app.clear();
         }
         Surface::Report => app.open_import_report(None, long_names(), Vec::new()),
+        Surface::ExtensionOverlay => {
+            app.open_extension_surface(
+                "sample".to_owned(),
+                "overlay:sample".to_owned(),
+                json!({"value": "sample"}),
+            );
+        }
+        Surface::ExtensionView => {
+            app.open_extension_surface(
+                "sample".to_owned(),
+                "view:sample".to_owned(),
+                json!({"value": "sample"}),
+            );
+        }
         Surface::Keymap => {
             app.open_keymap();
         }
@@ -648,8 +668,8 @@ pub(in crate::app) fn press_at(
     )
 }
 
-/// The first screen corner outside `slab` that is no model-picker header
-/// cell: the header's whole top row closes the picker outright instead.
+/// The first screen corner outside `slab` that is not a model-picker
+/// footer action.
 #[track_caller]
 pub(in crate::app) fn outside_corner(
     label: &str,
@@ -669,7 +689,7 @@ pub(in crate::app) fn outside_corner(
         !slab.contains(Position::new(col, row))
             && !matches!(
                 mouse::hit(targets, col, row),
-                Some(TargetId::View(crate::swapped::Spot::Close))
+                Some(TargetId::View(crate::swapped::Spot::Esc))
             )
     })
     .unwrap_or_else(|| panic!("{label}: no screen corner outside {slab:?}"))
@@ -1274,7 +1294,7 @@ fn the_workspace_picker_without_a_workspace_swallows_the_press() {
 }
 
 #[test]
-fn a_press_on_a_picker_header_cell_closes_it_outright() {
+fn a_press_on_a_picker_header_cell_does_not_close_it() {
     let mut app = session_app();
     open(&mut app, Surface::Picker);
     app.on_key(Key::Char('m'), now());
@@ -1282,8 +1302,8 @@ fn a_press_on_a_picker_header_cell_closes_it_outright() {
     let (_, targets) = drawn(&app);
     assert_eq!(
         mouse::hit(&targets, 40, 0),
-        Some(TargetId::View(crate::swapped::Spot::Close)),
-        "the header cell closes the picker"
+        None,
+        "the header is not clickable"
     );
     let mut pointer = Pointer::default();
     app.on_mouse(
@@ -1309,8 +1329,12 @@ fn a_press_on_a_picker_header_cell_closes_it_outright() {
         now(),
     );
     assert!(
-        !app.top_surfaces().contains(&Surface::Picker),
-        "the picker closed outright, where Esc would only clear the query"
+        app.top_surfaces().contains(&Surface::Picker),
+        "a title-row click leaves the picker open"
+    );
+    assert!(
+        app.model_picker.query().is_empty(),
+        "the outside click routes Esc"
     );
     // With the quit question on top over the open picker the same
     // header press is outside its frame and closes the question.

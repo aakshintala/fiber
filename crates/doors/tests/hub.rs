@@ -14,14 +14,14 @@ use std::fs;
 use std::io::{self, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex, Weak};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use contract::HubEventKind;
-use contract::clock::{Clock, Wake};
+use contract::clock::Clock;
 use doors::hub::{self, Hub};
 use fakes::Deadline;
 use fakes::clock::FakeClock;
@@ -1191,39 +1191,23 @@ fn a_trickling_hub_cannot_extend_the_handshake_deadline() {
 /// only then moves the wrapped fake clock. The pause point of the bind
 /// poll: the connect sleeps there while no hub has bound, and the test
 /// decides whether the hub binds before the sleep ends.
-struct HeldSleep {
-    inner: Arc<FakeClock>,
+fn held_sleep_clock(
+    inner: &Arc<FakeClock>,
     entered: mpsc::Sender<Duration>,
-    release: Mutex<mpsc::Receiver<()>>,
-}
-
-impl Clock for HeldSleep {
-    fn now(&self) -> Instant {
-        self.inner.now()
-    }
-
-    fn wall(&self) -> SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, d: Duration) {
-        self.entered.send(d).unwrap_or(());
+    release: mpsc::Receiver<()>,
+) -> fakes::Overridden {
+    let clock = fakes::Overridden::wrap(inner);
+    *::support::lock(&clock.on_sleep) = Some(Box::new(move |duration, sleep| {
+        entered.send(duration).unwrap_or(());
         // A sender dropped by a failing test frees the sleeper.
-        self.release.lock().unwrap().recv().unwrap_or(());
-        self.inner.sleep(d);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        self.inner.wait_until(until, wait);
-    }
-
-    fn subscribe(&self, waker: Weak<dyn Wake>) {
-        self.inner.subscribe(waker);
-    }
+        release.recv().unwrap_or(());
+        sleep(duration);
+    }));
+    clock
 }
 
 /// A `connect_until` over `home` with no hub bound, running on a thread
-/// under a [`HeldSleep`] clock.
+/// under the held-sleep clock hook.
 struct HeldConnect {
     clock: Arc<FakeClock>,
     entered: mpsc::Receiver<Duration>,
@@ -1235,11 +1219,7 @@ fn connect_held(home: PathBuf, total: Duration) -> HeldConnect {
     let clock = FakeClock::new();
     let (entered_tx, entered) = mpsc::channel();
     let (release, release_rx) = mpsc::channel();
-    let held = HeldSleep {
-        inner: Arc::clone(&clock),
-        entered: entered_tx,
-        release: Mutex::new(release_rx),
-    };
+    let held = held_sleep_clock(&clock, entered_tx, release_rx);
     let (done_tx, done) = mpsc::channel();
     thread::spawn(move || {
         let deadline = held.now() + total;

@@ -1,11 +1,11 @@
 //! Binary-level tests of the search look (`docs/tui.md`, "Search" and
-//! "Selection and copy") and of the swapped views' top row (`docs/tui.md",
+//! "Selection and copy") and of the swapped views' frame (`docs/tui.md`,
 //! "Swapped views"): the real binary on a 160x48 pty in truecolour,
 //! with the scripted provider answering, draws the search bar as a
 //! `surface` slab with half-block edges, the selection on the `selection`
 //! tint, "Copied" in `info` below the search box when it is open, and
-//! every swapped view's top row as its name bold, its command dim and
-//! "Esc returns" dim right-aligned on the `surface` tint.
+//! every swapped view's top row as its name bold and its command dim, with
+//! its clickable Esc action in the footer.
 
 #![allow(
     clippy::unwrap_used,
@@ -528,21 +528,9 @@ fn top_run(grid: &Grid, name: &str) -> (u16, u16) {
 }
 
 /// Asserts row 0 names the view and command, with the whole run on
-/// `surface`, the name bold, and the command dim. Every view except
-/// `/usage` also ends with dim `Esc returns`; `/usage` ends after its
-/// command, apart from right-padding. No row has ✕. Returns the run for
-/// the click that closes the view.
+/// `surface`, the name bold, and the command dim. The row ends after the
+/// command; `Esc close` is bold and dim in the footer. No row has ✕.
 fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
-    assert_top_row_with_footer_close(grid, name, command, false)
-}
-
-/// Asserts a swapped view's title-only top row and its footer close label.
-fn assert_top_row_with_footer_close(
-    grid: &Grid,
-    name: &str,
-    command: &str,
-    footer_close: bool,
-) -> (u16, u16) {
     let (first, last) = top_run(grid, name);
     assert!(last > first + 30, "the top row spans its row");
     for x in first..=last {
@@ -556,36 +544,15 @@ fn assert_top_row_with_footer_close(
         text.starts_with(&head),
         "the top row names its view: {text:?}"
     );
-    if footer_close {
-        assert_eq!(
-            text.trim_end(),
-            head,
-            "the title-only top row ends after its command: {text:?}"
-        );
-        assert!(
-            !text.contains("Esc returns"),
-            "no Esc returns on the title-only top row: {text:?}"
-        );
-        assert!(
-            grid.rows.iter().any(|row| row.contains("Esc close")),
-            "Esc close is in the footer"
-        );
-    } else if name == "Usage" && command == "/usage" {
-        assert_eq!(
-            text.trim_end(),
-            head,
-            "the /usage top row ends after its command: {text:?}"
-        );
-        assert!(
-            !text.contains("Esc returns"),
-            "no Esc returns on /usage top row: {text:?}"
-        );
-    } else {
-        assert!(
-            text.ends_with("Esc returns"),
-            "Esc returns ends the row: {text:?}"
-        );
-    }
+    assert_eq!(
+        text.trim_end(),
+        head,
+        "the title-only top row ends after its command: {text:?}"
+    );
+    assert!(
+        !text.contains("Esc"),
+        "no Esc action on the title row: {text:?}"
+    );
     assert!(!text.contains('✕'), "no ✕ on the top row: {text:?}");
     let name_at = first + 1;
     for (dx, _cell) in name.chars().enumerate() {
@@ -596,11 +563,16 @@ fn assert_top_row_with_footer_close(
     for dx in 0..command.chars().count() as u16 {
         assert!(grid.cell(command_at + dx, 0).dim, "the command is dim");
     }
-    if !footer_close && !(name == "Usage" && command == "/usage") {
-        let esc_at = last - 10;
-        for dx in 0..11 {
-            assert!(grid.cell(esc_at + dx, 0).dim, "Esc returns is dim");
-        }
+    let footer = row_with(grid, "Esc close");
+    let esc = col_at(grid, footer, "Esc");
+    // settled: "the view" and "the result rows, labels and inks" waits check Esc's footer ink.
+    assert!(grid.cell(esc, footer).bold, "Esc is bold in the footer");
+    for dx in 3..9 {
+        // settled: "the view" and "the result rows, labels and inks" waits check the footer's close ink.
+        assert!(
+            grid.cell(esc + dx, footer).dim,
+            "close is dim in the footer"
+        );
     }
     (first, last)
 }
@@ -611,7 +583,18 @@ fn assert_top_row_with_footer_close(
 /// there, which is what makes this test red before the fix.
 fn open_view(run: &mut Run, command: &str) -> Grid {
     run.write(format!("/{command}\r").as_bytes());
-    run.wait_screen("the view", |grid| !grid.contents.contains(REPLY))
+    run.wait_screen("the view", |grid| {
+        if grid.contents.contains(REPLY) {
+            return false;
+        }
+        let Some(footer) = row_with_or(&grid.rows, "Esc close") else {
+            return false;
+        };
+        let Some(esc) = col_at_or(grid, footer, "Esc") else {
+            return false;
+        };
+        grid.cell(esc, footer).bold && (3..9).all(|dx| grid.cell(esc + dx, footer).dim)
+    })
 }
 
 /// Esc closes the open view: the reply is back on the screen.
@@ -629,7 +612,7 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     // `/context`: the top row, the bold sizes, tool results in
     // `error`, and the compaction marker and label in `attention`.
     let grid = open_view(&mut run, "context");
-    assert_top_row_with_footer_close(&grid, "Context", "/context", true);
+    assert_top_row(&grid, "Context", "/context");
     // The sizes row names the window: the doc's "268k tokens" bold
     // with its dim tail. ("of the" tells it from the panel's "30% of
     // window".) The base row names no window, so this fails there.
@@ -713,7 +696,7 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     // `/tools`: the top row. The tools answer may still be on its
     // way; the row draws while it waits.
     let grid = open_view(&mut run, "tools");
-    assert_top_row_with_footer_close(&grid, "Tools", "/tools", true);
+    assert_top_row(&grid, "Tools", "/tools");
     esc_closes(&mut run);
 }
 
@@ -898,7 +881,7 @@ fn search_results_ready(grid: &Grid) -> bool {
     if !(first..=last).all(|x| grid.cell(x, 0).bg == SURFACE) {
         return false;
     }
-    for (text, bold) in [("Search", true), ("⌕ lock", false), ("Esc returns", false)] {
+    for (text, bold) in [("Search", true), ("⌕ lock", false)] {
         let Some(x) = col_at_or(grid, 0, text) else {
             return false;
         };
@@ -933,10 +916,47 @@ fn search_results_ready(grid: &Grid) -> bool {
             return false;
         }
     }
-    let Some(hint) = row_with_or(&grid.rows, "Enter jumps to the match") else {
+    let footer_text = "↑↓/j/k, PageUp/PageDown move · Enter jump · Ctrl+F close · Esc close";
+    // settled: "the result rows, labels and inks" passes this predicate to wait_screen.
+    let Some(footer) = row_with_or(&grid.rows, footer_text) else {
         return false;
     };
-    if !(0..23).all(|dx| grid.cell(first + dx, hint).dim) {
+    let hint = footer;
+    let Some(esc) = col_at_or(grid, footer, "Esc") else {
+        return false;
+    };
+    for key in ["↑↓/j/k", "PageUp/PageDown", "Enter", "Ctrl+F", "Esc"] {
+        let Some(x) = col_at_or(grid, footer, key) else {
+            return false;
+        };
+        if !(0..key.chars().count() as u16).all(|dx| grid.cell(x + dx, footer).bold) {
+            return false;
+        }
+    }
+    for word in ["move", "jump"] {
+        let Some(x) = col_at_or(grid, footer, word) else {
+            return false;
+        };
+        if !(0..word.chars().count() as u16).all(|dx| grid.cell(x + dx, footer).dim) {
+            return false;
+        }
+    }
+    let Some(ctrl_close) = col_at_or(grid, footer, "Ctrl+F close") else {
+        return false;
+    };
+    if !(7..13).all(|dx| grid.cell(ctrl_close + dx, footer).dim) {
+        return false;
+    }
+    // settled: "the result rows, labels and inks" checks the footer ink in this predicate.
+    if !grid.cell(esc, footer).bold {
+        return false;
+    }
+    // settled: "the result rows, labels and inks" checks the footer's close ink in this predicate.
+    if !(3..9).all(|dx| grid.cell(esc + dx, footer).dim) {
+        return false;
+    }
+    // settled: "the result rows, labels and inks" checks that the title has no Esc action.
+    if grid.rows[0].contains("Esc") {
         return false;
     }
     if grid.cell((first + last) / 2, hint + 1).symbol != "▄" {
@@ -990,12 +1010,13 @@ fn the_search_results_rows_match_the_doc() {
     let grid = run.wait_screen("the result rows, labels and inks", search_results_ready);
     assert!(search_results_ready(&grid));
     assert_top_row(&grid, "Search", "⌕ lock");
-    run.click_where("the search top row", |grid| {
-        let (first, last) = top_run(grid, "Search");
-        Some(((first + last) / 2, 0))
+    run.click_where("the search Esc close footer", |grid| {
+        // settled: "the result rows, labels and inks" checked this footer; click_where frame-locks the target.
+        let y = row_with_or(&grid.rows, "Esc close")?;
+        Some((col_at_or(grid, y, "Esc close")?, y))
     });
     run.wait_screen(
-        "the conversation after the search top row returns",
+        "the conversation after clicking the search footer",
         |grid| {
             grid.contents.contains("lock two")
                 && !grid.contents.contains("Enter jumps to the match")

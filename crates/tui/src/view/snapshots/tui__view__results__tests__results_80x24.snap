@@ -2,7 +2,7 @@
 source: crates/tui/src/view/results_tests.rs
 expression: "screen(&app, 80, 24)"
 ---
-  Search  ⌕ needle                                                   Esc returns
+  Search  ⌕ needle
  1 of 3 · ⌕ needle
 
                                                                           turn 1
@@ -20,7 +20,7 @@ expression: "screen(&app, 80, 24)"
 
 
 
- Enter jumps to the match
+ ↑↓/j/k, PageUp/PageDown move · Enter jump · Ctrl+F close · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

@@ -215,16 +215,21 @@ fn keys_attached_160x40_wraps_at_the_column_width() {
 }
 
 #[test]
-fn the_frame_targets_hold_the_cross_and_a_target_per_display_line() {
+fn the_footer_esc_and_display_lines_have_targets() {
     // Home draws the swapped view over the whole area, tall enough
     // for every wrapped line to show: the draw clips to the area.
     let mut app = home(80, 60);
     slash_keys(&mut app);
     let targets = drawn(&app, 80, 60);
+    let esc = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .expect("the footer's Esc close action is clickable");
+    assert_eq!(esc.rect, Rect::new(51, 59, 9, 1));
     assert!(
         targets
             .iter()
-            .any(|target| target.id == TargetId::View(Spot::Close)),
+            .all(|target| target.id != TargetId::View(Spot::Close)),
         "{targets:?}"
     );
     // Every display line of every wrapped action takes a target, not
@@ -252,10 +257,10 @@ fn the_cursor_hides_while_the_screen_is_open() {
 }
 
 #[test]
-fn a_click_on_the_cross_closes_the_screen() {
+fn a_footer_esc_click_closes_the_screen() {
     let mut app = attached(80, 24);
     slash_keys(&mut app);
-    assert_eq!(app.on_click(TargetId::View(Spot::Close)), Effect::None);
+    assert_eq!(app.on_click(TargetId::View(Spot::Esc)), Effect::None);
     assert!(!app.keys_screen_open());
 }
 

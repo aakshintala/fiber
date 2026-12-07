@@ -198,6 +198,7 @@ impl Router {
         let id = support::mint("c_");
         let line = serde_json::to_value(HubCommandLine {
             id: CommandId(id.clone()),
+            session_id: None,
             command,
         })
         // A command line is strings, numbers and maps, so writing it

@@ -3353,6 +3353,7 @@ fn lines(targets: &[crate::mouse::Target]) -> Vec<(crate::app::Target, Rect)> {
             | crate::mouse::TargetId::Item(_)
             | crate::mouse::TargetId::Rail(_)
             | crate::mouse::TargetId::Form(_)
+            | crate::mouse::TargetId::Approval(_)
             | crate::mouse::TargetId::KeymapTab(_)
             | crate::mouse::TargetId::Turn(_)
             | crate::mouse::TargetId::Link { .. }
@@ -4280,18 +4281,38 @@ fn a_view_target_under_the_pointer_gets_the_hover_tint_alone() {
         Vec::new(),
     )));
     app.open_config_view(crate::app::ConfigView::Settings);
-    let (hovered, _) = pointed(&mut app, WIDTH, HEIGHT, Some((WIDTH - 1, 0)));
-    // The whole top row is the one close target, so the hover lifts
-    // the whole row and no row under it (`docs/tui.md`, "Swapped views").
-    let tint = Some(crate::theme::hover_bg(Role::Surface.color()));
-    for x in 1..WIDTH {
-        assert_eq!(
-            hovered.cell((x, 0)).map(|cell| cell.bg),
-            tint,
-            "no hover tint at {x}"
-        );
+    let (plain, targets) = pointed(&mut app, 80, 24, None);
+    let esc = targets
+        .iter()
+        .find(|target| target.id == crate::mouse::TargetId::View(crate::swapped::Spot::Esc))
+        .expect("footer Esc target");
+    let pointer = (esc.rect.x + esc.rect.width / 2, esc.rect.y);
+    assert_eq!(
+        crate::mouse::hit(&targets, pointer.0, pointer.1),
+        Some(esc.id),
+        "the footer action is the hit target"
+    );
+    let (hovered, hovered_targets) = pointed(&mut app, 80, 24, Some(pointer));
+    assert_eq!(
+        crate::mouse::hit(&hovered_targets, pointer.0, pointer.1),
+        Some(esc.id),
+        "the pointer still hits the footer action"
+    );
+    // Hover lifts the footer action, not the title row or content
+    // (`docs/tui.md`, "Swapped views").
+    for x in esc.rect.x..esc.rect.right() {
+        let before = &plain[(x, esc.rect.y)];
+        let after = &hovered[(x, esc.rect.y)];
+        if !crate::graphics::is_placeholder(before.symbol()) {
+            assert_eq!(
+                after.bg,
+                crate::theme::hover_bg(before.bg),
+                "no hover tint at {x}"
+            );
+        }
     }
-    assert_ne!(hovered.cell((0, 1)).map(|cell| cell.bg), tint);
+    assert_eq!(hovered[(0, 0)].bg, plain[(0, 0)].bg);
+    assert_eq!(hovered[(0, 1)].bg, plain[(0, 1)].bg);
 }
 
 #[test]

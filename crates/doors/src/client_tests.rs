@@ -981,9 +981,25 @@ mod attribution_tests {
     )]
 
     use super::super::{
-        Attribution, FromSessionRefusal, attribute_peer, attribute_peer_until, command_attribution,
+        Attribution, FromSessionRefusal, attribute_peer as attribute_peer_clocked,
+        attribute_peer_until as attribute_peer_until_clocked, command_attribution,
         from_session_message, hub_pid_for, take_forwarded_peer_pid, unreadable_target_message,
     };
+
+    fn attribute_peer(
+        peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
+        read: &dyn support::peer::ProcessRead,
+    ) -> Attribution {
+        attribute_peer_clocked(peer, read, support::clock::Manual::new().as_ref())
+    }
+
+    fn attribute_peer_until(
+        peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
+        boundary: Option<support::peer::Pid>,
+        read: &dyn support::peer::ProcessRead,
+    ) -> Attribution {
+        attribute_peer_until_clocked(peer, boundary, read, support::clock::Manual::new().as_ref())
+    }
 
     fn ask_argv() -> Vec<Vec<u8>> {
         ["/path/to/fiber", "ask", "--prompt=hi"]
@@ -1587,10 +1603,17 @@ mod refusal_tests {
     use std::sync::Arc;
 
     use super::super::{
-        Attribution, SessionRefusalContext, TargetBoundary, attribute_peer,
-        session_command_refusal_at_boundary, session_command_refusal_inner,
-        unreadable_target_message,
+        Attribution, SessionRefusalContext, TargetBoundary,
+        attribute_peer as attribute_peer_clocked, session_command_refusal_at_boundary,
+        session_command_refusal_inner, unreadable_target_message,
     };
+
+    fn attribute_peer(
+        peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
+        read: &dyn support::peer::ProcessRead,
+    ) -> Attribution {
+        attribute_peer_clocked(peer, read, support::clock::Manual::new().as_ref())
+    }
 
     use contract::RequestId;
     use contract::SessionId;
@@ -2364,6 +2387,7 @@ mod refusal_tests {
                 target_pid: TARGET_PID,
                 boundary: TargetBoundary::Missing,
                 read: &script,
+                clock: support::clock::Manual::new().as_ref(),
                 lifeline: None,
                 handover_peers: &[],
             },
@@ -2388,6 +2412,7 @@ mod refusal_tests {
                 target_pid: TARGET_PID,
                 boundary: TargetBoundary::Known(HOST),
                 read: &read,
+                clock: support::clock::Manual::new().as_ref(),
                 lifeline: None,
                 handover_peers: &[PEER],
             },
@@ -2425,6 +2450,7 @@ mod refusal_tests {
                     target_pid: TARGET_PID,
                     boundary: TargetBoundary::Unbounded,
                     read: &read,
+                    clock: support::clock::Manual::new().as_ref(),
                     lifeline: None,
                     handover_peers: &[],
                 },
@@ -2466,6 +2492,7 @@ mod refusal_tests {
                     target_pid: TARGET_PID,
                     boundary: TargetBoundary::Unbounded,
                     read: &read,
+                    clock: support::clock::Manual::new().as_ref(),
                     lifeline: None,
                     handover_peers: &[HOST],
                 },
@@ -2494,6 +2521,7 @@ mod refusal_tests {
                 target_pid: TARGET_PID,
                 boundary: TargetBoundary::Known(HOST),
                 read: &read,
+                clock: support::clock::Manual::new().as_ref(),
                 lifeline: None,
                 handover_peers: &[],
             },

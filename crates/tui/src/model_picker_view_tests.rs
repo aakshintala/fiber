@@ -289,10 +289,11 @@ fn model_picker_targets_cover_rows_chips_and_buttons() {
     app.on_models(Ok(catalogue()));
     open(&mut app);
     let ids: Vec<TargetId> = drawn(&app, 80, 24).iter().map(|target| target.id).collect();
-    // The ✕, the rows, the refresh button and a chip all take clicks.
-    // Frame rows: 0 the filter, 1 the buttons, 2 the `acme` heading,
-    // 3 `acme/m1` with its name, roles and two chips.
-    assert!(ids.contains(&TargetId::View(Spot::Close)));
+    // The footer's Esc action, rows, refresh button and a chip all take
+    // clicks. Frame rows: 0 the filter, 1 the buttons, 2 the `acme`
+    // heading, 3 `acme/m1` with its name, roles and two chips.
+    assert!(ids.contains(&TargetId::View(Spot::Esc)));
+    assert!(!ids.contains(&TargetId::View(Spot::Close)));
     assert!(ids.contains(&TargetId::View(Spot::Row(3))));
     assert!(ids.contains(&TargetId::View(Spot::Cell(1, 0))));
     assert!(ids.contains(&TargetId::View(Spot::Cell(3, 0))));
@@ -302,6 +303,8 @@ fn model_picker_targets_cover_rows_chips_and_buttons() {
     assert!(ids.iter().all(|id| *id != TargetId::View(Spot::Cell(0, 0))));
     assert!(ids.iter().all(|id| *id != TargetId::View(Spot::Cell(2, 0))));
     assert!(ids.iter().all(|id| *id != TargetId::View(Spot::Cell(2, 1))));
+    assert_eq!(app.on_click(TargetId::View(Spot::Esc)), Effect::None);
+    assert!(!app.model_picker_open());
 }
 
 #[test]

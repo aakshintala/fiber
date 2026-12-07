@@ -255,8 +255,11 @@ changed item says "the declaration changed", dim, then its diff drawn as
 "( ) approve", "( ) skip for this session" and "( ) never", the chosen one's
 mark "(•)" in `secondary` and its label bold, the other marks dim. After the
 items, "A package's TUI files are never installed from a repository." and
-the hint "↑↓ choose an item · ←→ its answer · Send answers them all · Esc
-puts it aside", both dim.
+the hint "↑↓ choose an item · ←→ its answer · Enter/Space open source or send
+answers · PageUp/PageDown scroll · Esc puts it aside", both dim. Clicking an
+item header opens its source, a choice sets it, and the drawn "Send" label
+sends the choices. Clicking the "Esc puts it aside" label puts the offer
+aside; other footer labels are keyboard hints.
 
 ### The session list
 
@@ -332,6 +335,22 @@ session on screen: it stops that session the way `/delete` does, with the
 delegates that shut down with it, and waits for the same exit evidence, then
 archives that one session and goes home. It asks nothing. A stop the hub
 refuses archives nothing, with `/delete`'s notices. A row whose status this terminal cannot read says CANNOT ATTACH and why: "Cannot attach: this session runs Fiber <v>" when the hub runs another Fiber version or commit than this terminal, since a session runs the binary of the hub that started it, with `<v>` as `fiber --version` writes it; otherwise "Cannot attach: its status did not parse". Opening the row shows the same text as a `session_held` notice.
+
+From a read-only session, the bar adds the right-aligned secondary action
+"Fork to continue ›". Click it or press Enter to open the workspace picker;
+this adds no key or slash command. Esc or a click outside cancels and returns
+to the same read-only view. ⌥0 still goes home. Enter does nothing while the
+hub link is down.
+
+The fork picker reuses the workspace chip's recents and behavior, with the
+title "Fork to continue". Its typed path starts at the nearest ancestor of
+the missing workspace that exists on the hub, with a trailing `/`. The walk
+stops before `/`; if `/` is the only existing ancestor, or the missing path
+is `/`, it starts at `~/`. A failed directory listing gives no completions
+and no error. The hub resolves the selected workspace. If it refuses to start
+the child, the terminal shows the refusal's code and message, closes the
+picker and keeps the read-only view. The source stays archived or exited; it
+gets no `moved` line.
 
 The mouse wheel over the list's rows scrolls the list by three rows,
 leaving the focus where it is.
@@ -662,11 +681,12 @@ two-column gutter; it never uses an inverted selection bar.
 Every swapped view and overlay keeps the same controls, from the #4280
 design:
 
-- **Esc** appears once. The item view names it in its footer as "Esc
-  close" and shows only its name and command in the top row. Other swapped
-  views keep "Esc returns" or "Esc back" in the top row until their part
-  moves Esc to the footer. An overlay has no top row, so its footer ends
-  "Esc close".
+- Esc appears once, in the footer. Every swapped view's footer ends with
+  "Esc close", "Esc back" or "Esc cancel", matching what Esc does in that
+  state. Edit and capture frames keep "Esc cancel". The visible Esc label is
+  clickable and runs the same action as the Esc key. A view with no other
+  footer actions still gets the Esc label. An overlay has no title row, so its
+  footer keeps the word that describes its Esc action.
 - **The main action** on the focused row is Enter, and Space does the same,
   except in an approval and in the hooks install offer
   (`docs/extensions.md`), where Space does nothing. Each takes the keyboard
@@ -674,9 +694,8 @@ design:
   the call or install the extension. Delete removes or resets the row; Backspace is a synonym only where no
   text field is open.
 - **A footer** names every key the view takes, keys bold and words dim,
-  joined by " · ", on the last row. A view that takes only ↑↓ and Esc has
-  no footer while Esc remains in its title row. A converted view ends its
-  footer with "Esc close" or "Esc back".
+  joined by " · ", on the last row. Every swapped view footer ends with its
+  clickable Esc action.
 - **An empty state** is one sentence in sentence case with a full stop,
   followed by how to add the first entry where the view can add one ("No
   rules yet. Rules appear when you allow a call always."). `/rules` uses that
@@ -685,13 +704,18 @@ design:
 - **Moving past the end wraps.** ↓ on the last row focuses the first, ↑ on
   the first focuses the last, and ←→ across tabs wrap the same way.
 
-A swapped view takes the conversation area. Its top row uses the `surface`
-tint, with its name bold and command dim. Until its part moves Esc to the
-footer, the row also shows "Esc returns" or "Esc back"; clicking it returns.
-The item view now shows only its name and command in the top row. Its final
-row ends "Esc close", and clicking those drawn cells closes it. The mouse
-wheel over a view moves its visible rows 3 a step and never the conversation
-under it. The views are:
+A swapped view takes the conversation area. Its title row uses the `surface`
+tint, with its name bold and command dim. It never shows an Esc label or acts
+as an Esc target. The footer ends with the Esc action for that state, and
+clicking the visible label follows the same route as the Esc key. A view with
+no other footer actions still gets `Esc close`, or `Esc back` when Esc steps
+back. The item view also shows only its name and command in the title row; its
+final row ends `Esc close`, and clicking those cells closes it. At a narrow
+width, only drawn Esc cells receive the click target. The mouse wheel over a
+view moves its visible rows 3 a step and never the conversation under it. An
+extension-owned `view:<name>` also takes the conversation area and uses this
+shared frame. The terminal draws its title row and `Esc close` footer; the
+extension renderer supplies the body. The views are:
 
 - **A delegate's or job's view.** Its header is a breadcrumb
   ("main › ◆ review: …"). A delegate's status card gives harness, model,
@@ -723,8 +747,6 @@ under it. The views are:
   finished opens the same view read-only: its status shows the outcome
   (`completed`, `failed` or `cancelled`) and the transcript is the replay of
   its log; Enter keeps the finished notice instead of steering.
-  A delegate on another harness, with no fiber log to replay, shows one dim
-  line under the path line instead: "No transcript for <harness> delegates".
   A finished delegate whose log is missing or unreadable shows "No
   transcript: <reason>", dim.
 
@@ -913,8 +935,8 @@ remote terminal, `/settings` and the other config views are refused with "a
 provider is installing; try again when it finishes" (a local terminal gets
 no such refusal), and on either terminal Esc closes the picker with the
 install still running.
-- The credential picker, `/credential`: the header reads "Credentials" bold,
-  "  /credential" dim and "Esc returns" dim, right-aligned. The provider's
+- The credential picker, `/credential`: the header reads "Credentials" bold
+  and "  /credential" dim. The provider's
   labels follow the header in the answer's order,
   one per row. Only the current label has "  ● current" in `accent` after
   it and starts selected in reverse. With no current label, the first row
@@ -938,8 +960,8 @@ install still running.
   and clicking "Esc close" does the same.
 - **The quota view,** `/quota`: one row per entry of the `quota` answer
   (`docs/events.md`), in its order, with the same name, figure and bar as
-  the panel card. The top row reads "Quota" bold, "  /quota" dim and
-  "Esc returns" dim, right-aligned. Each window's reset time follows its
+  the panel card. The top row reads "Quota" bold and "  /quota" dim. The
+  footer ends with "Esc close". Each window's reset time follows its
   bar, dim ("resets in 3h12m"). An unreachable entry shows its last value
   and "unreachable" in `error`, or "unreachable" alone when it has no
   last value. With no entries, one dim line reads "No provider reports
@@ -948,8 +970,9 @@ install still running.
   The view draws the cached answer at once and redraws on the fetch's
   answer, which also updates the panel card.
 - **The status view,** `/status`: what the terminal already holds about the
-  session on screen, asking nothing. The top row reads "Status" bold, "  /status"
-  dim and "Esc returns" dim, right-aligned. Its body has three groups,
+  session on screen, asking nothing. The top row reads "Status" bold and
+  "  /status" dim. Its footer reads "↑↓/PgUp/PgDn move · Esc close", with
+  the clickable Esc close action last. Its body has three groups,
   "Session", "Model" and "Fiber", with headings bold in `accent` and one
   blank row between groups. Within each group, labels are `muted` and padded
   so their values align; values are `text` unless a row below says otherwise:
@@ -1065,10 +1088,10 @@ install still running.
     still has the fetched version. A hub-side edit in between leaves the
     file unwritten with the changed-file notice, and the view still reads
     the diff and numstat again.
-  - **Footer:** "↑↓ file · Ctrl+G open in editor", with the keys bold.
+  - **Footer:** the list reads "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"; a selected diff reads "↑↓/PgUp/PgDn scroll · Ctrl+G edits · ← files · Esc close". The keys are bold, words dim, joined by " · "; the shared footer cuts from the right at a word boundary without wrapping.
 
   ```
-  Changed files  /diff                                         Esc returns
+  Changed files  /diff
   4 files · diff against HEAD
 
   delegate/src/session/
@@ -1087,9 +1110,9 @@ install still running.
   nothing and opens with no session on screen. The section is the one
   headed by exactly `## <version>`; a version with no section shows "No
   notes for this version." with the releases page instead. The top row
-  reads "Release notes" bold, "  /release-notes" dim and "Esc returns"
-  dim, right-aligned. A bullet is "• " in `accent`, its wrapped lines
-  hanging two columns in; other long lines wrap at the width.
+  reads "Release notes" bold and "  /release-notes" dim. The footer is
+  "↑↓/PgUp/PgDn scroll · Esc close". A bullet is "• " in `accent`, its
+  wrapped lines hanging two columns in; other long lines wrap at the width.
 - **A call's view,** from an opened call: the whole call, drawn as it is
   inline ("Tool groups and the ledger") with no 20-line cap. The top row is
   the call's kind capitalised, bold, then its target dim ("Shell  cargo test
@@ -1102,17 +1125,20 @@ install still running.
   edge of the model's view, from the result's `kept`: "── end of the
   model's view ──" where it stops and "── the model's view resumes ──" where
   it resumes. A result cut at one end only has the one marker. The view
-  scrolls as the conversation does, y copies the whole call, and search
-  ("Search") matches inside the view only. The last row is "y copies the
-  whole call", dim. Esc returns to the conversation with the call's row
-  still focused.
+  scrolls as the conversation does. Its footer is "↑↓/PgUp/PgDn scroll ·
+  Ctrl+F search · y copy call · Esc close". Search ("Search") matches
+  inside the view only; Esc closes it and returns to the conversation with
+  the call's row still focused. Footer keys are bold and words dim, joined
+  by " · ".
 - **Search results:** every match with its surrounding lines ("Search").
   The first row is "3 of 5 · ⌕ <query>". Each match is the lines around it
   under a row with the file of the tool call it sits in, ending in `turn N`,
   dim and right-aligned. A match with no such file has `turn N` alone.
   The match is on the `match` tint and the
-  current match on `match_current`. The last row is "Enter jumps to the
-  match", dim.
+  current match on `match_current`. The footer is
+  "↑↓/j/k, PageUp/PageDown move · Enter jump · Ctrl+F close · Esc close".
+  Clicking a result's path or snippet jumps to that match; the `Esc close`
+  label closes the view. The other footer labels are keyboard hints.
 - **The tools view,** `/tools` (`docs/tools.md`, "Seeing the tools"): every
   tool by source, full or deferred, and its approximate size. Its top row is
   "Tools  /tools" only. Each MCP server's or extension's tool has two on/off
@@ -1140,7 +1166,9 @@ install still running.
   watchers in registration order. One row per hook: its source (the declared
   entry's name, else the extension's name), its point, and `blocking` or
   `non-blocking`; one row per watcher: its source, its kinds joined with
-  `", "`, and `watcher`. With none registered, it says `No hooks.`.
+  `", "`, and `watcher`. With none registered, it says `No hooks.`. The footer
+  is "↑↓ move · PageUp/PageDown move · Esc close". Rows have no body action;
+  the `Esc close` label closes the view, and the other footer labels are hints.
 - **The MCP view,** `/mcp`: one row per configured server: its name, where it
   is declared (`global`, `project` or this repository), its state and its
   tool count. The state is `not started` for a server never started this
@@ -1159,7 +1187,9 @@ install still running.
   the view never approves it. Rows sort by server name. The last row is
   "Per-tool on/off switches stay in `/tools`.", dim. On a remote terminal
   the browser opens on the hub's machine, so the row's URL is the one to
-  open by hand.
+  open by hand. Clicking a server row does the same as Enter. The footer is
+  "Enter/Space reconnect or log in · ↑↓/PageUp/PageDown move · Esc close";
+  the `Esc close` label closes the view, and the other footer labels are hints.
 - **`/rules`:** every standing rule by scope, global and then this project.
   Its top row is "Rules  /rules" only. Each rule shows the prefix it allows,
   when and from which session it was added, and a ✕ that revokes it.
@@ -1379,11 +1409,11 @@ install still running.
     it was on, in that match's tab; with no match, it goes back
     to the row focused when the search opened. A second Esc returns.
   - **Footer:** "←→ tab · / search · Enter change · Tab layer · Delete
-    reset", with the keys bold. Ctrl+G still opens the file; on a
+    reset · Esc close", with the keys bold. Ctrl+G still opens the file; on a
     remote terminal it opens the hub's file instead ("Swapped views").
 
   ```
-  Settings  /settings                                         Esc returns
+  Settings  /settings
   Changes save automatically
 
    Appearance   Notifications   Models   Permissions   Sessions   Advanced
@@ -2003,9 +2033,7 @@ pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each contr
   job that still runs, all of which stop.
 - The history and its details follow the swapped-view margins, with a blank
   row under the top row. The summary checkbox and Rewind button are separate
-  controls below the history. The footer names every key: `↑↓` moves, Enter
-  opens a turn or chooses the point, Space follows Enter (and toggles the
-  summary on its checkbox), and Esc closes the view.
+  controls below the history. The footer is `↑↓ move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox.
 - An optional summary, then Rewind. The conversation is cut at the point, and a
   ⟲ line names the new session and says what was not restored and which jobs
   stopped. The new session waits for a prompt.
@@ -2830,9 +2858,11 @@ opens an overlay ("Look", "Overlays") titled "Log in" with a ✕: the providers 
 the extension credentials under "Secrets", the first row focused. Providers
 with a usable credential come first, each marked "✓ <label>" in `success`
 with its default label, or the variable's name for a key read from the
-environment. The rest follow in the text colour. Every row can be picked,
+environment. The rest follow in the text color. Every row can be picked,
 so a signed-in provider can be signed in again or under another label.
-Footer on the list: "↑↓ move · Enter log in · Esc close"; Esc or the ✕
+Footer on the list: "↑↓ move · PgUp/PgDn page · Enter log in · Space log in · Esc close". From 26 to 39 columns, it shortens to "↑↓ move/PgUp/PgDn page · Enter/Space, Esc close". Enter and Space act on the selected row.
+Within the body and footer, only the drawn provider name, tag, saved mark and
+Esc label take clicks; other footer entries remain keyboard hints. Esc or the ✕
 closes the overlay.
 
 On a remote terminal, login runs on the hub and stores its credential in the
@@ -2854,8 +2884,9 @@ widening it. Esc goes back to the provider list.
   "Waiting for the browser…" dim. Footer: "y copy URL · Esc back"; `y` copies
   the whole URL.
 - **Key entry.** "Label (--as): default." and "Key for google:", the key
-  masked as dots with the cursor ("The input box"). Tab moves between the key and the
-  label. Footer: "Tab key or label · Enter submit · Esc back".
+  masked as dots with the cursor ("The input box"). Tab or Shift+Tab moves
+  between the key and the label. Footer: "Tab/Shift+Tab move · Enter save ·
+  Esc back".
 - **Done.** "✓ Logged in to anthropic." in `success`. Footer: "Esc back".
 - **Failed.** "Login to anthropic failed: token expired.", the reason in
   `error`. Footer: "Esc back".
@@ -2864,11 +2895,11 @@ widening it. Esc goes back to the provider list.
   else the package default: "1) fast-1", the saved row marked
   " (saved)", or "Saved reviewer `gone` is not listed; Enter keeps it."
   when the pick left the list. With nothing preselected no row is
-  highlighted until the person moves or clicks; Enter saves the highlighted
-  row, or the kept pick, and stays open otherwise. An empty list keeps the
-  login with a note naming the provider; a failed save keeps it with an
-  error naming the key. Footer: "↑↓ move · Enter save · Esc back". Esc
-  returns to the provider list writing nothing.
+  highlighted until the person moves or clicks; Enter or Space saves the
+  highlighted row, or the kept pick, and stays open otherwise. An empty list
+  keeps the login with a note naming the provider; a failed save keeps it with
+  an error naming the key. Footer: "↑↓ move · Enter/Space save · Esc back".
+  Esc returns to the provider list writing nothing.
 
 ### Feedback report
 
@@ -2904,7 +2935,8 @@ Enter on a deletable row asks for confirmation, naming the provider and the labe
 and, when other providers read the same stored directory, naming them: "Delete
 acme/work?" with "Also used by: beta" below it. The confirm keeps the list's
 height and shares its width, so the overlay does not jump between the steps.
-Footer: "Enter confirm · Esc back"; Esc goes back to the list deleting nothing.
+Footer: "Enter confirm · Esc back"; only the Esc label takes clicks within the
+body and footer. Esc goes back to the list deleting nothing.
 
 Confirming deletes the stored file only, leaving `providers."<name>".credential` as
 is, then re-lists the rows with the overlay still open: the deleted row is gone,
@@ -2912,7 +2944,11 @@ and "Removed credentials/acme/work." shows below the list, with ", which beta al
 reads" when siblings share the stored directory. When a configured source covers
 the deleted label its dim row remains, and later sessions use that source. A
 failed delete keeps the row with the seam's message below the list. Footer on the
-list: "↑↓ move · Enter delete · Esc close".
+list: "↑↓ move · PgUp/PgDn page · Enter delete · Space delete · Esc close". From
+26 to 39 columns, it shortens to "↑↓ move/PgUp/PgDn page · Enter/Space, Esc
+close". Enter and Space still ask for confirmation on the selected row. Within
+the body and footer, only the drawn row text and the Esc label take clicks; other
+footer entries remain keyboard hints.
 
 ### Quit
 
@@ -3075,6 +3111,11 @@ session-list delete question on home, the workspace picker, the `/login`
 overlay, the `/feedback` overlay, the Ctrl+R panel, a notice's whole text,
 the import report, the `/` and `@` completion panels, and the model picker
 inside its view.
+
+An extension-owned `overlay:<name>` uses this shared frame. The terminal
+draws its title from the registered `<name>` and adds an `Esc close` footer
+around the extension's lines. The overlay floats over the current content. It
+closes when the session on screen changes.
 
 - **The frame** is a `surface` slab with a ▄ edge above and a ▀ edge below,
   and no border glyphs. Each row that holds text opens with two blank
@@ -3467,6 +3508,8 @@ An extension may change everything the terminal draws. It does this through a
 TUI extension (`docs/extensions.md`, "Commands and screens"): Lua 5.4 scripts
 that run in the terminal's process. Settled by
 [TUI extension seams](https://github.com/aakshintala/fiber/issues/163).
+TUI extensions are a preview in v0.0.1 (`docs/extensions.md`, "Commands and
+screens").
 
 The terminal is built from named slots. Each slot has a built-in renderer in
 Rust, and an extension may replace it or add slots of its own. The machinery
@@ -3518,6 +3561,23 @@ message call's `recipient`: the recipient's description or name as the terminal
 held it when the call folded, absent when it held none. No slot sees the terminal's internals. A ledger row's renderer draws what follows the step's six-column gutter and receives the width less 6; a renderer that returns no lines draws no row.
 
 Each slot's input holds exactly what its built-in renderer reads. Every input listed here also carries `flat`, which is true in screen-reader mode when the terminal drops every style. Timestamps come as source values, never as elapsed strings. An open or closed state appears only when the built-in draws it. Selection, search, paging and scrolling stay terminal-owned. An optional key is absent when it does not apply, never `null`. The terminal's internals stay out: no layout, width fit, cache, spinner glyph or motion clock.
+
+A TUI extension can register `view:<name>` and `overlay:<name>` slots with
+`fiber.slot`.
+
+A command, whole-screen key, `on_key` or `on_click` handler opens one by
+returning `{ open = "view:inspector", value = { title = "Run" } }` or
+`{ open = "overlay:prompt", value = { text = "Confirm?" } }`. The same
+extension must register the slot. `value` must be a table, and the terminal
+copies it unchanged.
+
+The renderer receives `{ value, flat }`, plus `session_id` when a session is
+on screen. Width is a separate argument. An animated slot also receives
+`frame` and `now`.
+
+Opening a surface takes focus. Opening the same active slot again replaces its
+value without reopening it or moving focus. The active slot's own `on_key` or
+`on_click` can close it with `{ close = true }`.
 
 **Built-in swapped views**
 
@@ -3920,8 +3980,10 @@ shown name. Rectangles are unique, at least one cell in each dimension, within
 the screen and non-overlapping. The built-in rail and panel rectangles come
 from `layout::split`; the conversation, working line, steering queue and input
 box come from shared vertical placement. Drawing and hit-testing use the same
-rectangles, and an extension replaces only this region map. The terminal keeps
-its own narrow-layout and shedding decisions: grip and narrow are not regions.
+rectangles, and an extension replaces only this region map. Extension-owned
+views use the conversation region, and overlays float over it; neither adds a
+layout region. The terminal keeps its own narrow-layout and shedding
+decisions: grip and narrow are not regions.
 The grip is column 0 while the rail is wanted but not drawn; narrow means the
 panel is absent. Invalid output falls back atomically to the complete built-in
 map, raises one notice and caches the failure. Numeric coordinates must be
@@ -3962,14 +4024,90 @@ the elapsed text. Optional keys are absent when they do not apply, never `null`.
 | `placeholder` | Whether the input box shows its placeholder |
 | `flat` | Whether the screen reader drops every style |
 
-**Not built yet (extension-owned views and overlays): see #4833.**
-
 The three draw-only slots decide how an approval, a question form or a
 repository's offer looks, never what it sends. An extension may restyle and
 reorder their choices. It cannot add, remove or relabel one, and its key
 handler never sees their keys. The choices, their keys and the `reply` they
 send stay the terminal's, so an extension never approves a tool call
 (`docs/extensions.md`, "Host calls").
+
+Each draw-only input also carries `flat`; width is a separate renderer argument.
+Optional fields are absent when they do not apply. The `choices` field lists
+each built-in target's id and exact label. A replacement can change its style
+and position, but not its id or label.
+
+**`approval`** draws one approval panel.
+
+| Field | What it holds |
+|---|---|
+| `position`, `total` | This approval's one-based place and the number waiting |
+| `session` | The asking session's name, or its id when it has no name |
+| `irreversible` | Whether the call is irreversible |
+| `call` | When present, its `tool` and `argument`, and the ordered `changed_by` list of extension names; the list is empty when no extension rewrote the call |
+| `facts` | The exact facts line: declared effects, paths and why the call needs approval |
+| `choices` | The available choices in order, each with `id` and exact target `label`; `once` and `deny` always appear, while `session` and `project` appear only when a rule can be remembered |
+| `focus` | The focused choice id, never a row number |
+| `field` | The one-based line of the feedback row when its text cursor is visible |
+| `flat` | Whether the screen reader drops every style |
+
+The `deny` label includes the feedback prompt when empty, or the typed feedback.
+
+**`question_form`** draws a question form.
+
+| Field | What it holds |
+|---|---|
+| `session` | The asking session's name, or its id when it has no name |
+| `place` | When more than one request waits, its one-based `position` and the `total` waiting |
+| `question_count` | The number of questions, not counting Submit |
+| `tabs` | Each question's `header` and `answered` flag, followed by Submit |
+| `question` | The shown question's `text` and whether it accepts several choices (`multi_select`); absent on Submit |
+| `options` | The shown question's options in order, each with its `label`, optional `description` and `chosen` mark; absent on Submit |
+| `words` | The shown question's answer `text` and text-cursor `cursor`; an empty answer draws the built-in prompt |
+| `next` | The row text, `Next →` or `Review →`, on a multi-choice question; absent otherwise |
+| `answers` | On Submit, each question's `header` and `answer` in order; each `answer` has `choices` with chosen labels, a `skipped` flag and `words` for a free-text answer |
+| `note` | On Submit, the note's `text` and text-cursor `cursor` |
+| `choices` | Each built-in target's `id` and exact target `label`, including tabs, options, words, next or review, note, Submit and Chat about this |
+| `focus` | The focused choice id, never a row number |
+| `field` | The one-based line of the words row when its text cursor is active |
+| `flat` | Whether the screen reader drops every style |
+
+**`repository_offer`** draws an open offer of repository code.
+
+| Field | What it holds |
+|---|---|
+| `items` | The offered items in order, each with `kind` (`extension`, `hook` or `mcp_server`), `name`, `summary`, `files`, and optional `version` and `diff` |
+| `decisions` | One decision per item, in the same order: `approve`, `skip` or `never` |
+| `cursor` | The one-based item under the cursor, or `send` when the Send row is under it |
+| `choices` | Each built-in target's `id` and exact target `label`, including item decisions, item headers, `send` and `close` (shown as ✕) |
+| `focus` | The focused choice id, never a row number |
+| `flat` | Whether the screen reader drops every style |
+
+Choice ids are fixed. Each target is exactly one span whose `click` value is
+its id and whose text is its label. Every target must appear once. No other
+span can use a choice id. A click runs the terminal's choice handler, never an
+`on_click` handler; a click on any approval choice answers with that choice,
+just as Enter does. The terminal puts each target where its span draws.
+
+For `approval`, the ids are `once`, `session`, `project` and `deny`. For
+`question_form`, they are `tab:<n>`, `option:<n>`, `words`, `next`, `note`,
+`send` and `chat`. For `repository_offer`, they are
+`choice:<item>:<decision>`, `item:<item>`, `send` and `close`. In all three
+slots, each `<n>` and `<item>` counts from 1 as drawn. A form's Submit tab is
+`tab:<question_count + 1>`. An offer decision uses the `OfferDecision` variant
+in snake case: `approve`, `skip` or `never`. The form's `next` id applies to
+either the `Next →` or `Review →` row.
+
+A replacement returns as many lines as `builtin(input, width)`, in any order.
+A different line count is the wrong shape. The panel's height, edges, alert
+tint and ✕ stay built in. The terminal does not map targets by row number; it
+places each target where its span draws. `repository_offer` scrolls its lines
+with the built-in scroll offset, as a view does. The offset is not an input
+field.
+
+The approval's feedback and the form's words row are open edit fields. The
+terminal draws the built-in line at the input's `field` line, counted from 1,
+with its caret, in place of the replacement's line. All other lines come from
+the replacement.
 
 A TUI extension also binds keys to its own commands or to built-in actions, and
 adds slash commands, which join the one list ("Slash commands"). A theme stays
@@ -4088,10 +4226,10 @@ it, every rebuild of the conversation would call Lua for every row. The timings
 do not carry over to Linux; the call counts do.
 
 ### Input and focus
-**Not built yet (focused-slot keys and focus): see #5637.**
 
 One slot has focus at a time: the input box, an open view, or the overlay on
-top. An extension's view or overlay takes focus when it opens.
+top. An extension's view or overlay takes focus when it opens. Reopening the
+same active slot replaces its value without reopening it or moving focus.
 
 - **Keys** reach the focused slot's `on_key` first, as names such as
   `ctrl+o`, `alt+up` or `shift+enter`, and typed text as text. Typed text is
@@ -4099,7 +4237,9 @@ top. An extension's view or overlay takes focus when it opens.
   text before the built-in box collapses it, so a replaced box sees the raw
   text (`docs/extensions.md`, "Commands and screens"). The handler
   returns whether it handled the key. A key it did not handle goes to the key
-  map as if no extension were there.
+  map as if no extension were there. For an extension-owned view or overlay,
+  the terminal currently routes only Esc and closes the surface itself. Other
+  keys keep their existing terminal routes until #5637 adds broader routing.
 - **Whole-screen bindings act before the built-in key map.** An eligible
   `run` binding runs before every built-in early path; an action binding
   runs before them where the Bindings table lists it for the context on
@@ -4122,9 +4262,14 @@ top. An extension's view or overlay takes focus when it opens.
   whether or not the slot handled the earlier one. The second Ctrl+C is the
   only key the terminal keeps from the focused slot.
 - **A click** on a span with a `click` id goes to that slot's click handler,
-  with the id and the session on screen.
-  The wheel, a drag and any click it does not handle go to the terminal, so
-  scrolling and selection keep working.
+  with the id and the session on screen. A click on an extension-owned view or
+  overlay still reaches its `on_click` handler. The wheel, a drag and any click
+  it does not handle go to the terminal, so scrolling and selection keep
+  working. A `{ close = true }` result is accepted only from the active
+  surface's own `on_key` or `on_click`, and cannot close another extension's
+  surface. The terminal handles Esc itself; until #5637 adds broader key
+  routing, clicks are the only extension input callbacks routed from an open
+  surface.
 
 A key that needs the kitty keyboard protocol, such as `shift+enter`, works
 once keyboard detection finishes ("Keys", "Rules"). An extension that binds
@@ -4188,23 +4333,23 @@ and a timeout switches the extension off as a still one does.
 - **An error or a wrong shape** falls back to the built-in for that item. The
   failure is cached against the item's input, so the renderer is not called
   again until that input changes. One notice names the extension, the slot
-  and the Lua error, once for each extension and slot until `/reload`. A key or click handler that errors
-  counts as not having handled the input. An extension's own view or overlay
-  has no built-in, so it closes. A key handler that errors or returns the
-  wrong shape likewise counts as not handled, falling back to the built-in
-  key map with one `hook_failed` notice for each extension and key slot
-  until `/reload`; a TUI command's `run` that errors or returns the wrong
-  shape likewise counts as not handled, with one `hook_failed` notice for
-  each extension and command until `/reload` (`true`, `false` and `nil`
-  returns are ignored); a key or command handler that passes its timeout
-  switches the extension off until `/reload`, with one `extension_failed`
-  notice, as a still renderer does. A focus handler that errors or returns
-  the wrong shape counts as not having handled the input, with one
-  `hook_failed` notice for each extension until `/reload`; a focus handler
-  that passes its timeout switches the extension off until `/reload`, with
-  one `extension_failed` notice.
-
-Not built yet (focused-slot key handlers): see #5637.
+  and the Lua error, once for each extension and slot until `/reload`. A key
+  or click handler that errors counts as not having handled the input. An
+  extension-owned view or overlay has no built-in fallback. A renderer error
+  or wrong shape closes it and produces one notice. The terminal does not
+  redraw the closed surface, so the failed renderer does not produce repeated
+  notices. A key handler that errors or returns the wrong shape likewise
+  counts as not handled, falling back to the built-in key map with one
+  `hook_failed` notice for each extension and key slot until `/reload`; a TUI
+  command's `run` that errors or returns the wrong shape likewise counts as
+  not handled, with one `hook_failed` notice for each extension and command
+  until `/reload` (`true`, `false` and `nil` returns are ignored); a key or
+  command handler that passes its timeout switches the extension off until
+  `/reload`, with one `extension_failed` notice, as a still renderer does. A
+  focus handler that errors or returns the wrong shape counts as not having
+  handled the input, with one `hook_failed` notice for each extension until
+  `/reload`; a focus handler that passes its timeout switches the extension
+  off until `/reload`, with one `extension_failed` notice.
 
 - **The VM's instruction hook reports a timeout:** the terminal switches the
   extension off until `/reload` (the terminal command; the `reload` driver
@@ -4212,7 +4357,8 @@ Not built yet (focused-slot key handlers): see #5637.
   the VM does not answer by the deadline, the terminal draws the built-in,
   disconnects from the VM and shows one `extension_abandoned` notice.
   A callback the hook stops at its deadline can still reach the terminal after it, so at the deadline either notice may show; both switch the extension off.
-  Every slot it replaced goes back to its built-in. An abandoned VM may keep
+  Every replaced built-in slot returns to its built-in. An open view or
+  overlay owned by the disabled extension closes. An abandoned VM may keep
   using CPU until Fiber exits; `/reload` and exit do not wait for its thread.
 
 **Not built yet (replaced input box): see #688.**

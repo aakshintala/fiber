@@ -7,7 +7,7 @@ use std::time::Instant;
 use std::rc::Rc;
 
 use super::{App, Effect, Surface};
-use crate::ext::{FocusedInput, KeyOutcome, SessionCtx};
+use crate::ext::{FocusedInput, SessionCtx};
 use crate::keymap::{KeyMap, KeyPress};
 use crate::keys::{Edit, Event, Key, default_event};
 use crate::keyset::{Context, KeysSetup, Keyset, Resolved, load};
@@ -80,6 +80,11 @@ impl Keyboard {
     /// Closes the key map before a swapped view takes the conversation.
     pub(super) fn close_keymap(&mut self) {
         self.keymap = None;
+    }
+
+    /// Closes the `/keys` screen while another swapped surface takes focus.
+    pub(super) fn close_screen(&mut self) {
+        self.screen = None;
     }
 
     /// Opens the key map overlay at its top.
@@ -217,6 +222,10 @@ impl App {
             // overlay, Ctrl+C goes through the bindings, and every other
             // stroke reaches neither the screen nor the draft. A `None`
             // falls through to the bindings below.
+            if self.notice_overlay().is_none() && stroke == esc() {
+                let effect = self.keys_screen_esc();
+                return (effect, true);
+            }
             let effect = if self.notice_overlay().is_none() {
                 let height = self.keys_height();
                 let width = self.keys_width();
@@ -302,7 +311,12 @@ impl App {
             context,
             Context::Overlay | Context::Picker | Context::Search
         ) && !(context == Context::Input && is_bare_typing(stroke));
-        if run_eligible && renderer.run_key(&ctx, &canonical, person_bound) == KeyOutcome::Handled {
+        if run_eligible
+            && self.apply_handler_result(
+                renderer.run_key_result(&ctx, &canonical, person_bound),
+                None,
+            )
+        {
             self.drain_key_notices(&renderer);
             return (Some((Effect::None, true)), false);
         }
@@ -483,9 +497,25 @@ impl App {
         Some(("view:keys", crate::ext::ValueInput::new(value, flat)))
     }
 
-    /// A click on the screen's `spot`: the ✕ closes it, a display line
-    /// selects its action while browsing. The click entry settles after
-    /// the dispatch.
+    /// Handles Esc on the screen the same way its key path does: it
+    /// cancels a capture or clash, or closes the screen while browsing.
+    pub(super) fn keys_screen_esc(&mut self) -> Effect {
+        let height = self.keys_height();
+        let width = self.keys_width();
+        let outcome = self
+            .keyboard
+            .screen
+            .as_mut()
+            .map(|screen| screen.press(&esc(), &self.keyboard.keys, width, height));
+        if matches!(outcome, Some(Outcome::Close)) {
+            self.keyboard.screen = None;
+        }
+        self.edited();
+        Effect::None
+    }
+
+    /// A click on the screen's `spot`: a display line selects its action
+    /// while browsing. The click entry settles after the dispatch.
     pub(crate) fn keys_screen_click(&mut self, spot: Spot) -> Effect {
         let height = self.keys_height();
         let width = self.keys_width();

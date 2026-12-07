@@ -43,6 +43,7 @@ fn the_policy_column_stays_whole_at_forty_columns() {
         },
     ];
     let frame = frame(&rows, List::default(), 40);
+    assert_eq!(frame.footer, "↑↓ move · PageUp/PageDown move · Esc close");
     assert_eq!(frame.rows.len(), 3);
     let lines: Vec<&str> = frame.rows.iter().map(|cells| cells[0].0.as_str()).collect();
     // Every row keeps its whole policy: truncating it would hide whether
@@ -96,6 +97,7 @@ fn the_policy_column_stays_whole_at_forty_columns() {
 #[test]
 fn an_empty_session_says_no_hooks() {
     let frame = frame(&[], List::default(), 40);
+    assert_eq!(frame.footer, "↑↓ move · PageUp/PageDown move · Esc close");
     assert_eq!(frame.rows.len(), 1);
     assert_eq!(frame.rows[0][0].0, "No hooks.");
 }

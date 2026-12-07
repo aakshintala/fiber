@@ -3501,6 +3501,70 @@ fn session_forked_flags_require_each_other_parent_delegate_id_and_prompt() {
 }
 
 #[test]
+fn session_hub_fork_requires_its_sequence_and_accepts_parentless_flags() {
+    let (_, missing_seq) = usage(&[
+        "fiber",
+        "session",
+        "--id",
+        "s_0123456789abcdef",
+        "--workspace",
+        "/w",
+        "--forked-from",
+        "s_aaaaaaaaaaaaaaaa",
+    ]);
+    assert!(missing_seq.contains("--forked-seq"), "{missing_seq}");
+
+    let Invocation::Run(Some(Commands::Session(args)), _) = parse_from([
+        "fiber",
+        "session",
+        "--id",
+        "s_0123456789abcdef",
+        "--workspace",
+        "/w",
+        "--forked-from",
+        "s_aaaaaaaaaaaaaaaa",
+        "--forked-seq",
+        "41",
+    ]) else {
+        panic!("a parentless hub fork with a sequence must parse");
+    };
+    assert_eq!(args.forked_from.as_deref(), Some("s_aaaaaaaaaaaaaaaa"));
+    assert_eq!(args.forked_seq, Some(41));
+    assert!(args.parent.is_none());
+    assert!(args.prompt.is_none());
+}
+
+#[test]
+fn session_hub_fork_refuses_delegate_only_flags() {
+    for extra in [
+        vec!["--prompt", "hi"],
+        vec!["--delegate-id", "j_bbbbbbbbbbbbbbbb"],
+        vec!["--model", "test/model"],
+    ] {
+        let mut argv = vec![
+            "fiber",
+            "session",
+            "--id",
+            "s_0123456789abcdef",
+            "--workspace",
+            "/w",
+            "--forked-from",
+            "s_aaaaaaaaaaaaaaaa",
+            "--forked-seq",
+            "41",
+        ];
+        argv.extend(extra);
+        let (_, said) = usage(&argv);
+        assert!(
+            said.contains("--parent")
+                || said.contains("--prompt")
+                || said.contains("--forked-from"),
+            "{said}"
+        );
+    }
+}
+
+#[test]
 fn ask_credential_without_resume_is_a_usage_error() {
     let message = sentence(&["fiber", "ask", "--credential", "home", "hi"]);
     assert!(
@@ -3930,7 +3994,7 @@ fn synopses_come_from_command_tables_only() {
 fn doc_synopses_are_the_commands_section() {
     let synopses = doc_synopses();
     // One synopsis per row of `docs/invocation.md`, "Commands and flags".
-    assert_eq!(synopses.len(), 48);
+    assert_eq!(synopses.len(), 47);
     assert_eq!(
         synopses[0],
         "fiber [--hub <name>] [--model <model>] [-c <key>=<value>]..."
@@ -4520,8 +4584,7 @@ fn every_built_command_synopsis_in_the_doc_matches_the_menu() {
         missing.is_empty(),
         "these doc synopses are not in the menu: {missing:?}"
     );
-    unbuilt.sort();
-    assert_eq!(unbuilt, ["mcp serve"]);
+    assert!(unbuilt.is_empty(), "unbuilt doc synopses: {unbuilt:?}");
 }
 
 /// The session-host list beside the enum names exactly the variants that

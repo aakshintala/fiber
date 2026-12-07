@@ -1,5 +1,5 @@
 //! One client connection: `hub_hello` first, hub-command dispatch for
-//! `start`, `status`, `prompt_history`, `feed`, `dismiss`, `recent`,
+//! `start`, `fork`, `status`, `prompt_history`, `feed`, `dismiss`, `recent`,
 //! `sessions`, `delete`, `directories`, `read_file`, `pairing_code`, `devices`
 //! and `revoke`, the machine's `configure`, `read_config`, `write_config`,
 //! `read_workspace_file`, `write_workspace_file`,
@@ -796,9 +796,11 @@ fn serve_from(
     // connection is judged by the same session-process pids. A websocket
     // or port connection stays remote.
     let attribution = match &who {
-        crate::pairing::Who::Local => {
-            attribute_peer(support::peer::peer_pid(&stream), read_for(&hub).as_ref())
-        }
+        crate::pairing::Who::Local => attribute_peer(
+            support::peer::peer_pid(&stream),
+            read_for(&hub).as_ref(),
+            hub.clock.as_ref(),
+        ),
         crate::pairing::Who::Device(_) => Attribution::Remote,
     };
     if let Attribution::Incomplete {
@@ -987,14 +989,16 @@ pub(crate) fn process_boundary_pid() -> support::peer::Pid {
 pub(crate) fn attribute_peer(
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
     read: &dyn support::peer::ProcessRead,
+    clock: &dyn support::clock::Clock,
 ) -> Attribution {
-    attribute_peer_at_boundary(peer, process_boundary_pid(), read)
+    attribute_peer_at_boundary(peer, process_boundary_pid(), read, clock)
 }
 
 pub(crate) fn attribute_peer_at_boundary(
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
     boundary: support::peer::Pid,
     read: &dyn support::peer::ProcessRead,
+    clock: &dyn support::clock::Clock,
 ) -> Attribution {
     match peer {
         Err(error) => Attribution::Incomplete {
@@ -1008,6 +1012,7 @@ pub(crate) fn attribute_peer_at_boundary(
                 peer_pid,
                 boundary,
                 read,
+                clock,
                 contract::session_process::is_session_process,
                 contract::session_process::is_keeper_process,
             ) {
@@ -1090,6 +1095,16 @@ fn on_command(
             return;
         }
     };
+    if line.command == "fork" {
+        on_fork(
+            &line.id,
+            line.session_id.as_deref(),
+            &line.args,
+            hub,
+            writer,
+        );
+        return;
+    }
     if let Some(session) = line.session_id {
         crate::relay::relay_command(
             &line.id,
@@ -1404,6 +1419,82 @@ impl PreSessionForwarder {
             .diag
             .line(severity, None, error.code.name(), &error.message);
     }
+}
+
+/// Routes the hub-started `fork` command. Its `session_id` names the
+/// source, not a session socket; malformed requests and sources without
+/// a readable log are refused before the source or starter can be touched.
+fn on_fork(
+    id: &CommandId,
+    source: Option<&str>,
+    args: &Map<String, Value>,
+    hub: &Arc<Hub>,
+    writer: &Arc<Mutex<UnixStream>>,
+) {
+    let Some(source) = source.filter(|source| crate::relay::valid_session_id(source)) else {
+        reject(
+            writer,
+            hub,
+            Some(id),
+            &ErrorCode::InvalidArguments,
+            "The arguments do not fit this command.",
+        );
+        return;
+    };
+    let Some(workspace) = fork_workspace(args) else {
+        reject(
+            writer,
+            hub,
+            Some(id),
+            &ErrorCode::InvalidArguments,
+            "The arguments do not fit this command.",
+        );
+        return;
+    };
+    let source = SessionId(source.to_owned());
+    let Some((_, source_dir)) = crate::recent::lookup_logged(&hub.home, &source) else {
+        reject(
+            writer,
+            hub,
+            Some(id),
+            &ErrorCode::SessionNotFound,
+            "The source session could not be found.",
+        );
+        return;
+    };
+    let Some(seq) = log::last_line(&source_dir).and_then(|line| line.seq) else {
+        reject(
+            writer,
+            hub,
+            Some(id),
+            &ErrorCode::LogCorrupt,
+            "The source session has no readable last line.",
+        );
+        return;
+    };
+    match crate::start::run_fork(hub, workspace, &source, seq.0) {
+        crate::start::Outcome::Accepted { session_id, .. } => {
+            let result = CommandResult::Start { session_id };
+            accept_result(
+                writer,
+                hub,
+                id,
+                serde_json::to_value(&result).unwrap_or(Value::Null),
+            );
+        }
+        crate::start::Outcome::Rejected(refused) => {
+            reject(writer, hub, Some(id), &refused.code, &refused.message);
+        }
+    }
+}
+
+/// `fork`'s only argument is an absolute workspace path.
+fn fork_workspace(args: &Map<String, Value>) -> Option<&str> {
+    if args.len() != 1 {
+        return None;
+    }
+    let workspace = args.get("workspace")?.as_str()?;
+    Path::new(workspace).is_absolute().then_some(workspace)
 }
 
 /// Answers `start` (`docs/invocation.md`, "What the hub speaks"). With

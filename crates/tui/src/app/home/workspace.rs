@@ -13,7 +13,7 @@ use crate::home::{CompletionId, PickerScreen};
 use crate::keys::Key;
 use crate::remote::Chip;
 use contract::CommandId;
-use contract::commands::hub::{Directories, HubCommand};
+use contract::commands::hub::{Directories, Fork, HubCommand, HubCommandLine};
 
 /// Whether the home chips' configuration is read: owed until one
 /// read answers, failed until a new workspace or link owes it again.
@@ -58,7 +58,11 @@ pub(super) struct Chooser {
 /// alone.
 #[derive(Debug)]
 pub(super) struct Picker {
-    /// The recent workspaces, refreshed until a key touches the picker.
+    /// Whether this picker chooses a workspace for a read-only fork.
+    forking: bool,
+    /// The source path's hub-side ancestor walk, if still in progress.
+    fork_probe: Option<ForkProbe>,
+    /// The recent workspaces shown by the picker, refreshed until a key touches it.
     recents: Vec<String>,
     /// The first scrollable body row shown after any fixed typed row.
     top: usize,
@@ -69,6 +73,18 @@ pub(super) struct Picker {
     /// No key has touched the picker since it opened: the recents
     /// below the typed row refill.
     untouched: bool,
+}
+
+/// The hub-side walk that finds the nearest existing ancestor of a
+/// read-only session's missing workspace.
+#[derive(Debug)]
+struct ForkProbe {
+    /// The path's components, without its leading slash.
+    components: Vec<String>,
+    /// The deepest existing directory found so far.
+    current: String,
+    /// The next component to check in `current`'s directory listing.
+    next: usize,
 }
 
 impl Picker {
@@ -89,6 +105,11 @@ impl Picker {
     #[cfg(test)]
     pub(super) fn selected(&self) -> usize {
         self.selected
+    }
+
+    /// Whether this picker was opened to choose a fork workspace.
+    pub(super) fn forking(&self) -> bool {
+        self.forking
     }
 }
 
@@ -234,6 +255,7 @@ impl Home {
             },
         };
         Some(PickerScreen {
+            forking: picker.forking,
             escapes: !self.no_workspace(),
             recents: picker.recents.clone(),
             focus,
@@ -309,9 +331,38 @@ impl App {
         // fall through as stale ids.
         self.outbox
             .settle_where(|waiting| matches!(waiting, Waiting::Directories(_)));
+        let fork_path = self.unwritable().map(str::to_owned);
+        let normal_root = self.home.picker_root();
+        let (forking, fork_probe, root) = match fork_path {
+            Some(path) if path.starts_with('/') => {
+                let components = path
+                    .trim_matches('/')
+                    .split('/')
+                    .filter(|component| !component.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                if components.len() > 1 {
+                    (
+                        true,
+                        Some(ForkProbe {
+                            components,
+                            current: "/".to_owned(),
+                            next: 0,
+                        }),
+                        "/".to_owned(),
+                    )
+                } else {
+                    (true, None, "~/".to_owned())
+                }
+            }
+            Some(_) => (true, None, "~/".to_owned()),
+            None => (false, None, normal_root),
+        };
         let home = &mut self.home;
-        let typed = Typed::at(&home.picker_root());
+        let typed = Typed::at(&root);
         home.chooser.picker = Some(Picker {
+            forking,
+            fork_probe,
             recents: home.picker_recents(),
             top: 0,
             selected: 0,
@@ -335,6 +386,53 @@ impl App {
             return None;
         };
         let picker = self.home.chooser.picker.as_mut()?;
+        if let Some(probe) = picker.fork_probe.take() {
+            let probe_dir = if probe.current == "/" {
+                "/".to_owned()
+            } else {
+                format!("{}/", probe.current.trim_end_matches('/'))
+            };
+            if dir == probe_dir {
+                let names = accepted
+                    .then(|| {
+                        payload
+                            .get("result")
+                            .and_then(Value::as_object)
+                            .and_then(|result| result.get("directories"))
+                            .and_then(Value::as_array)
+                            .map(|names| names.iter().filter_map(Value::as_str).collect::<Vec<_>>())
+                    })
+                    .flatten()
+                    .unwrap_or_default();
+                let last_ancestor = probe.components.len().saturating_sub(1);
+                let next = probe.components.get(probe.next);
+                let child_exists = next.is_some_and(|next| names.contains(&next.as_str()));
+                if child_exists {
+                    let child = next
+                        .map(|next| typed::join(&probe.current, next))
+                        .unwrap_or_else(|| probe.current.clone());
+                    let mut advanced = probe;
+                    advanced.current = child.clone();
+                    advanced.next = advanced.next.saturating_add(1);
+                    if advanced.next < last_ancestor {
+                        picker.typed = Typed::at(&format!("{child}/"));
+                        picker.fork_probe = Some(advanced);
+                    } else {
+                        picker.typed = Typed::at(&format!("{child}/"));
+                    }
+                } else if probe.current == "/" {
+                    picker.typed = Typed::at("~/");
+                } else if accepted {
+                    picker.typed.answered(&dir, payload.get("result"));
+                } else {
+                    picker.typed.rejected(&dir);
+                }
+                picker.untouched = true;
+                self.outbox.settled(id);
+                return Some(Vec::new());
+            }
+            picker.fork_probe = Some(probe);
+        }
         if accepted {
             picker.typed.answered(&dir, payload.get("result"));
         } else {
@@ -686,8 +784,26 @@ impl App {
         if typed_open && !self.outbox.is_up() {
             return Some(Effect::None);
         }
+        if self
+            .home
+            .chooser
+            .picker
+            .as_ref()
+            .is_some_and(|picker| picker.forking)
+            && !self.outbox.is_up()
+        {
+            return Some(Effect::None);
+        }
         if !typed_open {
-            self.choose_picker();
+            let choice = self
+                .home
+                .chooser
+                .picker
+                .as_ref()
+                .and_then(|picker| picker.recents.get(picker.selected).cloned());
+            if let Some(workspace) = choice {
+                return Some(self.choose_picker_workspace(workspace));
+            }
             return Some(Effect::None);
         }
         let choice = {
@@ -706,7 +822,7 @@ impl App {
             }
         };
         if let Some(workspace) = choice {
-            self.choose_workspace(workspace);
+            return Some(self.choose_picker_workspace(workspace));
         }
         // Bare `~` may have queued the home listing: send it while up.
         let asks = self.picker_asks();
@@ -715,6 +831,44 @@ impl App {
         } else {
             Some(Effect::Send(asks))
         }
+    }
+
+    /// Enters a selected workspace: a normal picker updates home, while
+    /// the read-only picker sends a hub-started fork for its source session.
+    fn choose_picker_workspace(&mut self, workspace: String) -> Effect {
+        let forking = self
+            .home
+            .chooser
+            .picker
+            .as_ref()
+            .is_some_and(|picker| picker.forking);
+        if forking {
+            self.home.chooser.picker = None;
+            self.send_hub_fork(workspace)
+        } else {
+            self.choose_workspace(workspace);
+            Effect::None
+        }
+    }
+
+    /// Sends the hub-started fork without changing the read-only source.
+    fn send_hub_fork(&mut self, workspace: String) -> Effect {
+        if !self.outbox.is_up() {
+            return Effect::None;
+        }
+        let Some(source) = self.session().cloned() else {
+            return Effect::None;
+        };
+        let id = CommandId(support::mint("c_"));
+        let line = serde_json::to_value(HubCommandLine {
+            id: id.clone(),
+            session_id: Some(source),
+            command: HubCommand::Fork(Fork { workspace }),
+        })
+        .unwrap_or(Value::Null)
+        .to_string();
+        self.outbox.wait(&id.0, Waiting::Fork);
+        Effect::SendTracked(vec![Sent { id, line }])
     }
 
     /// Chooses `workspace` for the next `start` and names its project
@@ -745,20 +899,6 @@ impl App {
         self.sync_project();
     }
 
-    /// Chooses the picker's selected recent for the next `start`,
-    /// turning the new worktree switch off.
-    fn choose_picker(&mut self) {
-        let choice = self
-            .home
-            .chooser
-            .picker
-            .as_ref()
-            .and_then(|picker| picker.recents.get(picker.selected).cloned());
-        if let Some(workspace) = choice {
-            self.choose_workspace(workspace);
-        }
-    }
-
     /// Closes the picker, keeping the workspace as it was.
     fn close_picker(&mut self) {
         if !self.home.no_workspace() {
@@ -777,7 +917,7 @@ impl App {
             .as_ref()
             .and_then(|picker| picker.recents.get(at).cloned());
         if let Some(workspace) = choice {
-            self.choose_workspace(workspace);
+            return self.choose_picker_workspace(workspace);
         }
         Effect::None
     }

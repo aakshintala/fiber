@@ -192,6 +192,72 @@ pub(crate) fn peak_rss_kib(pid: u32) -> Result<u64, String> {
     )?)
 }
 
+/// Ticks per second in `/proc/<pid>/stat` CPU fields: Linux counts user
+/// and system time at 100 Hz on every architecture, and the harness runs
+/// on Linux alone (the `bench` usage in `main.rs`).
+pub(crate) const USER_HZ: u64 = 100;
+
+/// The CPU tick fields of a `/proc/<pid>/stat` line: the user and system
+/// time of the process and of its waited-for children, in ticks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CpuTicks {
+    pub(crate) utime: u64,
+    pub(crate) stime: u64,
+    pub(crate) cutime: u64,
+    pub(crate) cstime: u64,
+}
+
+impl CpuTicks {
+    /// Every tick the four fields hold, saturating: a difference of two
+    /// readings is the CPU the process tree spent in the window.
+    pub(crate) fn total(self) -> u64 {
+        self.utime
+            .saturating_add(self.stime)
+            .saturating_add(self.cutime)
+            .saturating_add(self.cstime)
+    }
+}
+
+/// The CPU ticks a `CpuTicks` total holds, in whole milliseconds, through
+/// [`USER_HZ`].
+pub(crate) fn ticks_ms(total: u64) -> u64 {
+    total.saturating_mul(1000).saturating_div(USER_HZ)
+}
+
+/// The CPU tick fields in `stat`'s text: fields 14 through 17 past the
+/// command name, which stays parenthesized and may itself hold spaces and
+/// parentheses, so the fields start past its last `)`. A line without
+/// one, with fewer fields, or with a non-number where a tick belongs is
+/// an error naming the shape, never a zero: a zero would pass a CPU
+/// comparison.
+pub(crate) fn cpu_stat_ticks(stat: &str) -> Result<CpuTicks, String> {
+    let shape = || format!("the stat line has no CPU tick fields: {stat:?}");
+    let after = stat
+        .rfind(')')
+        .and_then(|end| stat.get(end + 1..))
+        .ok_or_else(shape)?;
+    // Fields 3 through 13 are the state through the children's major
+    // faults; skipping those eleven leaves the 14th field, the user
+    // time, at the head, with the system and children's times behind it.
+    let mut ticks = after.split_whitespace().skip(11);
+    let mut tick = || ticks.next().ok_or_else(shape)?.parse().map_err(|_| shape());
+    let first: u64 = tick()?;
+    Ok(CpuTicks {
+        utime: first,
+        stime: tick()?,
+        cutime: tick()?,
+        cstime: tick()?,
+    })
+}
+
+/// `pid`'s CPU ticks: its user and system time and its waited-for
+/// children's, from one read of its stat file.
+pub(crate) fn cpu_ticks(pid: u32) -> Result<CpuTicks, String> {
+    let path = Path::new("/proc").join(pid.to_string()).join("stat");
+    let stat = read(&path)?;
+    cpu_stat_ticks(&stat)
+}
+
 /// `RssAnon` and `RssFile` in KiB, or why the status does not report them.
 type RssSplit = Result<(u64, u64), String>;
 

@@ -109,23 +109,30 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
     let from = run.output().len();
     run.write(b"/release-notes\r");
     run.wait_bytes(from, FRAME_END, "the reopened frame");
-    let grid = run.wait_screen("the reopened view", |grid| {
+    run.wait_screen("the reopened view", |grid| {
         grid.contents.contains("No notes for this version")
+            && grid.rows.first().is_some_and(|header| {
+                header.contains("Release notes")
+                    && header.contains("/release-notes")
+                    && !header.contains("Esc")
+            })
+            && grid.rows.iter().any(|row| row.contains("Esc close"))
     });
-    // The header is the swapped view's fixed top row (`docs/tui.md`,
-    // "Swapped views"): row 0 names the view, with "Esc returns" at its
-    // right end. The `FRAME_END` close marker above is the click's
-    // readiness signal (`docs/testing/screens.md`, "Screens"): it proves
-    // the reopened frame drew after the input, and the grid check then
-    // makes the header row's position final before the pointer input.
-    // A press and release on it closes through the header.
-    let header = grid.rows.first().expect("the header row");
-    assert!(
-        header.contains("Release notes") && header.contains("Esc returns"),
-        "the fixed top row names the view: {header:?}"
-    );
-    run.write(b"\x1b[<0;5;1M");
-    run.write(b"\x1b[<0;5;1m");
+    // The `FRAME_END` close marker above is the click's readiness signal
+    // (`docs/testing/screens.md`, "Screens"): it proves the reopened
+    // frame drew after the input, and the wait checks its title and footer
+    // before the pointer input.
+    run.click_where("the release-notes Esc close footer", |grid| {
+        let (y, row) = grid
+            // settled: "the reopened view" checks this footer; click_where frame-locks the target.
+            .rows
+            .iter()
+            .enumerate()
+            .find(|(_, row)| row.contains("Esc close"))?;
+        let start = row.find("Esc close")?;
+        let x = u16::try_from(row[..start].chars().count()).ok()?;
+        Some((x, u16::try_from(y).ok()?))
+    });
     run.wait_screen("the closed view", |grid| {
         !grid.contents.contains("Release notes")
     });

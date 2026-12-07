@@ -19,7 +19,7 @@ use crate::format;
 use crate::input::Draft;
 use crate::keys::{Edit, Key};
 use crate::login_logout_view::{
-    Group, Item, area_from_size, blank_row, build, list_footer as shared_list_footer,
+    Group, Item, area_from_size, blank_row, build, list_footer_for_view as shared_list_footer,
     shown_body_rows as shared_shown_body_rows, text_row,
 };
 use crate::login_worker::{LoginStep, LoginTicket, LoginWorker};
@@ -480,11 +480,27 @@ impl Login {
             .position(|(at, _, _, _)| *at == self.selected)
             .unwrap_or(0);
         let mut choices = overlay::choices(&listed, focused, u16::MAX);
-        // Each target row takes clicks over its whole row; headings,
-        // the gap and the note carry none.
-        for (row, (at, t, _, _)) in choices.iter_mut().zip(cut.iter()) {
-            row.targets
-                .push((0, u16::MAX, TargetId::View(Spot::Row(*at))));
+        let choice_keys = cut
+            .iter()
+            .map(|(_, _, name, _)| format::width(name))
+            .max()
+            .unwrap_or(0);
+        // Each target row takes clicks on its drawn name, tag and saved
+        // mark; the gutter and the spaces between them are not actions.
+        for (row, (at, t, name, tag)) in choices.iter_mut().zip(cut.iter()) {
+            let id = TargetId::View(Spot::Row(*at));
+            let name_start = 2u16;
+            let name_end =
+                name_start.saturating_add(u16::try_from(format::width(name)).unwrap_or(u16::MAX));
+            row.targets.push((name_start, name_end, id));
+            let tag_start = 2u16
+                .saturating_add(u16::try_from(choice_keys).unwrap_or(u16::MAX))
+                .saturating_add(2);
+            let tag_width = u16::try_from(format::width(tag)).unwrap_or(u16::MAX);
+            if tag_width > 0 {
+                row.targets
+                    .push((tag_start, tag_start.saturating_add(tag_width), id));
+            }
             // The tag draws in the text colour, not dim; a signed-in
             // row carries its `✓ <label>` mark in `success` after the
             // tag, two spaces apart. The focused row keeps `bold`
@@ -506,6 +522,13 @@ impl Login {
                     mark = mark.add_modifier(Modifier::BOLD);
                 }
                 row.spans.push(Span::styled(format!("  ✓ {label}"), mark));
+                let mark_start = tag_start.saturating_add(tag_width).saturating_add(2);
+                // No `> 0` guard: "✓ {label}".trim_end() always keeps "✓",
+                // so the mark is always at least one column wide.
+                let mark_width = u16::try_from(format::width(format!("✓ {label}").trim_end()))
+                    .unwrap_or(u16::MAX);
+                row.targets
+                    .push((mark_start, mark_start.saturating_add(mark_width), id));
             }
         }
         let mut choices = choices.into_iter();
@@ -562,7 +585,7 @@ impl Login {
             })
             .max()
             .unwrap_or(0);
-        let mut footer = shared_list_footer(true);
+        let mut footer = shared_list_footer(true, area.width);
         let have: usize = footer
             .spans
             .iter()
@@ -671,7 +694,7 @@ impl Login {
             return Act::Stay;
         }
         let area = area_from_size(ctx.height, ctx.width);
-        let footer = shared_list_footer(true);
+        let footer = shared_list_footer(true, area.width);
         let shown = shared_shown_body_rows(area, "Log in", &footer);
         // With no body row shown both selections stay put.
         if shown == 0 {
@@ -728,7 +751,7 @@ impl Login {
             return Act::Stay;
         }
         let area = area_from_size(ctx.height, ctx.width);
-        let footer = shared_list_footer(true);
+        let footer = shared_list_footer(true, area.width);
         let shown = shared_shown_body_rows(area, "Log in", &footer);
         let targets = self.target_rows();
         (self.selected, self.top) = crate::swapped::wheel_targets_window(
@@ -1316,7 +1339,11 @@ impl Login {
     pub(crate) fn click(&mut self, spot: Spot, _ctx: &Ctx<'_>) -> Act {
         match spot {
             Spot::Close => Act::Close,
-            Spot::Switch { .. } | Spot::Revoke(_) | Spot::Cell(_, _) | Spot::Item(_) => Act::Stay,
+            Spot::Esc
+            | Spot::Switch { .. }
+            | Spot::Revoke(_)
+            | Spot::Cell(_, _)
+            | Spot::Item(_) => Act::Stay,
             Spot::Row(at) => {
                 if let Mode::Choices(choices) = &mut self.mode {
                     if choices.models.get(at).is_some() {
@@ -1449,8 +1476,8 @@ impl Login {
                     (
                         rows,
                         overlay::legend(&[
-                            ("Tab", "key or label"),
-                            ("Enter", "submit"),
+                            ("Tab/Shift+Tab", "move"),
+                            ("Enter", "save"),
                             ("Esc", "back"),
                         ]),
                     )
@@ -1476,8 +1503,8 @@ impl Login {
                     (
                         rows,
                         overlay::legend(&[
-                            ("Tab", "key or label"),
-                            ("Enter", "submit"),
+                            ("Tab/Shift+Tab", "move"),
+                            ("Enter", "save"),
                             ("Esc", "back"),
                         ]),
                     )
@@ -1581,7 +1608,7 @@ fn choice_rows(
     title: &str,
 ) -> (Vec<(overlay::Row, Join)>, overlay::Row) {
     let dim = Style::new().add_modifier(Modifier::DIM);
-    let footer = overlay::legend(&[("↑↓", "move"), ("Enter", "save"), ("Esc", "back")]);
+    let footer = overlay::legend(&[("↑↓", "move"), ("Enter/Space", "save"), ("Esc", "back")]);
     let budget = kept.min(shared_shown_body_rows(area, title, &footer));
     let mut rows: Vec<(overlay::Row, Join)> = Vec::new();
     // One selectable model row stays visible while the body has room:

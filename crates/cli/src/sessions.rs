@@ -492,6 +492,7 @@ pub(crate) fn request_value(
 ) -> Result<Value, CliError> {
     let line = HubCommandLine {
         id: CommandId(command_id.to_owned()),
+        session_id: None,
         command,
     };
     let bytes = serde_json::to_vec(&line).map_err(CliError::CommandEncode)?;

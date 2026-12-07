@@ -1782,10 +1782,10 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
             },
             worktree: None,
             how: Continuation::Fork {
-                parent: contract::events::Parent {
+                parent: Some(contract::events::Parent {
                     session_id: SessionId("s_parent00000001".into()),
                     delegate_id: contract::JobId("j_fork".into()),
-                },
+                }),
             },
         },
     )

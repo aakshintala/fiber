@@ -2020,6 +2020,113 @@ fn one_frames_queued_notices_group_by_code() {
     );
 }
 
+fn queue_cached_surface_failure(app: &mut super::App, slot: &str, extension: &str) {
+    install_surface_owner_renderer(app);
+    let input = crate::ext::Input::View(crate::ext::ValueInput::new(
+        serde_json::json!({"value": {"title": "failure fixture"}}),
+        false,
+    ));
+    let failure = crate::ext::Failure {
+        kind: crate::ext::FailureKind::HookFailed,
+        extension: extension.to_owned(),
+        message: "fixture failure".to_owned(),
+    };
+    let cache = &app.screen.pages().ext.cache;
+    assert!(
+        cache
+            .lines(
+                crate::ext::cache::PageKey {
+                    session: contract::SessionId(SESSION.to_owned()),
+                    index: 0,
+                },
+                slot,
+                extension,
+                None,
+                &input,
+                20,
+                || crate::ext::Decision::Fail(failure),
+            )
+            .is_none(),
+        "a failed draw has no cached lines"
+    );
+}
+
+fn assert_one_hook_failure(app: &super::App, expected_slot: &str) {
+    let notices = app.notices();
+    assert_eq!(notices.len(), 1);
+    assert!(matches!(
+        &notices[0],
+        crate::app::NoticeLine::Notice { code, text, .. }
+            if code == &ErrorCode::HookFailed
+                && text.contains(&format!("could not draw {expected_slot}"))
+                && text.contains("fixture failure")
+    ));
+}
+
+fn install_surface_owner_renderer(app: &mut super::App) {
+    app.install_renderer(std::rc::Rc::new(CachedFailureRenderer {
+        failure: crate::ext::Failure {
+            kind: crate::ext::FailureKind::HookFailed,
+            extension: "acme".to_owned(),
+            message: "unused surface-selection failure".to_owned(),
+        },
+        pending: std::cell::RefCell::new(Vec::new()),
+    }));
+}
+
+#[test]
+fn cached_renderer_failure_closes_only_its_matching_extension_surface() {
+    let value = serde_json::json!({"title": "Still open"});
+    let mut different_slot = attached(80, 24);
+    assert!(different_slot.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    queue_cached_surface_failure(&mut different_slot, "view:other", "acme");
+    assert!(different_slot.drain_renderer_failures());
+    assert_eq!(different_slot.top_surface(), super::Surface::ExtensionView);
+    let active = different_slot
+        .extension_surface()
+        .expect("view remains open");
+    assert_eq!(active.extension, "acme");
+    assert_eq!(active.slot, "view:inspector");
+    assert_eq!(active.value, value);
+    assert_one_hook_failure(&different_slot, "view:other");
+
+    let mut different_extension = attached(80, 24);
+    assert!(different_extension.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    queue_cached_surface_failure(&mut different_extension, "view:inspector", "other");
+    assert!(different_extension.drain_renderer_failures());
+    assert_eq!(
+        different_extension.top_surface(),
+        super::Surface::ExtensionView
+    );
+    let active = different_extension
+        .extension_surface()
+        .expect("view remains open");
+    assert_eq!(active.extension, "acme");
+    assert_eq!(active.slot, "view:inspector");
+    assert_eq!(active.value, value);
+    assert_one_hook_failure(&different_extension, "view:inspector");
+
+    let mut matching = attached(80, 24);
+    assert!(matching.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        serde_json::json!({"title": "To close"}),
+    ));
+    queue_cached_surface_failure(&mut matching, "view:inspector", "acme");
+    assert!(matching.drain_renderer_failures());
+    assert_eq!(matching.extension_surface(), None);
+    assert_eq!(matching.top_surface(), super::Surface::Draft);
+    assert_one_hook_failure(&matching, "view:inspector");
+}
+
 #[derive(Debug)]
 struct CachedFailureRenderer {
     failure: crate::ext::Failure,
