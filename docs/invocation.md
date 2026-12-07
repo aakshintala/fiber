@@ -417,7 +417,7 @@ A client forks a read-only session with a hub command. Its `session_id` names
 the source session, and `workspace` is the selected absolute path on the
 hub's machine:
 
-```json
+```text
 {"id":"c_fork","command":"fork","session_id":"source-session-id","args":{"workspace":"/work/new"}}
 ```
 
