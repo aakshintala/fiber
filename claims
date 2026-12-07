@@ -392,7 +392,6 @@ docs/mockups/settings.html	fiber-5686	plan	2026-12-07T11:03:05Z	roundhouse-7010-
 crates/tui/src/swapped.rs	fiber-5686	grant	2026-12-07T11:56:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
 crates/tui/src/view/overlay.rs	fiber-5686	grant	2026-12-07T11:56:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
 crates/doors/src/session.rs	fiber-5734	plan	2026-12-07T12:06:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
-crates/main/src/tui_vm_thread.rs	fiber-5668	grant	2026-12-07T13:10:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
 crates/doors/src/sessions.rs	fiber-5734	grant	2026-12-07T15:14:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/tui/src/app/snapshots/tui__app__overlay__tests__stacked__report_over_keys_screen_on_home.snap	fiber-5686	grant	2026-12-07T15:51:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
 crates/main/tests/screen_looks/swapped_panels_look.rs	fiber-5686	grant	2026-12-07T15:51:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
@@ -706,12 +705,6 @@ crates/bench	fiber-5133	plan	2026-12-07T17:43:36Z	roundhouse-7010-plus-1:/srv/la
 docs/performance.md	fiber-5133	plan	2026-12-07T17:43:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5133-streaming-cpu	
 crates/tui/src/	fiber-5133	plan	2026-12-07T17:43:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5133-streaming-cpu	
 crates/tui/src/event_loop_tests.rs	fiber-5774	grant	2026-12-07T17:54:39Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/main/src/tui_extensions_tests.rs:1059-1060	fiber-5668	plan	2026-12-07T18:23:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
-crates/main/src/tui_extensions_tests.rs:1084-1085	fiber-5668	plan	2026-12-07T18:23:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
-crates/main/src/tui_extensions_tests.rs:1092-1093	fiber-5668	plan	2026-12-07T18:23:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
-crates/main/src/tui_extensions_tests.rs:1118-1119	fiber-5668	plan	2026-12-07T18:23:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
-crates/main/src/tui_extensions_tests.rs:1121-1121	fiber-5668	plan	2026-12-07T18:23:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
-crates/main/src/tui_extensions_tests.rs:1123-1123	fiber-5668	plan	2026-12-07T18:23:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
 research/harness-bench/README.md:32-32	fiber-4695	plan	2026-12-07T18:52:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/research/4695-fiber-codex-credential	
 research/harness-bench/fiber_agent.py	fiber-4695	plan	2026-12-07T18:52:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/research/4695-fiber-codex-credential	
 research/harness-bench/test_fiber_agent.py:2-3	fiber-4695	plan	2026-12-07T18:52:07Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/research/4695-fiber-codex-credential	
