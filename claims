@@ -889,3 +889,4 @@ crates/main/tests/screens/journeys.rs:1053-1054	fiber-5337	plan	2026-12-07T17:52
 crates/main/tests/screens/journeys.rs:1056-1058	fiber-5337	plan	2026-12-07T17:52:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5337-journeys-mcp-startup-flake	
 crates/main/tests/screens/journeys.rs:1061-1063	fiber-5337	plan	2026-12-07T17:52:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5337-journeys-mcp-startup-flake	
 crates/main/tests/screens/journeys.rs:1065-1067	fiber-5337	plan	2026-12-07T17:52:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5337-journeys-mcp-startup-flake	
+crates/tui/src/event_loop_tests.rs	fiber-5774	grant	2026-12-07T17:54:39Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
