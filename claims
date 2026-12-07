@@ -504,3 +504,4 @@ crates/main/tests/support/review_sweep.rs:466-467	fiber-5706	plan	2026-12-07T06:
 crates/main/tests/support/review_sweep.rs:477-477	fiber-5706	plan	2026-12-07T06:05:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5706-reviewer-p6-dispatch	
 crates/main/tests/support/review_sweep.rs:484-484	fiber-5706	plan	2026-12-07T06:05:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5706-reviewer-p6-dispatch	
 crates/main/tests/support/review_sweep.rs:534-535	fiber-5706	plan	2026-12-07T06:05:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5706-reviewer-p6-dispatch	
+crates/support/src/git_tests.rs	fiber-5711	grant	2026-12-07T06:12:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5711-git-first-poll-flake	
