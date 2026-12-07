@@ -9,8 +9,8 @@ expression: "screen(&app, 80, 24)"
    0 models                                                      ⟳ refresh all
    No models. Install a provider: fiber extension install <name>.
 
-   ↑↓ move · ←→ levels · Enter choose · Ctrl+S session · Ctrl+R refresh
-   Esc close
+   ↑↓ move · PgUp/PgDn page · ←→ levels · Enter choose · Type filter
+   Backspace erase · Ctrl+S session · Ctrl+R refresh · Esc close
 
  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 ⋮

@@ -25,4 +25,4 @@ expression: screen(&settings)
 
 Write the origin as a browser sends it, such as
 https://fiber.example.ts.net:8443: lowercase, and no path or default port.
-Enter save · Esc cancel
+Type edit · Backspace erase · Enter save · Esc cancel

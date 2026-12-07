@@ -676,7 +676,8 @@ design:
   text field is open.
 - **A footer** names every key the view takes, keys bold and words dim,
   joined by " · ", on the last row. Every swapped view footer ends with its
-  clickable Esc action.
+  clickable Esc action. A footer that doesn't fit wraps as an overlay's does
+  (see "Overlays"), and its Esc action ends the last row.
 - **An empty state** is one sentence in sentence case with a full stop,
   followed by how to add the first entry where the view can add one ("No
   rules yet. Rules appear when you allow a call always."). `/rules` uses that
@@ -849,11 +850,11 @@ model's chips. A model chosen for this session only gets a third row,
 "ⓢ this session only · nothing saved" dim. While a query is typed, the
 characters of each id it matched are underlined and bold. If no model, count
 row, logged-out row or not-installed row matches, the picker shows one dim line,
-"No models match", and no provider sections. The footer is "↑↓ move · ←→ levels · Enter choose · Tab show all ·
-Ctrl+S session · Ctrl+R refresh · Esc close", keys bold. Its Tab entry
-names what Tab does next, as the count row's toggle does: "Tab show all"
-while only scoped models show, "Tab show scoped" while every model shows,
-and no Tab entry when `scoped_models` is unset.
+"No models match", and no provider sections. Its footer names the active
+controls: `↑↓` and `PgUp/PgDn` move, `←→` changes levels, Enter chooses, Type
+filters, Backspace erases, Ctrl+S chooses for this session, Ctrl+R refreshes,
+and Esc closes. When scoped models are active, Tab names the next action as
+"show all" or "show scoped". Keys are bold.
 
 On a screen too short for every row, the list scrolls in the rows left
 between the count row and the footer, and it always shows at least one
@@ -1381,9 +1382,10 @@ install still running.
     query to empty closes the search, as Esc does. Focus stays on the match
     it was on, in that match's tab; with no match, it goes back
     to the row focused when the search opened. A second Esc returns.
-  - **Footer:** "←→ tab · / search · Enter change · Tab layer · Delete
-    reset · Esc close", with the keys bold. Ctrl+G still opens the file; on a
-    remote terminal it opens the hub's file instead ("Swapped views").
+  - **Footer:** the main view names `↑↓/PgUp/PgDn` move, `←→` tab, `/` search,
+    Enter/Space change, Tab layer, Delete reset, Ctrl+G open file and Esc
+    close. Field editors instead name Type edit, Backspace erase, Enter save
+    and Esc cancel. Page controls name the actions active on that page.
 
   ```
   Settings  /settings
@@ -2704,7 +2706,9 @@ Backspace, unbinds it, saving `[]`. The screen's own keys are fixed: ↑ ↓
 PageUp PageDown move, and Esc cancels a capture or closes the screen, so Esc
 is bound only by hand. Ctrl+C still clears, then quits, there. The screen saves
 only the bindings that differ from the defaults, so a default changed in a
-later release still applies.
+later release still applies. Its browse footer names `↑↓` and `PgUp/PgDn`
+move, Enter rebind, `r` reset, Delete/Backspace unbind, and Esc close. Capture
+and clash footers end with Esc cancel; the clash footer also names Enter swap.
 
 ### Slash commands
 

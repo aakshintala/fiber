@@ -25,4 +25,4 @@ expression: "screen(&app, 80, 24)"
                                         project of the session on screen
   ←                focus_rail           Move focus from an empty input box into
                                         the rail
-↑↓ move · Enter rebind · r reset · Delete unbind · Esc close
+↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close

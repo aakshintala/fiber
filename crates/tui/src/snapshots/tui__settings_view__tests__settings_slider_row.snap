@@ -22,7 +22,7 @@ Changes save automatically
 
 
 
-
 About tui.rail.width.
 tui.rail.width · set in project · Applies when the terminal starts again.
-←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
+↑↓/PgUp/PgDn move · ←→ value · / search · Enter/Space change · Tab layer
+Delete reset · Ctrl+G open file · Esc close

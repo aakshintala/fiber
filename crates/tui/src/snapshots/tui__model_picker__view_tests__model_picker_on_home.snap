@@ -19,7 +19,7 @@ expression: "screen(&app, 80, 24)"
     z2 [chat]
         thinking low [high]
 
-  ↑↓ move · ←→ levels · Enter choose · Ctrl+S session · Ctrl+R refresh
-  Esc close
+  ↑↓ move · PgUp/PgDn page · ←→ levels · Enter choose · Type filter
+  Backspace erase · Ctrl+S session · Ctrl+R refresh · Esc close
 
 ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀

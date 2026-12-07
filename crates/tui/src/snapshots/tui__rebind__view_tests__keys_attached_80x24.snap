@@ -19,8 +19,8 @@ expression: "screen(&app, 80, 24)"
                                         list
    ⌥I              interrupt_turn       Interrupt the turn on screen, whatever
                                         is open over it, except the /keys screen
-   Backspace       archive_session      Archive the selected exited session in
- ↑↓ move · Enter rebind · r reset · Delete unbind · Esc close
+ ↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind
+ Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────
