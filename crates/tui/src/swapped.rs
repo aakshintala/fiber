@@ -703,8 +703,22 @@ pub(crate) fn draw(
     }
     let height = usize::from(area.height);
     if let Some(frame) = app.keys_frame(height) {
-        render(&frame, area, buf, targets);
-        select_frame(app, &frame, area, buf);
+        let bound = crate::view::notice_rows::frame_bound(app);
+        let projected = app.keys_slot_input(bound.flat);
+        let fitted = projected.as_ref().and_then(|(slot, input)| {
+            crate::view::view_slot::lines(
+                &bound,
+                &frame,
+                slot,
+                input,
+                crate::view::view_slot::body_width(&frame, area),
+            )
+        });
+        let view = fitted
+            .as_deref()
+            .map(|lines| (lines.as_slice(), bound.cache.as_ref()));
+        render_with_view(&frame, view, area, buf, targets);
+        select_frame_with_view(app, &frame, area, buf, fitted.as_deref().map(Vec::as_slice));
         None
     } else if let Some(login) = app.login_view() {
         // The login overlay reads as its own surface over the
@@ -713,8 +727,22 @@ pub(crate) fn draw(
     } else if let Some(logout) = app.logout_view() {
         Some(logout.draw(area, buf, targets))
     } else if let Some(frame) = app.config_view_screen() {
-        render(&frame, area, buf, targets);
-        select_frame(app, &frame, area, buf);
+        let bound = crate::view::notice_rows::frame_bound(app);
+        let projected = app.config_view_slot_input(bound.flat);
+        let fitted = projected.as_ref().and_then(|(slot, input)| {
+            crate::view::view_slot::lines(
+                &bound,
+                &frame,
+                slot,
+                input,
+                crate::view::view_slot::body_width(&frame, area),
+            )
+        });
+        let view = fitted
+            .as_deref()
+            .map(|lines| (lines.as_slice(), bound.cache.as_ref()));
+        render_with_view(&frame, view, area, buf, targets);
+        select_frame_with_view(app, &frame, area, buf, fitted.as_deref().map(Vec::as_slice));
         None
     } else if let Some(frame) = app.session_view_screen(area.width) {
         let bound = crate::view::notice_rows::frame_bound(app);
@@ -744,6 +772,7 @@ pub(crate) fn draw(
 /// out, with the lines below and the field's text
 /// (`docs/tui.md`, "Selection and copy"). The title row and the
 /// key-hint footer never copy.
+#[cfg(test)]
 pub(crate) fn select_frame(app: &App, frame: &Frame, area: Rect, buf: &mut Buffer) {
     select_frame_with_view(app, frame, area, buf, None);
 }
@@ -940,6 +969,7 @@ pub(crate) fn draw_footer<'a>(
 
 /// Draws `frame` into `area`: the top row, then what fits top down,
 /// the footer on the last row.
+#[cfg(test)]
 pub(crate) fn render(frame: &Frame, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) {
     render_with_view(frame, None, area, buf, targets);
 }

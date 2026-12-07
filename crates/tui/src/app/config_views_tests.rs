@@ -1060,7 +1060,13 @@ fn a_session_rejection_of_tools_shows_its_message() {
         serde_json::json!({"command_id": id, "code": "busy", "message": "Busy."}),
     ));
     let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.below, vec!["Busy.".to_owned()]);
+    assert_eq!(frame.below.first().map(String::as_str), Some("Busy."));
+    assert_eq!(
+        frame.below.last().map(String::as_str),
+        Some(
+            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
+        )
+    );
 }
 
 #[test]
@@ -1077,7 +1083,13 @@ fn a_hub_rejection_of_tools_shows_its_message() {
             .unwrap_or_default(),
     }));
     let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.below, vec!["Busy.".to_owned()]);
+    assert_eq!(frame.below.first().map(String::as_str), Some("Busy."));
+    assert_eq!(
+        frame.below.last().map(String::as_str),
+        Some(
+            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
+        )
+    );
 }
 
 #[test]
@@ -1158,9 +1170,12 @@ fn priced(reference: &str, micros: Option<u64>) -> crate::catalogue::ModelEntry 
     }
 }
 
-/// The tools view's last row on an app that made a call of `usage` tokens
-/// on model `a/b`, with `entry` in the catalogue.
-fn tools_footer(usage: Option<u64>, entry: Option<crate::catalogue::ModelEntry>) -> String {
+/// The tools view on an app that made a call of `usage` tokens on model
+/// `a/b`, with `entry` in the catalogue.
+fn tools_view(
+    usage: Option<u64>,
+    entry: Option<crate::catalogue::ModelEntry>,
+) -> crate::swapped::Frame {
     let mut app = connected(fake());
     app.on_line(preamble("a/b"));
     if let Some(tokens) = usage {
@@ -1179,28 +1194,36 @@ fn tools_footer(usage: Option<u64>, entry: Option<crate::catalogue::ModelEntry>)
         "command_accepted",
         serde_json::json!({"command_id": id, "result": tools_answer()}),
     ));
-    app.config_view_screen().expect("the view is open").footer
+    app.config_view_screen().expect("the view is open")
 }
 
 #[test]
-fn the_tools_last_row_says_what_the_rebuild_costs() {
+fn the_tools_footer_names_keys_and_the_last_row_says_what_the_rebuild_costs() {
     // 84,000 tokens at $3.69 per million is $0.30996.
+    let frame = tools_view(Some(84_000), Some(priced("a/b", Some(3_690_000))));
     assert_eq!(
-        tools_footer(Some(84_000), Some(priced("a/b", Some(3_690_000)))),
-        "a change rebuilds the cache (~84k tokens · $0.31) on reload"
+        frame.footer,
+        "↑↓ move · ←→ switch · Space toggle · Esc close"
     );
     assert_eq!(
-        tools_footer(Some(84_000), Some(priced("a/b", None))),
-        "a change rebuilds the cache (~84k tokens) on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens · $0.31) on reload")
+    );
+    let frame = tools_view(Some(84_000), Some(priced("a/b", None)));
+    assert_eq!(
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens) on reload")
     );
     // Another model's price is not this one's.
+    let frame = tools_view(Some(84_000), Some(priced("a/c", Some(3_690_000))));
     assert_eq!(
-        tools_footer(Some(84_000), Some(priced("a/c", Some(3_690_000)))),
-        "a change rebuilds the cache (~84k tokens) on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens) on reload")
     );
+    let frame = tools_view(None, Some(priced("a/b", Some(3_690_000))));
     assert_eq!(
-        tools_footer(None, Some(priced("a/b", Some(3_690_000)))),
-        "a change rebuilds the cache on reload"
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache on reload")
     );
 }
 
@@ -1237,9 +1260,14 @@ fn the_tools_last_row_prices_the_status_model_over_the_preamble() {
         "command_accepted",
         serde_json::json!({"command_id": id, "result": tools_answer()}),
     ));
+    let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(
-        app.config_view_screen().expect("the view is open").footer,
-        "a change rebuilds the cache (~84k tokens · $0.31) on reload"
+        frame.footer,
+        "↑↓ move · ←→ switch · Space toggle · Esc close"
+    );
+    assert_eq!(
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache (~84k tokens · $0.31) on reload")
     );
 }
 
@@ -1265,9 +1293,14 @@ fn the_tools_last_row_counts_only_the_session_on_screen() {
             .unwrap_or_default();
         test_value
     }));
+    let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(
-        app.config_view_screen().expect("the view is open").footer,
-        "a change rebuilds the cache on reload"
+        frame.footer,
+        "↑↓ move · ←→ switch · Space toggle · Esc close"
+    );
+    assert_eq!(
+        frame.below.last().map(String::as_str),
+        Some("a change rebuilds the cache on reload")
     );
 }
 
@@ -2839,7 +2872,18 @@ fn tools_rejection_on_either_link_settles_its_tag() {
         app.on_line(line);
         assert_eq!(app.outbox.waiting(&id), None, "hub={hub}");
         let frame = app.config_view_screen().expect("the view is open");
-        assert_eq!(frame.below, vec!["Busy.".to_owned()], "hub={hub}");
+        assert_eq!(
+            frame.below.first().map(String::as_str),
+            Some("Busy."),
+            "hub={hub}"
+        );
+        assert_eq!(
+            frame.below.last().map(String::as_str),
+            Some(
+                "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
+            ),
+            "hub={hub}"
+        );
     }
 }
 
