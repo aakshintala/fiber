@@ -401,7 +401,6 @@ crates/doors/src/session.rs	fiber-5734	plan	2026-12-07T12:06:47Z	roundhouse-7010
 crates/main/src/tui_extensions_tests.rs	fiber-5668	grant	2026-12-07T13:10:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
 crates/main/src/tui_vm_thread.rs	fiber-5668	grant	2026-12-07T13:10:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
 crates/main/tests/screens/journeys.rs	fiber-5337	grant	2026-12-07T13:55:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5337-journeys-mcp-startup-flake	
-crates/main/tests/support/pty.rs	fiber-3504	grant	2026-12-07T15:10:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3504-inline-images-flake	
 crates/doors/src/sessions.rs	fiber-5734	grant	2026-12-07T15:14:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/tui/src/app/snapshots/tui__app__overlay__tests__stacked__report_over_keys_screen_on_home.snap	fiber-5686	grant	2026-12-07T15:51:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
 crates/main/tests/screen_looks/swapped_panels_look.rs	fiber-5686	grant	2026-12-07T15:51:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
@@ -882,8 +881,6 @@ crates/tui/src/view/status_rows_tests.rs:2011-2024	fiber-5734	plan	2026-12-07T17
 crates/tui/src/view/status_rows_tests.rs:2085-2085	fiber-5734	plan	2026-12-07T17:17:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/tui/src/view/status_rows_tests.rs:2249-2249	fiber-5734	plan	2026-12-07T17:17:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/tui/src/view/status_rows_tests.rs:2285-2285	fiber-5734	plan	2026-12-07T17:17:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
-crates/main/tests/screens/inline_images.rs:331-332	fiber-3504	plan	2026-12-07T17:17:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3504-inline-images-flake	
-crates/main/tests/screens/inline_images.rs:456-460	fiber-3504	plan	2026-12-07T17:17:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3504-inline-images-flake	
 crates/loop/src/reviewer.rs	fiber-5773	grant	2026-12-07T17:41:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits	
 crates/provider/src/openai_responses.rs	fiber-5773	grant	2026-12-07T17:41:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits	
 crates/loop/src/wire_tests.rs	fiber-5773	grant	2026-12-07T17:41:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits	
