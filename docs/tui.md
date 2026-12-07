@@ -742,8 +742,6 @@ views are:
   finished opens the same view read-only: its status shows the outcome
   (`completed`, `failed` or `cancelled`) and the transcript is the replay of
   its log; Enter keeps the finished notice instead of steering.
-  A delegate on another harness, with no fiber log to replay, shows one dim
-  line under the path line instead: "No transcript for <harness> delegates".
   A finished delegate whose log is missing or unreadable shows "No
   transcript: <reason>", dim.
 

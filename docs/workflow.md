@@ -305,8 +305,8 @@ diff against the ruling and says so in the pull request body.
 
 A doc pull request that names a new command, binding, event kind or key in a
 table a test reads ("Rules by path") also updates what those tests pin, so
-that `CI` passes: a count, a list of named but unbuilt entries (as `mcp serve`
-is for `docs/invocation.md`), or a declaration a contract test compares row
+that `CI` passes: a count, a list of named but unbuilt entries, such as the commands in
+`docs/invocation.md` the parser does not build, or a declaration a contract test compares row
 for row. What the binary does stays as it was. Where a declaration would
 change behaviour, such as a key that would start doing something, the test
 lists the entry as not built instead. The build ticket adds the behaviour and
