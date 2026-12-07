@@ -4504,7 +4504,7 @@ fn capture_pty_output(
     replayed: usize,
     step: &str,
 ) -> Result<(), String> {
-    let bytes = pair.drain.drained(&pair.master, replayed, step);
+    let bytes = pair.drain.drained(replayed, step);
     if !bytes.is_empty() {
         let mut output = sink.clone();
         output
@@ -4848,6 +4848,15 @@ struct PtyDrain {
     collected: Arc<Mutex<Vec<u8>>>,
     release: Option<std::os::fd::OwnedFd>,
     reader: Option<std::thread::JoinHandle<()>>,
+    /// Next drain generation: the test hands one out per assertion read.
+    next: Arc<std::sync::atomic::AtomicU64>,
+    /// Generation the test asked the pump to drain (0 = none). The test
+    /// is the only writer.
+    want: Arc<std::sync::atomic::AtomicU64>,
+    /// Generation the pump drained. The pump is the only writer.
+    done: Arc<std::sync::atomic::AtomicU64>,
+    /// Wakes the pump's poll so a parked pump drains on request.
+    wake: std::os::fd::OwnedFd,
 }
 
 impl PtyDrain {
@@ -4861,16 +4870,30 @@ impl PtyDrain {
             .unwrap_or_else(|err| panic!("dup pty master: {err}"));
         let (release_read, release) =
             rustix::pipe::pipe().unwrap_or_else(|err| panic!("open pty drain release: {err}"));
+        let (wake_read, wake) =
+            rustix::pipe::pipe().unwrap_or_else(|err| panic!("open pty drain wake: {err}"));
+        // Nonblocking like the master: a poll wakeup with no byte waiting
+        // ends the consume loop instead of hanging the pump.
+        let wake_flags = rustix::fs::fcntl_getfl(&wake_read)
+            .unwrap_or_else(|err| panic!("read pty drain wake flags: {err}"));
+        rustix::fs::fcntl_setfl(&wake_read, wake_flags | rustix::fs::OFlags::NONBLOCK)
+            .unwrap_or_else(|err| panic!("set pty drain wake nonblocking: {err}"));
         let collected = Arc::new(Mutex::new(Vec::new()));
         let pump = collected.clone();
+        let want = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let done = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let pump_want = want.clone();
+        let pump_done = done.clone();
         let reader = std::thread::Builder::new()
             .name("pty-drain".to_owned())
             .spawn(move || {
+                use std::sync::atomic::Ordering::SeqCst;
                 let mut chunk = [0u8; 8192];
                 loop {
                     let mut fds = [
                         rustix::event::PollFd::new(&reader, rustix::event::PollFlags::IN),
                         rustix::event::PollFd::new(&release_read, rustix::event::PollFlags::IN),
+                        rustix::event::PollFd::new(&wake_read, rustix::event::PollFlags::IN),
                     ];
                     match rustix::event::poll(&mut fds, None) {
                         Err(rustix::io::Errno::INTR) => continue,
@@ -4880,10 +4903,23 @@ impl PtyDrain {
                     if !fds[1].revents().is_empty() {
                         return;
                     }
+                    if !fds[2].revents().is_empty() {
+                        // Consume the wake bytes: one per drain request.
+                        // The read end is nonblocking, so a wakeup with no
+                        // byte waiting ends the loop instead of hanging.
+                        let mut one = [0u8; 64];
+                        loop {
+                            match rustix::io::read(&wake_read, &mut one) {
+                                Ok(_) => continue,
+                                Err(rustix::io::Errno::INTR) => continue,
+                                Err(rustix::io::Errno::AGAIN) => break,
+                                Err(_) => return,
+                            }
+                        }
+                    }
                     // One lock hold dequeues every available byte into the
                     // buffer: the dup is nonblocking, so read returns
-                    // instead of waiting. A queue-length check under the same
-                    // lock then sees either all of a chunk or none of it.
+                    // instead of waiting.
                     let mut held = match pump.lock() {
                         Ok(held) => held,
                         Err(_) => return,
@@ -4897,6 +4933,15 @@ impl PtyDrain {
                             Err(_) => return,
                         }
                     }
+                    drop(held);
+                    // A requested generation drains in the pass above: the
+                    // test asked only after its step's writes finished, so
+                    // this pass collected every byte the step wrote. Each
+                    // flag has one writer, so no update is ever lost.
+                    let generation = pump_want.load(SeqCst);
+                    if generation != 0 {
+                        pump_done.store(generation, SeqCst);
+                    }
                 }
             })
             .unwrap_or_else(|err| panic!("spawn pty drain: {err}"));
@@ -4904,6 +4949,10 @@ impl PtyDrain {
             collected,
             release: Some(release),
             reader: Some(reader),
+            next: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            want,
+            done,
+            wake,
         }
     }
 
@@ -4915,26 +4964,37 @@ impl PtyDrain {
         }
     }
 
-    /// The bytes the pump drained since `replayed`, once the queue is empty:
-    /// with the writer done, an empty queue means every written byte is
-    /// already collected. Fails naming `step` past the drain wait.
+    /// The bytes the pump drained since `replayed`: the test hands the
+    /// pump a drain generation after its step's writes finished, wakes it,
+    /// and waits until the pump reports that generation drained. The pump
+    /// is the only reader, so the pass past the request collects every
+    /// byte the step wrote; the snapshot never asks the kernel how many
+    /// bytes the queue holds. Fails naming `step` past the drain wait.
     #[track_caller]
-    fn drained(&self, master: &std::os::fd::OwnedFd, replayed: usize, step: &str) -> Vec<u8> {
+    fn drained(&self, replayed: usize, step: &str) -> Vec<u8> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let generation = self.next.fetch_add(1, SeqCst) + 1;
+        self.want.store(generation, SeqCst);
+        let wake = [1u8; 1];
+        loop {
+            match rustix::io::write(&self.wake, &wake) {
+                Ok(_) => break,
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(err) => panic!("wake pty drain at {step}: {err}"),
+            }
+        }
         let wait = Deadline::after(PTY_DRAIN_WAIT);
         loop {
-            {
-                let held = self.lock_collected(step);
-                match rustix::io::ioctl_fionread(master) {
-                    Ok(0) => return held[replayed..].to_vec(),
-                    Ok(_) => {}
-                    Err(err) => panic!("read PTY queue length at {step}: {err}"),
-                }
+            if self.done.load(SeqCst) == generation {
+                break;
             }
             if wait.left().is_zero() {
                 panic!("waited {PTY_DRAIN_WAIT:?} for the PTY drain at {step}");
             }
             std::thread::yield_now();
         }
+        let held = self.lock_collected(step);
+        held[replayed..].to_vec()
     }
 }
 
@@ -4952,7 +5012,6 @@ impl Drop for PtyDrain {
 }
 
 struct RustixPty {
-    master: std::os::fd::OwnedFd,
     terminal: File,
     drain: PtyDrain,
 }
@@ -4995,11 +5054,7 @@ fn rustix_pty(width: u16, height: u16) -> RustixPty {
     rustix::fs::fcntl_setfl(&master, flags | rustix::fs::OFlags::NONBLOCK)
         .unwrap_or_else(|err| panic!("set pty master nonblocking: {err}"));
     let drain = PtyDrain::spawn(&master);
-    RustixPty {
-        master,
-        terminal,
-        drain,
-    }
+    RustixPty { terminal, drain }
 }
 
 /// Feeds one settled frame's drained bytes to the parser: the writer is done,
@@ -5008,7 +5063,7 @@ fn rustix_pty(width: u16, height: u16) -> RustixPty {
 /// the first frame write. Fails naming `step` when no frame arrives within
 /// the drain wait.
 fn read_pty_frame(pair: &RustixPty, parser: &mut vt100::Parser, replayed: &mut usize, step: &str) {
-    let bytes = pair.drain.drained(&pair.master, *replayed, step);
+    let bytes = pair.drain.drained(*replayed, step);
     if bytes.is_empty() {
         panic!("PTY output timed out at {step}");
     }
