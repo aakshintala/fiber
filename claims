@@ -357,7 +357,6 @@ crates/main/src/reload.rs:641-642	fiber-545	plan	2026-12-07T02:37:20Z	Amoghs-Mac
 crates/main/src/switch.rs:375-375	fiber-545	plan	2026-12-07T02:37:20Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/545-harness-extensions	
 crates/main/src/switch.rs:378-379	fiber-545	plan	2026-12-07T02:37:20Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/545-harness-extensions	
 docs/architecture.md:145-145	fiber-545	plan	2026-12-07T02:37:20Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/545-harness-extensions	
-research/reviewer-volume/README.md	fiber-4697	grant	2026-12-07T03:25:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4697-sandbox-reviewer-volume	
 crates/extensions/src/lua/schedule_tests.rs	fiber-5705	grant	2026-12-07T03:26:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
 crates/tui/src/app/chrome.rs	fiber-5132	plan	2026-12-07T03:34:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/measure/5132-5133-perf-baseline	
 crates/tui/src/app/chrome.rs::App::relayout	fiber-5132	plan	2026-12-07T03:34:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/measure/5132-5133-perf-baseline	
