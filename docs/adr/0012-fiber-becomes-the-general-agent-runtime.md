@@ -1,4 +1,4 @@
-# 12. Fiber is the runs layer of an agent platform, and later its coordination
+# 12. Fiber becomes the general agent runtime
 
 Date: 2026-12-07
 
@@ -6,8 +6,9 @@ Date: 2026-12-07
 
 Proposed. Written from the owner's discussion with surveyor and yard-design on
 the yard console, thread 1179 (2026-12-07). The owner accepted the framing
-("I like the framing", post 1252), and set where coordination goes (posts 1274,
-1277 and 1285). The open questions at the end are the owner's to mark.
+("I like the framing", post 1252), set where coordination goes (posts 1274,
+1277 and 1285), and named the direction (post 1289): v0.0.2 is Fiber
+becoming the general agent runtime that apps run on. The open questions at the end are the owner's to mark.
 v0.0.1's scope doesn't change. This record sets direction and a rule against
 closing it off. It reopens nothing that is built.
 
@@ -38,11 +39,17 @@ runs          one agent session
 machines      Mac · box · cloud
 ```
 
+- **Fiber becomes the general agent runtime.** It grows from one coding
+  agent into the runtime that apps run on: runs, their supervision, and
+  coordination, on machines it can start. The primitives are the same whatever
+  the app. A software company's sales, marketing, engineering and product
+  people, a family's shared assistant, and a software factory all use the same
+  ones, and each app adds only its four parts (below).
 - **Fiber is the runs layer and its supervision.** A run is one Fiber session:
   model loop, tools, permissions and reviewer, and its log. The hub
   supervises every Fiber run, whoever starts it. The layer above asks for a
   run and gets a handle. It doesn't supervise Fiber processes itself.
-- **Coordination is proven in yard, then reimplemented in Fiber.** Today
+- **Coordination is proven in yard, then becomes part of Fiber.** Today
   Fiber knows nothing of roles, boards, cards or schedules: yard holds them, in
   its own repository, so each moves at its own speed. When yard's coordination
   has settled, Fiber takes it in to Fiber's standards, moving the code as it is
@@ -119,14 +126,27 @@ puts the binding in the coding package.
   can't do today goes on this record's gap list.
 - Fiber's other-harness delegate tickets close, and their docs are removed in
   their own PR.
-- v0.0.2 is this record's gap list: Fiber can run any role an app gives it.
-  The tickets already in v0.0.2 stay, because compaction and fork both serve
+- v0.0.2 is Fiber becoming this runtime. It is planned as one map of
+  decision tickets, settled one at a time, not as one document. The map
+  covers:
+  - this record's gap list
+  - coordination's primitives, taken in from yard as each settles
+  - people at scale: identities, teams and audiences
+  - machines Fiber starts in the cloud
+  - microVMs for isolation
+  - many agents running at once
+- The tickets already in v0.0.2 stay, because compaction and fork both serve
   long-running roles.
-- Taking coordination into Fiber is a later version, decided when yard's
-  coordination has settled.
+- Yard goes on as its own app in its own repository. It's the first app on
+  the runtime and the proving ground for coordination.
 
 ## Open questions (owner)
 
+- **The scale the primitives are designed for.** Recommended: design for an
+  organisation from the start (thousands of people and agents, teams,
+  tenancy), and build and prove it first on a family's shared assistant and
+  the factory. "One owner" and "one machine" are cheap to leave out now and
+  costly to remove once apps depend on them.
 - **The protocol promise.** Recommended: add the version field now, and make
   the compatibility promise once yard runs a real role on Fiber.
 - **Model kinds.** Recommended: a `kind` field (chat by default, decision,
