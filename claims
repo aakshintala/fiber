@@ -427,3 +427,4 @@ crates/loop/tests/reviewer.rs:389-389	fiber-5713	plan	2026-12-07T05:19:46Z	Amogh
 crates/loop/tests/reviewer.rs:417-423	fiber-5713	plan	2026-12-07T05:19:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5713-stage2-thinking	
 docs/permissions.md:581-587	fiber-5713	plan	2026-12-07T05:19:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5713-stage2-thinking	
 docs/prompt-cache.md:343-352	fiber-5713	plan	2026-12-07T05:19:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5713-stage2-thinking	
+crates/main/tests/extension_host/tui_extensions.rs	fiber-4170	grant	2026-12-07T05:21:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4170-compaction-flake	
