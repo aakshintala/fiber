@@ -534,3 +534,6 @@ crates/tui/src/view/item_tests.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhous
 crates/tui/src/view/snapshots/tui__view__item__tests__another_harness_body.snap	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/tui/src/view/status_rows_tests.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/cli/src/model_lists_tests.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
+crates/tui/src/event_loop_tests.rs	fiber-5758	grant	2026-12-07T12:59:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5758-stale-scroll-background	
+crates/tui/src/screen.rs	fiber-5758	grant	2026-12-07T12:59:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5758-stale-scroll-background	
+crates/tui/src/view.rs	fiber-5758	grant	2026-12-07T12:59:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5758-stale-scroll-background	
