@@ -183,17 +183,20 @@ fn the_entries_that_fit_are_three_rows_each() {
 }
 
 #[test]
-fn a_click_on_the_top_row_closes_results_and_keeps_the_bar() {
+fn a_click_on_the_footer_esc_closes_results_and_keeps_the_bar() {
     let mut app = turned(80, 24, &["needle"]);
     scan(&mut app, "needle");
     open(&mut app);
     let (_, targets) = draw(&app, 80, 24);
     let target = targets
         .iter()
-        .find(|target| target.id == TargetId::CloseOverlay)
-        .unwrap();
-    // The overlay row spans the column, past the grip.
-    assert_eq!(target.rect, Rect::new(1, 0, 79, 1));
+        .find(|target| target.id == TargetId::View(crate::swapped::Spot::Esc))
+        .expect("footer Esc target");
+    assert_eq!(target.rect, Rect::new(28, 18, 9, 1));
+    assert!(targets.iter().all(|target| {
+        target.id != TargetId::CloseOverlay
+            && target.id != TargetId::View(crate::swapped::Spot::Close)
+    }));
     app.on_click(target.id);
     assert!(!app.results_open());
     assert!(app.find_bar().is_some());

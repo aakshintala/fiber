@@ -136,7 +136,11 @@ impl Mcp {
                 self.list.select(at, self.len(), shown);
                 self.enter()
             }
-            Spot::Revoke(_) | Spot::Cell(_, _) | Spot::Item(_) | Spot::Switch { .. } => Act::Stay,
+            Spot::Esc
+            | Spot::Revoke(_)
+            | Spot::Cell(_, _)
+            | Spot::Item(_)
+            | Spot::Switch { .. } => Act::Stay,
         }
     }
 

@@ -2,7 +2,7 @@
 source: crates/tui/src/view/offer_tests.rs
 expression: "draw(&app, 80, 24).0"
 ---
-  Offer  repository code                                             Esc returns
+  Offer  repository code
 
  ▸ Extension lint · 1.2.0
    extension lint 1.2.0

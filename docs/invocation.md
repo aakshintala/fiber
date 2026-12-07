@@ -1680,12 +1680,13 @@ session:
 - **A running session is refused** with `session_held`, as is any session
   whose lock another process holds; the refusal lists every held session in
   `held` (`docs/errors.md`).
-- The terminal's `/delete` asks before stopping. After confirmation it closes
-  the live sessions in the confirmed set, waits for fresh `session_left`
-  `exited` evidence only for held sessions the feed represents (delegates are
-  absent from the feed and shut down with their parent), then sends one delete
-  with the exact set as `expect` on the current connection. It does not retry
-  or reconnect. The Hub's `session_held` refusal is the backstop for any lock
+- The terminal's `/delete` asks before stopping. After confirmation, it sends
+  each live session in the confirmed set `close` with `now` (`Shutdown`). It
+  then waits for fresh `session_left` `exited` evidence only for held sessions
+  the feed represents (delegates are absent from the feed and shut down with
+  their parent). It sends one delete with the exact set as `expect` on the
+  current connection. It does not retry or reconnect. The Hub's `session_held`
+  refusal is the backstop for any lock
   still held. That refusal checks the whole set before removing anything; a
   later filesystem error can still leave a partially removed set. If a
   session becomes held, only this delete refusal carries `held` ids: the

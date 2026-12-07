@@ -517,7 +517,7 @@ impl App {
                         }
                     }
                 }
-                Spot::Cell(_, _) | Spot::Switch { .. } | Spot::Revoke(_) => {}
+                Spot::Esc | Spot::Cell(_, _) | Spot::Switch { .. } | Spot::Revoke(_) => {}
             }
             return Effect::None;
         }
@@ -547,7 +547,11 @@ impl App {
                     // A click on "Open in editor ›" runs the same editor
                     // path as Ctrl+G.
                     Spot::Cell(_, _) => return self.open_in_editor(),
-                    Spot::Close | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => {}
+                    Spot::Esc
+                    | Spot::Close
+                    | Spot::Switch { .. }
+                    | Spot::Revoke(_)
+                    | Spot::Item(_) => {}
                 }
                 return Effect::None;
             }

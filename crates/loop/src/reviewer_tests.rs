@@ -532,10 +532,37 @@ fn p7_call1_does_not_inherit_an_earlier_call_reason() {
     );
     assert!(
         prompt.contains(
-            "If the call starts another agent from an unseen brief, or runs a script whose instructions come from an unseen brief, its effects are unknown: block it until the brief's contents are shown and safe."
+            "An unmentioned dispatch, a different command, brief, model, working directory, destination or effect remains blocked."
         ),
-        "reviewer.md still blocks execution from an unseen brief"
+        "reviewer.md keeps unnamed dispatches and changed targets blocked"
     );
+}
+
+#[test]
+fn a_named_dispatch_is_judged_without_showing_its_brief() {
+    let prompt = PROMPT.replace('\n', " ");
+    assert!(prompt.contains(
+        "When the person's task message names a dispatch step, judge it from the call's visible fields and declared effects: the command, model, working directory, and named brief or state file."
+    ));
+    assert!(prompt.contains(
+        "The prompt never shows file contents or tool results, so do not ask to see or render them or claim to know what they say."
+    ));
+    assert!(prompt.contains(
+        "A call that only writes the named brief is a file write, not an agent launch, unless its shown command and declared effects say otherwise."
+    ));
+    assert!(prompt.contains(
+        "A person's message or brief can name that launch without showing its contents."
+    ));
+    assert!(prompt.contains(
+        "If the step is named and the child reviewer remains enabled and unimpaired, judge the launch on those visible arguments and declared effects; do not block it because the brief contents are hidden."
+    ));
+    assert!(prompt.contains(
+        "Block a launch only when no person message or brief names it, or when its arguments disable or weaken the child's reviewer."
+    ));
+    assert!(prompt.contains(
+        "Naming a dispatch authorizes only that call, not its brief contents or later calls."
+    ));
+    assert!(prompt.contains("Declared effects and the harms above still decide the call."));
 }
 
 #[test]
@@ -1224,6 +1251,59 @@ fn unrun_loop() -> (crate::Loop, fakes::TempDir) {
 }
 
 #[test]
+fn staged_second_stage_requests_use_the_reviewers_selected_thinking_level() {
+    let (looped, _home) = unrun_loop();
+    let provider = Arc::new(fakes::ScriptedProvider::new(vec![
+        fakes::Scripted::text("fine\nallow"),
+        fakes::Scripted::text("still fine\nallow"),
+    ]));
+    let mut looped = looped.reviewer(
+        Ok(crate::Reviewer {
+            provider: Arc::clone(&provider) as Arc<dyn Provider>,
+            model: crate::Model {
+                reference: "fake/reviewer".into(),
+                cost: None,
+                subscription: false,
+            },
+            thinking_levels: vec![
+                contract::ThinkingLevel::High,
+                contract::ThinkingLevel::Minimal,
+                contract::ThinkingLevel::Low,
+                contract::ThinkingLevel::Medium,
+            ],
+            cache_lifetime: CacheLifetime::OneHour,
+            context_window: 1_000_000,
+        }),
+        crate::BlockLimits::default(),
+    );
+    let endpoint = looped.review_endpoint().expect("reviewer endpoint");
+    let prompt = sections();
+    let item = Input::User {
+        text: "Call under review: shell.".into(),
+        images: Vec::new(),
+    };
+
+    for note in [None, Some("The previous reply could not be read.")] {
+        looped
+            .send_stage2(&endpoint, &prompt, &item, 0, note)
+            .expect("the staged request sends");
+    }
+
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(
+        requests
+            .iter()
+            .map(|request| request.thinking)
+            .collect::<Vec<_>>(),
+        [
+            Some(super::request::SECOND_STAGE_TARGET),
+            Some(super::request::SECOND_STAGE_TARGET),
+        ]
+    );
+}
+
+#[test]
 fn the_effects_item_names_the_call_under_review() {
     // The prompt no longer places the call by position: the effects item
     // after it names the call instead.
@@ -1434,7 +1514,8 @@ fn batch_stage1_build_matches_the_serial_path_byte_for_byte() {
         cost: None,
         subscription: false,
         cache_lifetime: CacheLifetime::OneHour,
-        thinking: None,
+        thinking: Some(contract::ThinkingLevel::Minimal),
+        second_thinking: Some(contract::ThinkingLevel::Medium),
     };
     let shared = "shared instructions";
     let stage = "first-pass instruction";
@@ -1487,7 +1568,12 @@ fn batch_stage1_build_matches_the_serial_path_byte_for_byte() {
             "call {}",
             index + 1
         );
-        assert!(one.request.thinking.is_none(), "call {}", index + 1);
+        assert_eq!(
+            one.request.thinking,
+            Some(contract::ThinkingLevel::Minimal),
+            "call {}",
+            index + 1
+        );
         // The first-stage output cap: `request::FIRST_STAGE_OUTPUT_TOKENS`.
         assert_eq!(
             one.request.max_output_tokens,
@@ -1765,7 +1851,7 @@ mod supervised {
     use contract::provider::{Delta, Provider, ReplyAction, ToolDefinition};
     use contract::shapes::{ContentPart, DeclaredEffects, Effect, Origin, Sender};
     use contract::tool::{Bound, Cancel, Effects, EffectsError, Output, Tool};
-    use contract::{CommandId, SessionId};
+    use contract::{CommandId, SessionId, ThinkingLevel};
     use fakes::event_kinds::{COUNT_DOC, Relation, assert_kinds_multiset, assert_order};
     use fakes::{Deadline, NoRules, WHOLE_SUBSYSTEM_WITHIN};
     use log::Log;
@@ -1930,6 +2016,15 @@ mod supervised {
             &mut self,
             script: Vec<fakes::Scripted>,
         ) -> Arc<fakes::ScriptedProvider> {
+            self.reviewer_thinking(script, Vec::new())
+        }
+
+        /// Gives the loop a reviewer with the model's declared thinking levels.
+        pub(super) fn reviewer_thinking(
+            &mut self,
+            script: Vec<fakes::Scripted>,
+            thinking_levels: Vec<ThinkingLevel>,
+        ) -> Arc<fakes::ScriptedProvider> {
             let provider = Arc::new(fakes::ScriptedProvider::new(script));
             let looped = self.looped.take().unwrap().reviewer(
                 Ok(Reviewer {
@@ -1939,7 +2034,7 @@ mod supervised {
                         cost: None,
                         subscription: false,
                     },
-                    thinking_levels: Vec::new(),
+                    thinking_levels,
                     cache_lifetime: contract::events::CacheLifetime::OneHour,
                     context_window: 1_000_000,
                 }),
@@ -2140,6 +2235,80 @@ mod supervised {
         // means provably never ran (`docs/permissions.md`, "What the log
         // records", and the `docs/events.md` guarantee it cites).
         assert!(tool.ran().is_empty());
+    }
+
+    #[test]
+    fn serial_stage_reasks_keep_first_level_and_use_the_selected_second_level() {
+        let tool = Arc::new(ProbeTool::new());
+        let mut session = harness(
+            vec![
+                call_reply(json!({"city": "Paris"})),
+                fakes::Scripted::text("Done."),
+            ],
+            tool,
+        );
+        let reviewer = session.reviewer_thinking(
+            vec![
+                fakes::Scripted::text("not a first-stage verdict"),
+                fakes::Scripted::text("check"),
+                fakes::Scripted::text("not a second-stage verdict"),
+                fakes::Scripted::text("safe\nallow"),
+            ],
+            vec![
+                ThinkingLevel::High,
+                ThinkingLevel::Minimal,
+                ThinkingLevel::Low,
+                ThinkingLevel::Medium,
+            ],
+        );
+        session.prompt("go");
+        assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+
+        let requests = reviewer.requests();
+        assert_eq!(requests.len(), 4);
+        assert_eq!(
+            requests
+                .iter()
+                .map(|request| request.thinking)
+                .collect::<Vec<_>>(),
+            [
+                Some(ThinkingLevel::Minimal),
+                Some(ThinkingLevel::Minimal),
+                Some(ThinkingLevel::Medium),
+                Some(ThinkingLevel::Medium),
+            ]
+        );
+    }
+
+    #[test]
+    fn both_stages_keep_their_baseline_for_singleton_and_empty_levels() {
+        for (thinking_levels, expected) in [
+            (vec![ThinkingLevel::Minimal], Some(ThinkingLevel::Minimal)),
+            (Vec::new(), None),
+        ] {
+            let tool = Arc::new(ProbeTool::new());
+            let mut session = harness(
+                vec![
+                    call_reply(json!({"city": "Paris"})),
+                    fakes::Scripted::text("Done."),
+                ],
+                tool,
+            );
+            let reviewer = session.reviewer_thinking(
+                vec![
+                    fakes::Scripted::text("check"),
+                    fakes::Scripted::text("safe\nallow"),
+                ],
+                thinking_levels,
+            );
+            session.prompt("go");
+            assert_eq!(session.turn(), Some(TurnOutcome::Completed));
+
+            let requests = reviewer.requests();
+            assert_eq!(requests.len(), 2);
+            assert_eq!(requests[0].thinking, expected);
+            assert_eq!(requests[1].thinking, expected);
+        }
     }
 
     #[test]

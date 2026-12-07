@@ -25,9 +25,11 @@ fn small_results_areas_draw_only_complete_entries() {
         assert_eq!(
             targets
                 .iter()
-                .filter(|target| target.id == crate::mouse::TargetId::CloseOverlay)
+                .filter(|target| {
+                    target.id == crate::mouse::TargetId::View(crate::swapped::Spot::Esc)
+                })
                 .count(),
-            usize::from(height > 0)
+            usize::from(height > 1)
         );
         assert_eq!(
             targets
@@ -173,16 +175,33 @@ fn the_view_matches_the_doc() {
         .map(|row| row.chars().skip(1).collect())
         .collect();
     assert!(rows[0].starts_with(" Search  ⌕ needle"));
-    assert!(rows[0].ends_with("Esc returns"));
+    assert!(!rows[0].contains("Esc"));
     assert_eq!(rows[1], "1 of 3 · ⌕ needle");
     assert_eq!(rows[2], "");
     assert!(buf[(1, 1)].modifier.contains(Modifier::DIM));
-    let close: Vec<_> = targets
+    assert!(
+        targets
+            .iter()
+            .all(|target| target.id != crate::mouse::TargetId::CloseOverlay)
+    );
+    let esc = targets
         .iter()
-        .filter(|target| target.id == crate::mouse::TargetId::CloseOverlay)
-        .collect();
-    assert_eq!(close.len(), 1);
-    assert_eq!(close[0].rect, Rect::new(1, 0, 79, 1));
+        .find(|target| target.id == crate::mouse::TargetId::View(crate::swapped::Spot::Esc))
+        .expect("footer Esc target");
+    let footer_y = rows
+        .iter()
+        .position(|row| row.ends_with("Esc close"))
+        .expect("footer Esc label");
+    let esc_x = rows[footer_y].find("Esc close").expect("footer Esc label");
+    assert_eq!(
+        esc.rect,
+        Rect::new(
+            u16::try_from(esc_x).expect("x"),
+            u16::try_from(footer_y).expect("y"),
+            9,
+            1
+        )
+    );
     for (at, y) in [(0, 3), (1, 6), (2, 9)] {
         let rows: Vec<_> = targets
             .iter()
@@ -199,7 +218,7 @@ fn the_view_matches_the_doc() {
     }
     assert!(buf[(1, 3)].modifier.contains(Modifier::REVERSED));
     assert!(buf[(1, 4)].modifier.contains(Modifier::REVERSED));
-    assert_eq!(rows[18], "Enter jumps to the match");
+    assert_eq!(rows[18], "Enter jumps to the match · Esc close");
     assert!(buf[(1, 18)].modifier.contains(Modifier::DIM));
 }
 

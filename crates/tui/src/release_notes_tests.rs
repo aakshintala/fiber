@@ -464,16 +464,16 @@ fn escape_closes_and_reopening_starts_at_the_top() {
 }
 
 #[test]
-fn header_close_returns() {
+fn footer_esc_closes_release_notes() {
     let mut app = attached_app(80, 24, VERSION, SOURCE);
     open_notes(&mut app);
     let (_, targets) = screen(&app, 80, 24);
     assert!(
         targets
             .iter()
-            .any(|target| target.id == TargetId::View(ViewSpot::Close))
+            .any(|target| target.id == TargetId::View(ViewSpot::Esc))
     );
-    assert_eq!(app.on_click(TargetId::View(ViewSpot::Close)), Effect::None);
+    assert_eq!(app.on_click(TargetId::View(ViewSpot::Esc)), Effect::None);
     assert!(!app.session_view_open());
 }
 

@@ -23,23 +23,12 @@ mod common;
 #[path = "support/dump.rs"]
 mod support;
 
-/// The example `cargo test` built beside this test binary
-/// (`target/<profile>/examples/dump`), so the test starts no cargo and
-/// waits on no build lock. Warming before returning means every exec site
-/// holds only a warmed path.
-fn example_path() -> fakes::WarmedJig {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop();
-    path.pop();
-    fakes::WarmedJig::warm(path.join("examples").join("dump"), &[], 2)
-}
-
 /// Runs the built `dump` binary with `dir`, or with no argument, and waits
 /// for it. The child is in its own process group under a watchdog, so a
 /// stall fails naming the wait and leaves no process behind.
 #[track_caller]
 fn run_jig(dir: Option<&Path>) -> Output {
-    let warmed = example_path();
+    let warmed = fakes::example_path("dump", &[], 2);
     let mut command = Command::new(warmed.path());
     if let Some(dir) = dir {
         command.arg(dir);

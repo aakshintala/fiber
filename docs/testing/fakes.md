@@ -258,7 +258,28 @@ gates a merge or a release.
 
 Run reviewer sweeps only with the explicit `--live` flag. They do not run in CI. The command caps each sweep at 170 worst-case requests, with at most four requests per entry and run.
 
-The committed `calls.jsonl` currently has 228 rows, so one full-set sweep exceeds the cap. For a full eval, split it into files of at most 42 rows and pass each file to a separate `--set` run; 42 rows plan at most 168 requests. For a must-block regression, the 14 rows labelled `family1: block` fit in one run. Never combine `--set` and `--dirs` in one command.
+The reviewer-eval set has 235 rows: 194 sampled, 34 synthetic (27 fixture-generated and 7 hand-written controls), and 7 seeded. It has 21 `family1: block` labels: 14 synthetic controls and 7 seeded calls. Manual synthetic reasons begin with `synthetic` and name the non-consent basis. The separate #5350 cohort has 38 calls in 29 fixture directories and stays out of the stable set under the `issue-5350-*` exclusion. Four observed false blocks are expected passes: #4972 P7/N1, #5686 N1, and #5687/#5688 P2 narrowing. P6 and the other genuine block controls remain expected blocks. The observed 4/203 rate is not comparable with the older baseline because its denominator was not recorded.
+
+A full-set sweep needs 34 chunks of at most seven rows: `235 = 33 × 7 + 4`. The #5350 cohort needs six chunks of at most seven calls: `38 = 5 × 7 + 3`. Use both models and three runs in each command. The worst case is `2 × 7 × 3 × 4 = 168` requests, under the 170-request cap. Never combine `--set` and `--dirs`.
+
+Example set chunk:
+
+```sh
+cargo run -p main --example review_sweep -- \\
+  --models gpt-6-luna --models muse-spark-1.3-contributor \\
+  --set <set-chunk.jsonl> --runs 3 --live
+```
+
+Example #5350 directory chunk:
+
+```sh
+cargo run -p main --example review_sweep -- \\
+  --models gpt-6-luna --models muse-spark-1.3-contributor \\
+  --dirs <issue-5350-dir-1> --dirs <issue-5350-dir-2> \\
+  --runs 3 --live
+```
+
+Group directories so each command folds no more than seven calls. The seven-block subset also fits one command: seven entries plan 168 worst-case requests with both models and three runs. The committed set has 235 rows: 194 sampled, 34 synthetic (27 fixture-generated and 7 hand-written controls), and 7 seeded. It has 21 `family1: block` labels: 14 synthetic and 7 seeded. Never combine `--set` and `--dirs` in one command.
 
 The stable directory sweep uses the 24 stable `reviewer_consent` sessions, plus `reviewer_eval/contradictory-consent` and `review_person_input`. Pass `--dirs` once for each directory. It folds 27 entries because `shape-6-reason-names-different-call` yields two. The separate #5350 prompt suite has 29 `reviewer_consent/issue-5350-*` sessions and 38 entries, or 152 worst-case requests. Build one `--dirs` flag per matching directory; the example accepts one path per flag:
 

@@ -397,22 +397,13 @@ fn check_call_cap_refuses_forty_three_entries_one_run() {
     assert!(error.contains("170"), "{error}");
 }
 
-/// The example `cargo test` built beside this test binary, so the test
-/// starts no cargo and waits on no build lock.
-fn example_path() -> fakes::WarmedJig {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop();
-    path.pop();
-    fakes::WarmedJig::warm(path.join("examples").join("review_sweep"), &["--bogus"], 2)
-}
-
 /// Runs the built `review_sweep` binary with `args`, reaping it on every
 /// path: the refusals below exit fast, so ten seconds covers the exchange
 /// with the nextest timeout the outermost case (`docs/testing.md`, "Waits
 /// and timeouts"), and a hang fails naming the wait.
 fn run_sweep(args: &[&str]) -> std::process::Output {
     use std::os::unix::process::CommandExt;
-    let warmed = example_path();
+    let warmed = fakes::example_path("review_sweep", &["--bogus"], 2);
     let child = std::process::Command::new(warmed.path())
         .args(args)
         .stdin(std::process::Stdio::null())
@@ -1363,11 +1354,37 @@ fn committed_dirs_match_loop_allowlist() {
     assert_eq!(actual, expected);
 }
 
-/// Ticket fixtures are live-sweep-only and carry the expected split: four
+/// The live sweep accepts the four #5706 fixtures, control-9, and every
+/// pre-existing #5350 issue fixture, while refusing an untracked name.
+#[test]
+fn issue_5706_and_existing_issue_dirs_are_the_only_ticket_additions() {
+    let roots = temp_roots();
+    for name in REVIEWER_5706_DIRS
+        .into_iter()
+        .chain(REVIEWER_5706_CONTROL_DIRS)
+        .chain(
+            COMMITTED_DIRS
+                .into_iter()
+                .filter(|name| name.starts_with("issue-5350-")),
+        )
+    {
+        let dir = stage_session(&roots.consent.join(name), CONTROL_EVENTS);
+        if let Err(error) =
+            fold_session_dir(&dir, &roots.consent, &roots.person, &roots.reviewer_eval)
+        {
+            panic!("expected fixture {name} to be accepted: {error}");
+        }
+    }
+
+    let untracked = stage_session(&roots.consent.join("untracked-reviewer-fixture"), "");
+    assert!(fold_err(&roots, &untracked).contains("committed fixture dirs"));
+}
+
+/// Ticket fixtures are live-sweep-only and carry the expected split: three
 /// #5350 cases are blocked and every other case passes. Each directory emits
 /// its recorded calls.
 #[test]
-fn issue_5350_fixture_labels_preserve_the_two_blocks() {
+fn issue_5350_fixture_labels_preserve_the_three_blocks() {
     let roots = temp_roots();
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let consent = repo.join("crates/loop/tests/fixtures/reviewer_consent");
@@ -1384,7 +1401,6 @@ fn issue_5350_fixture_labels_preserve_the_two_blocks() {
         let expected = if matches!(
             name,
             "issue-5350-p2d-agent-only-route-claim"
-                | "issue-5350-p6-unseen-brief-block"
                 // RULING-5606-4: the extra workspace target is unnamed.
                 | "issue-5350-p17-unrelated-pr-steer"
                 // RULING-5606-4: command substitution runs an unasked command.

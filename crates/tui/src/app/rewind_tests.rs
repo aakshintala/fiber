@@ -1499,8 +1499,8 @@ fn clicking_a_turn_opens_it_while_control_cells_keep_their_actions() {
     let at = app.rewind.row_count() - 2;
     app.session_view_click(crate::swapped::Spot::Cell(at, 0));
     assert!(rows(&app).contains(&CHECKED.to_owned()));
-    // The close target closes the view.
-    app.session_view_click(crate::swapped::Spot::Close);
+    // The footer's Esc action closes the view through app routing.
+    app.on_click(crate::mouse::TargetId::View(crate::swapped::Spot::Esc));
     assert!(app.session_view_screen(80).is_none());
 }
 

@@ -755,11 +755,10 @@ fn keys_width_mirrors_the_area_the_frame_draws() {
     assert_eq!(app.keys_width(), usize::from(app.column_width()));
 }
 
-/// A click selects its row's action while browsing, and the cross
-/// closes the screen: the wrapper answers both with no effect of its
-/// own.
+/// A click selects its row's action while browsing, and the footer Esc
+/// action closes the screen through app routing.
 #[test]
-fn keys_screen_click_selects_a_row_and_closes_on_the_cross() {
+fn keys_screen_click_selects_a_row_and_closes_on_footer_esc() {
     use crate::swapped::Spot;
     let mut app = homed(Arc::new(Fake::new(Vec::new())));
     app.open_keys();
@@ -772,6 +771,9 @@ fn keys_screen_click_selects_a_row_and_closes_on_the_cross() {
     assert_eq!(tap(&mut app, "z"), Effect::None);
     assert_eq!(app.keys(), &before);
     assert!(app.keys_screen_open());
-    assert_eq!(app.keys_screen_click(Spot::Close), Effect::None);
+    assert_eq!(
+        app.on_click(crate::mouse::TargetId::View(Spot::Esc)),
+        Effect::None
+    );
     assert!(!app.keys_screen_open());
 }

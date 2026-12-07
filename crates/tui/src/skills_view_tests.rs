@@ -1370,22 +1370,27 @@ fn skills_text_names_esc_back_only_in_the_footer() {
 }
 
 #[test]
-fn clicking_the_rows_footer_closes_skills() {
+fn the_footer_esc_target_is_for_app_dispatch() {
     let fake = Fake::new(Vec::new());
     let mut skills = opened(&fake, &[repository("tdd")]);
     let area = Rect::new(0, 0, 80, 24);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&skills.frame(80, 24), area, &mut buf, &mut targets);
-    let close = targets
+    let esc = targets
         .iter()
-        .find(|target| target.id == TargetId::View(Spot::Close))
+        .find(|target| target.id == TargetId::View(Spot::Esc))
         .expect("the footer draws Esc close");
     assert_eq!(
-        crate::mouse::hit(&targets, close.rect.x, close.rect.y),
-        Some(TargetId::View(Spot::Close))
+        crate::mouse::hit(&targets, esc.rect.x, esc.rect.y),
+        Some(TargetId::View(Spot::Esc))
     );
-    assert!(matches!(skills.click(Spot::Close, &ctx(&fake)), Act::Close));
+    assert!(
+        targets
+            .iter()
+            .all(|target| target.id != TargetId::View(Spot::Close))
+    );
+    assert!(matches!(skills.click(Spot::Esc, &ctx(&fake)), Act::Stay));
 }
 
 #[test]
