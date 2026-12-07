@@ -4,7 +4,7 @@
 //! self-check that failed, as one result file for
 //! `cargo xtask bench-report` to judge. It measures; it judges nothing.
 //!
-//! `bench --fiber <path> --out <file> [--runs 5] [--timing-runs <runs>] [--idle-secs 10] [--only all|timing|wheel] [--paging <jig>] [--skip-ten-turns] [--skip-rows <names>] [--base-fiber <path> --base-out <file> [--base-paging <jig>]]`
+//! `bench --fiber <path> --out <file> [--runs 5] [--timing-runs <runs>] [--idle-secs 10] [--only all|timing|wheel|stream] [--paging <jig>] [--skip-ten-turns] [--skip-rows <names>] [--base-fiber <path> --base-out <file> [--base-paging <jig>]]`
 //! (`--paging` names the `tui` crate's `paging` jig; without it that workload
 //! does not run; `--timing-runs` defaults to the `--runs` value;
 //! `--skip-rows` is a comma-joined list of timing workloads to leave out)
@@ -35,6 +35,7 @@ mod run;
 mod sandbox;
 mod screen;
 mod session_list;
+mod streaming;
 #[cfg(test)]
 mod test_support;
 mod wheel;
@@ -49,19 +50,20 @@ use contract::clock::Clock;
 use serde_json::{Value, json};
 
 const USAGE: &str = "usage: bench --fiber <path> --out <file> [--runs 5] [--timing-runs <runs>] \
-     [--idle-secs 10] [--only all|timing|wheel] [--paging <jig>] [--skip-ten-turns] \
+     [--idle-secs 10] [--only all|timing|wheel|stream] [--paging <jig>] [--skip-ten-turns] \
      [--skip-rows <names>] [--base-fiber <path> --base-out <file> [--base-paging <jig>]]";
 
 /// The result file's format, which `cargo xtask bench-report` checks.
 const SCHEMA: u32 = 1;
 
-/// Which workloads run: every one, or only the timing ones the base binary
-/// is measured on.
+/// Which workloads run: every one, only the timing ones the base binary
+/// is measured on, only the wheel row, or only the streaming row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Only {
     All,
     Timing,
     Wheel,
+    Stream,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -158,8 +160,11 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
                     "all" => Only::All,
                     "timing" => Only::Timing,
                     "wheel" => Only::Wheel,
+                    "stream" => Only::Stream,
                     _ => {
-                        return Err(format!("--only takes all, timing or wheel, not {value:?}"));
+                        return Err(format!(
+                            "--only takes all, timing, wheel or stream, not {value:?}"
+                        ));
                     }
                 };
             }
@@ -249,6 +254,7 @@ fn selected(args: &Args) -> Vec<(&'static idle::Workload, u32, u32)> {
         .chain(&busy::WORKLOADS)
         .chain(&resume::WORKLOADS)
         .chain(&session_list::WORKLOADS)
+        .chain(&streaming::WORKLOADS)
         .chain(paging)
         .chain(&sandbox::WORKLOADS)
         .chain(&keeper::WORKLOADS)
@@ -280,6 +286,9 @@ fn selected(args: &Args) -> Vec<(&'static idle::Workload, u32, u32)> {
             Only::Wheel => wheel::SAMPLED
                 .first()
                 .is_some_and(|wheel| wheel.name == workload.name),
+            Only::Stream => streaming::WORKLOADS
+                .first()
+                .is_some_and(|stream| stream.name == workload.name),
         })
         // The selection runs the 10-busy-turns workload only on a pull
         // request whose diff touches what it measures, and always on a
