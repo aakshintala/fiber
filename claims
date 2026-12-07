@@ -871,3 +871,9 @@ crates/tui/src/view/status_rows_tests.rs:2011-2024	fiber-5734	plan	2026-12-07T16
 crates/tui/src/view/status_rows_tests.rs:2085-2085	fiber-5734	plan	2026-12-07T16:34:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/tui/src/view/status_rows_tests.rs:2249-2249	fiber-5734	plan	2026-12-07T16:34:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/tui/src/view/status_rows_tests.rs:2285-2285	fiber-5734	plan	2026-12-07T16:34:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
+crates/log/src/escalations_tests.rs	fiber-5456	plan	2026-12-07T16:34:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/log/tests/failing_write.rs	fiber-5456	plan	2026-12-07T16:34:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/log/tests/writing.rs	fiber-5456	plan	2026-12-07T16:34:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/loop/tests/compaction.rs	fiber-5456	plan	2026-12-07T16:34:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/loop/tests/reviewer.rs	fiber-5456	plan	2026-12-07T16:34:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/loop/tests/switch.rs	fiber-5456	plan	2026-12-07T16:34:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
