@@ -552,3 +552,5 @@ crates/tui/src/snapshots/tui__changed_files_view__tests__changed_files_diff_80x2
 docs/tui.md:1069-1069	fiber-5685	plan	2026-12-07T13:09:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
 docs/tui.md:1091-1093	fiber-5685	plan	2026-12-07T13:09:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
 docs/tui.md:1106-1109	fiber-5685	plan	2026-12-07T13:09:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
+crates/main/src/tui_extensions_tests.rs	fiber-5668	grant	2026-12-07T13:10:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
+crates/main/src/tui_vm_thread.rs	fiber-5668	grant	2026-12-07T13:10:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
