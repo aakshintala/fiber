@@ -1,5 +1,6 @@
 import asyncio
 import importlib.util
+import json
 import os
 import shlex
 import sys
@@ -38,19 +39,32 @@ def literal_choices(annotation):
 class FakeEnvironment:
     """The task container as the adapter sees it.
 
-    Only the exec commands the adapter declares plus ``upload_file`` are
-    understood. Any other command fails the test, so an image-building or
-    layer operation cannot slip through unnoticed. Container paths starting
-    with ~/ resolve under a temporary container home; /tmp paths are
-    absolute staging paths; host paths never belong in a command.
+    Only the exec commands the adapter declares plus ``upload_file`` and
+    ``download_file`` are understood. Any other command fails the test, so
+    an image-building or layer operation cannot slip through unnoticed.
+    Container paths starting with ~/ resolve under a temporary container
+    home; /tmp paths are absolute staging paths; host paths never belong
+    in a command. The allowlist control host (example.com) is blocked, so
+    only a wide-open network answers it; pass ``control_reachable=True``
+    to simulate that failure mode.
     """
 
-    def __init__(self, return_code=0, fail_prefixes=(), fail_upload=False):
+    def __init__(
+        self,
+        return_code=0,
+        fail_prefixes=(),
+        fail_upload=False,
+        fail_download=False,
+        control_reachable=False,
+    ):
         self.return_code = return_code
         self.fail_prefixes = tuple(fail_prefixes)
         self.fail_upload = fail_upload
+        self.fail_download = fail_download
+        self.control_reachable = control_reachable
         self.commands = []
         self.uploads = []
+        self.downloads = []
         self._tmp = tempfile.TemporaryDirectory()
         self.container_home = Path(self._tmp.name)
         self._nodes = {}
@@ -139,6 +153,20 @@ class FakeEnvironment:
         # Create wider so the test proves the adapter hardens to 0600.
         self._nodes[key] = {"kind": "file", "mode": 0o644}
 
+    async def download_file(self, source_path, target_path):
+        self.downloads.append((source_path, Path(target_path)))
+        if self.fail_download:
+            raise OSError("fake download refused")
+        key = self._resolve(source_path)
+        if key is None:
+            raise AssertionError(f"unexpected download source: {source_path!r}")
+        real = self._follow(source_path)
+        if real is None or self._nodes.get(real, {}).get("kind") != "file":
+            raise FileNotFoundError(f"missing container file: {source_path}")
+        target = Path(target_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"")
+
     async def exec(self, *, command):
         self.commands.append(command)
         if command.startswith(self.fail_prefixes):
@@ -187,8 +215,26 @@ class FakeEnvironment:
             node = self._nodes.get(real) if real is not None else None
             code = 0 if node is not None and node["kind"] == "file" else 1
             return SimpleNamespace(return_code=code)
-        if "| fiber ask " in command:
+        if "example.com" in command:
+            # The allowlist control host is blocked: only a wide-open
+            # network answers it.
+            return SimpleNamespace(
+                return_code=0 if self.control_reachable else 1
+            )
+        if argv[:2] == ["command", "-v"] and len(argv) == 3:
+            return SimpleNamespace(return_code=0)
+        if len(argv) == 2 and argv[1] == "--version":
+            if self._resolve(argv[0]) is None:
+                raise AssertionError(f"unexpected version target: {argv[0]!r}")
+            return SimpleNamespace(return_code=0)
+        if "fiber ask " in command:
+            if "/tmp/fiber-events/events.jsonl" in command:
+                self.seed_container_file(
+                    "/tmp/fiber-events/events.jsonl", mode=0o600
+                )
             return SimpleNamespace(return_code=self.return_code)
+        if "/dev/tcp/chatgpt.com/443" in command:
+            return SimpleNamespace(return_code=0)
         raise AssertionError(f"unexpected container command: {command!r}")
 
 
@@ -248,12 +294,14 @@ class FiberAgentBehaviorTest(unittest.TestCase):
                 "reasoning_summary",
                 "web_search",
                 "dangerously_bypass_hook_trust",
+                "events_output",
             },
         )
         self.assertIsNone(options.reasoning_effort)
         self.assertIsNone(options.reasoning_summary)
         self.assertIsNone(options.web_search)
         self.assertFalse(options.dangerously_bypass_hook_trust)
+        self.assertEqual(options.events_output, "events.jsonl")
 
     def test_option_literals(self):
         fields = get_type_hints(ADAPTER.FiberAgent.options_model, include_extras=True)
@@ -267,11 +315,19 @@ class FiberAgentBehaviorTest(unittest.TestCase):
         )
         self.assertEqual(literal_choices(fields["web_search"]), ("disabled", "cached", "live"))
 
+    def test_events_output_defaults_without_options(self):
+        agent = ADAPTER.FiberAgent()
+        self.assertFalse(hasattr(agent, "options"))
+        self.assertEqual(agent._events_output(), "events.jsonl")
+        agent.options = SimpleNamespace(events_output="")
+        self.assertEqual(agent._events_output(), "events.jsonl")
+
     def test_command_for_quotes_instruction(self):
         self.assertEqual(
             ADAPTER.FiberAgent.command_for("don't run shell"),
             "printf '%s' 'don'\"'\"'t run shell' "
-            "| fiber ask --model fiber/codex/gpt-6-luna -",
+            "| /tmp/fiber-bin/fiber ask --model codex/gpt-6-luna - "
+            "> /tmp/fiber-events/events.jsonl",
         )
 
     def test_run_reports_fiber_exit_status(self):
@@ -279,9 +335,13 @@ class FiberAgentBehaviorTest(unittest.TestCase):
             with self.subTest(return_code=return_code):
                 environment = FakeEnvironment(return_code)
                 self.addCleanup(environment.cleanup)
+                tmp = tempfile.TemporaryDirectory()
+                self.addCleanup(tmp.cleanup)
+                events_output = str(Path(tmp.name) / "events.jsonl")
 
                 async def run():
                     agent = ADAPTER.FiberAgent()
+                    agent.options = SimpleNamespace(events_output=events_output)
                     if return_code == 0:
                         await agent.run("fix file; do not run shell", environment, None)
                         return
@@ -302,9 +362,22 @@ class FiberAgentBehaviorTest(unittest.TestCase):
                     environment.commands,
                     [
                         "printf '%s' 'fix file; do not run shell' "
-                        "| fiber ask --model fiber/codex/gpt-6-luna -"
+                        "| /tmp/fiber-bin/fiber ask --model codex/gpt-6-luna - "
+                        "> /tmp/fiber-events/events.jsonl"
                     ],
                 )
+                if return_code == 0:
+                    self.assertEqual(
+                        environment.downloads,
+                        [
+                            (
+                                "/tmp/fiber-events/events.jsonl",
+                                Path(events_output),
+                            )
+                        ],
+                    )
+                else:
+                    self.assertEqual(environment.downloads, [])
 
 
 class FakeFiberHomeTest(unittest.TestCase):
@@ -336,10 +409,54 @@ class FakeFiberHomeTest(unittest.TestCase):
         entry.chmod(0o600)
         return entry
 
+    def _write_fake_config(self, label="default"):
+        config = self.fake_home / "config.json"
+        config.write_text(
+            json.dumps({"providers": {"codex": {"credential": label}}}),
+            encoding="utf-8",
+        )
+        return config
+
+    def _write_fake_host_binary(self, name="fiber"):
+        binary = self.fake_home / name
+        binary.write_bytes(b"fake-fiber-binary-for-4695")
+        return binary
+
+    def _patch_binary_env(self, binary):
+        self._patch_env(
+            "FIBER_BINARY", None if binary is None else str(binary)
+        )
+
+    def _prepare_trial(self, label="default"):
+        """The fake host state a passing setup needs: credential, config,
+        binary, and the trial environment pointing at the binary."""
+        host_entry = self._write_fake_host_credential(label)
+        self._write_fake_config(label)
+        binary = self._write_fake_host_binary()
+        self._patch_binary_env(binary)
+        return host_entry, binary
+
+    def _run_setup(self, environment):
+        async def setup():
+            await ADAPTER.FiberAgent().setup(environment)
+
+        asyncio.run(setup())
+
 
 class CredentialContractTest(FakeFiberHomeTest):
-    def test_default_copy_contract(self):
-        copy = ADAPTER.codex_credential_copy()
+    def test_label_has_no_default(self):
+        self.assertFalse(hasattr(ADAPTER, "DEFAULT_CREDENTIAL_LABEL"))
+        with self.assertRaises(TypeError):
+            ADAPTER.codex_credential_copy()
+        with self.assertRaises(TypeError):
+            ADAPTER.codex_credential_source()
+        with self.assertRaises(TypeError):
+            ADAPTER.container_credential_destination()
+        with self.assertRaises(TypeError):
+            ADAPTER.container_staging_destination()
+
+    def test_explicit_label_copy_contract(self):
+        copy = ADAPTER.codex_credential_copy(label="default")
         self.assertEqual(
             copy.source, self.fake_home / "credentials" / "codex" / "default"
         )
@@ -357,7 +474,7 @@ class CredentialContractTest(FakeFiberHomeTest):
         self.assertEqual(copy.mode, 0o600)
 
     def test_source_is_the_codex_entry_not_the_store(self):
-        copy = ADAPTER.codex_credential_copy()
+        copy = ADAPTER.codex_credential_copy(label="default")
         self.assertEqual(copy.source.parent.name, "codex")
         self.assertEqual(copy.source.parent.parent.name, "credentials")
         self.assertNotEqual(copy.source, self.fake_home / "credentials")
@@ -371,7 +488,9 @@ class CredentialContractTest(FakeFiberHomeTest):
     def test_fiber_home_respects_absolute_override(self):
         self.assertEqual(ADAPTER.fiber_home(), self.fake_home)
         self.assertEqual(
-            ADAPTER.codex_credential_source(home=self.fake_home),
+            ADAPTER.codex_credential_source(
+                home=self.fake_home, label="default"
+            ),
             self.fake_home / "credentials" / "codex" / "default",
         )
 
@@ -398,7 +517,7 @@ class CredentialContractTest(FakeFiberHomeTest):
 
     def test_staging_destination_changes_only_the_leaf(self):
         self.assertEqual(
-            ADAPTER.container_staging_destination(),
+            ADAPTER.container_staging_destination("default"),
             "/tmp/fiber-secrets/codex/default",
         )
         self.assertEqual(
@@ -408,14 +527,8 @@ class CredentialContractTest(FakeFiberHomeTest):
 
 
 class CredentialSetupTest(FakeFiberHomeTest):
-    def _run_setup(self, environment):
-        async def setup():
-            await ADAPTER.FiberAgent().setup(environment)
-
-        asyncio.run(setup())
-
     def test_setup_commands_declare_the_transfer(self):
-        copy = ADAPTER.codex_credential_copy()
+        copy = ADAPTER.codex_credential_copy(label="default")
         self.assertEqual(
             ADAPTER.credential_setup_commands(copy),
             (
@@ -434,23 +547,30 @@ class CredentialSetupTest(FakeFiberHomeTest):
         )
 
     def test_setup_hardens_permissions_before_fiber_ask(self):
-        host_entry = self._write_fake_host_credential()
+        host_entry, binary = self._prepare_trial()
         environment = FakeEnvironment(return_code=0)
         self.addCleanup(environment.cleanup)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        events_output = str(Path(tmp.name) / "events.jsonl")
 
         async def setup_then_run():
             agent = ADAPTER.FiberAgent()
             await agent.setup(environment)
+            agent.options = SimpleNamespace(events_output=events_output)
             await agent.run("fix file; do not run shell", environment, None)
 
         asyncio.run(setup_then_run())
 
-        self.assertEqual(len(environment.uploads), 1)
+        self.assertEqual(len(environment.uploads), 2)
         self.assertEqual(
             environment.container_mode("/tmp/fiber-secrets/codex/default"), 0o600
         )
         self.assertEqual(
             environment.container_mode("~/.fiber/credentials/codex/default"), 0o600
+        )
+        self.assertEqual(
+            environment.container_mode("/tmp/fiber-bin/fiber"), 0o755
         )
         for ancestor in (
             "~/.fiber",
@@ -464,6 +584,7 @@ class CredentialSetupTest(FakeFiberHomeTest):
             environment.commands,
             [
                 "mkdir -p /tmp/fiber-secrets/codex ~/.fiber/credentials/codex",
+                "mkdir -p /tmp/fiber-bin /tmp/fiber-events",
                 "chmod 700 ~/.fiber ~/.fiber/credentials "
                 "~/.fiber/credentials/codex "
                 "/tmp/fiber-secrets /tmp/fiber-secrets/codex",
@@ -474,31 +595,53 @@ class CredentialSetupTest(FakeFiberHomeTest):
                 "~/.fiber/credentials/codex/default",
                 "chmod 600 ~/.fiber/credentials/codex/default",
                 "test -f ~/.fiber/credentials/codex/default",
+                "chmod 755 /tmp/fiber-bin/fiber",
+                "test -f /tmp/fiber-bin/fiber",
+                "command -v bash",
+                "/tmp/fiber-bin/fiber --version",
+                "timeout 10 bash -c "
+                "'cat < /dev/null > /dev/tcp/chatgpt.com/443'",
+                "timeout 10 bash -c "
+                "'cat < /dev/null > /dev/tcp/example.com/443'",
                 "printf '%s' 'fix file; do not run shell' "
-                "| fiber ask --model fiber/codex/gpt-6-luna -",
+                "| /tmp/fiber-bin/fiber ask --model codex/gpt-6-luna - "
+                "> /tmp/fiber-events/events.jsonl",
             ],
+        )
+        self.assertEqual(
+            environment.downloads,
+            [("/tmp/fiber-events/events.jsonl", Path(events_output))],
         )
         for command in environment.commands:
             self.assertNotIn(FAKE_CREDENTIAL_CONTENT, command)
             self.assertNotIn(str(self.fake_home), command)
             self.assertNotIn(str(host_entry), command)
+            self.assertNotIn(str(binary), command)
 
     def test_setup_upload_is_the_producer(self):
-        host_entry = self._write_fake_host_credential()
+        host_entry, binary = self._prepare_trial()
         environment = FakeEnvironment(return_code=0)
         self.addCleanup(environment.cleanup)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
 
         async def setup_then_run():
             agent = ADAPTER.FiberAgent()
             await agent.setup(environment)
+            agent.options = SimpleNamespace(
+                events_output=str(Path(tmp.name) / "events.jsonl")
+            )
             await agent.run("fix file; do not run shell", environment, None)
 
         asyncio.run(setup_then_run())
 
-        self.assertEqual(len(environment.uploads), 1)
+        self.assertEqual(len(environment.uploads), 2)
         source, target = environment.uploads[0]
         self.assertEqual(source, host_entry)
         self.assertEqual(target, "/tmp/fiber-secrets/codex/default")
+        binary_source, binary_target = environment.uploads[1]
+        self.assertEqual(binary_source, binary)
+        self.assertEqual(binary_target, "/tmp/fiber-bin/fiber")
         chown_commands = [
             command
             for command in environment.commands
@@ -520,7 +663,7 @@ class CredentialSetupTest(FakeFiberHomeTest):
         ask_index = next(
             index
             for index, command in enumerate(environment.commands)
-            if "| fiber ask " in command
+            if "fiber ask " in command
         )
         self.assertLess(test_index, ask_index)
         self.assertTrue(
@@ -540,13 +683,16 @@ class CredentialSetupTest(FakeFiberHomeTest):
             self.assertNotIn(FAKE_CREDENTIAL_CONTENT, command)
 
     def test_setup_refuses_a_missing_host_credential(self):
+        self._write_fake_config("default")
         environment = FakeEnvironment(return_code=0)
         self.addCleanup(environment.cleanup)
-        copy = ADAPTER.codex_credential_copy()
+        copy = ADAPTER.codex_credential_copy(label="default")
         with self.assertRaises(RuntimeError) as caught:
             self._run_setup(environment)
-        self.assertIn(str(copy.source), str(caught.exception))
-        self.assertNotIn(FAKE_CREDENTIAL_CONTENT, str(caught.exception))
+        message = str(caught.exception)
+        self.assertIn(str(copy.source.parent), message)
+        self.assertNotIn(str(copy.source), message)
+        self.assertNotIn(FAKE_CREDENTIAL_CONTENT, message)
         self.assertEqual(environment.commands, [])
         self.assertEqual(environment.uploads, [])
 
@@ -556,6 +702,7 @@ class CredentialSetupTest(FakeFiberHomeTest):
         link = self.fake_home / "credentials" / "codex" / "default"
         link.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         link.symlink_to(target)
+        self._write_fake_config("default")
         environment = FakeEnvironment(return_code=0)
         self.addCleanup(environment.cleanup)
         with self.assertRaises(RuntimeError):
@@ -564,41 +711,254 @@ class CredentialSetupTest(FakeFiberHomeTest):
         self.assertEqual(environment.uploads, [])
 
     def test_setup_upload_failure_refuses_fiber_ask(self):
-        host_entry = self._write_fake_host_credential()
+        host_entry, _binary = self._prepare_trial()
         environment = FakeEnvironment(return_code=0, fail_upload=True)
         self.addCleanup(environment.cleanup)
         with self.assertRaises(RuntimeError) as caught:
             self._run_setup(environment)
-        self.assertIn(str(host_entry), str(caught.exception))
-        self.assertNotIn(FAKE_CREDENTIAL_CONTENT, str(caught.exception))
+        message = str(caught.exception)
+        self.assertIn(str(host_entry.parent), message)
+        self.assertNotIn(str(host_entry), message)
+        self.assertNotIn(FAKE_CREDENTIAL_CONTENT, message)
         self.assertEqual(len(environment.uploads), 1)
         self.assertFalse(
-            any("| fiber ask " in command for command in environment.commands)
+            any("fiber ask " in command for command in environment.commands)
         )
         self.assertFalse(
             any("test -f " in command for command in environment.commands)
         )
 
     def test_setup_fails_when_the_destination_is_a_directory(self):
-        self._write_fake_host_credential()
+        self._prepare_trial()
         environment = FakeEnvironment(return_code=0)
         self.addCleanup(environment.cleanup)
         environment.seed_container_dir("~/.fiber/credentials/codex/default")
         with self.assertRaises(RuntimeError):
             self._run_setup(environment)
         self.assertFalse(
-            any("| fiber ask " in command for command in environment.commands)
+            any("fiber ask " in command for command in environment.commands)
         )
 
     def test_setup_reports_a_failed_mkdir(self):
-        self._write_fake_host_credential()
+        self._prepare_trial()
         environment = FakeEnvironment(return_code=0, fail_prefixes=("mkdir",))
         self.addCleanup(environment.cleanup)
         with self.assertRaises(RuntimeError):
             self._run_setup(environment)
         self.assertEqual(environment.uploads, [])
         self.assertFalse(
-            any("| fiber ask " in command for command in environment.commands)
+            any("fiber ask " in command for command in environment.commands)
+        )
+
+
+class LabelResolutionTest(FakeFiberHomeTest):
+    def test_resolves_label_from_global_config(self):
+        self._write_fake_config("work")
+        self._write_fake_host_credential("work")
+        self.assertEqual(ADAPTER.resolve_credential_label(), "work")
+
+    def test_missing_config_raises_naming_only_key_and_file(self):
+        self._write_fake_host_credential("work")
+        with self.assertRaises(RuntimeError) as caught:
+            ADAPTER.resolve_credential_label()
+        message = str(caught.exception)
+        self.assertIn('providers."codex".credential', message)
+        self.assertIn("config.json", message)
+        self.assertNotIn(
+            str(self.fake_home / "credentials" / "codex" / "work"), message
+        )
+        self.assertNotIn("work", message)
+
+    def test_empty_config_credential_raises_without_value(self):
+        self._write_fake_config("")
+        with self.assertRaises(RuntimeError) as caught:
+            ADAPTER.resolve_credential_label()
+        message = str(caught.exception)
+        self.assertIn('providers."codex".credential', message)
+        self.assertIn("config.json", message)
+
+    def test_invalid_configured_label_raises_rule_only(self):
+        for bad, rule in (
+            ("a/b", "slash"),
+            ("x.lock", "reserved suffix"),
+            ("", "empty label"),
+        ):
+            with self.subTest(label=bad):
+                self._write_fake_config(bad)
+                with self.assertRaises(RuntimeError) as caught:
+                    ADAPTER.resolve_credential_label()
+                message = str(caught.exception)
+                self.assertIn('providers."codex".credential', message)
+                self.assertIn("config.json", message)
+                self.assertIn(rule, message)
+                if bad:
+                    self.assertNotIn(bad, message)
+
+    def test_check_label_names_rule_not_value(self):
+        cases = {
+            "": "empty label",
+            ".": "dot path",
+            "..": "dot path",
+            "a/b": "slash",
+            "a\x00b": "NUL",
+            "x.lock": "reserved suffix",
+            "x.tmp": "reserved suffix",
+        }
+        for label, rule in cases.items():
+            with self.subTest(label=label):
+                with self.assertRaises(ValueError) as caught:
+                    ADAPTER._check_label(label)
+                message = str(caught.exception)
+                self.assertIn(rule, message)
+                if len(label) > 2:
+                    self.assertNotIn(label, message)
+
+
+class BinarySetupTest(FakeFiberHomeTest):
+    def test_binary_copy_contract(self):
+        _host_entry, binary = self._prepare_trial(label="work")
+        copy = ADAPTER.fiber_binary_copy()
+        self.assertEqual(copy.source, binary)
+        self.assertEqual(copy.destination, "/tmp/fiber-bin/fiber")
+        self.assertEqual(copy.mode, 0o755)
+        self.assertEqual(oct(copy.mode), "0o755")
+
+    def test_setup_uploads_binary_with_mode_755(self):
+        _host_entry, binary = self._prepare_trial(label="work")
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        self._run_setup(environment)
+        self.assertIn(
+            (binary, "/tmp/fiber-bin/fiber"),
+            [(source, target) for source, target in environment.uploads],
+        )
+        self.assertEqual(
+            environment.container_mode("/tmp/fiber-bin/fiber"), 0o755
+        )
+        self.assertIn("mkdir -p /tmp/fiber-bin /tmp/fiber-events", environment.commands)
+        self.assertIn("chmod 755 /tmp/fiber-bin/fiber", environment.commands)
+        self.assertIn("test -f /tmp/fiber-bin/fiber", environment.commands)
+
+    def test_setup_refuses_an_unset_binary(self):
+        self._write_fake_host_credential("work")
+        self._write_fake_config("work")
+        self._patch_binary_env(None)
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_setup(environment)
+        self.assertIn("FIBER_BINARY", str(caught.exception))
+        self.assertEqual(environment.commands, [])
+        self.assertEqual(environment.uploads, [])
+
+    def test_setup_refuses_a_symlinked_binary(self):
+        self._write_fake_host_credential("work")
+        self._write_fake_config("work")
+        target = self.fake_home / "real-fiber-binary"
+        target.write_bytes(b"fake-fiber-binary-for-4695")
+        link = self.fake_home / "fiber"
+        link.symlink_to(target)
+        self._patch_binary_env(link)
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        with self.assertRaises(RuntimeError):
+            self._run_setup(environment)
+        self.assertEqual(environment.commands, [])
+        self.assertEqual(environment.uploads, [])
+
+
+class EventsDownloadTest(FakeFiberHomeTest):
+    def _setup_then_run(self, environment, events_output):
+        async def setup_then_run():
+            agent = ADAPTER.FiberAgent()
+            await agent.setup(environment)
+            agent.options = SimpleNamespace(events_output=events_output)
+            await agent.run("fix file; do not run shell", environment, None)
+
+        asyncio.run(setup_then_run())
+
+    def test_run_redirects_and_downloads_events(self):
+        self._prepare_trial(label="work")
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        output = self.fake_home / "events.jsonl"
+        self._setup_then_run(environment, str(output))
+        asks = [
+            command
+            for command in environment.commands
+            if "fiber ask " in command
+        ]
+        self.assertEqual(len(asks), 1)
+        self.assertIn(
+            "/tmp/fiber-bin/fiber ask --model codex/gpt-6-luna -", asks[0]
+        )
+        self.assertIn("> /tmp/fiber-events/events.jsonl", asks[0])
+        self.assertNotIn("fiber/codex/gpt-6-luna", asks[0])
+        self.assertNotIn("| fiber ask ", asks[0])
+        self.assertEqual(
+            environment.downloads,
+            [("/tmp/fiber-events/events.jsonl", output)],
+        )
+        self.assertTrue(output.is_file())
+
+    def test_run_refuses_download_failure(self):
+        self._prepare_trial()
+        environment = FakeEnvironment(fail_download=True)
+        self.addCleanup(environment.cleanup)
+        output = self.fake_home / "events.jsonl"
+        with self.assertRaises(RuntimeError) as caught:
+            self._setup_then_run(environment, str(output))
+        message = str(caught.exception)
+        self.assertIn("/tmp/fiber-events/events.jsonl", message)
+        self.assertNotIn(FAKE_CREDENTIAL_CONTENT, message)
+        self.assertFalse(output.exists())
+
+
+class AllowlistProbeTest(FakeFiberHomeTest):
+    def test_setup_runs_probe_without_image_tools(self):
+        self._prepare_trial()
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        self._run_setup(environment)
+        joined = "\n".join(environment.commands)
+        for token in ("python3", "curl", "wget"):
+            self.assertNotIn(token, joined)
+        self.assertIn("command -v bash", environment.commands)
+        self.assertIn("/tmp/fiber-bin/fiber --version", environment.commands)
+        self.assertTrue(
+            any("/dev/tcp/chatgpt.com/443" in command for command in environment.commands)
+        )
+        self.assertTrue(
+            any("example.com" in command for command in environment.commands)
+        )
+        # A setup-only run holds the probe and no ask at all; the probe
+        # runs after the test -f gates, so the binary it checks exists.
+        self.assertFalse(
+            any("fiber ask " in command for command in environment.commands)
+        )
+        probe_index = environment.commands.index("command -v bash")
+        gate_index = environment.commands.index("test -f /tmp/fiber-bin/fiber")
+        self.assertLess(gate_index, probe_index)
+
+    def test_setup_refuses_without_bash(self):
+        self._prepare_trial()
+        environment = FakeEnvironment(fail_prefixes=("command -v",))
+        self.addCleanup(environment.cleanup)
+        with self.assertRaises(RuntimeError):
+            self._run_setup(environment)
+        self.assertFalse(
+            any("fiber ask " in command for command in environment.commands)
+        )
+
+    def test_setup_refuses_open_control_host(self):
+        self._prepare_trial()
+        environment = FakeEnvironment(control_reachable=True)
+        self.addCleanup(environment.cleanup)
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_setup(environment)
+        self.assertIn("example.com", str(caught.exception))
+        self.assertFalse(
+            any("fiber ask " in command for command in environment.commands)
         )
 
 
@@ -630,6 +990,11 @@ class AdapterHygieneTest(unittest.TestCase):
             "tarfile",
             "tempfile",
         ):
+            self.assertNotIn(token, source)
+
+    def test_no_probe_tool_token_is_in_the_source(self):
+        source = self._adapter_source()
+        for token in ("python3", "curl", "wget"):
             self.assertNotIn(token, source)
 
 
