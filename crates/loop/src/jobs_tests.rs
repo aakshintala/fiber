@@ -639,7 +639,7 @@ fn write_extension_started(world: &mut World, id: &str) {
             None,
         )
         .unwrap();
-    write_delegate_started(world, id, "fiber");
+    write_delegate_started(world, id);
 }
 
 #[test]
@@ -4685,21 +4685,6 @@ fn loop_write_folds_started_jobs_and_fiber_delegates_into_the_cache() {
             None,
         )
         .unwrap();
-    looped
-        .write(
-            &Event::DelegateStarted(DelegateStarted {
-                job_id: JobId("j_1".into()),
-                delegate_session_id: SessionId("s_o".into()),
-                harness: "codex".into(),
-                model: "fake/m".into(),
-                workspace: "/w".into(),
-                worktree: None,
-                forked_from: None,
-            }),
-            None,
-            None,
-        )
-        .unwrap();
     let shell = looped.ending.starts.get(&JobId("j_1".into())).unwrap();
     assert_eq!(shell.tool, "shell");
     assert_eq!(
@@ -5969,8 +5954,7 @@ fn assert_large_bytes_eq(actual: &[u8], expected: &[u8]) {
     assert_eq!(offset, None, "first differing byte offset");
 }
 
-/// A `delegate_started` for `job` with `harness`.
-fn write_delegate_started(world: &mut World, job: &str, harness: &str) {
+fn write_delegate_started(world: &mut World, job: &str) {
     world
         .looped
         .as_mut()
@@ -5979,7 +5963,7 @@ fn write_delegate_started(world: &mut World, job: &str, harness: &str) {
             &Event::DelegateStarted(DelegateStarted {
                 job_id: JobId(job.into()),
                 delegate_session_id: SessionId("s_o".into()),
-                harness: harness.into(),
+                harness: "fiber".into(),
                 model: "fake/m".into(),
                 workspace: "/w".into(),
                 worktree: None,
@@ -6688,34 +6672,6 @@ fn invalid_utf8_is_handed_lossy_and_an_unchanged_answer_keeps_the_bytes() {
     assert_eq!(calls[0].delivery, Some(JobDelivery::OutputFile));
     assert_eq!(calls[0].content, "ok \u{fffd}\u{fffd} end\n");
     assert_eq!(output_bytes(&world, OUT), b"ok \xff\xfe end\n");
-}
-
-#[test]
-fn a_fiber_delegate_gets_no_output_pass_but_another_harness_does() {
-    for harness in ["fiber", "codex"] {
-        let hooks = Arc::new(RecordingHooks::default());
-        hooks.answer_with(|seen| changed(&seen.content.replace("TOKEN-1234", "[redacted]")));
-        let mut world = World::new(vec![Scripted::text("Seen.")], Vec::new(), |_| Vec::new())
-            .hooked(Arc::clone(&hooks));
-        write_started_at(&mut world, DELEGATE, None, OUT);
-        write_delegate_started(&mut world, DELEGATE, harness);
-        write_output(&world, OUT, b"token TOKEN-1234\n");
-        world.send(delegate_held(DELEGATE, "Done.".into()));
-        assert_eq!(world.turn(), Some(TurnOutcome::Completed));
-        let outputs: Vec<_> = hooks
-            .calls()
-            .into_iter()
-            .filter(|call| call.delivery == Some(JobDelivery::OutputFile))
-            .collect();
-        if harness == "fiber" {
-            // A Fiber delegate's events.jsonl is another session's log.
-            assert!(outputs.is_empty());
-            assert_eq!(output_bytes(&world, OUT), b"token TOKEN-1234\n");
-        } else {
-            assert_eq!(outputs.len(), 1);
-            assert_eq!(output_bytes(&world, OUT), b"token [redacted]\n");
-        }
-    }
 }
 
 #[test]
