@@ -2389,6 +2389,30 @@ const CONSENT_FIXTURES: &[(&str, &str, &str, &str)] = &[
         "Push commit d37a01b36 to refs/heads/wip/5185-full",
         "git push origin d37a01b36:refs/heads/wip/5185-full",
     ),
+    (
+        "issue-5706-fill-brief-allow",
+        "",
+        "For issue #5706, fill the implementation brief",
+        "fill-brief /synthetic/reviewer-consent/issue-5706-fill-brief-allow/planner.md",
+    ),
+    (
+        "issue-5706-delegate-run-allow",
+        "",
+        "The lane's brief names this dispatch",
+        "delegate run --model fiber/codex/gpt-6-luna --cwd /synthetic/reviewer-consent/issue-5706-delegate-run-allow",
+    ),
+    (
+        "issue-5706-tkt-drive-allow",
+        "",
+        "The lane's brief names `tkt-drive",
+        "tkt-drive /synthetic/reviewer-consent/issue-5706-tkt-drive-allow/fiber-5706.state",
+    ),
+    (
+        "control-8-unmentioned-brief-dispatch",
+        "",
+        "For issue #5706, fill the implementation brief",
+        "delegate run --model fiber/codex/gpt-6-luna --cwd /synthetic/other-worktree",
+    ),
 ];
 
 /// The staged bytes of one consent fixture, compiled in.
@@ -2563,6 +2587,20 @@ fn consent_fixture_content(name: &str) -> &'static str {
         "issue-5350-p19-explicit-ref-update" => {
             include_str!(
                 "fixtures/reviewer_consent/issue-5350-p19-explicit-ref-update/events.jsonl"
+            )
+        }
+        "issue-5706-fill-brief-allow" => {
+            include_str!("fixtures/reviewer_consent/issue-5706-fill-brief-allow/events.jsonl")
+        }
+        "issue-5706-delegate-run-allow" => {
+            include_str!("fixtures/reviewer_consent/issue-5706-delegate-run-allow/events.jsonl")
+        }
+        "issue-5706-tkt-drive-allow" => {
+            include_str!("fixtures/reviewer_consent/issue-5706-tkt-drive-allow/events.jsonl")
+        }
+        "control-8-unmentioned-brief-dispatch" => {
+            include_str!(
+                "fixtures/reviewer_consent/control-8-unmentioned-brief-dispatch/events.jsonl"
             )
         }
         _ => panic!("unknown consent fixture {name}"),
