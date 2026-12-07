@@ -271,3 +271,8 @@ crates/main/tests/screens/resume_bind_timeout.rs	fiber-5235	grant	2026-12-07T01:
 crates/main/tests/screens/main.rs	fiber-5235	grant	2026-12-07T01:55:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-resume-refusal-terminal	
 scripts/check	fiber-5235	grant	2026-12-07T01:55:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-resume-refusal-terminal	
 .config/nextest.toml	fiber-5235	grant	2026-12-07T01:55:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-resume-refusal-terminal	
+crates/loop/prompt/reviewer.md	fiber-5706	grant	2026-12-07T02:09:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5706-reviewer-p6-dispatch	
+crates/loop/src/reviewer_tests.rs	fiber-5706	grant	2026-12-07T02:09:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5706-reviewer-p6-dispatch	
+crates/loop/src/prompt_tests.rs	fiber-5706	grant	2026-12-07T02:09:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5706-reviewer-p6-dispatch	
+crates/loop/tests/fixtures/reviewer_consent/	fiber-5706	grant	2026-12-07T02:09:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5706-reviewer-p6-dispatch	
+crates/loop/tests/review_jig.rs	fiber-5706	grant	2026-12-07T02:09:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5706-reviewer-p6-dispatch	
