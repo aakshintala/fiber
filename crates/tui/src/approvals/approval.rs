@@ -335,7 +335,7 @@ impl Approval {
             let label = text.get(label_from..).unwrap_or_default().to_owned();
             spots.push(ApprovalSpot {
                 line,
-                bytes: label_from..text.len(),
+                label_from,
                 choice,
             });
             labels.push(DrawOnlyChoice {

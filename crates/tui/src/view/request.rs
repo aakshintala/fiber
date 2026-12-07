@@ -181,8 +181,7 @@ fn approval_target_rects(
     let line = styled(panel, spot.line, text);
     let mut portions: Vec<(u16, u16, u16)> = Vec::new();
     for cell in crate::cells::place(&line, rect.width) {
-        if cell.bytes.start < spot.bytes.start || cell.bytes.end > spot.bytes.end || cell.width == 0
-        {
+        if cell.bytes.start < spot.label_from {
             continue;
         }
         let Some(row) = usize::from(cell.row).checked_sub(skip) else {

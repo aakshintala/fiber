@@ -2479,7 +2479,7 @@ fn slot_approval_wrapped_choice_targets_stay_on_visible_label_cells() {
     let raw_line = ratatui::text::Line::raw(source_line.as_str());
     let expected_cells = crate::cells::place(&raw_line, crate::surface::inset(area.width))
         .into_iter()
-        .filter(|cell| cell.bytes.start >= spot.bytes.start && cell.bytes.end <= spot.bytes.end)
+        .filter(|cell| cell.bytes.start >= spot.label_from)
         .collect::<Vec<_>>();
     let expected_text = expected_cells
         .iter()

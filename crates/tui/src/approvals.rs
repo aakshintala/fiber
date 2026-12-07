@@ -132,8 +132,8 @@ pub(crate) struct PanelSpot {
 pub(crate) struct ApprovalSpot {
     /// The logical line holding the choice.
     pub(crate) line: usize,
-    /// The label's byte range on that line.
-    pub(crate) bytes: std::ops::Range<usize>,
+    /// The byte offset where the label starts on that line.
+    pub(crate) label_from: usize,
     /// The choice to answer when clicked.
     pub(crate) choice: Choice,
 }
