@@ -291,3 +291,13 @@ crates/tui/src/app.rs	fiber-5132	plan	2026-12-07T02:21:24Z	roundhouse-7010-plus-
 crates/tui/src/app.rs::App::conversation_area_height	fiber-5132	plan	2026-12-07T02:21:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/measure/5132-5133-perf-baseline	
 scripts/bug-red	fiber-5132	plan	2026-12-07T02:21:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/measure/5132-5133-perf-baseline	
 docs/workflow.md	fiber-5132	plan	2026-12-07T02:21:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/measure/5132-5133-perf-baseline	
+crates/support/src/peer.rs	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
+crates/support/src/peer_tests.rs	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
+crates/hub/src/connection.rs	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
+crates/hub/src/relay.rs	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
+crates/hub/src/rejoin_tests.rs	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
+crates/doors/src/client.rs	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
+crates/doors/src/client_tests.rs	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
+crates/main/tests/hub_daemon/support_helpers.rs	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
+crates/main/tests/support/mod.rs	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
+docs/permissions.md	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
