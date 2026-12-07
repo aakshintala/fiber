@@ -996,3 +996,13 @@ docs/tui.md:4206-4208	fiber-4833	plan	2026-12-07T16:42:13Z	roundhouse-7010-plus-
 docs/tui.md:4272-4288	fiber-4833	plan	2026-12-07T16:42:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4833-extension-views	
 docs/tui.md:4296-4296	fiber-4833	plan	2026-12-07T16:42:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4833-extension-views	
 crates/tui/src/app/snapshots/tui__app__overlay__tests__stacked__quit_over_report_over_keys_screen_on_home.snap	fiber-5686	grant	2026-12-07T16:45:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
+crates/tui/src/model_picker_tests.rs	fiber-5686	plan	2026-12-07T17:08:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
+model_picker.rs	fiber-5686	plan	2026-12-07T17:08:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
+crates/tui/src/rebind_tests.rs	fiber-5686	plan	2026-12-07T17:08:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
+rebind.rs	fiber-5686	plan	2026-12-07T17:08:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
+crates/tui/src/app/config_views_tests.rs	fiber-5686	plan	2026-12-07T17:08:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
+crates/tui/src/app/model_picker_tests.rs	fiber-5686	plan	2026-12-07T17:08:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
+crates/main/tests/screens/snapshots/	fiber-5686	plan	2026-12-07T17:08:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
+crates/tui/src/swapped.rs::draw_footer	fiber-5686	plan	2026-12-07T17:08:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
+crates/tui/src/view/model_picker/snapshots/	fiber-5686	plan	2026-12-07T17:08:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
+crates/tui/src/view/model_picker/install_tests.rs	fiber-5686	plan	2026-12-07T17:08:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
