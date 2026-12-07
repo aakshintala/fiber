@@ -622,3 +622,9 @@ crates/tui/src/event_loop_tests.rs:4957-4957	fiber-5774	plan	2026-12-07T22:38:23
 research/harness-bench/fiber_agent.py	fiber-4695	grant	2026-12-07T23:04:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-in-container	
 research/harness-bench/test_fiber_agent.py	fiber-4695	grant	2026-12-07T23:04:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-in-container	
 research/harness-bench/README.md	fiber-4695	grant	2026-12-07T23:04:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-in-container	
+crates/loop/src/reviewer/shown.rs	fiber-5785	plan	2026-12-07T23:11:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5785-sweep-shows-call	
+crates/loop/src/reviewer.rs	fiber-5785	plan	2026-12-07T23:11:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5785-sweep-shows-call	
+crates/loop/src/reviewer/shown_tests.rs	fiber-5785	plan	2026-12-07T23:11:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5785-sweep-shows-call	
+crates/main/tests/support/review_sweep.rs	fiber-5785	plan	2026-12-07T23:11:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5785-sweep-shows-call	
+crates/main/tests/extension_host/review_sweep.rs	fiber-5785	plan	2026-12-07T23:11:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5785-sweep-shows-call	
+crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5785	plan	2026-12-07T23:11:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5785-sweep-shows-call	
