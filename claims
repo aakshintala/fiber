@@ -884,3 +884,6 @@ crates/tui/src/view/status_rows_tests.rs:2249-2249	fiber-5734	plan	2026-12-07T17
 crates/tui/src/view/status_rows_tests.rs:2285-2285	fiber-5734	plan	2026-12-07T17:17:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/main/tests/screens/inline_images.rs:331-332	fiber-3504	plan	2026-12-07T17:17:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3504-inline-images-flake	
 crates/main/tests/screens/inline_images.rs:456-460	fiber-3504	plan	2026-12-07T17:17:59Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3504-inline-images-flake	
+crates/loop/src/reviewer.rs	fiber-5773	grant	2026-12-07T17:41:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits	
+crates/provider/src/openai_responses.rs	fiber-5773	grant	2026-12-07T17:41:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits	
+crates/loop/src/wire_tests.rs	fiber-5773	grant	2026-12-07T17:41:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits	
