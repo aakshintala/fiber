@@ -1,6 +1,7 @@
 //! Tests for the trigger, the context size and the note request.
 
 use std::collections::BTreeMap;
+use std::sync::{Arc, mpsc};
 
 use contract::ActionId;
 use contract::events::{
@@ -98,6 +99,7 @@ fn background_coverage_keeps_the_exact_ordered_tail_and_checks_identity() {
 #[test]
 fn background_note_completion_is_nonblocking_and_signal_controlled() {
     use super::note::{BackgroundOutput, BackgroundPending, PollBackground};
+    use contract::TurnId;
     use contract::provider::{Finish, InputSize, Reply};
     use contract::shapes::Tokens;
     use std::sync::mpsc;
@@ -110,7 +112,14 @@ fn background_note_completion_is_nonblocking_and_signal_controlled() {
         vec![user("covered")],
     );
     let (send, receive) = mpsc::channel();
-    let mut pending = BackgroundPending::from_receiver(coverage, receive);
+    let usage = super::note::BackgroundUsage {
+        turn: TurnId("t_background_signal".into()),
+        model: "fake/model".into(),
+        prices: None,
+        subscription: false,
+        lookup: None,
+    };
+    let mut pending = BackgroundPending::from_receiver(coverage, receive, usage);
 
     assert!(matches!(pending.poll(), PollBackground::Pending));
     send.send(BackgroundOutput {
@@ -128,10 +137,445 @@ fn background_note_completion_is_nonblocking_and_signal_controlled() {
             cost: None,
             input_size: InputSize::default(),
         }),
-        deltas: Vec::new(),
     })
     .unwrap();
     assert!(matches!(pending.poll(), PollBackground::Ready(_)));
+}
+
+#[test]
+fn an_early_note_request_reuses_the_session_request() {
+    use contract::TurnId;
+    use contract::provider::{CallError, Delta, ModelCall, ModelRequest, Provider, ToolDefinition};
+    use serde_json::{Map, Value};
+
+    struct Capture(mpsc::Sender<ModelRequest>);
+    impl Provider for Capture {
+        fn call(&self, request: &ModelRequest) -> Box<dyn ModelCall> {
+            self.0.send(request.clone()).unwrap();
+            Box::new(Immediate)
+        }
+
+        fn wire_tools(&self, tools: &[ToolDefinition]) -> Vec<Map<String, Value>> {
+            fakes::wire_tools(tools)
+        }
+    }
+
+    struct Immediate;
+    impl ModelCall for Immediate {
+        fn run(
+            &self,
+            _sink: &mut dyn FnMut(Delta),
+        ) -> Result<contract::provider::Reply, CallError> {
+            Ok(fakes::reply("prepared note"))
+        }
+
+        fn cancel(&self) {}
+    }
+
+    let (requests_tx, requests_rx) = mpsc::channel();
+    let provider = Arc::new(Capture(requests_tx));
+    let started = crate::test_world::Builder::new(Vec::new())
+        .provider(provider as Arc<dyn Provider>)
+        .build();
+    let mut looped = started.looped;
+    looped.ensure_preamble().unwrap();
+    let mut early_settings = settings(true, 100, 1.0);
+    early_settings.nudge = false;
+    looped.compaction.settings = early_settings;
+    looped.compaction.trigger_at = Some(100);
+    looped.conversation = vec![user(&"x".repeat(320))];
+    let initial = looped.request_for(looped.conversation.clone()).unwrap();
+
+    looped
+        .check_context(&TurnId("t_background".into()))
+        .unwrap();
+
+    let background = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&requests_rx, "the early compaction-note request starts");
+    let mut expected = looped
+        .request_for(looped.conversation.clone())
+        .unwrap_or_else(|| panic!("the session request is available"));
+    expected.conversation = background.conversation.clone();
+    assert_eq!(background, expected);
+    assert!(background.conversation.starts_with(&initial.conversation));
+    assert_eq!(
+        background.conversation.len(),
+        initial.conversation.len() + 1
+    );
+    assert!(matches!(
+        background.conversation.last(),
+        Some(Input::User { text, .. }) if text.contains("compaction")
+    ));
+    assert!(looped.compaction.background.is_some());
+    assert_eq!(looped.compaction.trigger_at, Some(100));
+    assert_eq!(looped.context_estimate(), 80);
+    assert!(requests_rx.try_recv().is_err());
+    looped
+        .check_context(&TurnId("t_background".into()))
+        .unwrap();
+    assert!(requests_rx.try_recv().is_err());
+}
+
+#[test]
+fn an_early_note_request_is_not_started_after_the_budget_is_spent() {
+    let started = crate::test_world::Builder::new(Vec::new()).build();
+    let requests = Arc::clone(&started.scripted_provider);
+    let mut looped = started.looped;
+    looped.ensure_preamble().unwrap();
+    looped.compaction.settings = settings(true, 100, 1.0);
+    looped.compaction.trigger_at = Some(100);
+    looped.conversation = vec![user(&"x".repeat(320))];
+    looped.budget = Some(0.0);
+
+    looped
+        .check_context(&contract::TurnId("t_budget_background".into()))
+        .unwrap();
+
+    assert!(requests.requests().is_empty());
+    assert!(looped.compaction.background.is_none());
+}
+
+#[test]
+fn a_completed_background_note_is_used_and_charged_to_spend_once() {
+    use super::note::{BackgroundOutput, BackgroundPending, BackgroundUsage};
+    use contract::provider::InputSize;
+    use contract::{GenerationId, Seq, TurnId};
+
+    let started = crate::test_world::Builder::new(Vec::new()).build();
+    let log = Arc::clone(&started.log);
+    let mut looped = started.looped;
+    looped.ensure_preamble().unwrap();
+    looped.compaction.settings = settings(true, 100, 1.0);
+    looped.compaction.trigger_at = Some(100);
+    looped.conversation = vec![user(&"x".repeat(320))];
+    looped.compaction.measured = Some(super::Measured {
+        tokens: 100,
+        at: looped.conversation.len(),
+    });
+    let coverage = BackgroundCoverage::new(
+        Seq(log.count().saturating_sub(1)),
+        &log.dir().display().to_string(),
+        &looped.model.reference,
+        &looped.cache_key,
+        looped.conversation.clone(),
+    );
+    let (send, receive) = mpsc::channel();
+    let turn = TurnId("t_background_spend".into());
+    let usage = BackgroundUsage {
+        turn: turn.clone(),
+        model: looped.model.reference.clone(),
+        prices: looped.model.cost.clone(),
+        subscription: looped.model.subscription,
+        lookup: looped.provider.cost_lookup(),
+    };
+    looped.compaction.background = Some(BackgroundPending::from_receiver(coverage, receive, usage));
+    let mut reply = fakes::reply("prepared background note");
+    reply.generation_id = Some(GenerationId("g_background_note".into()));
+    reply.tokens.input = 120;
+    reply.tokens.output = 30;
+    reply.cost = Some(2.5);
+    reply.input_size = InputSize {
+        bytes: 48,
+        media: false,
+    };
+    send.send(BackgroundOutput { reply: Ok(reply) }).unwrap();
+
+    looped.check_context(&turn).unwrap();
+
+    assert!(looped.conversation.iter().any(
+        |input| matches!(input, Input::User { text, .. } if text == "prepared background note")
+    ));
+    assert_eq!(looped.ledger.spend(), 2.5);
+    let usage_lines = log::read(log.dir())
+        .unwrap()
+        .into_iter()
+        .filter(|line| line.kind() == contract::events::EventKind::UsageRecorded)
+        .count();
+    assert_eq!(usage_lines, 1);
+    assert_eq!(looped.ledger.usage().tokens.input, 120);
+}
+
+#[test]
+fn manual_compaction_discards_a_ready_background_note_for_the_requested_note() {
+    use super::note::{BackgroundOutput, BackgroundPending, BackgroundUsage};
+    use contract::Seq;
+    use contract::TurnId;
+
+    let started =
+        crate::test_world::Builder::new(vec![fakes::Scripted::text("manual fallback note")])
+            .build();
+    let log = Arc::clone(&started.log);
+    let mut looped = started.looped;
+    looped.ensure_preamble().unwrap();
+    looped.conversation = vec![user("current context")];
+    let turn = TurnId("t_manual_background".into());
+    let coverage = BackgroundCoverage::new(
+        Seq(log.count().saturating_sub(1)),
+        &log.dir().display().to_string(),
+        &looped.model.reference,
+        &looped.cache_key,
+        looped.conversation.clone(),
+    );
+    let usage = BackgroundUsage {
+        turn: turn.clone(),
+        model: looped.model.reference.clone(),
+        prices: looped.model.cost.clone(),
+        subscription: looped.model.subscription,
+        lookup: looped.provider.cost_lookup(),
+    };
+    let (send, receive) = mpsc::channel();
+    looped.compaction.background = Some(BackgroundPending::from_receiver(coverage, receive, usage));
+    send.send(BackgroundOutput {
+        reply: Ok(fakes::reply("stale prepared note")),
+    })
+    .unwrap();
+    looped.compaction.held.push(None);
+
+    looped.check_context(&turn).unwrap();
+
+    assert!(
+        looped.conversation.iter().any(
+            |input| matches!(input, Input::User { text, .. } if text == "manual fallback note")
+        )
+    );
+    assert!(
+        looped.conversation.iter().all(
+            |input| !matches!(input, Input::User { text, .. } if text == "stale prepared note")
+        )
+    );
+    assert!(looped.compaction.background.is_none());
+}
+
+#[test]
+fn an_uncovered_context_boundary_rejects_the_background_note() {
+    use super::note::{BackgroundOutput, BackgroundPending, BackgroundUsage};
+    use contract::Seq;
+    use contract::TurnId;
+
+    let started =
+        crate::test_world::Builder::new(vec![fakes::Scripted::text("fresh fallback note")]).build();
+    let log = Arc::clone(&started.log);
+    let mut looped = started.looped;
+    looped.ensure_preamble().unwrap();
+    looped.compaction.settings = settings(true, 100, 1.0);
+    looped.compaction.trigger_at = Some(100);
+    looped.conversation = vec![user("covered context")];
+    let covered = looped.conversation.clone();
+    let turn = TurnId("t_uncovered_background".into());
+    let coverage = BackgroundCoverage::new(
+        Seq(log.count().saturating_sub(1)),
+        &log.dir().display().to_string(),
+        &looped.model.reference,
+        &looped.cache_key,
+        covered,
+    );
+    let usage = BackgroundUsage {
+        turn: turn.clone(),
+        model: looped.model.reference.clone(),
+        prices: looped.model.cost.clone(),
+        subscription: looped.model.subscription,
+        lookup: looped.provider.cost_lookup(),
+    };
+    let (send, receive) = mpsc::channel();
+    looped.compaction.background = Some(BackgroundPending::from_receiver(coverage, receive, usage));
+    let mut stale_reply = fakes::reply("stale prepared note");
+    stale_reply.generation_id = Some(contract::GenerationId("g_uncovered_background".into()));
+    stale_reply.tokens.input = 37;
+    send.send(BackgroundOutput {
+        reply: Ok(stale_reply),
+    })
+    .unwrap();
+    looped.conversation = vec![user(&"uncovered context ".repeat(20))];
+    looped.compaction.measured = Some(super::Measured {
+        tokens: 100,
+        at: looped.conversation.len(),
+    });
+
+    looped.check_context(&turn).unwrap();
+
+    assert!(
+        looped.conversation.iter().any(
+            |input| matches!(input, Input::User { text, .. } if text == "fresh fallback note")
+        )
+    );
+    assert!(
+        looped.conversation.iter().all(
+            |input| !matches!(input, Input::User { text, .. } if text == "stale prepared note")
+        )
+    );
+    let background_usage = log::read(looped.log.dir())
+        .unwrap()
+        .into_iter()
+        .find(|line| {
+            line.payload
+                .get("generation_id")
+                .is_some_and(|id| id == "g_uncovered_background")
+        })
+        .unwrap_or_else(|| panic!("the invalidated background request's usage was recorded"));
+    assert_eq!(background_usage.payload["tokens"]["input"], 37);
+    assert!(looped.compaction.background.is_none());
+}
+
+#[test]
+fn a_pending_background_note_is_cancelled_for_the_synchronous_fallback() {
+    use contract::TurnId;
+    use contract::provider::{CallError, Delta, ModelCall, ModelRequest, Provider, ToolDefinition};
+    use serde_json::{Map, Value};
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct PendingProvider {
+        entered: mpsc::Sender<()>,
+        release: Arc<Mutex<mpsc::Receiver<()>>>,
+        cancelled: Arc<AtomicUsize>,
+        calls: AtomicUsize,
+    }
+
+    struct PendingCall {
+        entered: mpsc::Sender<()>,
+        release: Arc<Mutex<mpsc::Receiver<()>>>,
+        cancelled: Arc<AtomicUsize>,
+    }
+
+    impl ModelCall for PendingCall {
+        fn run(
+            &self,
+            _sink: &mut dyn FnMut(Delta),
+        ) -> Result<contract::provider::Reply, CallError> {
+            let _sent = self.entered.send(());
+            let _released = self
+                .release
+                .lock()
+                .unwrap()
+                .recv_timeout(fakes::MUST_SUCCEED_WITHIN)
+                .expect("the test releases the background call");
+            let mut reply = fakes::reply("late background note");
+            reply.generation_id = Some(contract::GenerationId("g_late_background".into()));
+            reply.tokens.input = 1_000_000;
+            Ok(reply)
+        }
+
+        fn cancel(&self) {
+            self.cancelled.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    struct ImmediateCall;
+    impl ModelCall for ImmediateCall {
+        fn run(
+            &self,
+            _sink: &mut dyn FnMut(Delta),
+        ) -> Result<contract::provider::Reply, CallError> {
+            Ok(fakes::reply("synchronous fallback"))
+        }
+
+        fn cancel(&self) {}
+    }
+
+    impl Provider for PendingProvider {
+        fn call(&self, _request: &ModelRequest) -> Box<dyn ModelCall> {
+            if self.calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                Box::new(PendingCall {
+                    entered: self.entered.clone(),
+                    release: Arc::clone(&self.release),
+                    cancelled: Arc::clone(&self.cancelled),
+                })
+            } else {
+                Box::new(ImmediateCall)
+            }
+        }
+
+        fn wire_tools(&self, tools: &[ToolDefinition]) -> Vec<Map<String, Value>> {
+            fakes::wire_tools(tools)
+        }
+    }
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let cancelled = Arc::new(AtomicUsize::new(0));
+    let provider = Arc::new(PendingProvider {
+        entered: entered_tx,
+        release: Arc::new(Mutex::new(release_rx)),
+        cancelled: Arc::clone(&cancelled),
+        calls: AtomicUsize::new(0),
+    });
+    let started = crate::test_world::Builder::new(Vec::new())
+        .provider(provider as Arc<dyn Provider>)
+        .build();
+    let mut looped = started.looped;
+    looped.ensure_preamble().unwrap();
+    looped.compaction.settings = settings(true, 100, 1.0);
+    looped.compaction.trigger_at = Some(100);
+    looped.model.cost = Some(contract::provider::Cost {
+        input: 3.0,
+        output: 1.0,
+        cache_read: Some(0.0),
+        cache_write: Some(0.0),
+        tiers: Vec::new(),
+    });
+    looped.conversation = vec![user(&"x".repeat(320))];
+    let turn = TurnId("t_background_fallback".into());
+    looped.check_context(&turn).unwrap();
+    fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&entered_rx, "the background note call reaches its gate");
+
+    looped.compaction.measured = Some(super::Measured {
+        tokens: 100,
+        at: looped.conversation.len(),
+    });
+    looped.check_context(&turn).unwrap();
+
+    assert_eq!(cancelled.load(Ordering::SeqCst), 1);
+    assert!(matches!(
+        looped.conversation.last(),
+        Some(Input::User { text, .. }) if text == "synchronous fallback"
+    ));
+    looped.compaction.trigger_at = None;
+    looped.model.reference = "fake/new-model".into();
+    looped.model.cost = Some(contract::provider::Cost {
+        input: 9.0,
+        output: 2.0,
+        cache_read: Some(0.0),
+        cache_write: Some(0.0),
+        tiers: Vec::new(),
+    });
+    let log_dir = looped.log.dir().to_owned();
+    release_tx.send(()).unwrap();
+    let looped = Arc::new(Mutex::new(looped));
+    let polling = Arc::clone(&looped);
+    let turn = turn.clone();
+    fakes::wait_until(
+        "late background usage to be written after invalidation",
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || {
+            let mut looped = polling.lock().unwrap();
+            looped.check_context(&turn).unwrap();
+            log::read(&log_dir).unwrap().iter().any(|line| {
+                line.kind() == contract::events::EventKind::UsageRecorded
+                    && line.payload["generation_id"] == "g_late_background"
+            })
+        },
+    );
+    let looped = Arc::try_unwrap(looped)
+        .unwrap_or_else(|_| panic!("the completion poll no longer holds the loop"))
+        .into_inner()
+        .unwrap_or_else(|_| panic!("the loop mutex is not poisoned"));
+    let events = log::read(looped.log.dir()).unwrap();
+    let late_usage = events
+        .iter()
+        .find(|line| {
+            line.payload
+                .get("generation_id")
+                .is_some_and(|id| id == "g_late_background")
+        })
+        .unwrap_or_else(|| panic!("the late request's usage was recorded"));
+    assert_eq!(late_usage.payload["model"], "fake/model");
+    assert_eq!(late_usage.payload["cost"], 3.000003);
+    assert!(
+        looped.conversation.iter().all(
+            |input| !matches!(input, Input::User { text, .. } if text == "late background note")
+        )
+    );
 }
 
 #[test]

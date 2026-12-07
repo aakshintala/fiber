@@ -1,13 +1,18 @@
 //! Owns the note request to the model, its recording, and the compaction run.
 
+use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
 
 use contract::events::{
     CompactionCompleted, CompactionStarted, CompactionTrigger, ContextAdded, Event, Note, Notice,
     Outcome, TurnCompleted, TurnOutcome,
 };
-use contract::provider::{CallError, Delta, Finish, Input, ModelRequest, Reply, ReplyAction};
+use contract::provider::{
+    CallError, Cost, CostLookup, Finish, Input, ModelCall, ModelRequest, Provider, Reply,
+    ReplyAction,
+};
 use contract::shapes::Failure;
 use contract::{ActionId, ErrorCode, TurnId};
 
@@ -19,9 +24,17 @@ use crate::{Error, Loop, cancel};
 
 /// A completed background request, kept out of the event stream until the
 /// loop can account for its usage or use its note.
-pub(super) struct BackgroundOutput {
-    pub(super) reply: Result<Reply, CallError>,
-    pub(super) deltas: Vec<Delta>,
+pub(crate) struct BackgroundOutput {
+    pub(crate) reply: Result<Reply, CallError>,
+}
+
+/// The accounting identity captured when a background request starts.
+pub(crate) struct BackgroundUsage {
+    pub(crate) turn: TurnId,
+    pub(crate) model: String,
+    pub(crate) prices: Option<Cost>,
+    pub(crate) subscription: bool,
+    pub(crate) lookup: Option<Arc<dyn CostLookup>>,
 }
 
 /// How a nonblocking poll of a background request ended.
@@ -32,25 +45,103 @@ pub(super) enum PollBackground {
 }
 
 /// A request being written for a particular covered context.
-pub(super) struct BackgroundPending {
+pub(crate) struct BackgroundPending {
     pub(super) coverage: BackgroundCoverage,
     receiver: Receiver<BackgroundOutput>,
+    call: Option<Arc<dyn ModelCall>>,
+    ready: Option<BackgroundOutput>,
+    pub(super) usage: BackgroundUsage,
+    usage_recorded: bool,
+    invalidated: bool,
 }
 
 impl BackgroundPending {
-    pub(super) fn from_receiver(
+    pub(crate) fn from_receiver(
         coverage: BackgroundCoverage,
         receiver: Receiver<BackgroundOutput>,
+        usage: BackgroundUsage,
     ) -> Self {
-        Self { coverage, receiver }
+        Self {
+            coverage,
+            receiver,
+            call: None,
+            ready: None,
+            usage,
+            usage_recorded: false,
+            invalidated: false,
+        }
+    }
+
+    pub(super) fn start(
+        coverage: BackgroundCoverage,
+        request: ModelRequest,
+        provider: Arc<dyn Provider>,
+        observe: Option<contract::diag::Observe>,
+        usage: BackgroundUsage,
+    ) -> Self {
+        let call = match observe {
+            Some(observe) => observe(&request, std::num::NonZeroU32::MIN),
+            None => provider.call(&request),
+        };
+        let call: Arc<dyn ModelCall> = call.into();
+        let worker_call = Arc::clone(&call);
+        let (send, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let reply = worker_call.run(&mut |_| {});
+            let _sent = send.send(BackgroundOutput { reply });
+        });
+        Self {
+            coverage,
+            receiver,
+            call: Some(call),
+            ready: None,
+            usage,
+            usage_recorded: false,
+            invalidated: false,
+        }
+    }
+
+    pub(super) fn invalidate(&mut self) {
+        if self.invalidated {
+            return;
+        }
+        self.invalidated = true;
+        if self.ready.is_none()
+            && let Some(call) = &self.call
+        {
+            call.cancel();
+        }
     }
 
     pub(super) fn poll(&mut self) -> PollBackground {
+        if self.ready.is_some() {
+            return PollBackground::Pending;
+        }
         match self.receiver.try_recv() {
             Ok(output) => PollBackground::Ready(output),
             Err(TryRecvError::Empty) => PollBackground::Pending,
             Err(TryRecvError::Disconnected) => PollBackground::Closed,
         }
+    }
+
+    pub(super) fn cache(&mut self, output: BackgroundOutput) {
+        self.ready = Some(output);
+    }
+
+    pub(super) fn take_ready(&mut self) -> Option<BackgroundOutput> {
+        self.ready.take()
+    }
+
+    pub(super) fn has_ready(&self) -> bool {
+        self.ready.is_some()
+    }
+
+    pub(super) fn usage_recorded(&self) -> bool {
+        self.usage_recorded
+    }
+
+    pub(super) fn mark_usage_recorded(&mut self) {
+        self.usage_recorded = true;
     }
 }
 
@@ -301,6 +392,11 @@ impl Loop {
         tokens_before: u64,
     ) -> Result<Outcome, Error> {
         self.compaction.step_ran = true;
+        let use_background =
+            trigger == CompactionTrigger::Auto && instructions.is_none() && self.hooks.is_none();
+        if !use_background {
+            self.invalidate_background_note();
+        }
         #[cfg(test)]
         if crate::timing_tests::take_fail_compaction_started() {
             return Err(crate::timing_tests::log_io_error());
@@ -368,7 +464,17 @@ impl Loop {
                     // assembly's milliseconds and none of the hook's time.
                     None => {
                         drop(request_timer);
-                        self.request_note(turn, request)?
+                        if use_background {
+                            match self.take_background_note()? {
+                                Some(reply) => self.record_background_note(reply, turn)?,
+                                None => {
+                                    self.invalidate_background_note();
+                                    self.request_note(turn, request)?
+                                }
+                            }
+                        } else {
+                            self.request_note(turn, request)?
+                        }
                     }
                 }
             }
@@ -489,10 +595,20 @@ impl Loop {
                 reply,
                 reasoning,
                 message,
-            } => self.record_note(reply, reasoning, turn, message),
+            } => self.record_note(reply, reasoning, turn, message, false),
             Attempted::Failed(failed) => Ok(Noted::Failed(failed)),
             Attempted::Interrupted => Ok(Noted::Cancelled),
         }
+    }
+
+    fn record_background_note(&mut self, reply: Reply, turn: &TurnId) -> Result<Noted, Error> {
+        let message = ActionId(crate::mint("a_"));
+        self.append(
+            &Event::AssistantMessageStarted(contract::events::Empty {}),
+            turn,
+            Some(&message),
+        )?;
+        self.record_note(reply, VecDeque::new(), turn, message, true)
     }
 
     /// Writes the note reply as any reply is written. A tool call in it
@@ -503,9 +619,14 @@ impl Loop {
         reasoning: std::collections::VecDeque<ActionId>,
         turn: &TurnId,
         message: ActionId,
+        usage_already_recorded: bool,
     ) -> Result<Noted, Error> {
         let note = reply_note(&reply);
-        let (calls, finish) = self.write_reply(reply, reasoning, turn, &message)?;
+        let (calls, finish) = if usage_already_recorded {
+            self.write_reply_without_usage(reply, reasoning, turn, &message)?
+        } else {
+            self.write_reply(reply, reasoning, turn, &message)?
+        };
         for (id, _) in calls {
             let completed = self.cancelled_before_ran();
             self.append(&Event::ToolCallCompleted(*completed), turn, Some(&id))?;
