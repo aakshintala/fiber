@@ -949,3 +949,5 @@ crates/support/src/peer_tests.rs:1153-1155	fiber-4483	plan	2026-12-07T07:55:40Z	
 crates/support/src/peer_tests.rs:1234-1235	fiber-4483	plan	2026-12-07T07:55:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline-r2	
 crates/support/src/peer_tests.rs:1257-1257	fiber-4483	plan	2026-12-07T07:55:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline-r2	
 docs/permissions.md:934-934	fiber-4483	plan	2026-12-07T07:55:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline-r2	
+crates/tui/src/view/conversation.rs	fiber-4058	plan	2026-12-07T09:01:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4058-scroll-glyph-diff	
+docs/tui.md	fiber-4058	plan	2026-12-07T09:01:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4058-scroll-glyph-diff	
