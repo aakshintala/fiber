@@ -132,14 +132,6 @@ fn is_tool_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Whether `name` is plain: non-empty with no whitespace, `/` or `:`.
-fn is_plain(name: &str) -> bool {
-    !name.is_empty()
-        && !name.chars().any(char::is_whitespace)
-        && !name.contains('/')
-        && !name.contains(':')
-}
-
 /// Whether `point` is a hook point.
 fn is_hook_point(point: &str) -> bool {
     matches!(
