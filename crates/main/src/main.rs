@@ -577,10 +577,7 @@ fn serve_mcp_tools(tools: Vec<Box<dyn contract::tool::Tool>>) -> i32 {
     let stdin = io::stdin();
     match mcp::serve(tools, env!("CARGO_PKG_VERSION"), stdin.lock(), io::stdout()) {
         Ok(()) => 0,
-        Err(error) => {
-            eprintln!("fiber: {error}");
-            1
-        }
+        Err(error) => fail(failure(error.code(), error.to_string())),
     }
 }
 

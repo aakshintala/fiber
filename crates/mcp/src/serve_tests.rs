@@ -2,6 +2,7 @@ use std::io::{self, Cursor, Write};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 
+use contract::ErrorCode;
 use contract::provider::ToolDefinition;
 use contract::shapes::{ContentPart, DeclaredEffects};
 use contract::tool::{Effects, EffectsError, Output, Tool};
@@ -118,6 +119,25 @@ struct ChannelWake(Sender<()>);
 impl Wake for ChannelWake {
     fn wake(&self) {
         let _sent = self.0.send(());
+    }
+}
+
+#[test]
+fn serve_errors_have_a_stable_code_for_every_case() {
+    let io_error = || io::Error::other("test error");
+    let cases = [
+        (ServeError::Read(io_error()), ErrorCode::IoFailed),
+        (ServeError::Write(io_error()), ErrorCode::IoFailed),
+        (ServeError::RequestTooLong, ErrorCode::TooLarge),
+        (
+            ServeError::WorkerWrite("test error".to_owned()),
+            ErrorCode::IoFailed,
+        ),
+        (ServeError::WorkerSpawn(io_error()), ErrorCode::IoFailed),
+        (ServeError::WorkerPanicked, ErrorCode::ToolError),
+    ];
+    for (error, expected) in cases {
+        assert_eq!(error.code(), expected, "{error:?}");
     }
 }
 

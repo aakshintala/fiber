@@ -7,6 +7,7 @@ use std::io::{self, BufRead, Read, Write};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
+use contract::ErrorCode;
 use contract::emit::Emit;
 use contract::shapes::ContentPart;
 use contract::tool::{Cancel, Tool};
@@ -46,6 +47,20 @@ pub enum ServeError {
     /// A tool worker panicked before writing its response.
     #[error("an MCP tool worker panicked")]
     WorkerPanicked,
+}
+
+impl ServeError {
+    /// The stable code for each stdio server failure (`docs/errors.md`,
+    /// "Where a code comes from").
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::Read(_) | Self::Write(_) | Self::WorkerWrite(_) | Self::WorkerSpawn(_) => {
+                ErrorCode::IoFailed
+            }
+            Self::RequestTooLong => ErrorCode::TooLarge,
+            Self::WorkerPanicked => ErrorCode::ToolError,
+        }
+    }
 }
 
 /// Serves `tools/list` and `tools/call` as newline-delimited JSON-RPC over a
