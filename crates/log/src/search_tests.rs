@@ -11,7 +11,7 @@
 
 use std::cmp::Ordering;
 use std::fs::{self};
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::sync::Weak;
 use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
 use std::time::Duration;
@@ -125,6 +125,10 @@ fn sessions_of(found: &Found) -> Vec<&str> {
     let mut ids: Vec<&str> = found.hits.iter().map(|h| h.session_id.0.as_str()).collect();
     ids.dedup();
     ids
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
 }
 
 pub(super) fn hit(label: Label, ts: u64, session: &str, seq: u64) -> Hit {
@@ -394,9 +398,9 @@ fn an_unreadable_project_parent_is_a_problem_but_a_missing_project_is_silent() {
     let sessions = project.join("sessions");
     let scan = home.scanner("/a/one");
 
-    fakes::set_mode(&project, 0o000);
+    set_mode(&project, 0o000);
     let found = find(&scan, "needle", false);
-    fakes::set_mode(&project, 0o755);
+    set_mode(&project, 0o755);
 
     assert!(found.hits.is_empty());
     assert_eq!(found.problems.len(), 1, "{:?}", found.problems);
@@ -423,9 +427,9 @@ fn an_unreadable_session_log_metadata_is_a_problem_and_a_missing_log_is_silent()
     let missing = home.sessions(&own_key).join("s_missing");
     fs::create_dir_all(&missing).unwrap();
 
-    fakes::set_mode(&locked, 0o000);
+    set_mode(&locked, 0o000);
     let found = find(&home.scanner("/a/one"), "needle", false);
-    fakes::set_mode(&locked, 0o755);
+    set_mode(&locked, 0o755);
 
     let events = locked.join(EVENTS);
     assert!(found.hits.is_empty());
@@ -548,11 +552,11 @@ fn unlistable_sessions_and_unopenable_logs_are_problems() {
     fs::create_dir_all(&locked).unwrap();
     let dir = home.session("-a", "s_1", "/a/one", &["needle"]);
     let log = dir.join("events.jsonl");
-    fakes::set_mode(&locked, 0o000);
-    fakes::set_mode(&log, 0o000);
+    set_mode(&locked, 0o000);
+    set_mode(&log, 0o000);
     let found = find(&home.scanner("/a/one"), "needle", true);
-    fakes::set_mode(&locked, 0o755);
-    fakes::set_mode(&log, 0o644);
+    set_mode(&locked, 0o755);
+    set_mode(&log, 0o644);
     assert!(found.hits.is_empty());
     assert_eq!(found.problems.len(), 2, "{:?}", found.problems);
     assert!(
