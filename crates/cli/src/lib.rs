@@ -106,6 +106,9 @@ pub fn project_key_of(workspace: &Path) -> Result<::config::ProjectKey, CliError
 }
 
 fn project_key_for_identity(identity: &Path) -> Result<::config::ProjectKey, CliError> {
+    if identity.to_string_lossy().contains('\0') {
+        return Ok(::config::ProjectKey::new(::log::project_key(identity))?);
+    }
     Ok(::config::ProjectKey::for_project(identity))
 }
 
