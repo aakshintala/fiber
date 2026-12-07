@@ -20,7 +20,7 @@ expression: "screen(&app, 80, 24)"
                                                                           turn 1
  match number 4 match number 5 match number 6
 
- Enter jumps to the match · Esc close
+ ↑↓/j/k, PageUp/PageDown move · Enter jump · Ctrl+F close · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

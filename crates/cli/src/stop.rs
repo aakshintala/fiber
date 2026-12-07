@@ -284,6 +284,7 @@ fn exchange_stop(
 ) -> Result<Answered, CliError> {
     let mut request = serde_json::to_vec(&HubCommandLine {
         id: CommandId(STOP_ID.to_owned()),
+        session_id: None,
         command: HubCommand::Stop(StopArgs {
             sessions: Some(true),
         }),

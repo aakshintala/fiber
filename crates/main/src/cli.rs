@@ -871,18 +871,14 @@ pub(crate) struct SessionArgs {
     )]
     pub(crate) continues: Option<String>,
     /// Continue the session this fork names from its point: hidden and
-    /// free to change, passed by the parent that starts a fork's new
-    /// session. Requires its sequence, the parent, the delegate job and
-    /// the prompt, and conflicts with every other way to start.
+    /// free to change. `--forked-seq` is required; when `--parent` is
+    /// absent, the session is a hub-started fork.
     #[arg(
         long = "forked-from",
         value_name = "session_id",
         value_parser = parse_session_id,
         hide = true,
         requires = "forked_seq",
-        requires = "parent",
-        requires = "delegate_id",
-        requires = "prompt",
         conflicts_with_all = ["resume", "model", "rewound_from", "continues"]
     )]
     pub(crate) forked_from: Option<String>,
@@ -894,9 +890,6 @@ pub(crate) struct SessionArgs {
         value_name = "seq",
         hide = true,
         requires = "forked_from",
-        requires = "parent",
-        requires = "delegate_id",
-        requires = "prompt",
         conflicts_with_all = ["resume", "model", "rewound_from", "continues"]
     )]
     pub(crate) forked_seq: Option<u64>,
@@ -1158,6 +1151,21 @@ fn parse_from(args: impl IntoIterator<Item = impl Into<OsString>>) -> Invocation
                             .to_owned(),
                     }
                 }
+                Some(Commands::Session(args))
+                    if args.forked_from.is_some()
+                        && args.parent.is_none()
+                        && (args.prompt.is_some() || args.delegate_id.is_some()) =>
+                {
+                    Invocation::Usage {
+                        ask,
+                        sentence: "A hub fork requires --forked-seq and refuses --prompt and \
+                                  --delegate-id without --parent. \
+                                  Run `fiber --help` for usage."
+                            .to_owned(),
+                    }
+                }
+                // `--forked-from` with `--parent` is a delegate fork: its
+                // complete launch contract is checked again before startup.
                 command => Invocation::Run(
                     command,
                     TopLevel {

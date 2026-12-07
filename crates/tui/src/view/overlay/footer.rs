@@ -15,6 +15,15 @@ struct Cell {
     style: Style,
 }
 
+type SplitPart = (Vec<Cell>, std::ops::Range<usize>);
+type KeptEntry = (
+    Vec<Cell>,
+    Option<Vec<Cell>>,
+    Vec<(usize, usize)>,
+    Option<Vec<(usize, usize)>>,
+);
+type FittedRow = (Vec<Cell>, Vec<(usize, usize)>);
+
 /// Greedy rows for `footer` at `inner` columns, dropping separators at breaks.
 pub(crate) fn rows(footer: &Row, inner: u16) -> Vec<Row> {
     let inner = usize::from(inner);
@@ -33,10 +42,11 @@ pub(crate) fn rows(footer: &Row, inner: u16) -> Vec<Row> {
         }];
     }
 
+    let origins = cell_columns(&cells);
     let (entries, separators) = split(&cells);
-    let mut kept: Vec<(Vec<Cell>, Option<Vec<Cell>>)> = Vec::new();
+    let mut kept: Vec<KeptEntry> = Vec::new();
     let mut previous_nonempty = false;
-    for (at, entry) in entries.into_iter().enumerate() {
+    for (at, (entry, entry_range)) in entries.into_iter().enumerate() {
         if entry.is_empty() {
             previous_nonempty = false;
             continue;
@@ -44,23 +54,38 @@ pub(crate) fn rows(footer: &Row, inner: u16) -> Vec<Row> {
         let separator = previous_nonempty
             .then(|| separators.get(at.saturating_sub(1)).cloned())
             .flatten();
-        kept.push((entry, separator));
+        let (separator_cells, separator_range) = separator.unzip();
+        kept.push((
+            entry,
+            separator_cells,
+            columns_in(&origins, &entry_range),
+            separator_range
+                .as_ref()
+                .map(|range| columns_in(&origins, range)),
+        ));
         previous_nonempty = true;
     }
 
-    let mut fitted: Vec<Vec<Cell>> = Vec::new();
+    let mut fitted: Vec<FittedRow> = Vec::new();
     let mut current = Vec::new();
+    let mut current_origins: Vec<(usize, usize)> = Vec::new();
     let mut current_width = 0usize;
-    for (entry, separator) in kept {
+    for (entry, separator, entry_origins, separator_origins) in kept {
         let entry_width = cells_width(&entry);
         if !current.is_empty() && separator.is_none() {
-            fitted.push(std::mem::take(&mut current));
+            fitted.push((
+                std::mem::take(&mut current),
+                std::mem::take(&mut current_origins),
+            ));
             current_width = 0;
         }
-        let separator = if current.is_empty() {
-            &[][..]
+        let (separator, separator_origins) = if current.is_empty() {
+            (&[][..], &[][..])
         } else {
-            separator.as_deref().unwrap_or_default()
+            (
+                separator.as_deref().unwrap_or_default(),
+                separator_origins.as_deref().unwrap_or_default(),
+            )
         };
         let separator_width = cells_width(separator);
         if !current.is_empty()
@@ -69,37 +94,107 @@ pub(crate) fn rows(footer: &Row, inner: u16) -> Vec<Row> {
                 .saturating_add(entry_width)
                 > inner
         {
-            fitted.push(std::mem::take(&mut current));
+            fitted.push((
+                std::mem::take(&mut current),
+                std::mem::take(&mut current_origins),
+            ));
             current_width = 0;
         } else if !current.is_empty() {
             current.extend_from_slice(separator);
+            current_origins.extend_from_slice(separator_origins);
             current_width = current_width.saturating_add(separator_width);
         }
         current.extend_from_slice(&entry);
+        current_origins.extend_from_slice(&entry_origins);
         current_width = current_width.saturating_add(entry_width);
     }
     if !current.is_empty() {
-        fitted.push(current);
+        fitted.push((current, current_origins));
     }
     if fitted.is_empty() {
-        fitted.push(Vec::new());
+        fitted.push((Vec::new(), Vec::new()));
     }
 
     let last = fitted.len().saturating_sub(1);
     fitted
         .into_iter()
         .enumerate()
-        .map(|(at, cells)| Row {
+        .map(|(at, (cells, origins_in_row))| Row {
             spans: spans(&cells),
             right: if at == last {
                 footer.right.clone()
             } else {
                 Vec::new()
             },
-            targets: Vec::new(),
+            targets: carried_targets(&footer.targets, &origins_in_row, &cells, inner),
             barred: false,
         })
         .collect()
+}
+
+/// The carried targets for one wrapped row: each target clipped to the
+/// drawn cells the row keeps, in the row's own columns; none when the
+/// target would be clipped by `inner`.
+fn carried_targets(
+    targets: &[(u16, u16, crate::mouse::TargetId)],
+    origins_in_row: &[(usize, usize)],
+    row: &[Cell],
+    inner: usize,
+) -> Vec<(u16, u16, crate::mouse::TargetId)> {
+    let row_columns = cell_columns(row);
+    let mut carried = Vec::new();
+    for &(start, end, id) in targets {
+        let start = usize::from(start);
+        let end = usize::from(end);
+        if start >= end {
+            continue;
+        }
+        let mut row_start = None;
+        let mut row_end = 0usize;
+        for (&(cell_start, cell_end), &(local_start, local_end)) in
+            origins_in_row.iter().zip(row_columns.iter())
+        {
+            if cell_start >= start && cell_end <= end {
+                if row_start.is_none() {
+                    row_start = Some(local_start);
+                }
+                row_end = local_end;
+            }
+        }
+        if let Some(row_start) = row_start
+            && row_start < row_end
+            && row_end <= inner
+        {
+            carried.push((
+                u16::try_from(row_start).unwrap_or(u16::MAX),
+                u16::try_from(row_end).unwrap_or(u16::MAX),
+                id,
+            ));
+        }
+    }
+    carried
+}
+
+/// The display columns in `range`, walked in order without indexing.
+fn columns_in(origins: &[(usize, usize)], range: &std::ops::Range<usize>) -> Vec<(usize, usize)> {
+    origins
+        .iter()
+        .skip(range.start)
+        .take(range.end.saturating_sub(range.start))
+        .copied()
+        .collect()
+}
+
+/// Each cell's `[start, end)` display columns, walked in order.
+fn cell_columns(cells: &[Cell]) -> Vec<(usize, usize)> {
+    let mut columns = Vec::with_capacity(cells.len());
+    let mut column = 0usize;
+    for cell in cells {
+        let next = column.saturating_add(crate::format::width(&cell.ch.to_string()));
+        columns.push((column, next));
+        column = next;
+    }
+    columns
 }
 
 /// The frame width needed for `footer` on one row, within the overlay limits.
@@ -128,7 +223,7 @@ fn cells(footer: &Row) -> Vec<Cell> {
     cells
 }
 
-fn split(cells: &[Cell]) -> (Vec<Vec<Cell>>, Vec<Vec<Cell>>) {
+fn split(cells: &[Cell]) -> (Vec<SplitPart>, Vec<SplitPart>) {
     let separators = cells
         .windows(SEPARATOR.len())
         .enumerate()
@@ -143,18 +238,22 @@ fn split(cells: &[Cell]) -> (Vec<Vec<Cell>>, Vec<Vec<Cell>>) {
     let mut kept_separators = Vec::new();
     let mut start = 0;
     for (at, separator) in separators {
-        entries.push(
+        entries.push((
             cells
                 .iter()
                 .skip(start)
                 .take(at.saturating_sub(start))
                 .copied()
                 .collect(),
-        );
-        kept_separators.push(separator);
+            start..at,
+        ));
+        kept_separators.push((separator, at..at.saturating_add(SEPARATOR.len())));
         start = at.saturating_add(SEPARATOR.len());
     }
-    entries.push(cells.iter().skip(start).copied().collect());
+    entries.push((
+        cells.iter().skip(start).copied().collect(),
+        start..cells.len(),
+    ));
     (entries, kept_separators)
 }
 

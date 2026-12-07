@@ -311,27 +311,54 @@ pub(crate) fn choice_question(
 /// A legend footer: each key bold and its label dim, joined by " · ".
 pub(crate) fn legend(items: &[(&str, &str)]) -> Row {
     let mut spans = Vec::new();
+    let mut targets = Vec::new();
+    let mut column = 0usize;
     for (at, (key, label)) in items.iter().enumerate() {
         if at != 0 {
             spans.push(Span::styled(
                 " · ".to_owned(),
                 Style::new().add_modifier(Modifier::DIM),
             ));
+            column = column.saturating_add(cells(" · "));
         }
+        let start = column;
         spans.push(Span::styled(
             (*key).to_owned(),
             Style::new().add_modifier(Modifier::BOLD),
         ));
+        column = column.saturating_add(cells(key));
         spans.push(Span::raw(" ".to_owned()));
+        column = column.saturating_add(cells(" "));
         spans.push(Span::styled(
             (*label).to_owned(),
             Style::new().add_modifier(Modifier::DIM),
         ));
+        column = column.saturating_add(cells(label));
+        let esc_start = if *key == "Esc" {
+            Some(start)
+        } else {
+            key.strip_suffix(", Esc")
+                .filter(|prefix| !prefix.is_empty())
+                .map(|prefix| {
+                    start
+                        .saturating_add(cells(prefix))
+                        .saturating_add(cells(", "))
+                })
+        };
+        if at + 1 == items.len()
+            && let Some(esc_start) = esc_start
+        {
+            targets.push((
+                u16::try_from(esc_start).unwrap_or(u16::MAX),
+                u16::try_from(column).unwrap_or(u16::MAX),
+                TargetId::View(crate::swapped::Spot::Esc),
+            ));
+        }
     }
     Row {
         spans,
         right: Vec::new(),
-        targets: Vec::new(),
+        targets,
         barred: false,
     }
 }
@@ -505,16 +532,28 @@ struct Marker {
 
 /// The overflow-only scroll labels; choices already use Up and Down to move.
 fn scroll_legend(overlay: &Overlay) -> Row {
-    if overlay.body.iter().any(|row| row.barred)
+    let page_already_named = overlay.footer.as_ref().is_some_and(|footer| {
+        let text: String = footer
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
+        text.contains("PgUp/PgDn page")
+    });
+    let choices = overlay.body.iter().any(|row| row.barred)
         || overlay
             .footer
             .as_ref()
-            .is_some_and(|footer| !footer.targets.is_empty())
-    {
-        legend(&[("PgUp/PgDn", "page"), ("wheel", "scroll")])
-    } else {
-        legend(&[("PgUp/PgDn", "page"), ("wheel", "scroll"), ("↑↓", "scroll")])
+            .is_some_and(|footer| !footer.targets.is_empty());
+    let mut items = Vec::new();
+    if !page_already_named {
+        items.push(("PgUp/PgDn", "page"));
     }
+    items.push(("wheel", "scroll"));
+    if !choices {
+        items.push(("↑↓", "scroll"));
+    }
+    legend(&items)
 }
 
 /// The slab and visible rows with one offset. Overflow is measured before

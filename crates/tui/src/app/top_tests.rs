@@ -30,20 +30,22 @@ use contract::{JobId, SessionId};
 
 pub(in crate::app) const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 
-/// The 19 surfaces, top first, as the ticket orders them. The hooks
+/// The 22 surfaces, top first, as the ticket orders them. The hooks
 /// offer asserts apart below: see #3000's `overlay integration` ruling
 /// (the offer takes precedence over background questions) for its place
 /// above the delete question and the input box; `docs/tui.md`, "Keys",
 /// "Rules" names the Overlay context. `docs/tui.md`, "Feedback report"
 /// specifies Feedback above Notice and below Picker and ConfigView.
-const ORDER: [Surface; 20] = [
+const ORDER: [Surface; 22] = [
     Surface::Quit,
     Surface::Report,
+    Surface::ExtensionOverlay,
     Surface::KeysScreen,
     Surface::Keymap,
     Surface::Picker,
     Surface::ConfigView,
     Surface::SessionView,
+    Surface::ExtensionView,
     Surface::DeleteQuestion,
     Surface::WorkspacePicker,
     Surface::Panel,
@@ -60,15 +62,17 @@ const ORDER: [Surface; 20] = [
 ];
 
 /// The surfaces [`open`] can open on a session.
-pub(in crate::app) const ON_SESSION: [Surface; 18] = [
+pub(in crate::app) const ON_SESSION: [Surface; 20] = [
     Surface::HooksOffer,
     Surface::Quit,
     Surface::Report,
+    Surface::ExtensionOverlay,
     Surface::KeysScreen,
     Surface::Keymap,
     Surface::Picker,
     Surface::ConfigView,
     Surface::SessionView,
+    Surface::ExtensionView,
     Surface::Panel,
     Surface::Offer,
     Surface::Search,
@@ -82,14 +86,16 @@ pub(in crate::app) const ON_SESSION: [Surface; 18] = [
 ];
 
 /// The surfaces [`open`] can open on home.
-pub(in crate::app) const ON_HOME: [Surface; 11] = [
+pub(in crate::app) const ON_HOME: [Surface; 13] = [
     Surface::HooksOffer,
     Surface::Quit,
     Surface::Report,
+    Surface::ExtensionOverlay,
     Surface::KeysScreen,
     Surface::Keymap,
     Surface::Picker,
     Surface::ConfigView,
+    Surface::ExtensionView,
     Surface::DeleteQuestion,
     Surface::WorkspacePicker,
     Surface::Feedback,
@@ -307,6 +313,20 @@ fn launch(app: &mut App, surface: Surface) {
             let _ = app.clear();
         }
         Surface::Report => app.open_import_report(None, long_names(), Vec::new()),
+        Surface::ExtensionOverlay => {
+            app.open_extension_surface(
+                "sample".to_owned(),
+                "overlay:sample".to_owned(),
+                json!({"value": "sample"}),
+            );
+        }
+        Surface::ExtensionView => {
+            app.open_extension_surface(
+                "sample".to_owned(),
+                "view:sample".to_owned(),
+                json!({"value": "sample"}),
+            );
+        }
         Surface::Keymap => {
             app.open_keymap();
         }

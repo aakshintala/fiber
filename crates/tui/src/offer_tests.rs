@@ -658,7 +658,7 @@ fn esc_f1_alt_a_and_ctrl_c_pass_and_the_rest_is_swallowed() {
 
 #[test]
 fn moving_down_scrolls_send_into_view() {
-    // Three items of four rows each, under two header rows and over four
+    // Three items of four rows each, under two header rows and over five
     // footer rows, are taller than five rows.
     let mut offer = holding(3);
     for _ in 0..3 {
@@ -669,7 +669,7 @@ fn moving_down_scrolls_send_into_view() {
         .position(|row| row.contains("Send ·"))
         .unwrap_or(0);
     assert_eq!(send, 17);
-    assert_eq!(top(&offer), 13);
+    assert_eq!(top(&offer), 14);
 }
 
 #[test]
@@ -696,7 +696,7 @@ fn wrapping_to_send_with_zero_height_moves_top_to_send() {
     assert_eq!(top(&offer), 3);
 
     press(&mut offer, &Key::Up, 0);
-    assert_eq!(top(&offer), 10, "the wrapped cursor is the Send row");
+    assert_eq!(top(&offer), 11, "the wrapped cursor is the Send row");
 }
 
 #[test]
@@ -708,13 +708,19 @@ fn wrapping_to_send_from_above_with_zero_height_moves_top_to_send() {
     assert_eq!(top(&offer), 4);
 
     press(&mut offer, &Key::Up, 0);
-    assert_eq!(top(&offer), 10, "the wrapped cursor is the Send row");
+    assert_eq!(top(&offer), 11, "the wrapped cursor is the Send row");
 }
 
 #[test]
 fn page_down_stops_at_the_end() {
     let mut offer = holding(3);
-    let total = texts(&offer, 80).len();
+    let total = offer
+        .rows(80)
+        .expect("offer is open")
+        .0
+        .iter()
+        .map(|row| row.height(80))
+        .sum::<usize>();
     press(&mut offer, &Key::PageDown, 5);
     assert_eq!(top(&offer), 4);
     for _ in 0..10 {
@@ -1197,6 +1203,14 @@ fn install_lines_are_dim_and_indented() {
 }
 
 #[test]
+fn the_footer_names_every_offer_key_and_action() {
+    assert_eq!(
+        HINT,
+        "↑↓ choose an item · ←→ its answer · Enter/Space open source or send answers · PageUp/PageDown scroll · Esc puts it aside"
+    );
+}
+
+#[test]
 fn the_footer_is_the_tui_files_sentence_then_the_hint_both_dim() {
     let offer = holding(1);
     let rows = spans(&offer, 80);
@@ -1380,8 +1394,11 @@ fn the_footer_rows_draw_dim_on_the_buffer() {
     );
     let files = row_with(&buf, TUI_FILES, 80);
     assert_eq!(buf[(0, files)].fg, Role::Muted.color(), "files not dim");
-    let hint = row_with(&buf, HINT, 80);
-    assert_eq!(buf[(0, hint)].fg, Role::Muted.color(), "hint not dim");
+    let hint = row_with(&buf, "↑↓ choose an item", 80);
+    let last = row_with(&buf, "Esc puts it aside", 80);
+    for y in hint..=last {
+        assert_eq!(buf[(0, y)].fg, Role::Muted.color(), "hint not dim at {y}");
+    }
 }
 
 /// A wheel with no height, or over a closed offer, moves nothing and keeps
@@ -1573,12 +1590,22 @@ fn slot_offer_draw_only_projects_exact_choice_labels_and_builtin_rows() {
             .unwrap_or_else(|| panic!("missing choice {id:?}"));
         assert_eq!(choice["label"], label, "{id}");
     }
-    assert_eq!(
-        draw_only_texts(&frame.builtin),
-        rows.iter()
-            .map(|row| row.line.to_string())
-            .collect::<Vec<_>>()
+    // The draw-only builtin carries visual rows, so the hint names its
+    // wrapped rows at this width while the source rows keep one line.
+    let mut expected: Vec<String> = rows.iter().map(|row| row.line.to_string()).collect();
+    let hint_at = expected
+        .iter()
+        .position(|line| line == HINT)
+        .expect("hint row");
+    expected.splice(
+        hint_at..=hint_at,
+        [
+            "↑↓ choose an item · ←→ its answer · Enter/Space open source or send answers ·"
+                .to_owned(),
+            "PageUp/PageDown scroll · Esc puts it aside".to_owned(),
+        ],
     );
+    assert_eq!(draw_only_texts(&frame.builtin), expected);
 }
 
 #[test]

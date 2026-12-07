@@ -63,6 +63,7 @@ pub(crate) mod copy;
 mod delegates;
 pub(crate) mod doctor_view;
 mod drag;
+mod extension_surface;
 mod find;
 #[path = "app_focus.rs"]
 mod focus;
@@ -428,6 +429,8 @@ pub(crate) struct App {
     config_views: config_views::ConfigViews,
     /// The attached session's views (`docs/tui.md`, "Swapped views").
     session_views: session_views::SessionViews,
+    /// The one extension-owned view or overlay opened by a TUI handler.
+    extension_surface: extension_surface::State,
     /// The `/rewind` view's state (`docs/tui.md`, "Rewind").
     rewind: rewind::Rewind,
     /// The open delegate or job view and the per-job fold (`docs/tui.md`,
@@ -554,6 +557,7 @@ impl App {
             attention: attention::State::default(),
             config_views: config_views::ConfigViews::default(),
             session_views: session_views::SessionViews::default(),
+            extension_surface: extension_surface::State::default(),
             rewind: rewind::Rewind::default(),
             items: items::Items::default(),
             reconnect: reconnect::Reconnect::default(),
@@ -938,6 +942,7 @@ impl App {
     /// "Input and focus"). Home runs with no session; a session screen
     /// carries the session and its halves.
     pub(crate) fn fire_focus_change(&mut self, session: Option<SessionId>) {
+        self.close_extension_overlay_on_session_change(session.as_ref());
         let Some(renderer) = self.handle.get() else {
             return;
         };
@@ -1847,6 +1852,13 @@ impl App {
                 let Some(answer) = answer else {
                     return Vec::new();
                 };
+                if answer.waiting == Some(Waiting::Fork)
+                    && let Some(accepted) = read!(hub, CommandAccepted)
+                {
+                    return self
+                        .rewind_send_accepted(&accepted, &Waiting::Fork)
+                        .unwrap_or_default();
+                }
                 let id = answer.id;
                 match &answer.waiting {
                     Some(Waiting::History) => {

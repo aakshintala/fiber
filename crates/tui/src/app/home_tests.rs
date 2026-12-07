@@ -79,6 +79,7 @@ fn home_renderer_input_projects_source_values_without_terminal_state() {
         wait: None,
     }];
     screen.picker = Some(PickerScreen {
+        forking: false,
         escapes: true,
         recents: vec!["/recent".into()],
         focus: None,
@@ -8770,6 +8771,10 @@ fn read_only_open_shows_the_bar_with_no_input_box_or_card() {
         "the bar row: {text}"
     );
     assert!(
+        text.contains("Fork to continue ›"),
+        "the fork action: {text}"
+    );
+    assert!(
         app.input().expand().is_empty(),
         "no draft rows behind the bar"
     );
@@ -8820,6 +8825,96 @@ fn read_only_open_shows_the_bar_with_no_input_box_or_card() {
     assert!(app.session().is_none(), "Esc leaves the session");
     assert!(app.on_home(), "Esc goes home");
     assert_eq!(listed(&app), ["○  old work"], "the row stays home");
+}
+
+#[test]
+fn read_only_fork_action_opens_picker_and_esc_cancels() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    answer_recent(&mut app, &recent, &[("s_aaaaaaaaaaaaaaaa", "old work")]);
+    open_read_only(&mut app, "s_aaaaaaaaaaaaaaaa", "/w");
+
+    let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+    let mut buffer = ratatui::buffer::Buffer::empty(area);
+    let targets = crate::view::render(&app, area, &mut buffer, None);
+    let fork = targets
+        .iter()
+        .find(|target| target.id == crate::mouse::TargetId::Home(crate::home::Spot::Workspace))
+        .unwrap_or_else(|| panic!("the fork action has a click target"));
+    assert_eq!(
+        fork.rect.right(),
+        area.right(),
+        "the action is right aligned"
+    );
+    assert_eq!(
+        buffer[(fork.rect.x, fork.rect.y)].fg,
+        crate::theme::Role::Secondary.color(),
+        "the action uses secondary style"
+    );
+
+    assert!(
+        matches!(app.on_click(fork.id), crate::app::Effect::Send(_)),
+        "clicking the action opens the picker and sends its initial listing",
+    );
+    assert!(
+        app.home.chooser.picker().is_some(),
+        "click opens the picker"
+    );
+    let mut picker_buffer = ratatui::buffer::Buffer::empty(area);
+    let picker_targets = crate::view::render(&app, area, &mut picker_buffer, None);
+    let shown = crate::view::text(&picker_buffer);
+    assert!(
+        shown.contains("Fork to continue"),
+        "fork picker title: {shown}"
+    );
+    assert!(
+        !shown.contains("Workspaces"),
+        "fork picker replaces the title"
+    );
+    let press = crate::keys::Mouse {
+        kind: crate::keys::MouseKind::Press(crate::keys::Button::Left),
+        col: 0,
+        row: 0,
+    };
+    let mut pointer = crate::mouse::Pointer::default();
+    app.on_mouse(
+        &press,
+        &picker_targets,
+        &mut pointer,
+        false,
+        fakes::clock::FakeClock::new().now(),
+    );
+    assert!(app.home.chooser.picker().is_none(), "outside click cancels");
+    assert_eq!(
+        app.unwritable(),
+        Some("/w"),
+        "outside click stays read only"
+    );
+    let now = fakes::clock::FakeClock::new().now();
+    app.on_key(crate::keys::Key::Enter, now);
+    assert!(
+        app.home.chooser.picker().is_some(),
+        "Enter opens the picker"
+    );
+    let now = fakes::clock::FakeClock::new().now();
+    app.on_key(crate::keys::Key::Esc, now);
+    assert!(
+        app.home.chooser.picker().is_none(),
+        "Esc cancels the picker"
+    );
+    assert_eq!(app.unwritable(), Some("/w"), "cancellation stays read only");
+}
+
+#[test]
+fn read_only_alt_zero_keeps_its_home_action() {
+    let mut app = home_with(80, 24, launch());
+    let (_, recent) = linked(&mut app);
+    answer_recent(&mut app, &recent, &[("s_aaaaaaaaaaaaaaaa", "old work")]);
+    open_read_only(&mut app, "s_aaaaaaaaaaaaaaaa", "/w");
+    let now = fakes::clock::FakeClock::new().now();
+    app.on_key(crate::keys::Key::AltDigit(0), now);
+    assert!(app.on_home(), "Alt+0 still goes home");
+    assert_eq!(listed(&app), ["○  old work"], "the exited row stays listed");
 }
 
 #[test]

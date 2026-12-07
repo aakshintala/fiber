@@ -272,8 +272,13 @@ pub(super) fn draw_typed_picker(
             }
         }
     }
+    let title = if app.fork_picker_open() {
+        "Fork to continue"
+    } else {
+        "Workspaces"
+    };
     let framed = overlay::Overlay {
-        title: Some(("Workspaces".to_owned(), None)),
+        title: Some((title.to_owned(), None)),
         close: None,
         body,
         footer: Some(footer),
@@ -340,8 +345,13 @@ pub(super) fn draw_picker(
             }
         })
         .collect();
+    let title = if app.fork_picker_open() {
+        "Fork to continue"
+    } else {
+        "Workspaces"
+    };
     let framed = overlay::Overlay {
-        title: Some(("Workspaces".to_owned(), None)),
+        title: Some((title.to_owned(), None)),
         close: None,
         body,
         footer: Some(footer),

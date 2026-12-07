@@ -673,7 +673,11 @@ fn target_model_picker_esc(
     targets: &mut Vec<Target>,
 ) {
     const SUFFIX: &str = "Esc close";
-    if slab.is_empty() {
+    if slab.is_empty()
+        || targets
+            .iter()
+            .any(|target| target.id == TargetId::View(Spot::Esc))
+    {
         return;
     }
     let footer = overlay::legend(&view.footer);

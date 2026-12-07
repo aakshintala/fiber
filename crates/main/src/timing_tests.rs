@@ -12,7 +12,7 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::Duration;
 
 use contract::clock::Clock;
 use fakes::Deadline;
@@ -22,51 +22,34 @@ const ONE_STEP: &str = r#"{"steps": [{"text": "Hi."}]}"#;
 const OMIT_REASON_MARKER: &str = "config-omit-reason-marker";
 const BASE_URL_MARKER: &str = "https://private-base-url-marker.invalid/v1";
 
-/// A clock whose k-th `now()` (from 1) returns the origin plus the k-th
-/// triangular number of milliseconds. It never advances a clock and never
-/// reads the process clock: `wall`, `sleep`, `wait_until` and `subscribe`
-/// delegate to an inner [`fakes::clock::FakeClock`]. A guard spanning
-/// reads k and k+1 reports k+1 ms, so a misplaced guard changes the
-/// asserted value.
-struct ScriptedClock {
-    inner: Arc<fakes::clock::FakeClock>,
+/// Test state for the scripted clock hook. The hook's k-th `now()` (from 1)
+/// returns the origin plus the k-th triangular number of milliseconds. It
+/// never advances a clock or reads the process clock; its unset hooks
+/// delegate to the wrapped fake clock. A guard spanning reads k and k+1
+/// reports k+1 ms, so a misplaced guard changes the asserted value.
+struct ClockReads {
     reads: AtomicU64,
 }
 
-impl ScriptedClock {
-    fn new() -> Self {
-        Self {
-            inner: fakes::clock::FakeClock::new(),
-            reads: AtomicU64::new(0),
-        }
-    }
-
+impl ClockReads {
     fn reads(&self) -> u64 {
         self.reads.load(Ordering::SeqCst)
     }
 }
 
-impl Clock for ScriptedClock {
-    fn now(&self) -> Instant {
-        let k = self.reads.fetch_add(1, Ordering::SeqCst) + 1;
-        self.inner.origin() + Duration::from_millis(k * (k + 1) / 2)
-    }
-
-    fn wall(&self) -> SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, d: Duration) {
-        self.inner.sleep(d);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        self.inner.wait_until(until, wait);
-    }
-
-    fn subscribe(&self, waker: std::sync::Weak<dyn contract::clock::Wake>) {
-        self.inner.subscribe(waker);
-    }
+fn scripted_clock() -> (Arc<fakes::Overridden>, Arc<ClockReads>) {
+    let inner = fakes::clock::FakeClock::new();
+    let origin = inner.origin();
+    let reads = Arc::new(ClockReads {
+        reads: AtomicU64::new(0),
+    });
+    let observed = Arc::clone(&reads);
+    let clock = Arc::new(fakes::Overridden::wrap(&inner));
+    *::support::lock(&clock.on_now) = Some(Box::new(move |_| {
+        let k = observed.reads.fetch_add(1, Ordering::SeqCst) + 1;
+        origin + Duration::from_millis(k * (k + 1) / 2)
+    }));
+    (clock, reads)
 }
 
 /// `parts_in` over a scripted model with `level`, on its own thread so a
@@ -79,7 +62,7 @@ fn parts(
     reads: Arc<crate::switch::Reads>,
 ) -> (
     fakes::TempDir,
-    Arc<ScriptedClock>,
+    Arc<ClockReads>,
     Result<crate::Parts, contract::shapes::Failure>,
 ) {
     parts_with_setup(level, model, reads, |_| {})
@@ -92,7 +75,7 @@ fn parts_with_setup(
     setup: impl FnOnce(&Path),
 ) -> (
     fakes::TempDir,
-    Arc<ScriptedClock>,
+    Arc<ClockReads>,
     Result<crate::Parts, contract::shapes::Failure>,
 ) {
     let root = fakes::TempDir::new("fiber-timing-parts");
@@ -107,10 +90,10 @@ fn parts_with_setup(
     .unwrap();
     std::fs::write(workspace.join("s.json"), ONE_STEP).unwrap();
     setup(&home);
-    let clock = Arc::new(ScriptedClock::new());
+    let (clock, clock_reads) = scripted_clock();
     let started = {
         let (home, workspace) = (home.clone(), workspace.clone());
-        let clock: Arc<ScriptedClock> = Arc::clone(&clock);
+        let clock: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
         fakes::within(
             "the startup",
             Deadline::after(Duration::from_secs(20)),
@@ -133,7 +116,7 @@ fn parts_with_setup(
             },
         )
     };
-    (root, clock, started)
+    (root, clock_reads, started)
 }
 
 fn install_stage_provider(home: &Path) {
@@ -386,7 +369,7 @@ fn a_malformed_config_keeps_the_load_error_and_writes_nothing() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::write(home.join("config.json"), "{not json").unwrap();
-    let clock = Arc::new(ScriptedClock::new());
+    let (clock, clock_reads) = scripted_clock();
     let reads = Arc::new(crate::switch::Reads::default());
     let (_, project) = ::cli::project_of(&home, &workspace).unwrap();
     let expected = config::Config::load(config::Sources {
@@ -399,7 +382,7 @@ fn a_malformed_config_keeps_the_load_error_and_writes_nothing() {
     .unwrap();
     let failed = {
         let (home, workspace) = (home.clone(), workspace.clone());
-        let clock: Arc<ScriptedClock> = Arc::clone(&clock);
+        let clock: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
         fakes::within(
             "the startup",
             Deadline::after(Duration::from_secs(20)),
@@ -426,7 +409,7 @@ fn a_malformed_config_keeps_the_load_error_and_writes_nothing() {
     .unwrap();
     assert_eq!(failed.code, expected.code());
     assert_eq!(failed.message, expected.to_string());
-    assert_eq!(clock.reads(), 1);
+    assert_eq!(clock_reads.reads(), 1);
     assert!(op_lines(&home).is_empty());
 }
 
@@ -580,7 +563,7 @@ fn outcome(
 /// A debug `Parts` over the scripted model and its diagnosing switch.
 fn debug_switching() -> (
     fakes::TempDir,
-    Arc<ScriptedClock>,
+    Arc<ClockReads>,
     Arc<crate::switch::Switching>,
 ) {
     let reads = Arc::new(crate::switch::Reads::default());

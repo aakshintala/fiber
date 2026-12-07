@@ -142,6 +142,7 @@ pub use repository::{
 pub use resolve::{VersionKey, minimum};
 pub use resolve::{nightly_parts, version, version_key};
 pub use startable::{context_window, takes, thinking_refusal};
+pub use tui_vm::TuiHandlerResult;
 pub use tui_vm::{
     CommandRejection, FocusRejection, KeyBinding, KeyForm, KeyRejection, LayoutRect, OnKeyInput,
     RenderOut, Span, TuiCommand, TuiVm,
