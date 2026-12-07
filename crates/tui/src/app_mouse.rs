@@ -48,7 +48,7 @@ impl App {
         if mouse.kind == MouseKind::Press(Button::Left) {
             self.clear_copied();
             self.attention_seen();
-            if let Some(effect) = self.outside_press(mouse, targets, now) {
+            if let Some(effect) = self.outside_press(mouse, now) {
                 Self::disarm_press(pointer, mouse, hover);
                 return effect;
             }
@@ -115,15 +115,8 @@ impl App {
     /// that overlay through the same path as Esc and goes no further:
     /// the press reaches none of the drag, the wheel, the selection,
     /// the pointer or the control under it (`docs/tui.md`, "Bindings").
-    /// The model picker's header row is exempt: its whole top row
-    /// closes the picker outright, as a click there always did. `None`
-    /// when the press is no outside click on a closing surface.
-    fn outside_press(
-        &mut self,
-        mouse: &Mouse,
-        targets: &[crate::mouse::Target],
-        now: Instant,
-    ) -> Option<Effect> {
+    /// `None` when the press is no outside click on a closing surface.
+    fn outside_press(&mut self, mouse: &Mouse, now: Instant) -> Option<Effect> {
         let top = self.top_surface();
         if !top.closes_on_outside_click() {
             return None;
@@ -138,14 +131,6 @@ impl App {
             None => return None,
         };
         if slab.contains(Position::new(mouse.col, mouse.row)) {
-            return None;
-        }
-        if top == Surface::Picker
-            && matches!(
-                crate::mouse::hit(targets, mouse.col, mouse.row),
-                Some(TargetId::View(crate::swapped::Spot::Close))
-            )
-        {
             return None;
         }
         // A shown selection never keeps the panel: Esc alone would
@@ -251,6 +236,7 @@ impl App {
             }
             TargetId::Form(spot) => self.form_click(spot),
             TargetId::Approval(choice) => self.approval_click(choice),
+            TargetId::View(crate::swapped::Spot::Esc) => self.route_key(Key::Esc, None),
             TargetId::View(spot) if self.keys_screen_open() => self.keys_screen_click(spot),
             TargetId::View(spot) if self.model_picker_open() => self.model_picker_click(spot),
             TargetId::View(spot) if self.session_view_open() => self.session_view_click(spot),

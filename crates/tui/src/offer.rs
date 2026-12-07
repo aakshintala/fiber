@@ -913,46 +913,29 @@ fn dim_row(text: &str) -> Row {
     )))
 }
 
-/// The top row's layout at `width`: the name, the command when the
-/// name, the command and `Esc returns` all fit, Esc when it fits
-/// beside the name, and the trailing padding. `" " + name` always
-/// draws, truncated at its cells when narrower than the row; nothing
-/// else truncates, so the command gives way whole before Esc does
-/// (`docs/tui.md`, "Swapped views").
-pub(crate) struct TitleLayout {
+/// The top row's layout at `width`: the name, the command when both fit,
+/// and the trailing padding. `" " + name` always draws, truncated at its
+/// cells when narrower than the row; the command gives way whole.
+struct TitleLayout {
     /// `" " + name`, cut to `width` when narrower.
-    pub(crate) name: String,
-    /// `"  " + command`, when it fits beside the name and Esc.
-    pub(crate) command: Option<String>,
-    /// Whether `Esc returns` ends the row.
-    pub(crate) esc: bool,
+    name: String,
+    /// `"  " + command`, when it fits beside the name.
+    command: Option<String>,
     /// The trailing padding after the last part.
-    pub(crate) pad: usize,
+    pad: usize,
 }
 
-/// The top row's parts for `name` and `command` at `width` columns.
-pub(crate) fn title_layout(name: &str, command: &str, width: usize) -> TitleLayout {
-    const ESC: &str = "Esc returns";
+/// The title and command that fit at `width` columns, with no Esc reserve.
+fn title_layout(name: &str, command: &str, width: usize) -> TitleLayout {
     let name_full = format!(" {name}");
     let command_full = format!("  {command}");
-    let (name_cells, command_cells, esc_cells) = (
-        crate::format::width(&name_full),
-        crate::format::width(&command_full),
-        crate::format::width(ESC),
-    );
-    if name_cells + command_cells + 1 + esc_cells <= width {
+    let name_cells = crate::format::width(&name_full);
+    let command_cells = crate::format::width(&command_full);
+    if name_cells + command_cells <= width {
         TitleLayout {
             name: name_full,
             command: Some(command_full),
-            esc: true,
-            pad: width - name_cells - command_cells - esc_cells,
-        }
-    } else if name_cells + 1 + esc_cells <= width {
-        TitleLayout {
-            name: name_full,
-            command: None,
-            esc: true,
-            pad: width - name_cells - esc_cells,
+            pad: width - name_cells - command_cells,
         }
     } else {
         let name = crate::format::cut(&name_full, width);
@@ -960,19 +943,15 @@ pub(crate) fn title_layout(name: &str, command: &str, width: usize) -> TitleLayo
         TitleLayout {
             name,
             command: None,
-            esc: false,
             pad: width.saturating_sub(shown),
         }
     }
 }
 
-/// The swapped view's top row: `Offer` bold, `repository code` dim and
-/// `Esc returns` dim right-aligned, on the `surface` tint across the full
-/// width including padding (`docs/tui.md`, "Swapped views"). A click
-/// anywhere on it puts the offer aside: a click on the top row returns.
-/// The command gives way first, then Esc, so `Offer` always draws.
+/// The offer title row: `Offer` bold and `repository code` dim on the
+/// `surface` tint across the full width including padding. A click
+/// anywhere on it puts the offer aside, as before.
 fn title_row(width: u16) -> Row {
-    const ESC: &str = "Esc returns";
     let tint = Style::new().bg(Role::Surface.color());
     let fit = usize::from(width);
     let layout = title_layout("Offer", "repository code", fit);
@@ -992,15 +971,8 @@ fn title_row(width: u16) -> Row {
             style(Role::Muted).bg(Role::Surface.color()),
         ));
     }
-    // Esc needs a space before it, or it stays off.
     if layout.pad > 0 {
         spans.push(Span::styled(" ".repeat(layout.pad), tint));
-    }
-    if layout.esc {
-        spans.push(Span::styled(
-            ESC,
-            style(Role::Muted).bg(Role::Surface.color()),
-        ));
     }
     let mut line = Line::from(spans);
     line.style = tint;

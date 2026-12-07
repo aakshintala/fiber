@@ -2,7 +2,7 @@
 source: crates/tui/src/settings_view_tests.rs
 expression: screen(&settings)
 ---
- Sandbox writable paths  /settings                                   Esc returns
+ Sandbox writable paths  /settings
 › /missing
   /also-missing
   + Add

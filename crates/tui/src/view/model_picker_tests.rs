@@ -1087,10 +1087,11 @@ fn clicks_cover_the_buttons_chips_and_marks() {
         .iter()
         .map(|target| target.id)
         .collect();
-    // The ✕, the refresh button, the name, roles and chips take clicks.
-    // Layout rows: 0 the filter, 1 the buttons, 2 the `acme` heading,
-    // 3 `acme/m1` with its name, roles and two chips.
-    assert!(ids.contains(&TargetId::View(Spot::Close)));
+    // The footer's Esc action, the refresh button, the name, roles and
+    // chips take clicks. Layout rows: 0 the filter, 1 the buttons, 2 the
+    // `acme` heading, 3 `acme/m1` with its name, roles and two chips.
+    assert!(ids.contains(&TargetId::View(Spot::Esc)));
+    assert!(!ids.contains(&TargetId::View(Spot::Close)));
     assert!(ids.contains(&TargetId::View(Spot::Cell(1, 0))));
     assert!(ids.contains(&TargetId::View(Spot::Cell(3, 0))));
     assert!(ids.contains(&TargetId::View(Spot::Cell(3, 1))));
