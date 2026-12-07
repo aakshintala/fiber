@@ -67,6 +67,13 @@ What Fiber owes a caller, which is the gap list this record opens:
    and compaction carry it. A role's state survives compaction through
    `before_compaction` (`docs/extensions.md`, "The hook points").
 
+5. **Supervision a caller can rely on.** A caller that supervises its own
+   processes today, as yard does, has to get the same from the hub. Most of
+   it exists: the session id before the process runs, a stop the hub carries
+   out, and the result and usage at exit (`docs/invocation.md`, "The hub").
+   The gap is a no-progress limit the caller passes at start. The hub ends a
+   run that makes no progress for that long, and reports why.
+
 What already holds, so it isn't on the list: headless start with no person and
 no terminal, supervised sessions whose escalations become refusals
 (`docs/permissions.md`, "Supervised sessions"), the caller's environment
