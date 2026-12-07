@@ -346,6 +346,7 @@ crates/main/tests/screens/pty_sync_output.rs 13
 crates/main/tests/screens/rail_focus.rs 17
 crates/main/tests/screens/rail_shown.rs 2
 crates/main/tests/screens/rail_state_tints.rs 3
+crates/main/tests/screens/resume_bind_timeout.rs 0
 crates/main/tests/screens/steer_drawn.rs 11
 crates/main/tests/screens/terminal.rs 24
 crates/main/tests/screens/tui_context_after_cd.rs 0
