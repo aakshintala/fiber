@@ -2020,6 +2020,95 @@ fn one_frames_queued_notices_group_by_code() {
     );
 }
 
+#[derive(Debug)]
+struct CachedFailureRenderer {
+    failure: crate::ext::Failure,
+    pending: std::cell::RefCell<Vec<(String, String)>>,
+}
+
+impl crate::ext::Renderer for CachedFailureRenderer {
+    fn name(&self) -> &str {
+        &self.failure.extension
+    }
+
+    fn fills(&self, _slot: &str) -> bool {
+        true
+    }
+
+    fn take_pending(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut *self.pending.borrow_mut())
+    }
+
+    fn render(
+        &self,
+        _ctx: &crate::ext::SessionCtx,
+        _slot: &str,
+        _input: &crate::ext::Input<'_>,
+        _width: u16,
+        _builtin: &dyn Fn(&crate::ext::Input<'_>, u16) -> Vec<Vec<crate::ext::RawSpan>>,
+    ) -> crate::ext::Decision {
+        crate::ext::Decision::Fail(self.failure.clone())
+    }
+}
+
+#[test]
+// A timeout's queued notice is the sole report; other cached failures still report (`docs/tui.md`, "Notices").
+fn cached_timeout_failure_does_not_duplicate_its_pending_notice() {
+    let mut app = groups(1, 80, 24);
+    app.install_renderer(std::rc::Rc::new(CachedFailureRenderer {
+        failure: crate::ext::Failure {
+            kind: crate::ext::FailureKind::ExtensionFailed,
+            extension: "slow".to_owned(),
+            message: "timeout".to_owned(),
+        },
+        pending: std::cell::RefCell::new(vec![(
+            "extension_failed".to_owned(),
+            "extension slow passed a TUI callback timeout; it is switched off until `/reload`"
+                .to_owned(),
+        )]),
+    }));
+    frame(&mut app);
+    let notices = app
+        .notices()
+        .into_iter()
+        .filter_map(|line| match line {
+            crate::app::NoticeLine::Notice { code, text, .. } => {
+                Some((code.name().to_owned(), text))
+            }
+            crate::app::NoticeLine::More(_) => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].0, "extension_failed");
+    assert!(notices[0].1.contains("switched off until `/reload`"));
+    assert!(!notices[0].1.contains("could not draw"));
+
+    let mut app = groups(1, 80, 24);
+    app.install_renderer(std::rc::Rc::new(CachedFailureRenderer {
+        failure: crate::ext::Failure {
+            kind: crate::ext::FailureKind::ExtensionFailed,
+            extension: "broken".to_owned(),
+            message: "bad callback".to_owned(),
+        },
+        pending: std::cell::RefCell::new(Vec::new()),
+    }));
+    frame(&mut app);
+    let notices = app
+        .notices()
+        .into_iter()
+        .filter_map(|line| match line {
+            crate::app::NoticeLine::Notice { code, text, .. } => {
+                Some((code.name().to_owned(), text))
+            }
+            crate::app::NoticeLine::More(_) => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].0, "extension_failed");
+    assert!(notices[0].1.contains("could not draw"));
+    assert!(notices[0].1.contains("bad callback"));
+}
+
 #[test]
 fn a_notice_undrawn_at_a_session_switch_still_shows() {
     // Notices belong to the terminal run, not the session: attaching
