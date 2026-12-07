@@ -1828,6 +1828,13 @@ impl App {
                 let Some(answer) = answer else {
                     return Vec::new();
                 };
+                if answer.waiting == Some(Waiting::Fork)
+                    && let Some(accepted) = read!(hub, CommandAccepted)
+                {
+                    return self
+                        .rewind_send_accepted(&accepted, &Waiting::Fork)
+                        .unwrap_or_default();
+                }
                 let id = answer.id;
                 match &answer.waiting {
                     Some(Waiting::History) => {

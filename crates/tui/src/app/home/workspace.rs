@@ -13,7 +13,7 @@ use crate::home::{CompletionId, PickerScreen};
 use crate::keys::Key;
 use crate::remote::Chip;
 use contract::CommandId;
-use contract::commands::hub::{Directories, HubCommand};
+use contract::commands::hub::{Directories, Fork, HubCommand, HubCommandLine};
 
 /// Whether the home chips' configuration is read: owed until one
 /// read answers, failed until a new workspace or link owes it again.
@@ -784,8 +784,26 @@ impl App {
         if typed_open && !self.outbox.is_up() {
             return Some(Effect::None);
         }
+        if self
+            .home
+            .chooser
+            .picker
+            .as_ref()
+            .is_some_and(|picker| picker.forking)
+            && !self.outbox.is_up()
+        {
+            return Some(Effect::None);
+        }
         if !typed_open {
-            self.choose_picker();
+            let choice = self
+                .home
+                .chooser
+                .picker
+                .as_ref()
+                .and_then(|picker| picker.recents.get(picker.selected).cloned());
+            if let Some(workspace) = choice {
+                return Some(self.choose_picker_workspace(workspace));
+            }
             return Some(Effect::None);
         }
         let choice = {
@@ -804,7 +822,7 @@ impl App {
             }
         };
         if let Some(workspace) = choice {
-            self.choose_workspace(workspace);
+            return Some(self.choose_picker_workspace(workspace));
         }
         // Bare `~` may have queued the home listing: send it while up.
         let asks = self.picker_asks();
@@ -813,6 +831,44 @@ impl App {
         } else {
             Some(Effect::Send(asks))
         }
+    }
+
+    /// Enters a selected workspace: a normal picker updates home, while
+    /// the read-only picker sends a hub-started fork for its source session.
+    fn choose_picker_workspace(&mut self, workspace: String) -> Effect {
+        let forking = self
+            .home
+            .chooser
+            .picker
+            .as_ref()
+            .is_some_and(|picker| picker.forking);
+        if forking {
+            self.home.chooser.picker = None;
+            self.send_hub_fork(workspace)
+        } else {
+            self.choose_workspace(workspace);
+            Effect::None
+        }
+    }
+
+    /// Sends the hub-started fork without changing the read-only source.
+    fn send_hub_fork(&mut self, workspace: String) -> Effect {
+        if !self.outbox.is_up() {
+            return Effect::None;
+        }
+        let Some(source) = self.session().cloned() else {
+            return Effect::None;
+        };
+        let id = CommandId(support::mint("c_"));
+        let line = serde_json::to_value(HubCommandLine {
+            id: id.clone(),
+            session_id: Some(source),
+            command: HubCommand::Fork(Fork { workspace }),
+        })
+        .unwrap_or(Value::Null)
+        .to_string();
+        self.outbox.wait(&id.0, Waiting::Fork);
+        Effect::SendTracked(vec![Sent { id, line }])
     }
 
     /// Chooses `workspace` for the next `start` and names its project
@@ -843,20 +899,6 @@ impl App {
         self.sync_project();
     }
 
-    /// Chooses the picker's selected recent for the next `start`,
-    /// turning the new worktree switch off.
-    fn choose_picker(&mut self) {
-        let choice = self
-            .home
-            .chooser
-            .picker
-            .as_ref()
-            .and_then(|picker| picker.recents.get(picker.selected).cloned());
-        if let Some(workspace) = choice {
-            self.choose_workspace(workspace);
-        }
-    }
-
     /// Closes the picker, keeping the workspace as it was.
     fn close_picker(&mut self) {
         if !self.home.no_workspace() {
@@ -875,7 +917,7 @@ impl App {
             .as_ref()
             .and_then(|picker| picker.recents.get(at).cloned());
         if let Some(workspace) = choice {
-            self.choose_workspace(workspace);
+            return self.choose_picker_workspace(workspace);
         }
         Effect::None
     }
