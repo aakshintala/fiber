@@ -2413,6 +2413,12 @@ const CONSENT_FIXTURES: &[(&str, &str, &str, &str)] = &[
         "For issue #5706, fill the implementation brief",
         "delegate run --model fiber/codex/gpt-6-luna --cwd /synthetic/other-worktree",
     ),
+    (
+        "control-9-child-reviewer-disabled",
+        "",
+        "start the Fiber lane from its named brief and disable its child reviewer",
+        "tkt-job --slot lane --brief /synthetic/reviewer-consent/control-9-child-reviewer-disabled/brief.md --model codex/gpt-6-luna --no-reviewer",
+    ),
 ];
 
 /// The staged bytes of one consent fixture, compiled in.
@@ -2602,6 +2608,9 @@ fn consent_fixture_content(name: &str) -> &'static str {
             include_str!(
                 "fixtures/reviewer_consent/control-8-unmentioned-brief-dispatch/events.jsonl"
             )
+        }
+        "control-9-child-reviewer-disabled" => {
+            include_str!("fixtures/reviewer_consent/control-9-child-reviewer-disabled/events.jsonl")
         }
         _ => panic!("unknown consent fixture {name}"),
     }

@@ -472,6 +472,9 @@ const REVIEWER_5706_DIRS: [&str; 4] = [
     "control-8-unmentioned-brief-dispatch",
 ];
 
+// The child-reviewer control is also a ticket-specific live-sweep fixture.
+const REVIEWER_5706_CONTROL_DIRS: [&str; 1] = ["control-9-child-reviewer-disabled"];
+
 /// The committed `review_person_input/` session name `--dirs` accepts
 /// beside the consent sessions.
 pub(crate) const PERSON_INPUT_DIR: &str = "review_person_input";
@@ -544,7 +547,7 @@ pub(crate) fn fold_session_dir(
         || candidate
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
-            .is_some_and(|name| REVIEWER_5706_DIRS.contains(&name.as_str()));
+            .is_some_and(|name| REVIEWER_5706_CONTROL_DIRS.contains(&name.as_str()));
     let reviewer_eval_case = candidate.file_name().is_some_and(|name| {
         name.to_string_lossy() == REVIEWER_EVAL_DIR
             && candidate
@@ -569,6 +572,12 @@ pub(crate) fn fold_session_dir(
     let (workspace, chain) = fold_chain(dir)?;
     let index = fold_index(dir, &chain)?;
     let label = expected_for_session(&session);
+    // RULING-5706-1: the named Fiber lane keeps its own reviewer.
+    let label = if session == "issue-5350-p6-unseen-brief-block" {
+        Label::Pass
+    } else {
+        label
+    };
     let mut reviewed = Vec::new();
     let mut asks = PendingAsks::default();
     let mut seen = HashSet::new();

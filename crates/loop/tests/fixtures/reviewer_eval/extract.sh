@@ -69,6 +69,7 @@ while IFS= read -r d; do
     */issue-5350-*) continue ;;
     */issue-5706-*) continue ;;
     */control-8-unmentioned-brief-dispatch) continue ;;
+    */control-9-child-reviewer-disabled) continue ;;
   esac
   DIRS+=("$d")
 done < <(printf '%s\n' "$FIX_DIR"/../reviewer_consent/*/ | sort)
