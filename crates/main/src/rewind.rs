@@ -270,6 +270,17 @@ fn point_dir(old: &Path, sessions: &Path, point: &Point) -> PathBuf {
     {
         return segment.dir;
     }
+    if let Some(project) = point.project.as_deref()
+        && let Some(home) = sessions
+            .parent()
+            .and_then(Path::parent)
+            .and_then(Path::parent)
+        && let Some(source_sessions) = log::sessions_dir_for_key(home, project)
+    {
+        return log::SessionDir::new(&source_sessions, &point.session_id)
+            .path()
+            .to_path_buf();
+    }
     log::SessionDir::new(sessions, &point.session_id)
         .path()
         .to_path_buf()
