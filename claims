@@ -837,3 +837,7 @@ crates/loop/tests/compaction.rs:1081-1081	fiber-5702	plan	2026-12-07T07:41:39Z	r
 docs/compaction.md:151-151	fiber-5702	plan	2026-12-07T07:41:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5702-background-compaction	
 docs/events.md:1183-1184	fiber-5702	plan	2026-12-07T07:41:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5702-background-compaction	
 docs/events.md:1188-1189	fiber-5702	plan	2026-12-07T07:41:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5702-background-compaction	
+crates/loop/src/rewind.rs	fiber-4597	grant	2026-12-07T07:51:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
+crates/loop/src/rewind_tests.rs	fiber-4597	grant	2026-12-07T07:51:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
+crates/loop/tests/fork.rs	fiber-4597	grant	2026-12-07T07:51:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
+crates/loop/tests/session_start.rs	fiber-4597	grant	2026-12-07T07:51:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
