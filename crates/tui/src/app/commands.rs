@@ -16,7 +16,7 @@ use contract::{CommandId, SessionId};
 
 use super::{App, Effect, Kind, Link, Phase, Sent, Surface, hub_line, session_line};
 use crate::editor::{OpenFile, Target};
-use crate::ext::{FocusedInput, KeyOutcome};
+use crate::ext::{FocusedInput, HandlerResult};
 use crate::import_report::parse_import;
 use crate::input::Draft;
 use crate::keymap::KeyMap;
@@ -806,20 +806,44 @@ impl App {
     }
 
     pub(super) fn offer_focused_input(&mut self, input: FocusedInput<'_>) -> (bool, bool) {
-        if self.top_surface() != Surface::Draft {
+        let top = self.top_surface();
+        let owner = if matches!(top, Surface::ExtensionView | Surface::ExtensionOverlay)
+            && matches!(input, FocusedInput::Key("esc"))
+        {
+            self.extension_surface()
+                .map(|active| (active.extension.clone(), active.slot.clone()))
+        } else {
+            None
+        };
+        let slot = if top == Surface::Draft {
+            "input_box"
+        } else if let Some((_, slot)) = &owner {
+            slot.as_str()
+        } else {
             return (false, false);
-        }
+        };
         let Some(renderer) = self.handle.get() else {
             return (false, false);
         };
         let ctx = self.command_ctx();
-        let outcome = renderer.on_key(&ctx, "input_box", input);
+        let result = renderer.on_key_result(&ctx, slot, input);
         let pending = renderer.take_pending();
         let noticed = !pending.is_empty();
         for (code, text) in pending {
             self.push_notice(ErrorCode::from_name(&code), text);
         }
-        (outcome == KeyOutcome::Handled, noticed)
+        let owner = owner
+            .as_ref()
+            .map(|(extension, slot)| (extension.as_str(), slot.as_str()));
+        let closes_on_esc = owner.is_some()
+            && matches!(input, FocusedInput::Key("esc"))
+            && matches!(&result, HandlerResult::Handled(_));
+        let handled = if closes_on_esc {
+            false
+        } else {
+            self.apply_handler_result(result, owner)
+        };
+        (handled, noticed)
     }
 
     /// Handles one key that edits the draft, the approval panel first.
@@ -972,13 +996,22 @@ impl App {
     fn run_tui_command(&mut self, name: &str, rest: &str) -> Effect {
         let ctx = self.command_ctx();
         let outcome = self.handle.get().map(|renderer| {
-            let outcome = renderer.run_tui_command(&ctx, name, rest.trim());
+            let outcome = renderer.run_tui_command_result(&ctx, name, rest.trim());
             for (code, text) in renderer.take_pending() {
                 self.push_notice(ErrorCode::from_name(&code), text);
             }
             outcome
         });
-        if outcome == Some(KeyOutcome::Handled) {
+        let handled = match outcome {
+            Some(HandlerResult::Handled(handled)) => handled,
+            Some(HandlerResult::Open {
+                extension,
+                slot,
+                value,
+            }) => self.open_extension_surface(extension, slot, value),
+            Some(HandlerResult::Close { .. }) | None => false,
+        };
+        if handled {
             self.draft.clear();
         }
         Effect::None

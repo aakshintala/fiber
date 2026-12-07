@@ -12,8 +12,8 @@ use contract::clock::Clock;
 use extensions::Span;
 use serde_json::{Value, json};
 use tui::ext::{
-    Decision, FailureKind, LayoutInput, Load, RawRect, Renderer, SessionCtx, SessionVersion,
-    SlotSelection,
+    Decision, FailureKind, HandlerResult, LayoutInput, Load, RawRect, Renderer, SessionCtx,
+    SessionVersion, SlotSelection,
 };
 use tui::layout::Region;
 use tui::{CallState, Failure, RawSpan, RendererInput as Input};
@@ -1069,18 +1069,22 @@ impl Renderer for Composite {
         key_winner(self, ctx, key)?.action
     }
     fn run_key(&self, ctx: &SessionCtx, key: &str, person_bound: bool) -> tui::ext::KeyOutcome {
+        legacy_key_outcome(self.run_key_result(ctx, key, person_bound))
+    }
+
+    fn run_key_result(&self, ctx: &SessionCtx, key: &str, person_bound: bool) -> HandlerResult {
         let Some(session_id) = ctx.session_id.as_ref() else {
-            return tui::ext::KeyOutcome::NotHandled;
+            return HandlerResult::Handled(false);
         };
         if person_bound {
             notice_person(self, key);
-            return tui::ext::KeyOutcome::NotHandled;
+            return HandlerResult::Handled(false);
         }
         let Some(winner) = key_winner(self, ctx, key) else {
-            return tui::ext::KeyOutcome::NotHandled;
+            return HandlerResult::Handled(false);
         };
         let Some(candidate) = self.candidates.get(&winner.extension) else {
-            return tui::ext::KeyOutcome::NotHandled;
+            return HandlerResult::Handled(false);
         };
         let slot = format!("key:{key}");
         let Some(timeout) = candidate
@@ -1089,18 +1093,17 @@ impl Renderer for Composite {
             .get(&winner.raw)
             .copied()
         else {
-            return tui::ext::KeyOutcome::NotHandled;
+            return HandlerResult::Handled(false);
         };
         match candidate
             .vm
             .borrow_mut()
-            .run_key(timeout, &winner.raw, session_id.0.as_str())
+            .run_key_result(timeout, &winner.raw, session_id.0.as_str())
         {
-            Ok(true) => tui::ext::KeyOutcome::Handled,
-            Ok(false) => tui::ext::KeyOutcome::NotHandled,
+            Ok(result) => terminal_handler_result(&winner.extension, result),
             Err(CallError::Abandoned) => {
                 self.abandon(candidate, &winner.extension, "key");
-                tui::ext::KeyOutcome::NotHandled
+                HandlerResult::Handled(false)
             }
             Err(CallError::Vm(extensions::Error::TuiTimeout)) => {
                 candidate.off.set(true);
@@ -1111,9 +1114,9 @@ impl Renderer for Composite {
                         winner.extension
                     ),
                 ));
-                tui::ext::KeyOutcome::NotHandled
+                HandlerResult::Handled(false)
             }
-            Err(CallError::Vm(extensions::Error::TuiOff)) => tui::ext::KeyOutcome::NotHandled,
+            Err(CallError::Vm(extensions::Error::TuiOff)) => HandlerResult::Handled(false),
             Err(CallError::Vm(error)) => {
                 let seen = KeyNoticeKey {
                     slot: slot.clone(),
@@ -1128,7 +1131,7 @@ impl Renderer for Composite {
                         ),
                     ));
                 }
-                tui::ext::KeyOutcome::NotHandled
+                HandlerResult::Handled(false)
             }
         }
     }
@@ -1138,34 +1141,42 @@ impl Renderer for Composite {
         slot: &str,
         input: tui::ext::FocusedInput<'_>,
     ) -> tui::ext::KeyOutcome {
+        legacy_key_outcome(self.on_key_result(ctx, slot, input))
+    }
+
+    fn on_key_result(
+        &self,
+        ctx: &SessionCtx,
+        slot: &str,
+        input: tui::ext::FocusedInput<'_>,
+    ) -> HandlerResult {
         // The focused slot uses the same selected compatible winner as
         // drawing. A missing, suppressed or incompatible slot keeps the
         // terminal's input path.
         let SlotSelection::Draw { extension } = self.fills_for(ctx, slot) else {
-            return tui::ext::KeyOutcome::NotHandled;
+            return HandlerResult::Handled(false);
         };
         let Some(candidate) = self.candidates.get(&extension) else {
-            return tui::ext::KeyOutcome::NotHandled;
+            return HandlerResult::Handled(false);
         };
         let Some(timeout) = candidate.registration.slots.get(slot).copied() else {
-            return tui::ext::KeyOutcome::NotHandled;
+            return HandlerResult::Handled(false);
         };
         let event = match input {
             tui::ext::FocusedInput::Key(key) => extensions::OnKeyInput::Key(key),
             tui::ext::FocusedInput::Text(text) => extensions::OnKeyInput::Text(text),
             tui::ext::FocusedInput::Paste(text) => extensions::OnKeyInput::Paste(text),
         };
-        match candidate.vm.borrow_mut().run_on_key(
+        match candidate.vm.borrow_mut().run_on_key_result(
             timeout,
             slot,
             event,
             ctx.session_id.as_ref().map(|id| id.0.as_str()),
         ) {
-            Ok(true) => tui::ext::KeyOutcome::Handled,
-            Ok(false) => tui::ext::KeyOutcome::NotHandled,
+            Ok(result) => terminal_handler_result(&extension, result),
             Err(CallError::Abandoned) => {
                 self.abandon(candidate, &extension, "on_key");
-                tui::ext::KeyOutcome::NotHandled
+                HandlerResult::Handled(false)
             }
             Err(CallError::Vm(extensions::Error::TuiTimeout)) => {
                 candidate.off.set(true);
@@ -1175,9 +1186,9 @@ impl Renderer for Composite {
                         "extension {extension} passed its on_key timeout for `{slot}`; it is switched off until `/reload`"
                     ),
                 ));
-                tui::ext::KeyOutcome::NotHandled
+                HandlerResult::Handled(false)
             }
-            Err(CallError::Vm(extensions::Error::TuiOff)) => tui::ext::KeyOutcome::NotHandled,
+            Err(CallError::Vm(extensions::Error::TuiOff)) => HandlerResult::Handled(false),
             Err(CallError::Vm(error)) => {
                 let seen = KeyNoticeKey {
                     slot: slot.to_owned(),
@@ -1191,35 +1202,38 @@ impl Renderer for Composite {
                         ),
                     ));
                 }
-                tui::ext::KeyOutcome::NotHandled
+                HandlerResult::Handled(false)
             }
         }
     }
     fn on_click(&self, ctx: &SessionCtx, slot: &str, id: &str) -> tui::ext::KeyOutcome {
+        legacy_key_outcome(self.on_click_result(ctx, slot, id))
+    }
+
+    fn on_click_result(&self, ctx: &SessionCtx, slot: &str, id: &str) -> HandlerResult {
         // The winner and compatibility gate are the drawable path's:
         // a suppressed or absent slot keeps the built-in, and an inert
         // session never reaches the VM. Home has no session, so the
         // handler runs with the field omitted.
         let SlotSelection::Draw { extension } = self.fills_for(ctx, slot) else {
-            return tui::ext::KeyOutcome::NotHandled;
+            return HandlerResult::Handled(false);
         };
         let Some(candidate) = self.candidates.get(&extension) else {
-            return tui::ext::KeyOutcome::NotHandled;
+            return HandlerResult::Handled(false);
         };
         let Some(timeout) = candidate.registration.click_timeouts.get(slot).copied() else {
-            return tui::ext::KeyOutcome::NotHandled;
+            return HandlerResult::Handled(false);
         };
-        match candidate.vm.borrow_mut().run_click(
+        match candidate.vm.borrow_mut().run_click_result(
             timeout,
             slot,
             id,
             ctx.session_id.as_ref().map(|id| id.0.as_str()),
         ) {
-            Ok(true) => tui::ext::KeyOutcome::Handled,
-            Ok(false) => tui::ext::KeyOutcome::NotHandled,
+            Ok(result) => terminal_handler_result(&extension, result),
             Err(CallError::Abandoned) => {
                 self.abandon(candidate, &extension, "click");
-                tui::ext::KeyOutcome::NotHandled
+                HandlerResult::Handled(false)
             }
             Err(CallError::Vm(extensions::Error::TuiTimeout)) => {
                 candidate.off.set(true);
@@ -1229,9 +1243,9 @@ impl Renderer for Composite {
                         "extension {extension} passed its click timeout for `{slot}`; it is switched off until `/reload`"
                     ),
                 ));
-                tui::ext::KeyOutcome::NotHandled
+                HandlerResult::Handled(false)
             }
-            Err(CallError::Vm(extensions::Error::TuiOff)) => tui::ext::KeyOutcome::NotHandled,
+            Err(CallError::Vm(extensions::Error::TuiOff)) => HandlerResult::Handled(false),
             Err(CallError::Vm(error)) => {
                 // Key slots carry the `key:` prefix a slot name cannot
                 // take, so clicks share the hook-failure set with no
@@ -1248,7 +1262,7 @@ impl Renderer for Composite {
                         ),
                     ));
                 }
-                tui::ext::KeyOutcome::NotHandled
+                HandlerResult::Handled(false)
             }
         }
     }
@@ -1311,64 +1325,41 @@ impl Renderer for Composite {
         out
     }
     fn run_tui_command(&self, ctx: &SessionCtx, name: &str, args: &str) -> tui::ext::KeyOutcome {
-        let Some(winner) = command_winner(self, ctx, name) else {
-            return tui::ext::KeyOutcome::NotHandled;
-        };
-        let Some(candidate) = self.candidates.get(&winner.extension) else {
-            return tui::ext::KeyOutcome::NotHandled;
-        };
-        // A command name never holds a colon, so the `command:` prefix
-        // shares the hook-failure set with no collision: one notice per
-        // extension and command.
-        let slot = format!("command:{name}");
-        let Some(timeout) = candidate
-            .registration
-            .command_timeouts
-            .get(&winner.registered)
-            .copied()
-        else {
-            return tui::ext::KeyOutcome::NotHandled;
-        };
-        match candidate.vm.borrow_mut().run_command(
-            timeout,
-            &winner.registered,
-            ctx.session_id.as_ref().map(|id| id.0.as_str()),
-            args,
-        ) {
-            Ok(()) => tui::ext::KeyOutcome::Handled,
-            Err(CallError::Abandoned) => {
-                self.abandon(candidate, &winner.extension, "command");
-                tui::ext::KeyOutcome::NotHandled
-            }
-            Err(CallError::Vm(extensions::Error::TuiTimeout)) => {
-                candidate.off.set(true);
-                self.pending.borrow_mut().push((
-                    "extension_failed".into(),
-                    format!(
-                        "extension {} passed its command timeout for `{slot}`; it is switched off until `/reload`",
-                        winner.extension
-                    ),
-                ));
-                tui::ext::KeyOutcome::NotHandled
-            }
-            Err(CallError::Vm(extensions::Error::TuiOff)) => tui::ext::KeyOutcome::NotHandled,
-            Err(CallError::Vm(error)) => {
-                let seen = KeyNoticeKey {
-                    slot: slot.clone(),
-                    extension: winner.extension.clone(),
-                };
-                if self.key_hooks.borrow_mut().insert(seen) {
-                    self.pending.borrow_mut().push((
-                        "hook_failed".into(),
-                        format!(
-                            "extension {}'s command `{name}` with args `{args}` failed: {error}",
-                            winner.extension
-                        ),
-                    ));
-                }
-                tui::ext::KeyOutcome::NotHandled
-            }
+        if self.run_tui_command_inner(ctx, name, args).is_some() {
+            tui::ext::KeyOutcome::Handled
+        } else {
+            tui::ext::KeyOutcome::NotHandled
         }
+    }
+
+    fn run_tui_command_result(&self, ctx: &SessionCtx, name: &str, args: &str) -> HandlerResult {
+        match self.run_tui_command_inner(ctx, name, args) {
+            Some((extension, result)) => terminal_handler_result(&extension, result),
+            None => HandlerResult::Handled(false),
+        }
+    }
+}
+
+/// Adds the extension identity to the VM's handler result at the terminal seam.
+fn terminal_handler_result(extension: &str, result: extensions::TuiHandlerResult) -> HandlerResult {
+    match result {
+        extensions::TuiHandlerResult::Handled(handled) => HandlerResult::Handled(handled),
+        extensions::TuiHandlerResult::Open { slot, value } => HandlerResult::Open {
+            extension: extension.to_owned(),
+            slot,
+            value,
+        },
+        extensions::TuiHandlerResult::Close => HandlerResult::Close {
+            extension: extension.to_owned(),
+        },
+    }
+}
+
+fn legacy_key_outcome(result: HandlerResult) -> tui::ext::KeyOutcome {
+    if matches!(result, HandlerResult::Handled(true)) {
+        tui::ext::KeyOutcome::Handled
+    } else {
+        tui::ext::KeyOutcome::NotHandled
     }
 }
 
@@ -1383,6 +1374,65 @@ fn abandoned_notice(extension: &str, callback: &str) -> (String, String) {
 }
 
 impl Composite {
+    fn run_tui_command_inner(
+        &self,
+        ctx: &SessionCtx,
+        name: &str,
+        args: &str,
+    ) -> Option<(String, extensions::TuiHandlerResult)> {
+        let winner = command_winner(self, ctx, name)?;
+        let candidate = self.candidates.get(&winner.extension)?;
+        // A command name never holds a colon, so the `command:` prefix
+        // shares the hook-failure set with no collision: one notice per
+        // extension and command.
+        let slot = format!("command:{name}");
+        let timeout = candidate
+            .registration
+            .command_timeouts
+            .get(&winner.registered)
+            .copied()?;
+        match candidate.vm.borrow_mut().run_command_result(
+            timeout,
+            &winner.registered,
+            ctx.session_id.as_ref().map(|id| id.0.as_str()),
+            args,
+        ) {
+            Ok(result) => Some((winner.extension, result)),
+            Err(CallError::Abandoned) => {
+                self.abandon(candidate, &winner.extension, "command");
+                None
+            }
+            Err(CallError::Vm(extensions::Error::TuiTimeout)) => {
+                candidate.off.set(true);
+                self.pending.borrow_mut().push((
+                    "extension_failed".into(),
+                    format!(
+                        "extension {} passed its command timeout for `{slot}`; it is switched off until `/reload`",
+                        winner.extension
+                    ),
+                ));
+                None
+            }
+            Err(CallError::Vm(extensions::Error::TuiOff)) => None,
+            Err(CallError::Vm(error)) => {
+                let seen = KeyNoticeKey {
+                    slot: slot.clone(),
+                    extension: winner.extension.clone(),
+                };
+                if self.key_hooks.borrow_mut().insert(seen) {
+                    self.pending.borrow_mut().push((
+                        "hook_failed".into(),
+                        format!(
+                            "extension {}'s command `{name}` with args `{args}` failed: {error}",
+                            winner.extension
+                        ),
+                    ));
+                }
+                None
+            }
+        }
+    }
+
     /// Records a worker the terminal could not stop at its callback deadline.
     fn abandon(&self, candidate: &Candidate, extension: &str, callback: &str) {
         if candidate.abandoned.replace(true) {

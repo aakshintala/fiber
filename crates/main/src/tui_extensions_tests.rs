@@ -3,8 +3,8 @@ use super::*;
 use contract::clock::{Clock, Wake};
 use fakes::clock::FakeClock;
 use tui::ext::{
-    AnswerDisposition, Decision, FocusedInput, KeyOutcome, LayoutInput, LedgerResult, RawRect,
-    RawSpan, TuiCommand, TurnCardState, TurnGroupState, ValueInput,
+    AnswerDisposition, Decision, FocusedInput, HandlerResult, KeyOutcome, LayoutInput,
+    LedgerResult, RawRect, RawSpan, TuiCommand, TurnCardState, TurnGroupState, ValueInput,
 };
 use tui::layout::Region;
 
@@ -4258,6 +4258,82 @@ fn unseen_ctx() -> SessionCtx {
         session_id: Some(contract::SessionId("s".into())),
         halves: None,
     }
+}
+
+#[test]
+fn key_and_slot_results_cross_the_terminal_adapter_unchanged() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "a",
+        None,
+        Some(concat!(
+            "fiber.slot('view:inspector',{timeout=100,render=function() return {} end,",
+            "on_key={timeout=100,run=function() return {open='overlay:prompt',value={via='focused key'}} end},",
+            "on_click={timeout=100,run=function() return {open='overlay:prompt',value={via='click'}} end}})\n",
+            "fiber.slot('overlay:prompt',{timeout=100,render=function() return {} end})\n",
+            "fiber.key('ctrl+o',{timeout=100,run=function() ",
+            "return {open='view:inspector',value={via='global key'}} end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+
+    assert_eq!(
+        renderer.run_key_result(&ctx(None), "ctrl+o", false),
+        HandlerResult::Open {
+            extension: "a".to_owned(),
+            slot: "view:inspector".to_owned(),
+            value: json!({"via": "global key"}),
+        }
+    );
+    assert_eq!(
+        renderer.on_key_result(&ctx(None), "view:inspector", FocusedInput::Key("enter"),),
+        HandlerResult::Open {
+            extension: "a".to_owned(),
+            slot: "overlay:prompt".to_owned(),
+            value: json!({"via": "focused key"}),
+        }
+    );
+    assert_eq!(
+        renderer.on_click_result(&ctx(None), "view:inspector", "confirm"),
+        HandlerResult::Open {
+            extension: "a".to_owned(),
+            slot: "overlay:prompt".to_owned(),
+            value: json!({"via": "click"}),
+        }
+    );
+    assert!(renderer.take_pending().is_empty());
+}
+
+#[test]
+fn command_open_result_crosses_the_terminal_adapter_unchanged() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "a",
+        None,
+        Some(concat!(
+            "fiber.slot('view:inspector',{timeout=100,render=function() return {} end})\n",
+            "fiber.command('inspect',{timeout=100,run=function() ",
+            "return {open='view:inspector',value={title='Run',steps={'build','test'}}} ",
+            "end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+
+    let result = renderer.run_tui_command_result(&home_ctx(), "inspect", "");
+
+    assert_eq!(
+        result,
+        HandlerResult::Open {
+            extension: "a".to_owned(),
+            slot: "view:inspector".to_owned(),
+            value: json!({"title": "Run", "steps": ["build", "test"]}),
+        }
+    );
+    assert!(renderer.take_pending().is_empty());
 }
 
 #[test]

@@ -1,6 +1,46 @@
 use super::*;
 
 #[test]
+fn open_handler_result_crosses_the_vm_thread_unchanged() {
+    let (finished, result) = mpsc::channel();
+    thread::spawn(move || {
+        let source = r#"
+            fiber.slot("view:inspector", {
+                timeout = 500,
+                render = function() return {} end
+            })
+            fiber.command("inspect", {
+                timeout = 500,
+                run = function()
+                    return {open = "view:inspector", value = {title = "Run", steps = {"build", "test"}}}
+                end
+            })
+        "#;
+        let clock = fakes::clock::FakeClock::new();
+        let (mut vm, registration) =
+            VmThread::spawn("open-result", move || Ok(source.to_owned()), clock).unwrap();
+        assert!(registration.slots.contains_key("view:inspector"));
+        let result = vm.run_command_result(Duration::from_millis(500), "inspect", Some("s1"), "");
+        finished
+            .send(result)
+            .expect("the test is waiting for the worker handler result");
+    });
+
+    let result = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&result, "the open handler result from the VM thread");
+    let Ok(result) = result else {
+        panic!("the VM thread returned an error: {result:?}");
+    };
+    assert_eq!(
+        result,
+        extensions::TuiHandlerResult::Open {
+            slot: "view:inspector".to_owned(),
+            value: serde_json::json!({"title": "Run", "steps": ["build", "test"]}),
+        }
+    );
+}
+
+#[test]
 fn an_answered_vm_timeout_at_the_deadline_remains_typed() {
     let (reply, replies) = mpsc::channel();
     assert!(

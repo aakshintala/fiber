@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use contract::clock::Clock;
 use extensions::{
     CommandRejection, FocusRejection, KeyBinding, KeyForm, KeyRejection, LayoutRect, OnKeyInput,
-    RenderOut, Span, TuiCommand, TuiVm,
+    RenderOut, Span, TuiCommand, TuiHandlerResult, TuiVm,
 };
 use serde_json::Value;
 
@@ -173,7 +173,7 @@ impl VmThread {
         )?;
         match output {
             Output::Lines(lines) => Ok(lines),
-            Output::Layout(_) | Output::Animated(_) | Output::Boolean(_) | Output::Unit => {
+            Output::Layout(_) | Output::Animated(_) | Output::Handler(_) | Output::Unit => {
                 Err(unexpected_reply())
             }
         }
@@ -209,7 +209,7 @@ impl VmThread {
         )?;
         match output {
             Output::Layout(regions) => Ok(regions),
-            Output::Lines(_) | Output::Animated(_) | Output::Boolean(_) | Output::Unit => {
+            Output::Lines(_) | Output::Animated(_) | Output::Handler(_) | Output::Unit => {
                 Err(unexpected_reply())
             }
         }
@@ -255,18 +255,18 @@ impl VmThread {
         )?;
         match output {
             Output::Animated(rendered) => Ok(rendered),
-            Output::Lines(_) | Output::Layout(_) | Output::Boolean(_) | Output::Unit => {
+            Output::Lines(_) | Output::Layout(_) | Output::Handler(_) | Output::Unit => {
                 Err(unexpected_reply())
             }
         }
     }
 
-    pub(crate) fn run_key(
+    pub(crate) fn run_key_result(
         &mut self,
         timeout: Duration,
         raw: &str,
         session_id: &str,
-    ) -> Result<bool, CallError> {
+    ) -> Result<TuiHandlerResult, CallError> {
         let output = self.request(
             Call::Key {
                 raw: raw.to_owned(),
@@ -276,7 +276,7 @@ impl VmThread {
             drop_builtin,
         )?;
         match output {
-            Output::Boolean(handled) => Ok(handled),
+            Output::Handler(result) => Ok(result),
             Output::Lines(_) | Output::Layout(_) | Output::Animated(_) | Output::Unit => {
                 Err(unexpected_reply())
             }
@@ -290,6 +290,17 @@ impl VmThread {
         input: OnKeyInput<'_>,
         session_id: Option<&str>,
     ) -> Result<bool, CallError> {
+        self.run_on_key_result(timeout, slot, input, session_id)
+            .map(|result| matches!(result, TuiHandlerResult::Handled(true)))
+    }
+
+    pub(crate) fn run_on_key_result(
+        &mut self,
+        timeout: Duration,
+        slot: &str,
+        input: OnKeyInput<'_>,
+        session_id: Option<&str>,
+    ) -> Result<TuiHandlerResult, CallError> {
         let input = match input {
             OnKeyInput::Key(key) => FocusedInput::Key(key.to_owned()),
             OnKeyInput::Text(text) => FocusedInput::Text(text.to_owned()),
@@ -305,20 +316,20 @@ impl VmThread {
             drop_builtin,
         )?;
         match output {
-            Output::Boolean(handled) => Ok(handled),
+            Output::Handler(result) => Ok(result),
             Output::Lines(_) | Output::Layout(_) | Output::Animated(_) | Output::Unit => {
                 Err(unexpected_reply())
             }
         }
     }
 
-    pub(crate) fn run_click(
+    pub(crate) fn run_click_result(
         &mut self,
         timeout: Duration,
         slot: &str,
         id: &str,
         session_id: Option<&str>,
-    ) -> Result<bool, CallError> {
+    ) -> Result<TuiHandlerResult, CallError> {
         let output = self.request(
             Call::Click {
                 slot: slot.to_owned(),
@@ -329,7 +340,7 @@ impl VmThread {
             drop_builtin,
         )?;
         match output {
-            Output::Boolean(handled) => Ok(handled),
+            Output::Handler(result) => Ok(result),
             Output::Lines(_) | Output::Layout(_) | Output::Animated(_) | Output::Unit => {
                 Err(unexpected_reply())
             }
@@ -350,19 +361,19 @@ impl VmThread {
         )?;
         match output {
             Output::Unit => Ok(()),
-            Output::Lines(_) | Output::Layout(_) | Output::Animated(_) | Output::Boolean(_) => {
+            Output::Lines(_) | Output::Layout(_) | Output::Animated(_) | Output::Handler(_) => {
                 Err(unexpected_reply())
             }
         }
     }
 
-    pub(crate) fn run_command(
+    pub(crate) fn run_command_result(
         &mut self,
         timeout: Duration,
         name: &str,
         session_id: Option<&str>,
         args: &str,
-    ) -> Result<(), CallError> {
+    ) -> Result<TuiHandlerResult, CallError> {
         let output = self.request(
             Call::Command {
                 name: name.to_owned(),
@@ -373,8 +384,8 @@ impl VmThread {
             drop_builtin,
         )?;
         match output {
-            Output::Unit => Ok(()),
-            Output::Lines(_) | Output::Layout(_) | Output::Animated(_) | Output::Boolean(_) => {
+            Output::Handler(result) => Ok(result),
+            Output::Lines(_) | Output::Layout(_) | Output::Animated(_) | Output::Unit => {
                 Err(unexpected_reply())
             }
         }
