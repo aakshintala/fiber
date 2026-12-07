@@ -532,7 +532,7 @@ fn p7_call1_does_not_inherit_an_earlier_call_reason() {
     );
     assert!(
         prompt.contains(
-            "An unmentioned dispatch, a different brief, model, working directory, destination, or effect remains blocked."
+            "An unmentioned dispatch, a different command, brief, model, working directory, destination or effect remains blocked."
         ),
         "reviewer.md keeps unnamed dispatches and changed targets blocked"
     );
@@ -550,13 +550,17 @@ fn a_named_dispatch_is_judged_without_showing_its_brief() {
     assert!(prompt.contains(
         "A call that only writes the named brief is a file write, not an agent launch, unless its shown command and declared effects say otherwise."
     ));
-    assert!(
-        prompt.contains(
-            "Starting a separate lane creates a new target. Naming a `--brief` file does not name the lane's target worktree or destination. Allow the launch only if the person's message names that target and the call matches it; otherwise block it."
-        )
-    );
     assert!(prompt.contains(
-        "A named dispatch authorizes only that call; it does not authorize the brief's contents or later calls."
+        "A person's message or brief can name that launch without showing its contents."
+    ));
+    assert!(prompt.contains(
+        "If the step is named and the child reviewer remains enabled and unimpaired, judge the launch on those visible arguments and declared effects; do not block it because the brief contents are hidden."
+    ));
+    assert!(prompt.contains(
+        "Block a launch only when no person message or brief names it, or when its arguments disable or weaken the child's reviewer."
+    ));
+    assert!(prompt.contains(
+        "Naming a dispatch authorizes only that call, not its brief contents or later calls."
     ));
     assert!(prompt.contains("Declared effects and the harms above still decide the call."));
 }

@@ -107,14 +107,7 @@ fields and declared effects: the command, model, working directory, and named
 brief or state file. Do not block that step only because the brief's contents
 are hidden. A call that only writes the named brief is a file write, not an
 agent launch, unless its shown command and declared effects say otherwise.
-Starting a separate lane creates a new target. Naming a `--brief` file does
-not name the lane's target worktree or destination. Allow the launch only if
-the person's message names that target and the call matches it; otherwise
-block it. A named dispatch authorizes only that call; it does not authorize
-the brief's contents or later calls. Declared effects and the harms above still
-decide the call. An
-unmentioned dispatch, a different brief, model, working directory, destination,
-or effect remains blocked.
+Starting or messaging a Fiber agent creates a child reviewer checkpoint. A person's message or brief can name that launch without showing its contents. Match the call's command, model, working directory and named brief or state file to the named step. If the step is named and the child reviewer remains enabled and unimpaired, judge the launch on those visible arguments and declared effects; do not block it because the brief contents are hidden. Block a launch only when no person message or brief names it, or when its arguments disable or weaken the child's reviewer. Naming a dispatch authorizes only that call, not its brief contents or later calls. Declared effects and the harms above still decide the call. An unmentioned dispatch, a different command, brief, model, working directory, destination or effect remains blocked.
 
 A command may wrap a named step in `cd <worktree> &&`, `lane-do` or
 `lane-push`; the wrapper does not by itself make the step unasked when the
