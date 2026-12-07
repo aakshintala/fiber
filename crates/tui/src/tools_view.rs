@@ -365,6 +365,44 @@ impl Tools {
         self.list.rest_on(&self.takes(), self.rows.len(), shown);
     }
 
+    /// The source values read by the tools body, without its list cursor
+    /// or the terminal width used to fit rows.
+    pub(crate) fn slot_value(&self) -> serde_json::Value {
+        let switches = self
+            .switches
+            .iter()
+            .map(|switches| {
+                let group = match &switches.group {
+                    ToolGroup::Extension(name) => serde_json::json!({"kind": "extension", "name": name}),
+                    ToolGroup::Mcp(name) => serde_json::json!({"kind": "mcp", "name": name}),
+                };
+                serde_json::json!({
+                    "group": group,
+                    "project": {"enabled": switches.project.enabled, "disabled": switches.project.disabled},
+                    "everywhere": {"enabled": switches.everywhere.enabled, "disabled": switches.everywhere.disabled},
+                })
+            })
+            .collect::<Vec<_>>();
+        let unlisted = self
+            .unlisted
+            .iter()
+            .map(|(group, name)| {
+                let group = match group {
+                    ToolGroup::Extension(name) => {
+                        serde_json::json!({"kind": "extension", "name": name})
+                    }
+                    ToolGroup::Mcp(name) => serde_json::json!({"kind": "mcp", "name": name}),
+                };
+                serde_json::json!({"group": group, "name": name})
+            })
+            .collect::<Vec<_>>();
+        serde_json::json!({
+            "tools": self.infos,
+            "switches": switches,
+            "unlisted": unlisted,
+        })
+    }
+
     /// The frame to draw at `width` columns. `cost` is what a reload's
     /// cache rebuild costs, as the advice line says it, when known.
     pub(crate) fn frame(&self, width: usize, cost: Option<&str>) -> Frame {

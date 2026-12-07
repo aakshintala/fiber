@@ -483,6 +483,22 @@ impl KeysScreen {
         self.message = Some(format!("Not saved: {message}"));
     }
 
+    /// The source values read by the rebinding body, without selection,
+    /// display-line scrolling or width-wrapped columns.
+    pub(crate) fn slot_value(&self, keys: &Keyset) -> serde_json::Value {
+        let bindings = BINDINGS
+            .iter()
+            .map(|binding| {
+                serde_json::json!({
+                    "id": binding.id,
+                    "keys": keys.shown(binding),
+                    "description": binding.description,
+                })
+            })
+            .collect::<Vec<_>>();
+        serde_json::json!({"bindings": bindings})
+    }
+
     /// The frame at `height`: every action wrapped inside its own
     /// columns, one display line per wrapped row, with how each line
     /// joins the one before, the message or the clash line below them,

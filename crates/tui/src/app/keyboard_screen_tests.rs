@@ -2,7 +2,9 @@
 //! the seam, and the keys it takes ahead of everything behind it
 //! (`docs/tui.md`, "Bindings").
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -17,6 +19,7 @@ use crate::Configure;
 use crate::app::testkit::{SESSION, hello, live, now};
 use crate::configure::KeyEdit;
 use crate::configure_fake::Fake;
+use crate::ext::tests::{SlotRenderer, SlotScript, raw};
 use crate::home::Launch;
 use crate::keys::{Edit, Key};
 use crate::link::Line;
@@ -140,6 +143,67 @@ fn down(app: &mut App, n: usize) {
 /// wraps at the 80-wide column, so every frame index is a line.
 fn first_line(app: &App, at: usize) -> usize {
     crate::rebind::heights(app.keys(), 80).iter().take(at).sum()
+}
+
+#[test]
+fn view_keys_uses_its_documented_slot_and_caches_unchanged_draws() {
+    const DOCS: &str = include_str!("../../../../docs/tui.md");
+
+    let mut app = home(Arc::new(Fake::new(Vec::new())));
+    slash_keys(&mut app);
+    let (slot, input) = app.keys_slot_input(false).expect("keys view input");
+    assert_eq!(slot, "view:keys");
+    let fields = input
+        .value
+        .as_object()
+        .expect("slot input object")
+        .keys()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>();
+    assert_eq!(fields, ["bindings", "flat"].into());
+    assert_eq!(input.value["flat"], false);
+
+    let marker = "**`view:keys`**";
+    let mut lines = DOCS.lines();
+    let heading = lines
+        .position(|line| line.starts_with(marker))
+        .expect("view:keys table in docs/tui.md");
+    let documented = DOCS
+        .lines()
+        .skip(heading + 1)
+        .take_while(|line| !line.starts_with("**"))
+        .filter_map(|line| line.strip_prefix("| "))
+        .filter_map(|line| line.split('|').next())
+        .flat_map(|cell| cell.split('`').skip(1).step_by(2))
+        .collect::<BTreeSet<_>>();
+    assert_eq!(
+        fields
+            .iter()
+            .copied()
+            .filter(|field| *field != "flat")
+            .collect::<BTreeSet<_>>(),
+        documented
+    );
+
+    let frame = app.keys_frame(24).expect("keys screen open");
+    let renderer = Rc::new(SlotRenderer::filling(
+        &[slot],
+        SlotScript::Replace(vec![vec![raw("custom keys")]; frame.rows.len()]),
+    ));
+    app.install_renderer(renderer.clone());
+    crate::work::take();
+    let first = rendered(&app);
+    assert!(first.contains("custom keys"));
+    assert!(first.contains("Esc"), "the frame footer stays built in");
+    assert_eq!(renderer.calls.borrow().len(), 1);
+    assert_eq!(crate::work::take().renderer_calls, 1);
+
+    assert_eq!(tap(&mut app, "down"), Effect::None);
+    let (_, selected_input) = app.keys_slot_input(false).expect("keys view input");
+    assert_eq!(selected_input.value, input.value);
+    let _ = rendered(&app);
+    assert_eq!(renderer.calls.borrow().len(), 1);
+    assert_eq!(crate::work::take().renderer_calls, 0);
 }
 
 #[test]
