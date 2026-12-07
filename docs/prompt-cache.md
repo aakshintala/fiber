@@ -340,16 +340,19 @@ A cache entry also expires after its lifetime with no request.
   the person's `reviewer.context`, global then per-project, fixed for the
   session, then the person's messages and the tool calls in log order, then
   the call under review with its declared effects, then the stage's
-  instruction. Both stages send byte-identical bytes up to the stage
-  instruction, so every reviewer
-  pass of either stage extends one cache chain between compactions. The
-  `reviewer_sent` cursor moves past the whole batch once, so the next review
-  reuses the cache the concurrent requests wrote. At a compaction
-  the chain restarts from the kept messages (`docs/permissions.md`, "At a
-  compaction"), so the reviewer misses the cache once, as the model does. A call
-  must render identically when it later appears in history, because the chain
-  depends on it. Where a provider routes by key, its key is the reviewed
-  session's own id plus `reviewer`, a delegate's included.
+  instruction. Stage two starts a separate cache prefix when its thinking level
+  differs from stage one's. Within each stage, requests keep their preamble and
+  shared content stable up to that stage's instruction. This lets each stage
+  extend its own cache chain between compactions. The live evaluation for this
+  change compares the stage-two cache-hit rate and added cost per reviewed lane
+  call with the previous shared-level behavior. It also reports the median and
+  p90 added time. The `reviewer_sent` cursor moves past the whole batch once,
+  so the next review reuses the cache the concurrent requests wrote. At a
+  compaction the chain restarts from the kept messages (`docs/permissions.md`,
+  "At a compaction"), so the reviewer misses the cache once, as the model
+  does. A call must render identically when it later appears in history,
+  because the chain depends on it. Where a provider routes by key, its key is
+  the reviewed session's own id plus `reviewer`, a delegate's included.
 - The notes proposal request has its own cache key: the session's id plus
   `:notes`, isolating proposals from conversation and reviewer caches.
 - The system prompt holds only what is fixed for the session. What it holds
