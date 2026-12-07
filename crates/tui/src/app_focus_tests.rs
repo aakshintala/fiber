@@ -2057,7 +2057,7 @@ fn cached_timeout_failure_does_not_duplicate_its_pending_notice() {
     let mut app = groups(1, 80, 24);
     app.install_renderer(std::rc::Rc::new(CachedFailureRenderer {
         failure: crate::ext::Failure {
-            kind: crate::ext::FailureKind::ExtensionFailed,
+            kind: crate::ext::FailureKind::ExtensionFailedAlreadyReported,
             extension: "slow".to_owned(),
             message: "timeout".to_owned(),
         },
