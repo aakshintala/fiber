@@ -1165,9 +1165,8 @@ When a person types a model:
 The exact match comes first because OpenRouter model ids contain colons.
 
 A delegate's model is named with its harness first:
-`harness:provider/model:level`, such as `fiber:openai/gpt-5.6:xhigh`,
-`claude:opus:high` or `cursor-agent:composer-2.5`. The rules for it are
-`docs/delegates.md` ("Choosing a model").
+`fiber:provider/model:level`, such as `fiber:openai/gpt-5.6:xhigh`. The rules
+for it are `docs/delegates.md` ("Choosing a model").
 
 ## Thinking
 
@@ -1411,8 +1410,6 @@ claim `chatgpt_account_id`, and the email from the `id_token`'s `email` claim.
 
 ChatGPT/codex is the only subscription login Fiber ships. A subscription login
 ships when its vendor permits use from other harnesses and Fiber can probe it.
-The Claude subscription is reachable only by running Claude Code, as a harness
-extension (`docs/delegates.md`).
 
 The refresh lock is native. A refresh takes a lock on the credential file,
 re-reads it, and refreshes once, so two sessions never refresh the same token

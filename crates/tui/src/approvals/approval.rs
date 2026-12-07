@@ -6,14 +6,15 @@ use contract::events::{AskStep, Decision, Escalation, PermissionRequested, RuleO
 use contract::shapes::Effect;
 use ratatui::style::{Modifier, Style};
 
-use super::Mark;
+use super::{ApprovalSpot, Mark};
+use crate::ext::{DrawOnlyChoice, ValueInput};
 use crate::format;
 use crate::keys::{Edit, Key};
 use std::ops::Range;
 
 /// A choice on the approval panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Choice {
+pub(crate) enum Choice {
     /// Allow once.
     Once,
     /// Allow for this session.
@@ -166,7 +167,7 @@ impl Approval {
     }
 
     /// The choices it shows: the remembering ones only with a rule.
-    fn choices(&self) -> Vec<Choice> {
+    pub(super) fn choices(&self) -> Vec<Choice> {
         if self.rule().is_some() {
             vec![Choice::Once, Choice::Session, Choice::Project, Choice::Deny]
         } else {
@@ -219,7 +220,7 @@ impl Approval {
     /// The dim facts line: the declared effects joined by ", ", " · " and
     /// the paths it names, and " · " and why it asked
     /// (`docs/tui.md`, "An approval").
-    fn facts(&self) -> String {
+    pub(super) fn facts(&self) -> String {
         let mut parts = Vec::new();
         let effects = self.effects().join(", ");
         if !effects.is_empty() {
@@ -292,6 +293,105 @@ impl Approval {
                 Some((format!("  {}", self.feedback), Style::new())),
             ),
         }
+    }
+
+    /// The stable choice id for the approval's terminal-owned action.
+    pub(super) fn choice_id(choice: Choice) -> &'static str {
+        match choice {
+            Choice::Once => "once",
+            Choice::Session => "session",
+            Choice::Project => "project",
+            Choice::Deny => "deny",
+        }
+    }
+
+    /// A choice id from an approval-slot click target.
+    pub(crate) fn choice_from_id(id: &str) -> Option<Choice> {
+        match id {
+            "once" => Some(Choice::Once),
+            "session" => Some(Choice::Session),
+            "project" => Some(Choice::Project),
+            "deny" => Some(Choice::Deny),
+            _ => None,
+        }
+    }
+
+    /// The built-in label targets and their exact text, from the same
+    /// rendered rows the panel paints.
+    pub(super) fn slot_choices(
+        &self,
+        lines: &[String],
+    ) -> (Vec<ApprovalSpot>, Vec<DrawOnlyChoice>) {
+        let choices = self.choices();
+        let first = lines.len().saturating_sub(choices.len().saturating_add(2));
+        let mut spots = Vec::with_capacity(choices.len());
+        let mut labels = Vec::with_capacity(choices.len());
+        for (index, choice) in choices.iter().copied().enumerate() {
+            let line = first.saturating_add(index);
+            let text = lines.get(line).map(String::as_str).unwrap_or_default();
+            let number = index.saturating_add(1).to_string();
+            let marker = if choice == self.cursor { "▸ " } else { "  " };
+            let label_from = marker.len().saturating_add(number.len()).saturating_add(1);
+            let label = text.get(label_from..).unwrap_or_default().to_owned();
+            spots.push(ApprovalSpot {
+                line,
+                label_from,
+                choice,
+            });
+            labels.push(DrawOnlyChoice {
+                id: Self::choice_id(choice).to_owned(),
+                label,
+            });
+        }
+        (spots, labels)
+    }
+
+    /// The approval input table read beside the built-in panel.
+    pub(super) fn slot_input(
+        &self,
+        k: usize,
+        n: usize,
+        session: &str,
+        flat: bool,
+        caret: Option<(usize, u16)>,
+        choices: &[DrawOnlyChoice],
+    ) -> ValueInput {
+        let mut value = serde_json::Map::from_iter([
+            ("position".to_owned(), serde_json::json!(k)),
+            ("total".to_owned(), serde_json::json!(n)),
+            ("session".to_owned(), serde_json::json!(session)),
+            (
+                "irreversible".to_owned(),
+                serde_json::json!(!self.reversible),
+            ),
+            ("facts".to_owned(), serde_json::json!(self.facts())),
+            (
+                "choices".to_owned(),
+                crate::ext::draw_only_choices_value(choices),
+            ),
+            (
+                "focus".to_owned(),
+                serde_json::json!(Self::choice_id(self.cursor)),
+            ),
+            ("flat".to_owned(), serde_json::json!(flat)),
+        ]);
+        if let Some((tool, argument)) = &self.call {
+            value.insert(
+                "call".to_owned(),
+                serde_json::json!({
+                    "tool": tool,
+                    "argument": argument,
+                    "changed_by": &self.changed_by,
+                }),
+            );
+        }
+        if let Some((line, _)) = caret {
+            value.insert(
+                "field".to_owned(),
+                serde_json::json!(line.saturating_add(1)),
+            );
+        }
+        ValueInput::new(serde_json::Value::Object(value), flat)
     }
 
     /// The panel's lines for the request `k` of `n` from `session`, padded

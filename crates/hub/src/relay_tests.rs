@@ -6846,6 +6846,7 @@ mod shell_parent_refusal_tests {
             &contract::SessionId(OWNED.to_owned()),
             crate::relay::RelayTarget::Live { pid: TARGET },
             script,
+            support::clock::Manual::new().as_ref(),
         )
     }
 

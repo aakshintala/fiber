@@ -242,7 +242,7 @@ impl Setup {
     #[track_caller]
     fn run(&self, args: &[&str]) -> Run {
         let home = self.home();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())

@@ -234,7 +234,7 @@ impl Setup {
     /// dies first.
     #[track_caller]
     fn resume_run_in_workspace(&self, args: &[&str]) -> RawRun {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())
@@ -1236,7 +1236,7 @@ struct Running {
 /// runs it, but returns before it exits.
 #[track_caller]
 fn start(setup: &Setup, args: &[&str]) -> Running {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+    let mut command = Command::new(crate::support::fiber_release_binary());
     command
         .args(args)
         .current_dir(setup.workspace())

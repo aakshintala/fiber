@@ -20,7 +20,7 @@ expression: screen(&app_with_diff())
 
 
 
- ↑↓ scroll · Ctrl+G edits · ← files · Esc close
+ ↑↓/PgUp/PgDn scroll · Ctrl+G edits · ← files · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────
