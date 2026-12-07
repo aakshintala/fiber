@@ -221,6 +221,22 @@ impl Mcp {
         true
     }
 
+    /// The source values read by the MCP body, without a saved terminal
+    /// width, wait id or list cursor.
+    pub(crate) fn slot_value(&self) -> serde_json::Value {
+        let mut waiting = self
+            .waiting
+            .iter()
+            .filter(|(_, wait)| wait.login)
+            .map(|(server, _)| server.clone())
+            .collect::<Vec<_>>();
+        waiting.sort_unstable();
+        serde_json::json!({
+            "servers": self.servers,
+            "waiting": waiting,
+        })
+    }
+
     /// The frame to draw: server rows sorted by name, then the note
     /// naming where the per-tool switches stay.
     pub(crate) fn frame(&self, _usage: Option<u64>) -> Frame {
