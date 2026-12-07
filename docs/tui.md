@@ -255,8 +255,11 @@ changed item says "the declaration changed", dim, then its diff drawn as
 "( ) approve", "( ) skip for this session" and "( ) never", the chosen one's
 mark "(•)" in `secondary` and its label bold, the other marks dim. After the
 items, "A package's TUI files are never installed from a repository." and
-the hint "↑↓ choose an item · ←→ its answer · Send answers them all · Esc
-puts it aside", both dim.
+the hint "↑↓ choose an item · ←→ its answer · Enter/Space open source or send
+answers · PageUp/PageDown scroll · Esc puts it aside", both dim. Clicking an
+item header opens its source, a choice sets it, and the drawn "Send" label
+sends the choices. Clicking the "Esc puts it aside" label puts the offer
+aside; other footer labels are keyboard hints.
 
 ### The session list
 
@@ -1114,8 +1117,10 @@ install still running.
   under a row with the file of the tool call it sits in, ending in `turn N`,
   dim and right-aligned. A match with no such file has `turn N` alone.
   The match is on the `match` tint and the
-  current match on `match_current`. The last row is "Enter jumps to the
-  match", dim.
+  current match on `match_current`. The footer is
+  "↑↓/j/k, PageUp/PageDown move · Enter jump · Ctrl+F close · Esc close".
+  Clicking a result's path or snippet jumps to that match; the `Esc close`
+  label closes the view. The other footer labels are keyboard hints.
 - **The tools view,** `/tools` (`docs/tools.md`, "Seeing the tools"): every
   tool by source, full or deferred, and its approximate size. Its top row is
   "Tools  /tools" only. Each MCP server's or extension's tool has two on/off
@@ -1143,7 +1148,9 @@ install still running.
   watchers in registration order. One row per hook: its source (the declared
   entry's name, else the extension's name), its point, and `blocking` or
   `non-blocking`; one row per watcher: its source, its kinds joined with
-  `", "`, and `watcher`. With none registered, it says `No hooks.`.
+  `", "`, and `watcher`. With none registered, it says `No hooks.`. The footer
+  is "↑↓ move · PageUp/PageDown move · Esc close". Rows have no body action;
+  the `Esc close` label closes the view, and the other footer labels are hints.
 - **The MCP view,** `/mcp`: one row per configured server: its name, where it
   is declared (`global`, `project` or this repository), its state and its
   tool count. The state is `not started` for a server never started this
@@ -1162,7 +1169,9 @@ install still running.
   the view never approves it. Rows sort by server name. The last row is
   "Per-tool on/off switches stay in `/tools`.", dim. On a remote terminal
   the browser opens on the hub's machine, so the row's URL is the one to
-  open by hand.
+  open by hand. Clicking a server row does the same as Enter. The footer is
+  "Enter/Space reconnect or log in · ↑↓/PageUp/PageDown move · Esc close";
+  the `Esc close` label closes the view, and the other footer labels are hints.
 - **`/rules`:** every standing rule by scope, global and then this project.
   Its top row is "Rules  /rules" only. Each rule shows the prefix it allows,
   when and from which session it was added, and a ✕ that revokes it.
