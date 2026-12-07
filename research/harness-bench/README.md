@@ -65,22 +65,23 @@ output: 9
 
 ## Trial steps
 
-Do not start any step below until the owner answers card `1207-sur-d8ac`. No login, credential mount, connectivity check, or trial is part of this change.
+Do not run these steps until the owner approves Harbor copying `~/.codex/auth.json` into each task container and completes the local logins. This change did not run a login, probe, or trial.
 
-1. [Pending owner card `1207-sur-d8ac`] The owner authenticates Fiber with `fiber login codex` and Codex CLI on switchyard.
-2. [Pending owner card `1207-sur-d8ac`] The owner exposes each existing local credential store only to its corresponding Harbor agent inside the local task container. Do not copy credentials into this repository, bake them into images, or use a hosted runtime.
-3. [Pending owner card `1207-sur-d8ac`] Confirm the Harbor v0.28.0 task configuration keeps the task's normal no-internet policy and allows only `chatgpt.com` during the Fiber agent phase. Stop if Harbor cannot enforce this boundary.
-4. [Pending owner card `1207-sur-d8ac`] Run both harnesses on `terminal-bench/regex-log` and `datacurve/anko-typed-variable-bindings`, first with sandboxing enabled for both.
-5. [Pending owner card `1207-sur-d8ac`] If the Docker seccomp profile blocks Landlock inside the task container, rerun both harnesses with sandboxing disabled and record the reason.
-6. [Pending owner card `1207-sur-d8ac`] Record each trial's pass or fail result, token counts, and wall time. Do not infer results from incomplete runs.
-7. [Pending owner card `1207-sur-d8ac`] Run the wider 30-task evaluation only after the owner confirms Codex quota is available.
-8. [pending the owner's answer on the auth.json copy (yard console, from surveyor) and the owner's Codex logins] The allowlist probe is not yet run. Connectivity is unchecked and the probe waits with the trial. After the owner approves the auth.json copy and completes the logins, run this exact command:
+At trial time Harbor's built-in Codex agent copies ~/.codex/auth.json into each task container (mode 600). The copy goes away with the container. This behavior is in Harbor v0.28.0's `harbor/agents/installed/codex.py`.
+
+1. [pending the owner's answer on the auth.json copy (yard console, from surveyor) and the owner's Codex logins] Log in locally with `fiber login codex` and `codex login`.
+2. [pending the owner's answer on the auth.json copy (yard console, from surveyor) and the owner's Codex logins] Connectivity is unchecked. The allowlist probe waits with the trial and is not yet run. After the owner approves the auth.json copy and completes the logins, run this exact probe command:
 
    ```sh
    cd /srv/lanes/fiber-worktrees/research/4695-trial-runner && env PYTHONPATH=/srv/lanes/tmp/fiber-4695-allowlist-probe.MVE7t2 "$HOME/.local/bin/harbor" run --agent probe:ProbeAgent --task terminal-bench/regex-log --allow-agent-host chatgpt.com --disable-verification --n-samples 1 --jobs-dir /srv/lanes/tmp/fiber-4695-allowlist-probe.MVE7t2/jobs --yes
    ```
 
-The agent import path syntax is documented by Harbor's `harbor/cli/agents.py:48-53`; trial configuration is read from Harbor's `harbor/cli/trials.py:76-83`. These source references describe the installed Harbor v0.28.0 implementation. No Harbor command or trial was run while preparing this README.
+3. [pending the owner's answer on the auth.json copy (yard console, from surveyor) and the owner's Codex logins] From the repository root, run `bash research/harness-bench/run_trials.sh` to run both tasks through Fiber and Harbor's built-in Codex agent. The script keeps the task's normal network isolation and allows only `chatgpt.com` during the agent phase.
+4. [pending the owner's answer on the auth.json copy (yard console, from surveyor) and the owner's Codex logins] After each complete trial, record its pass or fail result, token counts, and wall time in the tables below. For Fiber's token counts, run `python3 research/harness-bench/read_usage.py PATH_TO_EVENTS.jsonl`. Do not infer results from incomplete runs.
+
+The probe command is recorded exactly as refused and is not yet run. It records Harbor output for `chatgpt.com` and `example.com`; it does not run a model or use the Codex agent. The trial runner uses Harbor v0.28.0's `harbor run --agent`, `--task`, and `--config` options, as defined in the installed Harbor source.
+
+The agent import path syntax is documented by Harbor's `harbor/cli/agents.py:48-53`; trial configuration is read from Harbor's `harbor/cli/trials.py:76-83`. These source references describe the installed Harbor v0.28.0 implementation. No Harbor command, probe, or trial was run while preparing this README.
 
 ## Results
 
