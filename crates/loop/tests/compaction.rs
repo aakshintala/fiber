@@ -23,7 +23,7 @@ use contract::events::{CacheLifetime, Control, EventKind, TextCompleted, TurnOut
 use contract::inbox::{Ack, Answer, Delivery, Rejection};
 use contract::provider::{Finish, Input, Provider, ReplyAction};
 use contract::shapes::Failure;
-use contract::{Envelope, ErrorCode};
+use contract::{Envelope, ErrorCode, Seq};
 use fakes::Deadline;
 use fakes::{Scripted, ScriptedProvider};
 use r#loop::{CompactionSettings, Hosted, Prepare, Prepared, Retry, Switchable};
@@ -218,7 +218,14 @@ fn a_context_below_the_trigger_does_not_compact() {
 #[test]
 fn a_context_one_token_short_of_the_trigger_does_not_compact() {
     // 998 prompt tokens and a one-token result: 999.
-    let mut session = session(vec![called(TRIGGER - 2), said("Done.", 100)], settings());
+    let mut session = session(
+        vec![
+            called(TRIGGER - 2),
+            Scripted::text("Background note."),
+            said("Done.", 100),
+        ],
+        settings(),
+    );
 
     let (outcome, lines) = run(&mut session, "hi");
     fakes::event_kinds::assert_kinds_multiset(
@@ -237,7 +244,7 @@ fn a_context_one_token_short_of_the_trigger_does_not_compact() {
 
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert!(of_kind(&lines, "compaction_started").is_empty());
-    assert_eq!(session.requests().len(), 2);
+    assert_eq!(session.requests().len(), 3);
 }
 
 #[test]
@@ -363,6 +370,84 @@ fn the_live_conversation_after_a_compaction_is_what_a_rebuild_renders() {
     assert_eq!(rebuilt.len(), 4);
     assert_eq!(rebuilt[..3], requests[2].conversation[..]);
     assert_eq!(text_of(&rebuilt[3]), "Done.");
+}
+
+#[test]
+fn background_compaction_keeps_the_steps_after_coverage_in_live_and_rebuilt_context() {
+    let mut session = session(
+        vec![
+            called(799),
+            Scripted::text("Background note."),
+            called(TRIGGER),
+            said("Done.", 50),
+            said("Again.", 50),
+        ],
+        settings(),
+    );
+
+    let (coverage_sent, coverage_received) = mpsc::channel();
+    let log = Arc::clone(&session.log);
+    session.provider.on_before_call_at(2, move |_| {
+        let last_durable = Seq(log.count().saturating_sub(1));
+        coverage_sent.send(last_durable).unwrap();
+    });
+
+    let (outcome, lines) = run(&mut session, "hi");
+    let covered_through = coverage_received
+        .recv_timeout(DEADLINE)
+        .expect("the provider signaled the background request");
+    assert_eq!(outcome, Some(TurnOutcome::Completed));
+    let requests = session.requests();
+    assert_eq!(requests.len(), 4);
+    let restarted = &requests[3].conversation;
+    assert_eq!(restarted.len(), 5);
+    assert_eq!(text_of(&restarted[2]), "Background note.");
+    assert!(matches!(
+        &restarted[3],
+        Input::ToolCall { call, .. } if call.name == "get_weather"
+    ));
+    assert!(matches!(
+        &restarted[4],
+        Input::ToolResult { text, .. } if text == "abcd"
+    ));
+    let completed = of_kind(&lines, "compaction_completed");
+    assert_eq!(completed.len(), 1);
+    let covered = &completed[0].payload["tail"]["covered_through"];
+    assert_eq!(covered.as_u64(), Some(covered_through.0));
+    assert_eq!(completed[0].payload["tail"]["starts_at"], json!(4));
+    assert_eq!(completed[0].payload["tail"]["carried_inputs"], json!([]));
+    assert_eq!(completed[0].payload["note"].as_array().unwrap().len(), 1);
+    let tail_lines: Vec<_> = lines
+        .iter()
+        .filter(|line| {
+            line.seq.is_some_and(|seq| seq > covered_through)
+                && matches!(
+                    line.kind(),
+                    EventKind::ToolCallRequested | EventKind::ToolCallCompleted
+                )
+        })
+        .collect();
+    assert_eq!(
+        tail_lines
+            .iter()
+            .map(|line| line.kind())
+            .collect::<Vec<_>>(),
+        vec![EventKind::ToolCallRequested, EventKind::ToolCallCompleted]
+    );
+    let tail_call_id = match &restarted[3] {
+        Input::ToolCall { action_id, .. } => action_id,
+        other => panic!("expected the first post-coverage input to be a call: {other:?}"),
+    };
+    let tail_result_id = match &restarted[4] {
+        Input::ToolResult { action_id, .. } => action_id,
+        other => panic!("expected the second post-coverage input to be a result: {other:?}"),
+    };
+    assert_eq!(tail_call_id, tail_lines[0].action_id.as_ref().unwrap());
+    assert_eq!(tail_result_id, tail_lines[1].action_id.as_ref().unwrap());
+    let rebuilt = session.rebuilt();
+    assert_eq!(rebuilt[..restarted.len()], restarted[..]);
+    assert_eq!(rebuilt.len(), restarted.len() + 1);
+    assert_eq!(text_of(&rebuilt[restarted.len()]), "Done.");
 }
 
 #[test]
@@ -1002,11 +1087,13 @@ fn a_resumed_session_above_the_trigger_compacts_before_its_first_request() {
 
 #[test]
 fn the_nudge_is_given_at_two_thirds_of_the_trigger() {
-    // 666 prompt tokens and a one-token result: 667, and 667 x 3 passes
-    // 1,000 x 2.
+    // 999 prompt tokens and a one-token result: 1,000, exactly two thirds
+    // of this test's 1,500-token trigger and below the background-note threshold.
+    let mut settings = nudging();
+    settings.tokens = 1_500;
     let mut session = session(
-        vec![called(666), called(900), said("Done.", 950)],
-        nudging(),
+        vec![called(999), called(1_100), said("Done.", 1_100)],
+        settings,
     );
 
     let (outcome, lines) = run(&mut session, "hi");
@@ -1041,12 +1128,12 @@ fn the_nudge_is_given_at_two_thirds_of_the_trigger() {
     assert_eq!(nudged.len(), 1);
     assert_eq!(
         serde_json::Value::Object(nudged[0].payload.clone()),
-        json!({"tokens": 667, "trigger_at": TRIGGER})
+        json!({"tokens": 1_000, "trigger_at": 1_500})
     );
     let requests = session.requests();
     let last = requests[1].conversation.last().unwrap();
     assert!(
-        text_of(last).starts_with("Fiber: your context holds 667 tokens. At 1000 tokens"),
+        text_of(last).starts_with("Fiber: your context holds 1000 tokens. At 1500 tokens"),
         "{last:?}"
     );
     // The nudge stays in the conversation the next request sends.
@@ -1078,7 +1165,14 @@ fn a_context_a_token_below_two_thirds_is_not_nudged() {
 
 #[test]
 fn the_nudge_can_be_turned_off() {
-    let mut session = session(vec![called(900), said("Done.", 100)], settings());
+    let mut session = session(
+        vec![
+            called(900),
+            Scripted::text("Background note."),
+            said("Done.", 100),
+        ],
+        settings(),
+    );
 
     let (_, lines) = run(&mut session, "hi");
     fakes::event_kinds::assert_kinds_multiset(

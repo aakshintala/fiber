@@ -23,13 +23,13 @@ pub use action::{
     TextDelta, ToolCallArgumentsDelta, ToolCallCompleted, ToolCallRequested, ToolCallStarted,
 };
 pub use context::{
-    CacheLifetime, CompactionCompleted, CompactionStarted, CompactionTrigger, ContextNudged,
-    DateChanged, Environment, ExtensionSectionSent, Git, InstructionFile, InstructionFileSent,
-    InstructionReason, InstructionSent, KeptMessage, ModelChanged, ModelSettings, Note, Notice,
-    OpeningMessage, Outcome, PreambleBuilt, PreambleReason, QuotaNoticed, QuotaRearmed,
-    RetryScheduled, ReviewerKept, ReviewerUse, SentTool, SkillListed, SkillSent, SkillSource,
-    SkillsChanged, SkillsResent, SwitchSource, ToolReplaced, UsageRecorded, group_notices,
-    grouped_lead,
+    BackgroundTail, CacheLifetime, CompactionCompleted, CompactionStarted, CompactionTrigger,
+    ContextNudged, DateChanged, Environment, ExtensionSectionSent, Git, InstructionFile,
+    InstructionFileSent, InstructionReason, InstructionSent, KeptMessage, ModelChanged,
+    ModelSettings, Note, Notice, OpeningMessage, Outcome, PreambleBuilt, PreambleReason,
+    QuotaNoticed, QuotaRearmed, RetryScheduled, ReviewerKept, ReviewerUse, SentTool, SkillListed,
+    SkillSent, SkillSource, SkillsChanged, SkillsResent, SwitchSource, ToolReplaced, UsageRecorded,
+    group_notices, grouped_lead,
 };
 pub use delegate_finished::FINAL_MESSAGE;
 pub use host::{

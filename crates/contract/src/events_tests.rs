@@ -1599,6 +1599,24 @@ fn a_compaction_note_is_the_actions_or_a_hook_text_never_both() {
 }
 
 #[test]
+fn a_pre_background_compaction_line_still_reads() {
+    let legacy = json!({
+        "outcome": "completed",
+        "note": ["a"],
+        "tokens_before": 9,
+    });
+    let Some(Event::CompactionCompleted(compaction)) =
+        read("compaction_completed", legacy.clone()).expect("the old line parses")
+    else {
+        panic!("the event is known");
+    };
+    assert_eq!(
+        Value::Object(Event::CompactionCompleted(compaction).payload().unwrap()),
+        legacy
+    );
+}
+
+#[test]
 fn permission_requested_arguments_read_with_and_without_changed_by() {
     let base = || {
         json!({"request_id": "r", "effects": ["reads"], "reversible": true,

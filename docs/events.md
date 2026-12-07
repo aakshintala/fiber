@@ -1181,6 +1181,10 @@ Durable.
 | `outcome` | string | yes | `completed`, `failed` or `cancelled`; a closed set |
 | `error` | `error` | no | on `failed` |
 | `note` | array of strings | no | the `action_id`s of the actions carrying the note, in call order |
+| `tail` | object | no | for a background note, its covered boundary and kept-tail offsets |
+| `tail.covered_through` | integer | no | the `seq` of the last durable event used to build the background note request, whatever its kind; every later line is kept as the tail |
+| `tail.starts_at` | integer | no | the first conversation input not represented in the note request |
+| `tail.carried_inputs` | array of integers | no | tail offsets already carried as the current turn's input before the note |
 | `note_text` | string | no | a note a `before_compaction` hook wrote, in place of `note` |
 | `extension` | string | no | with `note_text`, the hook's extension |
 | `tokens_before` | integer | yes | the context size before the compaction, in tokens |

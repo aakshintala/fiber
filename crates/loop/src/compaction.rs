@@ -8,8 +8,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use contract::events::{
-    CompactionTrigger, ContextNudged, Event, Notice, Outcome, SkillLoad, SkillSent, SkillsResent,
-    ToolCallRequested, TurnCompleted, TurnOutcome, group_notices, grouped_lead,
+    BackgroundTail, CompactionTrigger, ContextNudged, Event, Notice, Outcome, SkillLoad, SkillSent,
+    SkillsResent, ToolCallRequested, TurnCompleted, TurnOutcome, group_notices, grouped_lead,
 };
 use contract::provider::{Input, ModelRequest};
 use contract::shapes::{DeclaredEffects, Effect, Failure, Tokens};
@@ -29,7 +29,7 @@ mod hook_tests;
 use note::cancelled;
 #[cfg(test)]
 pub(crate) use note::note_request_text;
-pub(crate) use note::{BackgroundOutput, BackgroundPending, BackgroundUsage, failure, reply_note};
+pub(crate) use note::{failure, reply_note};
 
 pub(crate) use carry::Carry;
 
@@ -131,9 +131,10 @@ impl BackgroundCoverage {
         if self.session != session || self.model != model || self.cache_key != cache_key {
             return None;
         }
-        conversation
-            .starts_with(&self.conversation)
-            .then(|| &conversation[self.conversation.len()..])
+        if !conversation.starts_with(&self.conversation) {
+            return None;
+        }
+        conversation.get(self.conversation.len()..)
     }
 }
 
@@ -438,25 +439,39 @@ impl Loop {
         }
     }
 
-    /// Takes a completed note only when it covers this exact current context.
-    fn take_background_note(&mut self) -> Result<Option<contract::provider::Reply>, Error> {
+    /// Takes a completed note only when it covers this context's prefix.
+    /// The uncovered inputs stay after the note; current turn inputs that are
+    /// already carried before it are marked so the restart does not repeat them.
+    fn take_background_note(
+        &mut self,
+    ) -> Result<Option<(contract::provider::Reply, BackgroundTail)>, Error> {
         let Some(mut pending) = self.compaction.background.take() else {
             return Ok(None);
         };
-        let exact = pending
-            .coverage
-            .tail_for(
-                &self.log.dir().display().to_string(),
-                &self.model.reference,
-                &self.cache_key,
-                &self.conversation,
-            )
-            .is_some_and(|tail| tail.is_empty());
-        if !exact {
+        let Some(tail) = pending.coverage.tail_for(
+            &self.log.dir().display().to_string(),
+            &self.model.reference,
+            &self.cache_key,
+            &self.conversation,
+        ) else {
             pending.invalidate();
             self.compaction.invalidated_background.push(pending);
             return Ok(None);
-        }
+        };
+        let start = pending.coverage.conversation.len();
+        let carried_inputs = self
+            .compaction
+            .carry
+            .input_positions
+            .iter()
+            .filter_map(|position| position.checked_sub(start))
+            .filter(|offset| *offset < tail.len())
+            .collect();
+        let tail = BackgroundTail {
+            covered_through: pending.coverage.boundary(),
+            starts_at: start,
+            carried_inputs,
+        };
         let Some(output) = pending.take_ready() else {
             pending.invalidate();
             self.compaction.invalidated_background.push(pending);
@@ -470,7 +485,7 @@ impl Loop {
         {
             return Ok(None);
         }
-        Ok(Some(reply))
+        Ok(Some((reply, tail)))
     }
 
     /// The check before each request (`docs/loop.md`, "One step"): compacts

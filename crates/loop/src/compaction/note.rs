@@ -6,8 +6,8 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use contract::events::{
-    CompactionCompleted, CompactionStarted, CompactionTrigger, ContextAdded, Event, Note, Notice,
-    Outcome, TurnCompleted, TurnOutcome,
+    BackgroundTail, CompactionCompleted, CompactionStarted, CompactionTrigger, ContextAdded, Event,
+    Note, Notice, Outcome, TurnCompleted, TurnOutcome,
 };
 use contract::provider::{
     CallError, Cost, CostLookup, Finish, Input, ModelCall, ModelRequest, Provider, Reply,
@@ -56,6 +56,7 @@ pub(crate) struct BackgroundPending {
 }
 
 impl BackgroundPending {
+    #[cfg(test)]
     pub(crate) fn from_receiver(
         coverage: BackgroundCoverage,
         receiver: Receiver<BackgroundOutput>,
@@ -167,7 +168,10 @@ pub(super) fn cancelled(outcome: Outcome) -> Option<TurnCompleted> {
 /// What the note request came to.
 pub(super) enum Noted {
     /// The reply is the note; its message action carries it.
-    Note(ActionId),
+    Note {
+        action: ActionId,
+        tail: Option<BackgroundTail>,
+    },
     /// A `before_compaction` hook wrote the note instead; no note request
     /// was made.
     Hook {
@@ -466,7 +470,9 @@ impl Loop {
                         drop(request_timer);
                         if use_background {
                             match self.take_background_note()? {
-                                Some(reply) => self.record_background_note(reply, turn)?,
+                                Some((reply, tail)) => {
+                                    self.record_background_note(reply, tail, turn)?
+                                }
                                 None => {
                                     self.invalidate_background_note();
                                     self.request_note(turn, request)?
@@ -500,7 +506,16 @@ impl Loop {
         // compaction `failed` or `cancelled` with no note, as after the
         // model's.
         let (note, state) = match noted {
-            Noted::Note(id) => (Note::Actions { note: vec![id] }, Vec::new()),
+            Noted::Note { action, tail } => {
+                let note = match tail {
+                    Some(tail) => Note::Background {
+                        note: vec![action],
+                        tail,
+                    },
+                    None => Note::Actions { note: vec![action] },
+                };
+                (note, Vec::new())
+            }
             Noted::Hook {
                 note_text,
                 extension,
@@ -595,20 +610,25 @@ impl Loop {
                 reply,
                 reasoning,
                 message,
-            } => self.record_note(reply, reasoning, turn, message, false),
+            } => self.record_note(reply, reasoning, turn, message, false, None),
             Attempted::Failed(failed) => Ok(Noted::Failed(failed)),
             Attempted::Interrupted => Ok(Noted::Cancelled),
         }
     }
 
-    fn record_background_note(&mut self, reply: Reply, turn: &TurnId) -> Result<Noted, Error> {
+    fn record_background_note(
+        &mut self,
+        reply: Reply,
+        tail: BackgroundTail,
+        turn: &TurnId,
+    ) -> Result<Noted, Error> {
         let message = ActionId(crate::mint("a_"));
         self.append(
             &Event::AssistantMessageStarted(contract::events::Empty {}),
             turn,
             Some(&message),
         )?;
-        self.record_note(reply, VecDeque::new(), turn, message, true)
+        self.record_note(reply, VecDeque::new(), turn, message, true, Some(tail))
     }
 
     /// Writes the note reply as any reply is written. A tool call in it
@@ -620,6 +640,7 @@ impl Loop {
         turn: &TurnId,
         message: ActionId,
         usage_already_recorded: bool,
+        tail: Option<BackgroundTail>,
     ) -> Result<Noted, Error> {
         let note = reply_note(&reply);
         let (calls, finish) = if usage_already_recorded {
@@ -643,7 +664,10 @@ impl Loop {
                 "The compaction note reply held no text.",
             )));
         }
-        Ok(Noted::Note(message))
+        Ok(Noted::Note {
+            action: message,
+            tail,
+        })
     }
 
     /// The conversation with the last step's tool results moved out: each
