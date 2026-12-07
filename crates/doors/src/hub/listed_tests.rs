@@ -361,7 +361,7 @@ fn load_target_uses_the_workspaces_layered_config_and_propagates_load_errors() {
         &home.join("config.json"),
         json!({"hub":{"default":"global"},"hubs":{"global":{"address":"unix:/tmp/global"},"project":{"address":"unix:/tmp/project"}}}),
     );
-    let key = log::project_key(&std::fs::canonicalize(&workspace).unwrap());
+    let key = config::ProjectKey::for_project(&std::fs::canonicalize(&workspace).unwrap());
     let resolve = |named: Option<&str>| {
         let home = home.to_path_buf();
         let workspace = workspace.clone();
@@ -372,7 +372,7 @@ fn load_target_uses_the_workspaces_layered_config_and_propagates_load_errors() {
             move || load_target(&home, &workspace, named.as_deref()),
         )
     };
-    let project_file = home.join("projects").join(key).join("config.json");
+    let project_file = home.join("projects").join(key.as_str()).join("config.json");
     write(&project_file, json!({"hub":{"default":"project"}}));
     assert_eq!(listed_name(resolve(None).unwrap()), "project");
     assert_eq!(listed_name(resolve(Some("global")).unwrap()), "global");

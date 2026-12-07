@@ -1,7 +1,7 @@
 //! Which sessions prune deletes (Ruling 6): the scope filter, the graph,
 //! cycles and selection, all over `log::started_sessions`.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -78,11 +78,14 @@ pub(crate) struct Selected {
     pub(crate) rows: Vec<SessionRow>,
     /// The hub calls, in send order.
     pub(crate) deletes: Vec<Delete>,
+    /// The parsed IDs behind the printable row IDs.
+    pub(crate) ids: BTreeMap<String, SessionId>,
 }
 
 /// An old exited in-scope session with its age and size.
 struct Candidate {
     id: String,
+    session_id: SessionId,
     dir: PathBuf,
     age_days: u64,
     bytes: u64,
@@ -124,26 +127,32 @@ pub(crate) fn select_scoped(
         return Selected {
             rows: Vec::new(),
             deletes: Vec::new(),
+            ids: BTreeMap::new(),
         };
     };
     let mut by_id: HashMap<String, (PathBuf, Option<String>)> = HashMap::new();
     for started in all {
-        by_id.entry(started.id.0.clone()).or_insert((
+        by_id.entry(started.id.as_str().to_owned()).or_insert((
             started.dir.clone(),
-            started.forked_from.as_ref().map(|id| id.0.clone()),
+            started
+                .forked_from
+                .as_ref()
+                .map(|id| id.as_str().to_owned()),
         ));
     }
     let children = log::Children::of(all);
-    // `Children` speaks `SessionId`; this scope stays on strings, so the
-    // boundary converts in both directions.
-    let dependents_of = |id: &str| {
+    let dependents_of = |id: &SessionId| {
         children
-            .dependents(&SessionId(id.to_owned()))
+            .dependents(id)
             .into_iter()
-            .map(|id| id.0)
+            .map(|id| id.as_str().to_owned())
             .collect::<Vec<_>>()
     };
-    let cyclic: BTreeSet<String> = children.cyclic().into_iter().map(|id| id.0).collect();
+    let cyclic: BTreeSet<String> = children
+        .cyclic()
+        .into_iter()
+        .map(|id| id.as_str().to_owned())
+        .collect();
     let project = match scope {
         super::Scope::Project(workspace) => Some(worktree::resolve_project(workspace)),
         super::Scope::HubWide => None,
@@ -181,7 +190,7 @@ pub(crate) fn select_scoped(
         }
     };
     for started in all {
-        if !in_scope(&started.id.0, &started.dir, &started.workspace) {
+        if !in_scope(started.id.as_str(), &started.dir, &started.workspace) {
             continue;
         }
         if started.workspace.is_none() {
@@ -196,7 +205,7 @@ pub(crate) fn select_scoped(
             continue;
         }
         let Some(ts) = log::last_ts(&started.dir) else {
-            unreadable.push(started.id.0.clone());
+            unreadable.push(started.id.as_str().to_owned());
             continue;
         };
         let diff = now_ms.saturating_sub(ts);
@@ -204,7 +213,8 @@ pub(crate) fn select_scoped(
             continue;
         }
         candidates.push(Candidate {
-            id: started.id.0.clone(),
+            id: started.id.as_str().to_owned(),
+            session_id: started.id.clone(),
             dir: started.dir.clone(),
             age_days: diff / (24 * 60 * 60 * 1000),
             bytes: log::session_bytes(&started.dir),
@@ -218,7 +228,9 @@ pub(crate) fn select_scoped(
         .map(|c| {
             (
                 c.id.clone(),
-                dependents_of(&c.id).into_iter().collect::<BTreeSet<_>>(),
+                dependents_of(&c.session_id)
+                    .into_iter()
+                    .collect::<BTreeSet<_>>(),
             )
         })
         .collect();
@@ -240,7 +252,7 @@ pub(crate) fn select_scoped(
         }
         members.into_iter().collect()
     };
-    if cascade {
+    let mut selected = if cascade {
         select_cascade(
             &candidates,
             &depend_sets,
@@ -259,7 +271,12 @@ pub(crate) fn select_scoped(
             closure_has_cycle,
             cycle_members,
         )
-    }
+    };
+    selected.ids = all
+        .iter()
+        .map(|started| (started.id.as_str().to_owned(), started.id.clone()))
+        .collect();
+    selected
 }
 
 /// Selection without `--cascade`: `s` is deleted when `D(s)` is a subset of
@@ -307,7 +324,7 @@ fn select_plain(
     for candidate in ordered {
         let delete = deletes.len();
         deletes.push(Delete {
-            id: SessionId(candidate.id.clone()),
+            id: candidate.session_id.clone(),
             cascade: false,
         });
         rows.push(SessionRow::Deletable {
@@ -322,7 +339,11 @@ fn select_plain(
         rows.push(SessionRow::Unreadable { id: id.clone() });
     }
     rows.sort_by(row_id_cmp);
-    Selected { rows, deletes }
+    Selected {
+        rows,
+        deletes,
+        ids: BTreeMap::new(),
+    }
 }
 
 /// Selection with `--cascade`: the roots get one `cascade` delete each,
@@ -363,7 +384,7 @@ fn select_cascade(
     for root in &roots {
         let delete = deletes.len();
         deletes.push(Delete {
-            id: SessionId(root.id.clone()),
+            id: root.session_id.clone(),
             cascade: true,
         });
         rows.push(SessionRow::Deletable {
@@ -413,7 +434,11 @@ fn select_cascade(
         }
     }
     rows.sort_by(row_id_cmp);
-    Selected { rows, deletes }
+    Selected {
+        rows,
+        deletes,
+        ids: BTreeMap::new(),
+    }
 }
 
 /// Sorts session rows by id.

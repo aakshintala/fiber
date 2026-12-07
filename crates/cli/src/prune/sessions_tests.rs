@@ -77,7 +77,7 @@ impl Setup {
         self.select(cascade)
             .deletes
             .iter()
-            .map(|d| d.id.0.clone())
+            .map(|d| d.id.as_str().to_owned())
             .collect()
     }
 }
@@ -183,7 +183,7 @@ fn a_cascade_dependent_with_an_unreadable_last_line_is_still_deleted() {
     // One cascade delete covers both: the root's delete removes the
     // unreadable dependent too.
     assert_eq!(selected.deletes.len(), 1);
-    assert_eq!(selected.deletes[0].id.0, "s_00000000000000a1");
+    assert_eq!(selected.deletes[0].id.as_str(), "s_00000000000000a1");
     assert!(selected.deletes[0].cascade);
     assert_eq!(
         row_ids(&selected.rows),
@@ -319,7 +319,7 @@ fn with_cascade_one_delete_for_the_root_covers_the_young_moved_child() {
     );
     let selected = setup.select(true);
     assert_eq!(selected.deletes.len(), 1);
-    assert_eq!(selected.deletes[0].id.0, "s_00000000000000a1");
+    assert_eq!(selected.deletes[0].id.as_str(), "s_00000000000000a1");
     assert!(selected.deletes[0].cascade);
     assert_eq!(
         row_ids(&selected.rows),
@@ -373,7 +373,7 @@ fn old_root_plus_old_fork_without_cascade_deletes_the_fork_first() {
         selected
             .deletes
             .iter()
-            .map(|d| (d.id.0.as_str(), d.cascade))
+            .map(|d| (d.id.as_str(), d.cascade))
             .collect::<Vec<_>>(),
         [("s_00000000000000b2", false), ("s_00000000000000a1", false)]
     );
@@ -391,7 +391,7 @@ fn with_cascade_one_delete_for_the_root_covers_the_young_fork() {
     );
     let selected = setup.select(true);
     assert_eq!(selected.deletes.len(), 1);
-    assert_eq!(selected.deletes[0].id.0, "s_00000000000000a1");
+    assert_eq!(selected.deletes[0].id.as_str(), "s_00000000000000a1");
     assert!(selected.deletes[0].cascade);
     assert_eq!(
         row_ids(&selected.rows),
@@ -450,7 +450,7 @@ fn in_project_scope_a_session_from_another_project_is_excluded_and_a_missing_wor
         selected
             .deletes
             .iter()
-            .map(|d| d.id.0.clone())
+            .map(|d| d.id.as_str().to_owned())
             .collect::<Vec<_>>(),
         ["s_00000000000000b2"]
     );
@@ -467,14 +467,14 @@ fn project_scope_rejects_non_candidate_directory_even_for_missing_workspace() {
     let sessions = log::sessions_dir(&home, &worktree::project(&workspace));
     let missing_workspace = "/definitely/not/on/disk/prune-scope-test";
     session_in(
-        &sessions.join("s_candidate_missing_workspace"),
+        &sessions.join("s_0000000000000001"),
         missing_workspace,
         None,
         old_ts(),
     );
     let non_candidate = home.join("projects/not-a-candidate/sessions");
     session_in(
-        &non_candidate.join("s_non_candidate_missing_workspace"),
+        &non_candidate.join("s_0000000000000002"),
         missing_workspace,
         None,
         old_ts(),
@@ -486,9 +486,9 @@ fn project_scope_rejects_non_candidate_directory_even_for_missing_workspace() {
         selected
             .deletes
             .iter()
-            .map(|delete| delete.id.0.as_str())
+            .map(|delete| delete.id.as_str())
             .collect::<Vec<_>>(),
-        ["s_candidate_missing_workspace"]
+        ["s_0000000000000001"]
     );
     // The candidate row passes the sessions-dir gate, then its nonexistent
     // workspace makes it eligible. The non-candidate row is rejected before
@@ -509,14 +509,14 @@ fn project_scope_selects_matching_workspace_and_rejects_another_project() {
     let home = root.path().join("home");
     let sessions = log::sessions_dir(&home, &worktree::project(&workspace));
     session_in(
-        &sessions.join("s_matching_workspace"),
+        &sessions.join("s_0000000000000003"),
         workspace.to_str().unwrap(),
         None,
         old_ts(),
     );
     let other_sessions = log::sessions_dir(&home, &worktree::project(&other_workspace));
     session_in(
-        &other_sessions.join("s_wrong_workspace"),
+        &other_sessions.join("s_0000000000000004"),
         other_workspace.to_str().unwrap(),
         None,
         old_ts(),
@@ -528,9 +528,9 @@ fn project_scope_selects_matching_workspace_and_rejects_another_project() {
         selected
             .deletes
             .iter()
-            .map(|delete| delete.id.0.as_str())
+            .map(|delete| delete.id.as_str())
             .collect::<Vec<_>>(),
-        ["s_matching_workspace"]
+        ["s_0000000000000003"]
     );
     // Both rows have session directories under this project's candidate directory,
     // so each reaches the workspace/project comparison; only one matches.
@@ -712,7 +712,7 @@ fn a_git_redirect_keeps_selection_scoped_to_the_workspace_project() {
                 let mut deletes = selected
                     .deletes
                     .iter()
-                    .map(|d| d.id.0.clone())
+                    .map(|d| d.id.as_str().to_owned())
                     .collect::<Vec<_>>();
                 deletes.sort();
                 assert_eq!(deletes, ["s_00000000000000a1"]);

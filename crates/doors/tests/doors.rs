@@ -162,8 +162,8 @@ fn open(
 ) -> (Arc<Log>, PathBuf, Result<Session, SessionError>) {
     let home = temp.0.join(home);
     let sessions = home.join("projects/p/sessions");
-    let id = SessionId(mint("s_"));
-    let dir = sessions.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let dir = sessions.join(id.as_str());
     let clock = fakes::clock::FakeClock::new();
     let log = Arc::new(
         Log::create(
@@ -327,6 +327,6 @@ fn a_session_names_its_own_id() {
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    assert_eq!(opened.session.id().0, dir_name);
+    assert_eq!(opened.session.id().as_str(), dir_name);
     close_within(opened.session, opened.log);
 }

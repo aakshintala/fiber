@@ -62,7 +62,7 @@ impl Write for FailedStdout {
 #[test]
 fn stdout_copy_preserves_the_writer_error_kind() {
     let clock = FakeClock::new();
-    let session = contract::SessionId("s_0123456789abcdef".to_owned());
+    let session = contract::SessionId::parse("s_0123456789abcdef").expect("valid session ID");
     let line = super::envelope(
         &session,
         clock.as_ref(),
@@ -551,7 +551,7 @@ mod refusal_tests {
         let rejection = rejected(answer);
         assert_eq!(rejection.code, ErrorCode::FromSession);
         assert!(
-            rejection.message.contains(&target.0),
+            rejection.message.contains(target.as_str()),
             "{}",
             rejection.message
         );
@@ -619,7 +619,7 @@ mod refusal_tests {
         let rejection = rejected(answer);
         assert_eq!(rejection.code, ErrorCode::FromSession);
         assert!(
-            rejection.message.contains(&target.0),
+            rejection.message.contains(target.as_str()),
             "{}",
             rejection.message
         );
@@ -1170,7 +1170,7 @@ fn a_disconnect_stops_a_writer_whose_queue_is_full() {
     reset();
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h/projects/p/sessions");
-    let id = contract::SessionId(::support::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -1212,7 +1212,7 @@ fn an_acknowledgement_survives_a_lagged_queue() {
     reset();
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h/projects/p/sessions");
-    let id = contract::SessionId(::support::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -1623,7 +1623,7 @@ fn a_full_subscribers_latest_status_survives_a_queue_saturated_after_registratio
     reset();
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h/projects/p/sessions");
-    let id = contract::SessionId(::support::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -1678,12 +1678,12 @@ fn resume_keeps_the_session_directory_when_the_socket_cannot_bind() {
     let temp = fakes::TempDir::new("fd");
     let home = overlong_home(&temp);
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(::support::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
 
     let timed: Arc<dyn Clock> = clock;
     let error = match Session::resume(&home, &dir, &log, timed, Vec::new(), Box::new(io::sink())) {
@@ -1709,12 +1709,12 @@ fn open_deletes_a_new_session_directory_when_the_socket_cannot_bind() {
     let temp = fakes::TempDir::new("fd");
     let home = overlong_home(&temp);
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(::support::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
 
     let timed: Arc<dyn Clock> = clock;
     let error = match Session::open(&home, &dir, &log, timed, Vec::new(), Box::new(io::sink())) {
@@ -1738,13 +1738,13 @@ fn resume_replaces_a_stale_socket_file() {
     let temp = fakes::TempDir::new("fd");
     let home = temp.path().join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(::support::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
-    let socket = home.join("run").join(&id.0);
+    let dir = sessions.join(id.as_str());
+    let socket = home.join("run").join(id.as_str());
     fs::create_dir_all(socket.parent().unwrap()).unwrap();
     fs::write(&socket, "stale").unwrap();
 
@@ -1763,14 +1763,15 @@ fn open_refuses_a_socket_a_live_session_holds() {
     let socket = opened.socket.clone();
     // The same id in another project: its own new directory, the shared
     // socket the live session owns.
-    let id = contract::SessionId(socket.file_name().unwrap().to_string_lossy().into_owned());
+    let id = contract::SessionId::parse(socket.file_name().unwrap().to_string_lossy().as_ref())
+        .expect("valid session ID");
     let home = opened.home.clone();
     let sessions = home.join("projects/q/sessions");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
 
     let timed: Arc<dyn Clock> = clock;
     let error = match Session::open(&home, &dir, &log, timed, Vec::new(), Box::new(io::sink())) {
@@ -1814,14 +1815,15 @@ fn open_leaves_a_live_socket_it_cannot_connect_to() {
     assert_connect_denied(&socket);
     // The same id in another project: its own new directory, the hidden
     // socket the live session owns.
-    let id = contract::SessionId(socket.file_name().unwrap().to_string_lossy().into_owned());
+    let id = contract::SessionId::parse(socket.file_name().unwrap().to_string_lossy().as_ref())
+        .expect("valid session ID");
     let home = opened.home.clone();
     let sessions = home.join("projects/q/sessions");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
 
     let timed: Arc<dyn Clock> = clock;
     let error = match Session::open(&home, &dir, &log, timed, Vec::new(), Box::new(io::sink())) {
@@ -1857,15 +1859,15 @@ fn open_leaves_a_symlink_to_a_live_socket_it_cannot_connect_to() {
     // Another session's path is a symlink to the hidden live socket: it is
     // no regular file, so nothing proves it stale.
     let home = opened.home.clone();
-    let id = contract::SessionId(::support::mint("s_"));
-    let link = home.join("run").join(&id.0);
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
+    let link = home.join("run").join(id.as_str());
     std::os::unix::fs::symlink(&live, &link).unwrap();
     let sessions = home.join("projects/q/sessions");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
 
     let timed: Arc<dyn Clock> = clock;
     let error = match Session::open(&home, &dir, &log, timed, Vec::new(), Box::new(io::sink())) {
@@ -1897,12 +1899,12 @@ fn close_after_resume_keeps_a_session_that_has_turns() {
     let temp = fakes::TempDir::new("fd");
     let home = temp.path().join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(::support::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
     log.append(
         &Event::TurnStarted(TurnStarted {
             input: vec![InputItem::Message {
@@ -3325,7 +3327,7 @@ fn a_served_session_appends_each_accepted_prompt_in_order() {
         Some(Arc::new(fakes::process_read::ProcessReadScript::default()));
     let socket = opened.socket.clone();
     let file = history_file(&opened);
-    let session_id = opened.session.gate.session_id.0.clone();
+    let session_id = opened.session.gate.session_id.as_str().to_owned();
     let ts = contract::clock::wall_ms(opened.clock.wall());
     let watched = file.clone();
     opened
@@ -3689,7 +3691,7 @@ fn history_append_failure_is_logged_without_prompt_text() {
         opened
             .home
             .join("logs")
-            .join(format!("session-{}.log", opened.id.0)),
+            .join(format!("session-{}.log", opened.id.as_str())),
     )
     .unwrap();
     assert!(diagnostic.contains("io_failed"), "{diagnostic}");
@@ -3745,7 +3747,7 @@ fn rejected_and_dropped_prompts_write_no_history_diagnostic() {
         opened
             .home
             .join("logs")
-            .join(format!("session-{}.log", opened.id.0)),
+            .join(format!("session-{}.log", opened.id.as_str())),
     )
     .unwrap_or_default();
     assert!(!diagnostic.contains("io_failed"), "{diagnostic}");
@@ -4033,11 +4035,11 @@ fn kept_after_close(events: Vec<Event>) -> bool {
     let temp = fakes::TempDir::new("fd");
     let home = temp.path().join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(::support::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = clock;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
-    let dir = sessions.join(&id.0);
+    let dir = sessions.join(id.as_str());
     for event in events {
         log.append(&event, None, None).unwrap();
     }
@@ -4222,7 +4224,7 @@ fn close_unlinks_before_listener_drop_and_preserves_a_replacement_session() {
     );
 
     let replacement_sessions = home.join("replacement-sessions");
-    let replacement_dir = replacement_sessions.join(&id.0);
+    let replacement_dir = replacement_sessions.join(id.as_str());
     let replacement_clock = FakeClock::new();
     let replacement_timed: Arc<dyn Clock> = replacement_clock;
     let replacement_log = Arc::new(
@@ -4607,7 +4609,8 @@ fn close_keeps_a_started_rewound_session_with_no_prompt() {
             },
             parent: None,
             forked_from: Some(Point {
-                session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".into()),
+                session_id: contract::SessionId::parse("s_aaaaaaaaaaaaaaaa")
+                    .expect("valid session ID"),
                 seq: contract::Seq(3),
                 project: None,
             }),
@@ -4662,7 +4665,8 @@ fn close_keeps_a_started_moved_session_with_no_prompt() {
             },
             parent: None,
             forked_from: Some(Point {
-                session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".into()),
+                session_id: contract::SessionId::parse("s_aaaaaaaaaaaaaaaa")
+                    .expect("valid session ID"),
                 seq: contract::Seq(3),
                 project: None,
             }),
@@ -4713,7 +4717,7 @@ fn close_keeps_an_unprompted_session_ending_moved() {
         })
     };
     let moved = Event::Moved(Moved {
-        new_session_id: contract::SessionId("s_bbbbbbbbbbbbbbbb".into()),
+        new_session_id: contract::SessionId::parse("s_bbbbbbbbbbbbbbbb").expect("valid session ID"),
         seq: contract::Seq(5),
         workspace: "/target".into(),
     });
@@ -4746,7 +4750,7 @@ fn print_ends_at_rewound_while_the_log_is_held() {
 
     let temp = fakes::TempDir::new("fd");
     let sessions = temp.path().join("h").join("projects/p/sessions");
-    let id = contract::SessionId(::support::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = clock;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
@@ -4762,7 +4766,8 @@ fn print_ends_at_rewound_while_the_log_is_held() {
             },
             parent: None,
             forked_from: Some(Point {
-                session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".into()),
+                session_id: contract::SessionId::parse("s_aaaaaaaaaaaaaaaa")
+                    .expect("valid session ID"),
                 seq: contract::Seq(3),
                 project: None,
             }),
@@ -4771,7 +4776,8 @@ fn print_ends_at_rewound_while_the_log_is_held() {
             supervised: false,
         }),
         Event::Rewound(Rewound {
-            new_session_id: contract::SessionId("s_bbbbbbbbbbbbbbbb".into()),
+            new_session_id: contract::SessionId::parse("s_bbbbbbbbbbbbbbbb")
+                .expect("valid session ID"),
             seq: contract::Seq(5),
             from_session_id: None,
             summary: None,
@@ -4825,7 +4831,7 @@ fn print_ends_at_moved_while_the_log_is_held() {
 
     let temp = fakes::TempDir::new("fd-moved");
     let sessions = temp.path().join("h").join("projects/p/sessions");
-    let id = contract::SessionId(::support::mint("s_"));
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = clock;
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&timed)).unwrap());
@@ -4841,7 +4847,8 @@ fn print_ends_at_moved_while_the_log_is_held() {
             },
             parent: None,
             forked_from: Some(Point {
-                session_id: contract::SessionId("s_aaaaaaaaaaaaaaaa".into()),
+                session_id: contract::SessionId::parse("s_aaaaaaaaaaaaaaaa")
+                    .expect("valid session ID"),
                 seq: contract::Seq(3),
                 project: None,
             }),
@@ -4850,7 +4857,8 @@ fn print_ends_at_moved_while_the_log_is_held() {
             supervised: false,
         }),
         Event::Moved(Moved {
-            new_session_id: contract::SessionId("s_bbbbbbbbbbbbbbbb".into()),
+            new_session_id: contract::SessionId::parse("s_bbbbbbbbbbbbbbbb")
+                .expect("valid session ID"),
             seq: contract::Seq(5),
             workspace: "/target".into(),
         }),
@@ -4935,7 +4943,7 @@ fn delegate_admission_closes_on_completion_and_refuses_later_messages() {
                 assert!(!(attended)(), "a delegate one-turn run is unattended");
 
                 client
-                    .send(r#"{"id":"c_before","command":"message","args":{"from_session_id":"s_sender","text":"before"}}"#)
+                    .send(r#"{"id":"c_before","command":"message","args":{"from_session_id":"s_0000000000000001","text":"before"}}"#)
                     .unwrap();
                 let Delivery::Message(_, message_ack) = Deadline::after(DEADLINE)
                     .recv(&inbox)
@@ -4949,7 +4957,7 @@ fn delegate_admission_closes_on_completion_and_refuses_later_messages() {
 
                 opened_log_append_completion(&log);
                 client
-                    .send(r#"{"id":"c_after","command":"message","args":{"from_session_id":"s_sender","text":"after"}}"#)
+                    .send(r#"{"id":"c_after","command":"message","args":{"from_session_id":"s_0000000000000001","text":"after"}}"#)
                     .unwrap();
                 let after = support::response(&client, "c_after");
                 assert_eq!(support::kind(&after), "command_rejected", "{after}");
@@ -5288,8 +5296,8 @@ fn close_prints_durable_lines_dropped_before_stop() {
     let temp = fakes::TempDir::new("fd");
     let home = temp.path().join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = contract::SessionId(::support::mint("s_"));
-    let dir = sessions.join(&id.0);
+    let id = contract::SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
+    let dir = sessions.join(id.as_str());
     let clock = FakeClock::new();
     let timed = Arc::clone(&clock);
     let timed: Arc<dyn Clock> = timed;
@@ -5533,7 +5541,7 @@ fn message_and_close_race_in_both_lock_orders() {
                 let _ack = recv(&first);
                 first
                     .send(
-                        r#"{"id":"c_m1","command":"message","args":{"from_session_id":"s_1","text":"race"}}"#,
+                        r#"{"id":"c_m1","command":"message","args":{"from_session_id":"s_0000000000000001","text":"race"}}"#,
                     )
                     .unwrap();
                 Deadline::after(DEADLINE)
@@ -5630,7 +5638,7 @@ fn message_and_close_race_in_both_lock_orders() {
                 let _ack = recv(&second);
                 second
                     .send(
-                        r#"{"id":"c_m1","command":"message","args":{"from_session_id":"s_1","text":"race"}}"#,
+                        r#"{"id":"c_m1","command":"message","args":{"from_session_id":"s_0000000000000001","text":"race"}}"#,
                     )
                     .unwrap();
                 release_tx.send(()).unwrap();
@@ -5681,7 +5689,7 @@ fn message_and_close_race_in_both_lock_orders() {
                     let _ack = recv(&first);
                     first
                         .send(
-                            r#"{"id":"c_m1","command":"message","args":{"from_session_id":"s_1","text":"race"}}"#,
+                            r#"{"id":"c_m1","command":"message","args":{"from_session_id":"s_0000000000000001","text":"race"}}"#,
                         )
                         .unwrap();
                     let refused = support::response(&first, "c_m1");
@@ -7541,8 +7549,11 @@ fn a_reader_held_past_the_close_grace_is_detached_and_close_returns() {
     let acks = acks_for(&lines, "c_q");
     assert_eq!(acks.len(), 1, "one answer before end of file: {lines:?}");
     assert_eq!(acks[0]["payload"]["code"], "indeterminate", "{lines:?}");
-    let diag = fs::read_to_string(home.join("logs").join(format!("session-{}.log", id.0)))
-        .expect("the close wrote its diagnostic line");
+    let diag = fs::read_to_string(
+        home.join("logs")
+            .join(format!("session-{}.log", id.as_str())),
+    )
+    .expect("the close wrote its diagnostic line");
     let written: Vec<Value> = diag
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
@@ -7550,7 +7561,7 @@ fn a_reader_held_past_the_close_grace_is_detached_and_close_returns() {
     assert_eq!(written.len(), 1, "{diag}");
     assert_eq!(written[0]["level"], "warn", "{diag}");
     assert_eq!(written[0]["process"], "session", "{diag}");
-    assert_eq!(written[0]["session_id"], id.0.as_str(), "{diag}");
+    assert_eq!(written[0]["session_id"], id.as_str(), "{diag}");
     assert_eq!(written[0]["code"], "timeout", "{diag}");
     let count = keep.count();
     // The detached reader dispatches its buffered `steer`, then enters the

@@ -315,7 +315,7 @@ fn hub_entries(logs: &Path, now: u64, session: Option<&SessionId>) -> Vec<Entry>
         entry.ts <= now
             && match (entry.session.as_deref(), session) {
                 (None, _) => entry.ts >= oldest,
-                (Some(recorded), Some(selected)) => recorded == selected.0,
+                (Some(recorded), Some(selected)) => recorded == selected.as_str(),
                 (Some(_), None) => false,
             }
     });
@@ -348,7 +348,7 @@ fn crash_reports(home: &Path, id: &SessionId) -> Vec<(String, String)> {
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             let ms = name
-                .strip_prefix(id.0.as_str())?
+                .strip_prefix(id.as_str())?
                 .strip_prefix('-')?
                 .strip_suffix(".txt")?
                 .parse()
@@ -389,7 +389,7 @@ pub fn select_session(
     } else {
         Err(failure(
             ErrorCode::SessionNotFound,
-            format!("No session `{}`.", id.0),
+            format!("No session `{}`.", id.as_str()),
         ))
     }
 }
@@ -418,7 +418,7 @@ pub fn diagnostics(home: &Path, clock: &dyn clock::Clock, session: Option<&Sessi
     let logs = config::logs_dir(home);
     let mut out = String::from("## Diagnostics\n\n");
     if let Some(session) = session {
-        let id = session.0.as_str();
+        let id = session.as_str();
         out.push_str(&format!(
             "Session: {id}\n\n\
              To share the session's log, run `fiber sessions export {id}` and send the directory privately: it holds your prompts and the model's replies, which this report leaves out.\n\n"

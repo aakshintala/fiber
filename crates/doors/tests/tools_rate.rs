@@ -88,8 +88,8 @@ fn tools_after_a_resume_use_the_replayed_rate_then_follow_new_events() {
     let temp = Temp::new();
     let home = temp.0.join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = SessionId(mint("s_"));
-    let dir = sessions.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let dir = sessions.join(id.as_str());
     let clock: Arc<dyn Clock> = FakeClock::new();
     let a1 = Some(ActionId("a_1".into()));
     let created = Log::create(&sessions, id.clone(), Arc::clone(&clock)).unwrap();
@@ -112,7 +112,7 @@ fn tools_after_a_resume_use_the_replayed_rate_then_follow_new_events() {
         Box::new(io::sink()),
     )
     .unwrap();
-    let socket = home.join("run").join(&id.0);
+    let socket = home.join("run").join(id.as_str());
     let appended = Arc::clone(&log);
     session
         .run(Vec::new(), Arc::new(|| false), move |_inbox| {

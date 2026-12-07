@@ -163,7 +163,11 @@ fn run(
     connect: &mut dyn FnMut() -> Result<doors::hub::Hub, doors::Error>,
 ) -> Result<(), CliError> {
     let command = HubCommand::Sessions(SessionsArgs {
-        project: (!all && project.in_repository).then(|| log::project_key(&project.path)),
+        project: (!all && project.in_repository).then(|| {
+            config::ProjectKey::for_project(&project.path)
+                .as_str()
+                .to_owned()
+        }),
         active: None,
         archived: archived.then_some(true),
     });
@@ -272,7 +276,7 @@ pub fn latest_listed(
         }),
     )?;
     let answer: Answer = serde_json::from_value(result).map_err(CliError::SessionsAnswer)?;
-    Ok(answer
+    answer
         .live
         .into_iter()
         .map(|row| (row.session_id, row.active))
@@ -284,7 +288,14 @@ pub fn latest_listed(
         )
         .filter_map(|(id, active)| active.map(|active| (active, id)))
         .max()
-        .map(|(_, id)| SessionId(id)))
+        .map(|(_, id)| {
+            SessionId::parse(&id).map_err(|_| {
+                CliError::SessionsAnswer(<serde_json::Error as serde::de::Error>::custom(
+                    "the hub listed an invalid session id",
+                ))
+            })
+        })
+        .transpose()
 }
 
 /// No session on `hub` answers `selector`: the local sessions path does

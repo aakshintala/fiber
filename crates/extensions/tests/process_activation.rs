@@ -312,7 +312,7 @@ impl Env {
     ) -> Arc<SessionExtensions> {
         let home = self.home();
         let start = StartContext {
-            session_id: contract::SessionId("s_proc".into()),
+            session_id: contract::SessionId::parse("s_0000000000000001").expect("valid session ID"),
             reason,
             workspace: self.workspace(),
             data_dirs: DataDirBases {
@@ -562,7 +562,7 @@ fn process_session_load_registers_tool_and_hook_with_complete_hello() {
     // directories and its folded state.
     assert_eq!(captured["kind"], json!("extension_hello"));
     let payload = &captured["payload"];
-    assert_eq!(payload["session_id"], json!("s_proc"));
+    assert_eq!(payload["session_id"], json!("s_0000000000000001"));
     assert_eq!(payload["reason"], json!("new"));
     assert_eq!(
         payload["workspace"],
@@ -1103,7 +1103,7 @@ fn process_host_tool_model_delegate_live_and_sealed() {
         "completed"
     );
 
-    let drain = notice_envelope("s_proc", 1, "after-seal");
+    let drain = notice_envelope("s_0000000000000001", 1, "after-seal");
     let Ok(Some(drain_event)) = Event::from_envelope(&drain) else {
         panic!("the drain notice parses");
     };
@@ -1242,7 +1242,7 @@ fn events_plan(marker: &Path) -> Value {
 fn notice_envelope(session_id: &str, seq: u64, message: &str) -> contract::Envelope {
     contract::Envelope {
         kind: contract::events::EventKind::Notice,
-        session_id: contract::SessionId(session_id.to_owned()),
+        session_id: contract::SessionId::parse(session_id).expect("valid session ID"),
         ts: 1_759_150_000_000 + seq,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,
@@ -1272,7 +1272,7 @@ fn process_event_stream_forwards_live_and_replays_durable_lines() {
     // The watcher registered before ready: live events reach it.
     let first = contract::Envelope {
         kind: contract::events::EventKind::Notice,
-        session_id: contract::SessionId("s_proc".into()),
+        session_id: contract::SessionId::parse("s_0000000000000001").expect("valid session ID"),
         ts: 1_759_150_000_000,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,
@@ -1289,8 +1289,8 @@ fn process_event_stream_forwards_live_and_replays_durable_lines() {
     session.deliver_event(&first_event, &first);
     // Two durable lines after the startup cursor replay in order.
     let replayed = [
-        notice_envelope("s_proc", 8, "first"),
-        notice_envelope("s_proc", 9, "second"),
+        notice_envelope("s_0000000000000001", 8, "first"),
+        notice_envelope("s_0000000000000001", 9, "second"),
     ];
     for line in &replayed {
         session.deliver_line(line);

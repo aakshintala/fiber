@@ -99,14 +99,14 @@ pub use stop::{stop_local, stop_remote};
 pub use update::{Channel, ChannelError, ReleaseBases, resolve_channel, update};
 
 /// A workspace's project: its `sessions` directory and its key
-/// (`docs/state.md`, "Projects"). The key comes from `log::project_key`,
-/// the one place it is derived.
+/// (`docs/state.md`, "Projects"). The key comes from
+/// `config::ProjectKey::for_project`.
 pub fn project_key_of(workspace: &Path) -> Result<::config::ProjectKey, CliError> {
     project_key_for_identity(&worktree::project(workspace))
 }
 
 fn project_key_for_identity(identity: &Path) -> Result<::config::ProjectKey, CliError> {
-    Ok(::config::ProjectKey::new(log::project_key(identity))?)
+    Ok(::config::ProjectKey::for_project(identity))
 }
 
 /// The sessions directory and project key for a workspace's resolved identity.

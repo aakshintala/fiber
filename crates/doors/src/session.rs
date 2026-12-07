@@ -1184,6 +1184,16 @@ fn open_in(
     out: Box<dyn Write + Send>,
     timing: Option<Timing>,
 ) -> Result<Session, SessionError> {
+    let session_id = SessionId::parse(
+        dir.file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .as_ref(),
+    )
+    .map_err(|_| SessionError::Rejected {
+        code: contract::ErrorCode::InvalidArguments,
+        message: "The session directory name is not a valid session ID.".to_owned(),
+    })?;
     // The stamp comes from the session clock before binding, so the
     // helper takes no start read of its own; without a callable the
     // bind costs no clock read. The guard drops at binding readiness,
@@ -1195,12 +1205,6 @@ fn open_in(
         .and_then(|timing| timing(contract::diag::Op::StartupSocket, None, started));
     let (socket, listener) = bind(home, dir)?;
     drop(timer);
-    let session_id = SessionId(
-        dir.file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned(),
-    );
     let printer_watcher = log.watch();
     let rate = Arc::new(Mutex::new(log.replayed_rate()));
     let feed = {

@@ -249,10 +249,8 @@ impl Package {
     }
 
     /// The sessionless project key: the workspace's identity with
-    /// symlinks resolved, as `log::project_key` derives it for
-    /// sessions, so the project data directory is the real per-project
-    /// path. A workspace that keys to no valid project fails the start
-    /// instead of writing another project's data.
+    /// symlinks resolved, so the project data directory is the real
+    /// per-project path.
     fn sessionless_project(
         name: &str,
         workspace: &std::path::Path,
@@ -266,12 +264,7 @@ impl Package {
         let identity = workspace
             .canonicalize()
             .unwrap_or_else(|_| workspace.to_path_buf());
-        config::ProjectKey::new(log::project_key(&identity)).map_err(|source| {
-            (
-                contract::ErrorCode::InvalidArguments,
-                format!("{name}: cannot key its project data: {source:?}"),
-            )
-        })
+        Ok(config::ProjectKey::for_project(&identity))
     }
 
     /// Starts a process package in `Sessionless` mode and returns only

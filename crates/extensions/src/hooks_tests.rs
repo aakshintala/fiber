@@ -3026,12 +3026,12 @@ fn empty_log() -> (fakes::TempDir, Arc<log::Log>, PathBuf) {
     let log = Arc::new(
         log::Log::create(
             &sessions,
-            contract::SessionId("s_1".into()),
+            contract::SessionId::parse("s_0000000000000001").expect("valid session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),
     );
-    (root, log, sessions.join("s_1"))
+    (root, log, sessions.join("s_0000000000000001"))
 }
 
 /// The drain replays each watcher's `(cursor, end]` range in log order on
@@ -4249,7 +4249,7 @@ fn session_process_context_package_is_canonical_for_symlinked_directory() {
         contract::hook::StateSeed::new(),
         crate::RepositorySet::default(),
         super::StartContext {
-            session_id: contract::SessionId("session-package-context".to_owned()),
+            session_id: contract::SessionId::parse("s_0000000000000042").expect("valid session ID"),
             reason: contract::events::ExtensionReason::New,
             workspace: home.root.path().join("workspace"),
             data_dirs: super::DataDirBases {

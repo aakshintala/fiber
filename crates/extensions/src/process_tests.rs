@@ -1777,7 +1777,8 @@ impl Harness {
             drive,
             dir,
             super::process::context::ProcessRun::Session {
-                session_id: contract::SessionId("s_test".into()),
+                session_id: contract::SessionId::parse("s_0000000000000001")
+                    .expect("valid session ID"),
                 reason: contract::events::SessionReason::New,
             },
             services,
@@ -1866,7 +1867,8 @@ impl Harness {
             drive,
             dir,
             super::process::context::ProcessRun::Session {
-                session_id: contract::SessionId("s_test".into()),
+                session_id: contract::SessionId::parse("s_0000000000000001")
+                    .expect("valid session ID"),
                 reason: contract::events::SessionReason::New,
             },
             {
@@ -2090,11 +2092,11 @@ fn hello_is_first_with_the_documented_fields() {
     let envelope: Value = serde_json::from_str(&line).expect("the hello is one JSON line");
     // `docs/extensions.md`, "Process extensions": "`extension_hello` is the first line Fiber sends".
     assert_eq!(envelope["kind"], json!("extension_hello"));
-    assert_eq!(envelope["session_id"], json!("s_test"));
+    assert_eq!(envelope["session_id"], json!("s_0000000000000001"));
     assert_eq!(envelope["schema_version"], json!(1));
     assert!(envelope["ts"].is_u64());
     let payload = &envelope["payload"];
-    assert_eq!(payload["session_id"], json!("s_test"));
+    assert_eq!(payload["session_id"], json!("s_0000000000000001"));
     assert_eq!(payload["reason"], json!("new"));
     assert_eq!(
         payload["workspace"],
@@ -7078,7 +7080,7 @@ fn set_reason_moves_only_a_session_run() {
     let dir = fakes::TempDir::new("fiber-process-run-reason");
     let context = || ProcessContext {
         run: ProcessRun::Session {
-            session_id: contract::SessionId("s_test".into()),
+            session_id: contract::SessionId::parse("s_0000000000000001").expect("valid session ID"),
             reason: SessionReason::New,
         },
         workspace: dir.path().to_path_buf(),
@@ -7097,7 +7099,10 @@ fn set_reason_moves_only_a_session_run() {
         panic!("a session run hellos as a session");
     };
     assert_eq!(hello.reason, SessionReason::Resume);
-    assert_eq!(hello.session_id, contract::SessionId("s_test".into()));
+    assert_eq!(
+        hello.session_id,
+        contract::SessionId::parse("s_0000000000000001").expect("valid session ID")
+    );
     let mut call = context();
     call.run = ProcessRun::Call;
     call.set_reason(SessionReason::Resume);

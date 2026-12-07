@@ -232,7 +232,12 @@ fn select_candidates(
         if let super::Scope::Project(workspace) = scope {
             let resolved = worktree::resolve_project(workspace);
             if resolved.in_repository {
-                owned.push((log::project_key(&resolved.path), workspace.to_path_buf()));
+                owned.push((
+                    config::ProjectKey::for_project(&resolved.path)
+                        .as_str()
+                        .to_owned(),
+                    workspace.to_path_buf(),
+                ));
             }
         }
         match judge(&kept.hash, clock, list, &mut index, &owned) {
@@ -328,7 +333,7 @@ fn judge_identity(
         Ok(_) => {}
     }
     let resolved = worktree::resolve_project(identity);
-    if log::project_key(&resolved.path) != owner {
+    if config::ProjectKey::for_project(&resolved.path).as_str() != owner {
         return outcome;
     }
     if !seen.insert(resolved.path.clone()) {

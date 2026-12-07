@@ -51,7 +51,7 @@ pub fn attach(
     // parse (`docs/invocation.md`, "Processes"). The socket path is joined
     // here, where the Fiber-home allowance lives, and passed down; `open`
     // below never joins a home path itself.
-    let socket = home.join("run").join(&id.0);
+    let socket = home.join("run").join(id.as_str());
     let (mut reader, mut writer) = match subscribe_full(&socket, id) {
         Ok(pair) => pair,
         Err(Unsubscribed::Connect(_)) => return Err(SessionError::Forwarded(refused)),

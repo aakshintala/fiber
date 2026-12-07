@@ -119,9 +119,9 @@ fn run(
     })?;
     let target = match path {
         Some(path) => workspace.join(path),
-        None => workspace.join(&id.0),
+        None => workspace.join(id.as_str()),
     };
-    log::export(&sessions.join(&id.0), &target)?;
+    log::export(&sessions.join(id.as_str()), &target)?;
     write_line(out, &target.display().to_string())?;
     Ok(target)
 }
@@ -292,7 +292,7 @@ fn dry_run(
     {
         return Err(CliError::Rejected {
             code: ErrorCode::SessionHeld,
-            message: format!("Session `{}` is held by another process.", held.0),
+            message: format!("Session `{}` is held by another process.", held.as_str()),
         });
     }
     Ok(dry.sessions)
@@ -307,45 +307,45 @@ fn checked_dry_run(dry: &DryRun, target: &SessionId) -> Result<(), serde_json::E
     if dry.sessions.is_empty() {
         return Err(serde_json::Error::custom("the dry run names no sessions"));
     }
-    let mut seen = BTreeSet::new();
+    let mut seen = BTreeSet::<&str>::new();
     for id in &dry.sessions {
-        if SessionId::parse(&id.0).is_err() {
+        if SessionId::parse(id.as_str()).is_err() {
             return Err(serde_json::Error::custom(format!(
                 "the dry run names an id the hub never mints: `{}`",
-                id.0
+                id.as_str()
             )));
         }
-        if !seen.insert(&id.0) {
+        if !seen.insert(id.as_str()) {
             return Err(serde_json::Error::custom(format!(
                 "the dry run repeats a session: `{}`",
-                id.0
+                id.as_str()
             )));
         }
     }
-    if !seen.contains(&target.0) {
+    if !seen.contains(target.as_str()) {
         return Err(serde_json::Error::custom(format!(
             "the dry run omits the session: `{}`",
-            target.0
+            target.as_str()
         )));
     }
-    let mut held = BTreeSet::new();
+    let mut held = BTreeSet::<&str>::new();
     for id in &dry.held {
-        if SessionId::parse(&id.0).is_err() {
+        if SessionId::parse(id.as_str()).is_err() {
             return Err(serde_json::Error::custom(format!(
                 "the dry run holds an id the hub never mints: `{}`",
-                id.0
+                id.as_str()
             )));
         }
-        if !held.insert(&id.0) {
+        if !held.insert(id.as_str()) {
             return Err(serde_json::Error::custom(format!(
                 "the dry run repeats a held session: `{}`",
-                id.0
+                id.as_str()
             )));
         }
-        if !seen.contains(&id.0) {
+        if !seen.contains(id.as_str()) {
             return Err(serde_json::Error::custom(format!(
                 "the dry run holds a session it would not remove: `{}`",
-                id.0
+                id.as_str()
             )));
         }
     }
@@ -516,7 +516,7 @@ pub(crate) fn request_value(
 
 fn print_ids(out: &mut dyn Write, ids: &[SessionId]) -> Result<(), CliError> {
     for id in ids {
-        write_line(out, &id.0)?;
+        write_line(out, id.as_str())?;
     }
     Ok(())
 }

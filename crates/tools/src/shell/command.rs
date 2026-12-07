@@ -99,7 +99,7 @@ pub(super) fn spawn_stdin(policy: MovePolicy) -> contract::keeper::HostStdin {
 pub(super) fn session_id_pair(
     session_id: Option<&contract::SessionId>,
 ) -> Option<(String, String)> {
-    session_id.map(|id| ("FIBER_SESSION_ID".into(), id.0.clone()))
+    session_id.map(|id| ("FIBER_SESSION_ID".into(), id.as_str().to_owned()))
 }
 
 /// Why the command moved.

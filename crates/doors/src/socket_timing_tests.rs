@@ -57,11 +57,11 @@ impl Temp {
         // limit, so the secret lives in a tool name instead.
         let home = held.path().join("h");
         let sessions = home.join("projects/p/sessions");
-        let id = SessionId(::support::mint("s_"));
+        let id = SessionId::parse(&(::support::mint("s_"))).expect("valid session ID");
         let clock = FakeClock::new();
         let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
         let log = Arc::new(Log::create(&sessions, id.clone(), timed).unwrap());
-        let dir = sessions.join(&id.0);
+        let dir = sessions.join(id.as_str());
         Self {
             held,
             home,
@@ -99,7 +99,7 @@ impl Temp {
     }
 
     fn socket(&self) -> std::path::PathBuf {
-        self.home.join("run").join(&self.id.0)
+        self.home.join("run").join(self.id.as_str())
     }
 }
 
@@ -108,7 +108,7 @@ fn session_lines(temp: &Temp) -> Vec<Value> {
     let path = temp
         .home
         .join("logs")
-        .join(format!("session-{}.log", temp.id.0));
+        .join(format!("session-{}.log", temp.id.as_str()));
     let Ok(text) = fs::read_to_string(&path) else {
         return Vec::new();
     };
@@ -241,7 +241,7 @@ fn open_measures_a_bind_failure_and_deletes_the_directory() {
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
     let log = Arc::new(Log::create(&sessions, temp.id.clone(), timed).unwrap());
-    let dir = sessions.join(&temp.id.0);
+    let dir = sessions.join(temp.id.as_str());
     let timed: Arc<dyn Clock> = clock;
     let diag = log::diag::Diag::new(
         &home,
@@ -273,12 +273,14 @@ fn open_measures_a_bind_failure_and_deletes_the_directory() {
     );
     assert_eq!(error.code(), ErrorCode::Usage);
     assert!(!dir.exists(), "a new session's directory is deleted");
-    let lines: Vec<Value> =
-        fs::read_to_string(home.join("logs").join(format!("session-{}.log", temp.id.0)))
-            .unwrap()
-            .lines()
-            .filter_map(|line| serde_json::from_str(line).ok())
-            .collect();
+    let lines: Vec<Value> = fs::read_to_string(
+        home.join("logs")
+            .join(format!("session-{}.log", temp.id.as_str())),
+    )
+    .unwrap()
+    .lines()
+    .filter_map(|line| serde_json::from_str(line).ok())
+    .collect();
     assert_socket_line(&lines, 0);
 }
 
@@ -290,7 +292,7 @@ fn resume_measures_a_bind_failure_and_keeps_the_directory() {
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = Arc::clone(&clock) as Arc<dyn Clock>;
     let log = Arc::new(Log::create(&sessions, temp.id.clone(), timed).unwrap());
-    let dir = sessions.join(&temp.id.0);
+    let dir = sessions.join(temp.id.as_str());
     let timed: Arc<dyn Clock> = clock;
     let diag = log::diag::Diag::new(
         &home,
@@ -325,12 +327,14 @@ fn resume_measures_a_bind_failure_and_keeps_the_directory() {
         dir.join("events.jsonl").is_file(),
         "a resumed session is kept"
     );
-    let lines: Vec<Value> =
-        fs::read_to_string(home.join("logs").join(format!("session-{}.log", temp.id.0)))
-            .unwrap()
-            .lines()
-            .filter_map(|line| serde_json::from_str(line).ok())
-            .collect();
+    let lines: Vec<Value> = fs::read_to_string(
+        home.join("logs")
+            .join(format!("session-{}.log", temp.id.as_str())),
+    )
+    .unwrap()
+    .lines()
+    .filter_map(|line| serde_json::from_str(line).ok())
+    .collect();
     assert_socket_line(&lines, 0);
 }
 

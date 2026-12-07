@@ -267,7 +267,7 @@ fn package_undeclared_provider_fails_the_package() {
 fn process_context(dir: &fakes::TempDir) -> super::process::context::ProcessContext {
     super::process::context::ProcessContext {
         run: super::process::context::ProcessRun::Session {
-            session_id: contract::SessionId("s_test".into()),
+            session_id: contract::SessionId::parse("s_0000000000000001").expect("valid session ID"),
             reason: contract::events::SessionReason::New,
         },
         workspace: dir.path().to_path_buf(),

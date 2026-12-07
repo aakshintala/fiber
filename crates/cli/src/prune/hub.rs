@@ -181,8 +181,10 @@ fn expect_sets(selected: &sessions::Selected) -> BTreeMap<SessionId, BTreeSet<Se
                     | sessions::SessionRow::Cycle { .. }
                     | sessions::SessionRow::Unreadable { .. } => continue,
                 };
-                if *at == index {
-                    set.insert(SessionId(id.clone()));
+                if *at == index
+                    && let Some(session_id) = selected.ids.get(id)
+                {
+                    set.insert(session_id.clone());
                 }
             }
             if !delete.cascade {
@@ -359,7 +361,7 @@ pub fn remove_for_hub(
                 freed += listed.get(&one.id).copied().unwrap_or(0);
             }
             Err(failure) => {
-                failures.push((one.id.0.clone(), failure.code, failure.message));
+                failures.push((one.id.as_str().to_owned(), failure.code, failure.message));
             }
         }
     }

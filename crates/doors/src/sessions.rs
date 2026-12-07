@@ -86,7 +86,7 @@ pub fn classify_sockets(
     Ok(entries
         .into_iter()
         .map(|id| {
-            let class = probe_socket(&run.join(&id.0), &id, &clock);
+            let class = probe_socket(&run.join(id.as_str()), &id, &clock);
             (id, class)
         })
         .collect())
@@ -291,7 +291,7 @@ impl SessionSockets {
                 break;
             }
             let dir = log::find_session(&self.home, &id).map(|(_, dir)| dir);
-            let path = self.run.join(&id.0);
+            let path = self.run.join(id.as_str());
             let Ok(mut stream) = guarded_connect(dir.as_deref(), || {
                 let fd = crate::hub::nonblocking_socket()?;
                 let address = rustix::net::SocketAddrUnix::new(&path)?;
@@ -483,15 +483,10 @@ impl Sessions for SessionSockets {
         text: &str,
         cancel: &dyn Cancel,
     ) -> Result<(), MessageError> {
-        // The id is checked before any path is joined or socket opened;
-        // a failing id touches nothing and is unreachable.
-        if SessionId::parse(&to.0).is_err() {
-            return Err(MessageError::Unreachable);
-        }
         if cancel.is_cancelled() {
             return Err(MessageError::Cancelled);
         }
-        let path = self.run.join(&to.0);
+        let path = self.run.join(to.as_str());
         let dir = log::find_session(&self.home, to).map(|(_, dir)| dir);
         let stream = guarded_connect(dir.as_deref(), || {
             let fd = crate::hub::nonblocking_socket()?;

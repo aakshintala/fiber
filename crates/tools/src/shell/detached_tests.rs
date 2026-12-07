@@ -230,7 +230,7 @@ fn launch_streams_both_outputs_to_the_log_and_reports_the_child() {
 #[test]
 fn launch_sets_the_session_id_after_scrubbing_the_environment() {
     let dir = fakes::TempDir::new("fiber-detached-session-id");
-    let session_id = contract::SessionId("s_0123456789abcdef".into());
+    let session_id = contract::SessionId::parse("s_0123456789abcdef").expect("valid session ID");
     let started = launch_with_session(
         dir.path(),
         FIBER_PID,
