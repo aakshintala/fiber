@@ -218,6 +218,33 @@ fn not_started_has_no_count_and_one_tool_sings_singular() {
 }
 
 #[test]
+fn footer_names_every_mcp_key_and_clips_the_esc_target_to_drawn_text() {
+    let (_fake, mcp) = opened(&[failed("down")]);
+    let frame = mcp.frame(None);
+    let footer = "Enter/Space reconnect or log in · ↑↓/PageUp/PageDown move · Esc close";
+    assert_eq!(frame.footer, footer);
+
+    for (width, drawn_esc_width) in [(59, 0), (60, 0), (61, 1), (68, 8), (69, 9), (70, 9)] {
+        let area = ratatui::layout::Rect::new(0, 0, width, 24);
+        let mut buffer = ratatui::buffer::Buffer::empty(area);
+        let mut targets = Vec::new();
+        crate::swapped::render(&frame, area, &mut buffer, &mut targets);
+        let esc = targets
+            .iter()
+            .find(|target| target.id == crate::mouse::TargetId::View(Spot::Esc));
+        if drawn_esc_width == 0 {
+            assert!(esc.is_none(), "no visible Esc text at width {width}");
+        } else {
+            assert_eq!(
+                esc.map(|target| target.rect),
+                Some(ratatui::layout::Rect::new(60, 23, drawn_esc_width, 1)),
+                "the Esc target covers only the drawn text at width {width}"
+            );
+        }
+    }
+}
+
+#[test]
 fn page_down_moves_by_the_shown_height_not_one_row() {
     // `shown` is the frame's rows in the 22-row context; a mutant
     // returning one row would move a single row per page.
