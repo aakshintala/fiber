@@ -366,7 +366,7 @@ impl Tools {
     }
 
     /// The frame to draw at `width` columns. `cost` is what a reload's
-    /// cache rebuild costs, as the footer says it, when known.
+    /// cache rebuild costs, as the advice line says it, when known.
     pub(crate) fn frame(&self, width: usize, cost: Option<&str>) -> Frame {
         let rows = self
             .rows
@@ -378,25 +378,37 @@ impl Tools {
                 Entry::Tool(row) => self.tool_cells(index, row, width),
             })
             .collect();
-        let below = if self.awaiting.is_some() {
+        let mut below = if self.awaiting.is_some() {
             let mut below = vec!["Reading the tools…".to_owned()];
             below.extend(self.said.clone());
             below
         } else {
             self.said.clone()
         };
-        let footer = match cost {
-            Some(cost) => format!("a change rebuilds the cache ({cost}) on reload"),
-            None => "a change rebuilds the cache on reload".to_owned(),
-        };
-        // With no row that takes a switch there is nothing to focus.
-        let list = if self.takes().is_empty() {
-            self.list.blur()
+        let has_switch = !self.takes().is_empty();
+        let footer = if has_switch {
+            "↑↓ move · ←→ switch · Space toggle · Esc close".to_owned()
         } else {
+            "↑↓ move · Esc close".to_owned()
+        };
+        let advice = if has_switch {
+            match cost {
+                Some(cost) => format!("a change rebuilds the cache ({cost}) on reload"),
+                None => "a change rebuilds the cache on reload".to_owned(),
+            }
+        } else {
+            "Built-in tools are always on. Tools from MCP servers and extensions get switches here."
+                .to_owned()
+        };
+        below.push(advice);
+        // With no row that takes a switch there is nothing to focus.
+        let list = if has_switch {
             self.list
+        } else {
+            self.list.blur()
         };
         Frame {
-            footer_action: false,
+            footer_action: true,
             joins: Vec::new(),
             chrome: None,
             title: "Tools".to_owned(),

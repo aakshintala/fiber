@@ -239,7 +239,7 @@ impl Rules {
             self.list.blur()
         };
         Frame {
-            footer_action: false,
+            footer_action: true,
             joins: Vec::new(),
             chrome: None,
             title: "Rules".to_owned(),
@@ -254,7 +254,7 @@ impl Rules {
             gutter_mark: ratatui::style::Style::default(),
             below: self.said.clone(),
             field: None,
-            footer: "Ctrl+G opens the rules file".to_owned(),
+            footer: "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close".to_owned(),
         }
     }
 

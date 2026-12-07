@@ -713,7 +713,7 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     // `/tools`: the top row. The tools answer may still be on its
     // way; the row draws while it waits.
     let grid = open_view(&mut run, "tools");
-    assert_top_row(&grid, "Tools", "/tools");
+    assert_top_row_with_footer_close(&grid, "Tools", "/tools", true);
     esc_closes(&mut run);
 }
 
