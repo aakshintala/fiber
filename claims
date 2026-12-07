@@ -995,3 +995,4 @@ docs/tui.md:4183-4183	fiber-4833	plan	2026-12-07T16:42:13Z	roundhouse-7010-plus-
 docs/tui.md:4206-4208	fiber-4833	plan	2026-12-07T16:42:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4833-extension-views	
 docs/tui.md:4272-4288	fiber-4833	plan	2026-12-07T16:42:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4833-extension-views	
 docs/tui.md:4296-4296	fiber-4833	plan	2026-12-07T16:42:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4833-extension-views	
+crates/tui/src/app/snapshots/tui__app__overlay__tests__stacked__quit_over_report_over_keys_screen_on_home.snap	fiber-5686	grant	2026-12-07T16:45:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
