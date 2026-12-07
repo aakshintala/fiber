@@ -563,7 +563,11 @@ fn model_picker_marking() {
     assert!(!text.contains("[low]"), "{text}");
     assert!(!text.contains("ⓢ"), "{text}");
     assert!(
-        text.contains("↑↓ move · Enter toggle · Ctrl+S save · Esc close"),
+        text.contains("↑↓ move · PgUp/PgDn page · Enter toggle · Type filter · Backspace erase"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Ctrl+S save · Ctrl+R refresh · Esc close"),
         "{text}"
     );
     // The focused mark is bold and black on `accent`; an unfocused
@@ -619,8 +623,11 @@ fn the_filter_row_draws_the_query_bold_with_its_count() {
         view.footer,
         [
             ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
             ("←→", "levels"),
             ("Enter", "choose"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
             ("Ctrl+S", "session"),
             ("Ctrl+R", "refresh"),
             ("Esc", "close"),
@@ -654,7 +661,20 @@ fn footer_names_what_tab_does_next() {
     app.on_models(Ok(catalogue()));
     open(&mut app);
     let view = app.model_picker_view().expect("open");
-    assert!(!view.footer.iter().any(|(key, _)| *key == "Tab"));
+    assert_eq!(
+        view.footer,
+        [
+            ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
+            ("←→", "levels"),
+            ("Enter", "choose"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
+            ("Ctrl+S", "session"),
+            ("Ctrl+R", "refresh"),
+            ("Esc", "close"),
+        ]
+    );
     let text = screen(&app, 80, 24);
     assert!(text.contains("Enter choose"), "{text}");
     assert!(!text.contains("Tab"), "{text}");
@@ -675,7 +695,21 @@ fn footer_names_what_tab_does_next() {
     let view = app.model_picker_view().expect("open");
     // Count row contract (`docs/tui.md`, "The model picker"): "12 models" when every model shows.
     assert_eq!(view.count, "4 models");
-    assert!(view.footer.contains(&("Tab", "show scoped")));
+    assert_eq!(
+        view.footer,
+        [
+            ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
+            ("←→", "levels"),
+            ("Enter", "choose"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
+            ("Tab", "show scoped"),
+            ("Ctrl+S", "session"),
+            ("Ctrl+R", "refresh"),
+            ("Esc", "close"),
+        ]
+    );
     let text = screen(&app, 80, 24);
     assert!(text.contains("Tab show scoped"), "{text}");
 }

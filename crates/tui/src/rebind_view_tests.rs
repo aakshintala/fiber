@@ -267,7 +267,7 @@ fn the_footer_esc_and_display_lines_have_targets() {
         .iter()
         .find(|target| target.id == TargetId::View(Spot::Esc))
         .expect("the footer's Esc close action is clickable");
-    assert_eq!(esc.rect, Rect::new(51, 59, 9, 1));
+    assert_eq!(esc.rect, Rect::new(71, 59, 9, 1));
     assert!(
         targets
             .iter()
@@ -296,6 +296,18 @@ fn the_cursor_hides_while_the_screen_is_open() {
     let mut app = home(80, 24);
     slash_keys(&mut app);
     assert_eq!(crate::view::cursor(&app, area), None);
+}
+
+#[test]
+fn browse_footer_names_paging_and_both_unbind_keys() {
+    let mut app = home(80, 24);
+    slash_keys(&mut app);
+    let frame = app.keys_frame(24).expect("the screen is open");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
+    );
+    assert!(frame.footer.ends_with("Esc close"));
 }
 
 #[test]

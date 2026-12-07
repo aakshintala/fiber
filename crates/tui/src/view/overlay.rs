@@ -454,10 +454,10 @@ enum Slot {
     EdgeBottom,
 }
 
-/// The footer's rows at the overlay's inner width.
-fn footer_rows(footer: Option<&Row>, slab_width: u16) -> Vec<Row> {
+/// The footer's rows at the supplied text width.
+pub(crate) fn footer_rows(footer: Option<&Row>, inner_width: u16) -> Vec<Row> {
     footer
-        .map(|footer| self::footer::rows(footer, inner(slab_width)))
+        .map(|footer| self::footer::rows(footer, inner_width))
         .unwrap_or_default()
 }
 
@@ -725,7 +725,7 @@ fn layout_once(
             fit_width(content, overlay.prefer, width_footer, area.width)
         }
     };
-    let footer_rows = footer_rows(footer, slab_w);
+    let footer_rows = footer_rows(footer, inner(slab_w));
     // The full stack, then chrome gives way until it fits: body rows,
     // the footer and its gap, the title's gap, the pad rows with the
     // bottom one first, and the top edge before the bottom one. The title

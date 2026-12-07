@@ -13,7 +13,8 @@ use crate::stroke::{Code, Mods, Stroke};
 use crate::swapped::{Frame, GUTTER, Ink, List, Spot, rows_height};
 
 /// The browse footer: the screen's fixed controls.
-const BROWSE_FOOTER: &str = "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close";
+const BROWSE_FOOTER: &str =
+    "↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close";
 
 /// The clash prompt's footer.
 const SWAP_FOOTER: &str = "Enter swap · Esc cancel";

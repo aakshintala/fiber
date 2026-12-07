@@ -962,9 +962,42 @@ fn focused_span(frame: &Frame, at: usize) -> bool {
         .all(|row| matches!(frame.joins.get(row), Some(Join::Wrap | Join::WrapSpace)))
 }
 
-/// Draws `parts` on the final row of `area`. When the joined text ends
-/// in an Esc label, only the visible cells of that label become `action`'s
-/// target.
+/// The parts shared by the frame's footer renderer and row budget.
+fn frame_footer_parts(frame: &Frame, title_esc: Option<&str>) -> Vec<(String, Style)> {
+    let verb = if frame.footer_action {
+        "close"
+    } else {
+        title_esc.unwrap_or("close")
+    };
+    if let Some(spans) = frame
+        .chrome
+        .as_ref()
+        .map(|chrome| chrome.footer.as_slice())
+        .filter(|spans| !spans.is_empty())
+    {
+        styled_footer_with_esc(spans, verb)
+    } else {
+        footer_parts(&footer_with_esc(&frame.footer, verb))
+    }
+}
+
+/// Uses the overlay's shared footer breaker for a footer in swapped-view
+/// text columns.
+fn wrapped_footer_rows(parts: &[(String, Style)], width: u16) -> Vec<overlay::Row> {
+    let row = overlay::Row {
+        spans: parts
+            .iter()
+            .map(|(text, style)| ratatui::text::Span::styled(text.clone(), *style))
+            .collect(),
+        right: Vec::new(),
+        targets: Vec::new(),
+        barred: false,
+    };
+    overlay::footer_rows(Some(&row), width)
+}
+
+/// Draws `parts` at the bottom of `area`. It wraps at the overlay's
+/// separators and targets only the visible cells of a trailing Esc action.
 pub(crate) fn draw_footer<'a>(
     buf: &mut Buffer,
     area: Rect,
@@ -975,46 +1008,51 @@ pub(crate) fn draw_footer<'a>(
     if area.is_empty() {
         return;
     }
-    let parts: Vec<_> = parts.into_iter().collect();
-    let mut text = String::new();
-    for (part, _) in &parts {
-        text.push_str(part);
-    }
-    let suffix = ["Esc close", "Esc back", "Esc cancel"]
+    let parts: Vec<_> = parts
         .into_iter()
-        .find(|suffix| text.ends_with(suffix));
-    let prefix_width = suffix.map_or(0, |suffix| {
-        crate::format::width(text.strip_suffix(suffix).unwrap_or_default())
-    });
-    let suffix_width = suffix.map_or(0, crate::format::width);
-    let row = area.bottom().saturating_sub(1);
-    let mut x = area.x;
-    for (part, style) in parts {
-        if x >= area.right() {
-            break;
+        .map(|(text, style)| (text.to_owned(), style))
+        .collect();
+    let rows = wrapped_footer_rows(&parts, area.width);
+    let row_count = u16::try_from(rows.len()).unwrap_or(u16::MAX);
+    let first_row = area.bottom().saturating_sub(row_count);
+    for (at, row) in rows.iter().enumerate() {
+        let y = first_row.saturating_add(u16::try_from(at).unwrap_or(u16::MAX));
+        if y < area.y || y >= area.bottom() {
+            continue;
         }
-        (x, _) = buf.set_stringn(
-            x,
-            row,
-            part,
-            usize::from(area.right().saturating_sub(x)),
-            style,
-        );
-    }
-    if suffix.is_some() {
-        let start = area.x.saturating_add(crate::text::to_u16(prefix_width));
-        let end = area
-            .x
-            .saturating_add(crate::text::to_u16(
-                prefix_width.saturating_add(suffix_width),
-            ))
-            .min(x)
-            .min(area.right());
-        if end > start {
-            targets.push(Target {
-                id: action,
-                rect: Rect::new(start, row, end.saturating_sub(start), 1),
-            });
+        let mut x = area.x;
+        let mut text = String::new();
+        for span in &row.spans {
+            text.push_str(span.content.as_ref());
+            if x >= area.right() {
+                continue;
+            }
+            (x, _) = buf.set_stringn(
+                x,
+                y,
+                span.content.as_ref(),
+                usize::from(area.right().saturating_sub(x)),
+                span.style,
+            );
+        }
+        let suffix = ["Esc close", "Esc back", "Esc cancel"]
+            .into_iter()
+            .find(|suffix| text.ends_with(suffix));
+        if let Some(suffix) = suffix {
+            let start = area
+                .x
+                .saturating_add(crate::text::to_u16(crate::format::width(
+                    text.strip_suffix(suffix).unwrap_or_default(),
+                )));
+            let end = start
+                .saturating_add(crate::text::to_u16(crate::format::width(suffix)))
+                .min(area.right());
+            if end > start {
+                targets.push(Target {
+                    id: action,
+                    rect: Rect::new(start, y, end.saturating_sub(start), 1),
+                });
+            }
         }
     }
 }
@@ -1047,8 +1085,12 @@ pub(crate) fn render_with_view(
     let body_width = body_right.saturating_sub(body_x);
     let (title, title_esc) = title_without_esc(&frame.title);
     draw_top_row_title_only(buf, area, title, &frame.command);
-    let shown = rows_height(frame, usize::from(area.height));
-    let footer = area.bottom().saturating_sub(1);
+    let footer_parts = frame_footer_parts(frame, title_esc);
+    let footer_row_count = wrapped_footer_rows(&footer_parts, area.width).len();
+    let footer_extra = footer_row_count.saturating_sub(1);
+    let shown = rows_height(frame, usize::from(area.height)).saturating_sub(footer_extra);
+    let footer_height = u16::try_from(footer_row_count).unwrap_or(u16::MAX);
+    let footer = area.bottom().saturating_sub(footer_height);
     let mut y = area.y.saturating_add(1);
     if let Some(chrome) = &frame.chrome {
         for spans in &chrome.top {
@@ -1191,36 +1233,15 @@ pub(crate) fn render_with_view(
         field_in(text, *caret, Rect::new(area.x, y, area.width, 1), buf, "> ");
     }
     if footer > area.y {
-        let styled = frame
-            .chrome
-            .as_ref()
-            .map(|chrome| chrome.footer.as_slice())
-            .filter(|spans| !spans.is_empty());
-        let verb = if frame.footer_action {
-            "close"
-        } else {
-            title_esc.unwrap_or("close")
-        };
-        if let Some(spans) = styled {
-            let parts = styled_footer_with_esc(spans, verb);
-            draw_footer(
-                buf,
-                area,
-                parts.iter().map(|(text, style)| (text.as_str(), *style)),
-                TargetId::View(Spot::Esc),
-                targets,
-            );
-        } else {
-            let text = footer_with_esc(&frame.footer, verb);
-            let parts = footer_parts(&text);
-            draw_footer(
-                buf,
-                area,
-                parts.iter().map(|(text, style)| (text.as_str(), *style)),
-                TargetId::View(Spot::Esc),
-                targets,
-            );
-        }
+        draw_footer(
+            buf,
+            area,
+            footer_parts
+                .iter()
+                .map(|(text, style)| (text.as_str(), *style)),
+            TargetId::View(Spot::Esc),
+            targets,
+        );
     }
 }
 

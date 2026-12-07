@@ -1140,6 +1140,15 @@ fn screen(settings: &Settings) -> String {
     drawn(settings, None, 80, 24)
 }
 
+/// The rendered footer line at `width` columns.
+fn footer_line(settings: &Settings, width: u16) -> String {
+    drawn(settings, None, width, 24)
+        .lines()
+        .last()
+        .unwrap_or_default()
+        .to_owned()
+}
+
 /// Compares a drawn screen with its expectation, written inline with a
 /// `|` before each row so leading spaces survive. A mismatch shows both.
 #[track_caller]
@@ -1200,11 +1209,10 @@ fn the_view_opens_on_appearance_with_the_autosave_line_and_tab_bar() {
 |
 |
 |
-|
 |About tui.hover.
 |tui.hover · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
-"#,
+|↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
+|Delete reset · Ctrl+G open file · Esc close"#,
     );
 }
 
@@ -1234,11 +1242,10 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
 |About tui.hover.
 |tui.hover · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
-"#,
+|↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
+|Delete reset · Ctrl+G open file · Esc close"#,
     );
     expect(
         &screen(&tab(&fake, SettingsTab::Notifications)),
@@ -1263,11 +1270,10 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
 |About tui.attention.bell.
 |tui.attention.bell · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
-"#,
+|↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
+|Delete reset · Ctrl+G open file · Esc close"#,
     );
     expect(
         &screen(&tab(&fake, SettingsTab::Models)),
@@ -1292,11 +1298,10 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
 |About model.
 |model · set in global · Applies to new sessions.
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
-"#,
+|↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
+|Delete reset · Ctrl+G open file · Esc close"#,
     );
     expect(
         &screen(&tab(&fake, SettingsTab::Permissions)),
@@ -1321,11 +1326,10 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
 |About reviewer.model.
 |reviewer.model · not set · changing reviewer.model needs a reload
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
-"#,
+|↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
+|Delete reset · Ctrl+G open file · Esc close"#,
     );
     expect(
         &screen(&tab(&fake, SettingsTab::Sessions)),
@@ -1350,10 +1354,10 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
 |About compaction.tokens.
 |compaction.tokens · using the default · changing compaction.tokens needs a reloa
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
+|↑↓/PgUp/PgDn move · ←→ value · / search · Enter/Space change · Tab layer
+|Delete reset · Ctrl+G open file · Esc close
 "#,
     );
     expect(
@@ -1379,11 +1383,10 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
 |About diagnostics.level.
 |diagnostics.level · using the default · Applies when each Fiber process starts a
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
-"#,
+|↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
+|Delete reset · Ctrl+G open file · Esc close"#,
     );
 }
 
@@ -1424,14 +1427,10 @@ fn the_open_tab_is_bold_on_an_accent_fill() {
         assert_ne!(cell.bg, Role::Accent.color(), "{name}");
     }
     // The footer keys are bold and the words between them are dim.
-    let last = 23u16;
-    for key in ["Enter", "Tab", "Delete"] {
-        assert!(
-            cell_at(key, last).modifier.contains(Modifier::BOLD),
-            "{key}"
-        );
+    for (key, row) in [("Enter", 22), ("Tab", 22), ("Delete", 23)] {
+        assert!(cell_at(key, row).modifier.contains(Modifier::BOLD), "{key}");
     }
-    assert!(cell_at("change", last).modifier.contains(Modifier::DIM));
+    assert!(cell_at("change", 22).modifier.contains(Modifier::DIM));
 }
 
 /// The Models tab paints each cell by meaning: the focused label bold
@@ -1755,9 +1754,8 @@ fn an_empty_tab_says_so_and_takes_no_focus() {
 |
 |
 |
-|
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
-"#,
+|↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
+|Delete reset · Ctrl+G open file · Esc close"#,
     );
     assert!(matches!(one(&mut settings, &fake, Key::Down), Act::Stay));
     assert!(matches!(one(&mut settings, &fake, Key::Enter), Act::Stay));
@@ -1794,11 +1792,11 @@ fn a_failed_read_says_why_and_shows_no_rows() {
 |
 |
 |
-|
 |Rebind the terminal's keys, one action at a time.
 |/keys · opens its own screen
 |no config
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
+|↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
+|Delete reset · Ctrl+G open file · Esc close
 "#,
     );
 }
@@ -3065,7 +3063,7 @@ fn a_list_opens_its_own_page_titled_with_its_label() {
 |
 |
 |
-|Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back
+|↑↓/PgUp/PgDn move · Enter/Space edit · Delete remove · ⌥↑⌥↓ move · Esc back
 "#,
     );
     assert_eq!(
@@ -3104,7 +3102,7 @@ fn an_empty_list_shows_only_add_and_an_object_list_shows_path_and_required() {
 |
 |
 |
-|Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back
+|↑↓/PgUp/PgDn move · Enter/Space edit · Delete remove · ⌥↑⌥↓ move · Esc back
 "#,
     );
     let fake = Fake::new(extensions(
@@ -3136,9 +3134,8 @@ fn an_empty_list_shows_only_add_and_an_object_list_shows_path_and_required() {
 |
 |
 |
-|
-|Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back
-"#,
+|↑↓/PgUp/PgDn move · Enter browse · Space required/add · Delete remove
+|⌥↑⌥↓ move · Esc back"#,
     );
 }
 
@@ -3149,7 +3146,7 @@ fn the_pages_footer_has_the_documented_words_with_bold_keys() {
     let frame = settings.frame(80, 24, None, 80);
     assert_eq!(
         frame.footer,
-        "Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back"
+        "↑↓/PgUp/PgDn move · Enter/Space edit · Delete remove · ⌥↑⌥↓ move · Esc back"
     );
     let spans = frame.chrome.unwrap().footer;
     let bold: Vec<&str> = spans
@@ -3157,9 +3154,98 @@ fn the_pages_footer_has_the_documented_words_with_bold_keys() {
         .filter(|(_, style)| style.add_modifier.contains(Modifier::BOLD))
         .map(|(text, _)| text.as_str())
         .collect();
-    assert_eq!(bold, ["Enter", "Delete", "⌥↑⌥↓", "Esc"]);
+    assert_eq!(
+        bold,
+        ["↑↓/PgUp/PgDn", "Enter/Space", "Delete", "⌥↑⌥↓", "Esc"]
+    );
     let text: String = spans.iter().map(|(text, _)| text.as_str()).collect();
     assert_eq!(text, frame.footer);
+}
+
+#[test]
+fn settings_footers_name_the_active_keys_in_each_view_state() {
+    let fake = Fake::new(rows());
+    let settings = open(&fake);
+    assert_eq!(
+        footer_line(&settings, 140),
+        "↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close"
+    );
+
+    let numeric = at(&fake, "tui.rail.width");
+    assert_eq!(
+        footer_line(&numeric, 140),
+        "↑↓/PgUp/PgDn move · ←→ value · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close"
+    );
+
+    let mut search = open(&fake);
+    one(&mut search, &fake, Key::Char('/'));
+    assert_eq!(
+        footer_line(&search, 140),
+        "↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer · Delete reset · Ctrl+G open file · Backspace erase · Esc close"
+    );
+
+    let field_fake = editor_fake();
+    let mut field = at(&field_fake, "tui.editor");
+    open_other_field(&mut field, &field_fake);
+    assert_eq!(
+        footer_line(&field, 140),
+        "Type edit · Backspace erase · Enter save · Esc cancel"
+    );
+
+    let page_fake = Fake::new(vec![on(
+        SettingsTab::Advanced,
+        "Hook order",
+        "hooks.order.before_tool",
+        value(r#"["before"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    )]);
+    let page_settings = page(&page_fake, "hooks.order.before_tool");
+    assert_eq!(
+        footer_line(&page_settings, 140),
+        "↑↓/PgUp/PgDn move · Enter/Space edit · Delete remove · ⌥↑⌥↓ move · Esc back"
+    );
+
+    let object_page = page(&fake, "repository_extensions");
+    assert_eq!(
+        footer_line(&object_page, 140),
+        "↑↓/PgUp/PgDn move · Enter browse · Space required/add · Delete remove · ⌥↑⌥↓ move · Esc back"
+    );
+
+    let mut browser = page(&fake, "repository_extensions");
+    browser.browser = Some(super::Browser {
+        path: PathBuf::from("/dev/null/not-a-directory"),
+        root: None,
+        at: None,
+        list: crate::swapped::List::gutter(),
+    });
+    assert_eq!(
+        footer_line(&browser, 140),
+        "↑↓/PgUp/PgDn move · → open · ← up · Enter pick · Esc cancel"
+    );
+
+    let cards_fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(r#"["session"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let cards = cards_settings(&cards_fake);
+    assert_eq!(
+        footer_line(&cards, 140),
+        "↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back"
+    );
+
+    let mut choices = at(&fake, "tui.theme");
+    choices.open_choices(&ctx(&fake));
+    assert_eq!(
+        footer_line(&choices, 140),
+        "↑↓/PgUp/PgDn move · Enter/Space choose · Esc back"
+    );
 }
 
 #[test]
@@ -3312,7 +3398,7 @@ fn panel_cards_checklist_screen_names_esc_back_in_the_footer() {
 |
 |
 |
-|Enter/Space tick · ⌥↑⌥↓ move · Esc back
+|↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back
 "#,
     );
 }
@@ -3364,7 +3450,7 @@ fn panel_cards_checklist_small_screen_keeps_the_saved_line_and_scrolled_rows() {
 |  [x] two/list
 |› [ ] quota
 |Saved to global config.
-|Enter/Space tick · ⌥↑⌥↓ move · Esc back
+|↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back
 "#,
     );
 }
@@ -3408,7 +3494,7 @@ fn adding_saves_the_whole_list_once_at_the_layer_the_value_comes_from() {
 |
 |
 |
-|Enter save · Esc cancel
+|Type edit · Backspace erase · Enter save · Esc cancel
 "#,
     );
     typed(&mut settings, &fake, "e/f");
@@ -3590,7 +3676,7 @@ fn a_refused_save_keeps_the_entries_the_focus_and_an_open_field() {
 |
 |
 |hooks.order.before_tool must be strings
-|Enter save · Esc cancel
+|Type edit · Backspace erase · Enter save · Esc cancel
 "#,
     );
     // Retry once the save works.
@@ -4343,7 +4429,7 @@ fn the_theme_command_opens_on_auto_dark_light_then_the_theme_files() {
 |
 |
 |
-|↑↓ move · Enter choose · Esc back
+|↑↓/PgUp/PgDn move · Enter/Space choose · Esc back
 "#,
     );
 }
@@ -4413,12 +4499,11 @@ fn choosing_a_theme_writes_the_global_tui_theme_queues_it_and_returns_to_the_tab
 |
 |
 |
-|
 |About tui.theme.
 |tui.theme · not set · Applies now.
 |Saved to global config.
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
-"#,
+|↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
+|Delete reset · Ctrl+G open file · Esc close"#,
     );
 }
 
@@ -4831,7 +4916,20 @@ fn logo_glyph_steps_through_its_choices_wraps_and_starts_at_the_first_when_unset
 fn settings_80x24() {
     let fake = Fake::new(rows());
     let settings = at(&fake, "compaction.tokens");
-    insta::assert_snapshot!("settings_80x24", drawn(&settings, Some(180_000), 80, 24));
+    let screen = drawn(&settings, Some(180_000), 80, 24);
+    let footer_rows: Vec<_> = screen.lines().rev().take(2).collect();
+    assert_eq!(
+        footer_rows.len(),
+        2,
+        "settings footer did not wrap: {screen}"
+    );
+    assert!(
+        footer_rows
+            .first()
+            .is_some_and(|line| line.ends_with("Esc close"))
+    );
+    assert!(footer_rows.get(1).is_some_and(|line| line.contains("↑↓")));
+    insta::assert_snapshot!("settings_80x24", screen);
 }
 
 #[test]
@@ -6020,10 +6118,10 @@ fn settings_search_matches_label_and_path_across_tabs() {
 |
 |
 |
-|
 |About reviewer.model.
 |reviewer.model · not set · changing reviewer.model needs a reload
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
+|↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer
+|Delete reset · Ctrl+G open file · Backspace erase · Esc close
 "#,
     );
 }
@@ -6254,8 +6352,8 @@ fn settings_search_matches_zero_results_says_so_and_takes_no_row() {
 |
 |
 |
-|
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
+|↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer
+|Delete reset · Ctrl+G open file · Backspace erase · Esc close
 "#,
     );
 }
@@ -6347,12 +6445,12 @@ fn settings_search_matches_narrow_annotation_cuts_the_value_short() {
 |
 |
 |
-|
-|
-|
 |About sandbox.allow_write.
 |sandbox.allow_write · set in global · ch
-|←→ tab · / search · Enter change · Tab l
+|↑↓/PgUp/PgDn move · ←→ query · / search
+|Enter change · Tab layer · Delete reset
+|Ctrl+G open file · Backspace erase
+|Esc close
 "#,
     );
 }
@@ -6414,10 +6512,10 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
 |
 |
 |
-|
 |About tui.attention.bell.
 |tui.attention.bell · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
+|↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer
+|Delete reset · Ctrl+G open file · Backspace erase · Esc close
 "#,
     );
     // The first Esc clears but stays open, on the match in its own tab.
@@ -6451,11 +6549,10 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
 |
 |
 |
-|
 |About tui.attention.bell.
 |tui.attention.bell · using the default · Applies when the terminal starts again.
-|←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
-"#,
+|↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
+|Delete reset · Ctrl+G open file · Esc close"#,
     );
     // The next Esc returns.
     assert!(matches!(one(&mut settings, &fake, Key::Esc), Act::Close));
@@ -6887,7 +6984,7 @@ fn settings_search_controls_pointer_and_wheel_follow_the_displayed_rows() {
     // stays focused and drawn with its mark.
     settings.reread(&ctx(&fake));
     assert_eq!(query_of(&settings), "sandbox");
-    let shown = drawn(&settings, None, 60, 10);
+    let shown = drawn(&settings, None, 60, 12);
     assert!(
         shown
             .lines()
