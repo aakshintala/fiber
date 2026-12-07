@@ -1389,6 +1389,7 @@ fn the_effects_item_names_the_call_under_review() {
         review_when_confined: false,
         hosts: None,
     };
+    let mut previous: Option<Vec<Input>> = None;
     for prepared in [
         crate::before_tool::Prepared {
             tool: Arc::clone(&tool),
@@ -1409,8 +1410,16 @@ fn the_effects_item_names_the_call_under_review() {
             turn: &turn,
             prepared: &prepared,
         };
-        let (conversation, _) = looped.review_conversation(&under, "## first-pass", None);
-        assert_eq!(conversation.len(), 6);
+        let (conversation, previous_end) =
+            looped.review_conversation(&under, "## first-pass", None);
+        assert_eq!(previous_end, previous.as_ref().map(|request| request.len()));
+        // A later request keeps the whole earlier stage-one request, then
+        // adds this call's effects item and stage instruction.
+        let expected_len = previous.as_ref().map_or(6, |request| request.len() + 2);
+        assert_eq!(conversation.len(), expected_len);
+        if let Some(previous) = &previous {
+            assert!(conversation.starts_with(previous));
+        }
         let Input::User {
             text: person_item, ..
         } = &conversation[0]
@@ -1437,7 +1446,8 @@ fn the_effects_item_names_the_call_under_review() {
             current_call.contains("command -v cargo; printf"),
             "{current_call:?}"
         );
-        let effects = match &conversation[4] {
+        let effects_index = conversation.len() - 2;
+        let effects = match &conversation[effects_index] {
             Input::User { text, .. } => text.clone(),
             Input::Assistant { .. }
             | Input::Reasoning { .. }
@@ -1452,6 +1462,7 @@ fn the_effects_item_names_the_call_under_review() {
             effects.starts_with("Call under review: the last tool call above, shell."),
             "{effects:?}"
         );
+        previous = Some(conversation);
     }
 }
 
