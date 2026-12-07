@@ -29,7 +29,9 @@ The Harbor version's options model was checked in its installed source. In Harbo
 
 Harbor loads `research/harness-bench/fiber_agent.py` as `fiber_agent:FiberAgent`. The adapter sends the task instruction to `fiber ask --model fiber/codex/gpt-6-luna -` and fails the Harbor run when Fiber exits unsuccessfully. It does not approve requests on a person's behalf. An escalation without a connected person blocks under Fiber's unattended escalation rule.
 
-The adapter does not log in, read credentials, mount files, or change network settings. The owner must provide the existing Fiber subscription login locally before any trial. Keep credentials on the switchyard box; do not place them in this repository, a task image, or a hosted runtime. The owner must decide how to expose the local credential store to a task container before running a trial.
+For the Fiber trial, the adapter declares a per-task copy of the host's stored codex entry (`$FIBER_HOME/credentials/codex/<label>`, label `default` unless configured) to the container's `~/.fiber/credentials/codex/<label>` with mode 600. The trial performs that copy before the adapter's setup runs; setup prepares the container directories (mode 700), re-applies mode 600, and refuses to start `fiber ask` until the entry is present. The copy dies with its disposable container and changes no image. Trial steps below stay pending.
+
+The adapter does not log in, read credential contents, mount files, or change network settings. The owner must provide the existing Fiber subscription login locally before any trial. Keep credentials on the switchyard box; do not place them in this repository, a task image, or a hosted runtime. The per-task codex copy above is the only credential exposure the trial uses.
 
 ## Network and sandbox settings
 
