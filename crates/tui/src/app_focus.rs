@@ -94,6 +94,7 @@ impl App {
                 crate::ext::FailureKind::ExtensionFailed => {
                     (contract::ErrorCode::ExtensionFailed, String::new())
                 }
+                crate::ext::FailureKind::ExtensionFailedAlreadyReported => continue,
             };
             if self
                 .renderer_reported
