@@ -622,3 +622,7 @@ research/harness-bench/test_fiber_agent.py:62-66	fiber-4695	plan	2026-12-07T22:0
 research/harness-bench/test_fiber_agent.py:68-98	fiber-4695	plan	2026-12-07T22:08:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/research/4695-fiber-codex-credential	
 research/harness-bench/test_fiber_agent.py:100-106	fiber-4695	plan	2026-12-07T22:08:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/research/4695-fiber-codex-credential	
 research/harness-bench/test_fiber_agent.py:110-110	fiber-4695	plan	2026-12-07T22:08:42Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/research/4695-fiber-codex-credential	
+crates/main/src/mcp_elicit_tests.rs	fiber-5456	plan	2026-12-07T22:25:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/main/tests/support/review_sweep.rs	fiber-5456	plan	2026-12-07T22:25:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+xtask/src/select/compiled_in_tests.rs	fiber-5456	plan	2026-12-07T22:25:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+scripts/check-docs	fiber-5456	plan	2026-12-07T22:25:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
