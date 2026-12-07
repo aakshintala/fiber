@@ -1593,12 +1593,13 @@ fn builtin_rows_key(rows: &[Vec<RawSpan>]) -> u64 {
 
 /// Checks the input's immutable choices against every click-bearing span.
 fn draw_only_choice_error(lines: &[Vec<RawSpan>], input: &Input<'_>) -> Option<String> {
-    let value = match input {
-        Input::Approval(input) | Input::QuestionForm(input) | Input::RepositoryOffer(input) => {
-            &input.value
-        }
-        _ => return Some("draw-only slot input must carry choices".to_owned()),
+    let (Input::Approval(value_input)
+    | Input::QuestionForm(value_input)
+    | Input::RepositoryOffer(value_input)) = input
+    else {
+        return Some("draw-only slot input must carry choices".to_owned());
     };
+    let value = &value_input.value;
     let Some(choices) = value.get("choices").and_then(serde_json::Value::as_array) else {
         return Some("draw-only slot input must carry a choices array".to_owned());
     };
