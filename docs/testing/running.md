@@ -21,7 +21,7 @@ watchdog, started beside Fiber, kills Fiber's process group when the test
 process dies. A shell test's fixtures stop themselves (a stop file, 120 s at most) and the test signals no process.
 A filter that matches no
 tests fails: nextest exits 4 with "no tests to run", where `cargo test` prints
-"0 passed" and exits 0. `--test` takes a test target's name, such as `inline_images`, not a file path. To run one file, pass `-E 'binary(=<target>)'`. To run one test, pass `-E 'test(=<name>)'`, where `<name>` is the test's full path within its binary, module included: `test(=process_group::cont_signal_tests::cont_name_reads_as_cont)` in `fakes`, not `test(=cont_name_reads_as_cont)`, which matches nothing. Doc-tests run under `cargo test --doc`. `scripts/check` runs nextest with one thread per CPU the host has free, from the load when the run starts, and prints the count; a loaded host runs fewer tests at once rather than starving each of them. Locally the count is `floor(cpus - load)`, at least 2 and at most `cpus`, printed as `== nextest threads: N (C cpus, load L)` via `cargo xtask threads`. Under `GITHUB_ACTIONS` the gate keeps the runner's own count instead, printing that it does so and passing no `--test-threads`.
+"0 passed" and exits 0. `--test` takes a test target's name, such as `inline_images`, not a file path. To run one file, pass `-E 'binary(=<target>)'`. To run one test, pass `-E 'test(=<name>)'`, where `<name>` is the test's full path within its binary, module included: `test(=process_group::cont_signal_tests::cont_name_reads_as_cont)` in `fakes`, not `test(=cont_name_reads_as_cont)`, which matches nothing. Doc-tests run under `cargo test --doc`. `scripts/check` runs nextest with one thread per CPU the host has free, from the load when the run starts, and prints the count; a loaded host runs fewer tests at once rather than starving each of them. Locally the count is `floor(cpus - load)`, at least 2 and at most `cpus`, printed as `== nextest threads: N (C cpus, load L)`: `scripts/check` reads the CPU count (`getconf _NPROCESSORS_ONLN`) and the one-minute load (`/proc/loadavg`, or `sysctl -n vm.loadavg` on macOS) and passes both to `cargo xtask threads <cpus> <load>`, which prints N. Under `GITHUB_ACTIONS` the gate keeps the runner's own count instead, printing that it does so and passing no `--test-threads`.
 
 The full `scripts/check` run exports `FIBER_CHECK_RUN`, and
 `scripts/leak-scan` fails that run when a process still carries it after the
@@ -208,7 +208,8 @@ such as `shell_look.rs` in `screen_looks`, each run selects that module, as
 `-E 'binary(=<target>) & test(/^<module>::/)'`, and a failure in another
 module goes on that module's own issue. One `--stress-count 30` run does not qualify, because
 nextest cannot check the load between its own attempts. Each run first prints
-its `cargo xtask threads` line, and a run counts only when the load it reports
+the CPU count and the one-minute load, read the way `scripts/check` reads
+them (above), and a run counts only when the load it reports
 is at least the CPU count; an unloaded run is inconclusive and reruns, and a
 failure under any load is a failure. The pull request says how the load was made.
 A pull request that only adds failure context to a flaky file's tests, such as
