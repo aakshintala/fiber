@@ -34,17 +34,6 @@ const DEADLINE: Duration = fakes::MUST_SUCCEED_WITHIN;
 /// the exchange after the line keeps [`DEADLINE`].
 const _: () = assert!(START_BOUND.as_secs() > DEADLINE.as_secs());
 
-/// The example `cargo test` built beside this test binary
-/// (`target/<profile>/examples/provider-server`), so the test starts no
-/// cargo and waits on no build lock. Warming before returning means every
-/// exec site holds only a warmed path.
-fn example_path() -> fakes::WarmedJig {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop();
-    path.pop();
-    fakes::WarmedJig::warm(path.join("examples").join("provider-server"), &[], 2)
-}
-
 /// Reads the jig's stdout: first its `listening on` line, then one request
 /// block, which ends at the blank line. Each send is best-effort: the test
 /// may already have failed its deadline and gone away. A jig that closes its
@@ -112,7 +101,7 @@ fn it_serves_one_fixture_and_prints_the_request_it_received() {
     let dir = fakes::TempDir::new("provider-server-jig");
     let fixture = dir.path().join("reply.sse");
     std::fs::write(&fixture, "data: hi\n\n").unwrap();
-    let warmed = example_path();
+    let warmed = fakes::example_path("provider-server", &[], 2);
     let mut command = Command::new(warmed.path());
     command.arg(&fixture);
     serve_one_fixture(command);

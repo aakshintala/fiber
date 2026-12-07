@@ -24,24 +24,13 @@ use fakes::Deadline;
 /// timeouts").
 const JIG_DEADLINE: Duration = Duration::from_secs(20);
 
-/// The example `cargo test` built beside this test binary
-/// (`target/<profile>/examples/decode`), so the test starts no cargo and
-/// waits on no build lock. Warming before returning means every exec site
-/// holds only a warmed path.
-fn example_path() -> fakes::WarmedJig {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop();
-    path.pop();
-    fakes::WarmedJig::warm(path.join("examples").join("decode"), &[], 2)
-}
-
 /// A recorded stream the provider tests replay: the response bytes of one
 /// tool-call exchange, compiled into the test so the fixture cannot drift.
 static RECORDING: &[u8] = include_bytes!("recordings/opencode-go-tool-call.sse");
 
 #[track_caller]
 fn decode(file: &Path) -> Output {
-    let warmed = example_path();
+    let warmed = fakes::example_path("decode", &[], 2);
     let child = Command::new(warmed.path())
         .arg(file)
         .stdout(Stdio::piped())

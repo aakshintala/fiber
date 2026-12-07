@@ -692,10 +692,7 @@ fn failures_and_foreground_ends_write_nothing() {
         let _watchdog = Watchdog::matching("fiber-p10-spawnfail");
         let jail = fixture.dir.path().join("jail");
         std::fs::create_dir(&jail).unwrap();
-        let mut permissions = std::fs::metadata(&jail).unwrap().permissions();
-        use std::os::unix::fs::PermissionsExt;
-        permissions.set_mode(0o000);
-        std::fs::set_permissions(&jail, permissions).unwrap();
+        fakes::set_mode(&jail, 0o000);
         let shell = Arc::new(
             Shell::new(
                 fixture.dir.path().to_path_buf(),
@@ -708,9 +705,7 @@ fn failures_and_foreground_ends_write_nothing() {
         arguments.insert("workdir".into(), json!(jail.display().to_string()));
         let output = shell.run(&arguments, &CancelToken::new(), &Recorder::default());
         // Restored before the directory drops, whatever the result held.
-        let mut permissions = std::fs::metadata(&jail).unwrap().permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&jail, permissions).unwrap();
+        fakes::set_mode(&jail, 0o755);
         assert!(
             fakes::text_of(&output).contains("could not be started"),
             "{}",
