@@ -355,11 +355,6 @@ crates/tui/src/app/commands_tests.rs	fiber-4597	plan	2026-12-07T04:37:16Z	Amoghs
 crates/main/tests/screens/workspace_picker.rs	fiber-4597	plan	2026-12-07T04:37:16Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/plan/4597-fork-to-continue	
 docs/tui.md	fiber-4597	plan	2026-12-07T04:37:16Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/plan/4597-fork-to-continue	
 docs/invocation.md	fiber-4597	plan	2026-12-07T04:37:16Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/plan/4597-fork-to-continue	
-crates/loop/tests/fixtures/reviewer_eval/calls.jsonl	fiber-477	plan	2026-12-07T04:45:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/477-reviewer-eval	
-crates/loop/tests/fixtures/reviewer_eval/extract.sh	fiber-477	plan	2026-12-07T04:45:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/477-reviewer-eval	
-crates/loop/tests/reviewer_eval.rs	fiber-477	plan	2026-12-07T04:45:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/477-reviewer-eval	
-crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-477	plan	2026-12-07T04:45:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/477-reviewer-eval	
-docs/testing/fakes.md	fiber-477	plan	2026-12-07T04:45:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/477-reviewer-eval	
 crates/hub/src/lib.rs	fiber-4597	plan	2026-12-07T05:06:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
 crates/hub/src/spawn.rs	fiber-4597	plan	2026-12-07T05:06:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
 crates/hub/src/spawn_tests.rs	fiber-4597	plan	2026-12-07T05:06:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
