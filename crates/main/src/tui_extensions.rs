@@ -1412,8 +1412,10 @@ impl Composite {
                         "extension {extension} passed a TUI callback timeout; it is switched off until `/reload`"
                     ),
                 ));
+                FailureKind::ExtensionFailedAlreadyReported
+            } else {
+                FailureKind::ExtensionFailed
             }
-            FailureKind::ExtensionFailed
         } else {
             FailureKind::HookFailed
         };
