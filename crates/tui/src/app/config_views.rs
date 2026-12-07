@@ -5,6 +5,7 @@
 //! it takes every key but Ctrl+C.
 
 mod credential;
+mod slots;
 
 use std::path::PathBuf;
 use std::sync::Arc;
