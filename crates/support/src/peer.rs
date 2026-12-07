@@ -4,6 +4,9 @@
 //! module knows nothing of Fiber commands; hub and doors recognize the
 //! session shape at their own refusal boundaries.
 
+use std::time::Duration;
+
+use crate::clock::Clock;
 use std::collections::HashSet;
 use std::os::unix::net::UnixStream;
 
@@ -430,6 +433,7 @@ fn collect_ancestors(
 pub fn walk_ancestors<F, K>(
     peer_pid: Pid,
     read: &dyn ProcessRead,
+    clock: &dyn Clock,
     predicate: F,
     is_keeper: K,
 ) -> Result<ProcessWalk, IncompleteWalk>
@@ -437,7 +441,7 @@ where
     F: FnMut(&[Vec<u8>]) -> bool,
     K: FnMut(&[Vec<u8>]) -> bool,
 {
-    walk_ancestors_bounded(peer_pid, None, read, predicate, is_keeper).map(|walk| walk.walk)
+    walk_ancestors_bounded(peer_pid, None, read, clock, predicate, is_keeper).map(|walk| walk.walk)
 }
 
 /// Walks strict ancestors only through `boundary`, reporting a complete
@@ -447,6 +451,7 @@ pub fn walk_ancestors_until<F, K>(
     peer_pid: Pid,
     boundary: Pid,
     read: &dyn ProcessRead,
+    clock: &dyn Clock,
     predicate: F,
     is_keeper: K,
 ) -> Result<BoundedProcessWalk, IncompleteWalk>
@@ -454,13 +459,14 @@ where
     F: FnMut(&[Vec<u8>]) -> bool,
     K: FnMut(&[Vec<u8>]) -> bool,
 {
-    walk_ancestors_bounded(peer_pid, Some(boundary), read, predicate, is_keeper)
+    walk_ancestors_bounded(peer_pid, Some(boundary), read, clock, predicate, is_keeper)
 }
 
 fn walk_ancestors_bounded<F, K>(
     peer_pid: Pid,
     boundary: Option<Pid>,
     read: &dyn ProcessRead,
+    clock: &dyn Clock,
     mut predicate: F,
     mut is_keeper: K,
 ) -> Result<BoundedProcessWalk, IncompleteWalk>
@@ -482,42 +488,110 @@ where
     let current = read
         .current_euid()
         .map_err(|error| IncompleteWalk::from_read_error_at(error, peer_pid, 0, peer_pid))?;
-    let (ancestors, reached_boundary) = ancestors_until(peer_pid, read, boundary)?;
-    let parent_pid = ancestors
-        .first()
-        .map(|ancestor| ancestor.pid)
-        .or_else(|| reached_boundary.then_some(boundary).flatten());
-    let grandparent_pid = ancestors.get(1).map(|ancestor| ancestor.pid).or_else(|| {
-        (reached_boundary && ancestors.len() == 1)
-            .then_some(boundary)
-            .flatten()
-    });
-    let mut matched_pids = Vec::new();
-    let mut parent_is_keeper = false;
-    let mut child = peer_pid;
-    for (index, ancestor) in ancestors.into_iter().enumerate() {
-        if ancestor.euid == current {
-            let argv = read
-                .argv(ancestor.pid)
-                .map_err(|error| IncompleteWalk::from_read_error(error, index + 1, child))?;
-            if index == 0 {
-                parent_is_keeper = is_keeper(&argv);
+    let (mut ancestors, mut reached_boundary) = ancestors_until(peer_pid, read, boundary)?;
+    loop {
+        let parent_pid = ancestors
+            .first()
+            .map(|ancestor| ancestor.pid)
+            .or_else(|| reached_boundary.then_some(boundary).flatten());
+        let grandparent_pid = ancestors.get(1).map(|ancestor| ancestor.pid).or_else(|| {
+            (reached_boundary && ancestors.len() == 1)
+                .then_some(boundary)
+                .flatten()
+        });
+        let mut matched_pids = Vec::new();
+        let mut parent_is_keeper = false;
+        let mut child = peer_pid;
+        let mut recollected = None;
+        for (index, ancestor) in ancestors.iter().enumerate() {
+            if ancestor.euid == current {
+                match read.argv(ancestor.pid) {
+                    Ok(argv) => {
+                        if index == 0 {
+                            parent_is_keeper = is_keeper(&argv);
+                        }
+                        if predicate(&argv) {
+                            matched_pids.push(ancestor.pid);
+                        }
+                    }
+                    Err(error)
+                        if matches!(
+                            error,
+                            ReadError::Unreadable {
+                                error_kind: std::io::ErrorKind::InvalidData,
+                                ..
+                            }
+                        ) =>
+                    {
+                        let new_parent =
+                            resolve_empty_argv(ancestor.pid, child, index + 1, error, read, clock)?;
+                        if new_parent != ancestor.pid {
+                            let retained = ancestors.iter().take(index).cloned().collect();
+                            let (next, next_reached) = ancestors_after_reparent(
+                                peer_pid, child, new_parent, read, boundary, retained,
+                            )?;
+                            recollected = Some((next, next_reached));
+                            break;
+                        }
+                    }
+                    Err(error) => {
+                        return Err(IncompleteWalk::from_read_error(error, index + 1, child));
+                    }
+                }
             }
-            if predicate(&argv) {
-                matched_pids.push(ancestor.pid);
+            child = ancestor.pid;
+        }
+        if let Some((next, next_reached)) = recollected {
+            ancestors = next;
+            reached_boundary = next_reached;
+            continue;
+        }
+        return Ok(BoundedProcessWalk {
+            walk: ProcessWalk {
+                parent_pid,
+                grandparent_pid,
+                parent_is_keeper,
+                matched_pids,
+            },
+            reached_boundary,
+        });
+    }
+}
+
+fn resolve_empty_argv(
+    pid: Pid,
+    child: Pid,
+    depth: usize,
+    error: ReadError,
+    read: &dyn ProcessRead,
+    clock: &dyn Clock,
+) -> Result<Pid, IncompleteWalk> {
+    let original = IncompleteWalk::from_read_error(error, depth, child);
+    let deadline = clock.now() + Duration::from_millis(100);
+    loop {
+        match read.exit_state(pid) {
+            Ok(ExitState::Alive) => return Err(original),
+            Ok(ExitState::Dead) | Err(_) => {
+                let parent = read.parent(child).map_err(|error| {
+                    IncompleteWalk::from_read_error(error, depth.saturating_sub(1), child)
+                })?;
+                return if parent == pid {
+                    Err(original)
+                } else {
+                    Ok(parent)
+                };
+            }
+            Ok(ExitState::Exiting) => {
+                let now = clock.now();
+                if now >= deadline {
+                    let mut incomplete = original;
+                    incomplete.what = "cmdline_exiting";
+                    return Err(incomplete);
+                }
+                clock.sleep(Duration::from_millis(5).min(deadline.saturating_duration_since(now)));
             }
         }
-        child = ancestor.pid;
     }
-    Ok(BoundedProcessWalk {
-        walk: ProcessWalk {
-            parent_pid,
-            grandparent_pid,
-            parent_is_keeper,
-            matched_pids,
-        },
-        reached_boundary,
-    })
 }
 
 #[cfg(target_os = "linux")]
@@ -635,7 +709,7 @@ fn parse_exit_state(bytes: &[u8], pid: Pid) -> Result<ExitState, ReadError> {
     let mut fields = after.split_whitespace();
     let state = fields.next().ok_or_else(invalid)?;
     let flags = fields
-        .nth(5)
+        .nth(6)
         .and_then(|field| field.parse::<u64>().ok())
         .ok_or_else(invalid)?;
     if matches!(state, "Z" | "X") {

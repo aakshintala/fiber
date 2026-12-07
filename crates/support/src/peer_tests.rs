@@ -964,7 +964,14 @@ fn is_wanted(argv: &[Vec<u8>]) -> bool {
 #[test]
 fn walk_collects_same_owner_matches() {
     let read = wanted_walk();
-    let walk = super::walk_ancestors(Pid(10), &read, is_wanted, |_| false).unwrap();
+    let walk = super::walk_ancestors(
+        Pid(10),
+        &read,
+        crate::clock::Manual::new().as_ref(),
+        is_wanted,
+        |_| false,
+    )
+    .unwrap();
     assert_eq!(walk.parent_pid, Some(Pid(20)));
     assert_eq!(walk.grandparent_pid, Some(Pid(30)));
     assert!(!walk.parent_is_keeper);
@@ -981,6 +988,7 @@ fn walk_classifies_the_same_owner_parent_from_its_existing_argv_read() {
     let walk = super::walk_ancestors(
         Pid(10),
         &read,
+        crate::clock::Manual::new().as_ref(),
         |_| false,
         |argv| {
             classified.push(argv[1].clone());
@@ -1014,7 +1022,14 @@ fn walk_never_reads_a_foreign_owned_argv() {
             .collect(),
         ..Script::default()
     };
-    let walk = super::walk_ancestors(Pid(10), &read, is_wanted, |_| true).unwrap();
+    let walk = super::walk_ancestors(
+        Pid(10),
+        &read,
+        crate::clock::Manual::new().as_ref(),
+        is_wanted,
+        |_| true,
+    )
+    .unwrap();
     assert_eq!(walk.parent_pid, Some(Pid(20)));
     assert!(
         !walk.parent_is_keeper,
@@ -1029,7 +1044,14 @@ fn walk_never_reads_a_foreign_owned_argv() {
 #[test]
 fn walk_returns_no_matches_for_a_plain_walk() {
     let read = wanted_walk();
-    let walk = super::walk_ancestors(Pid(10), &read, |_| false, |_| false).unwrap();
+    let walk = super::walk_ancestors(
+        Pid(10),
+        &read,
+        crate::clock::Manual::new().as_ref(),
+        |_| false,
+        |_| false,
+    )
+    .unwrap();
     assert_eq!(walk.parent_pid, Some(Pid(20)));
     assert!(walk.matched_pids.is_empty());
 }
@@ -1063,8 +1085,15 @@ fn bounded_walk_stops_at_the_boundary_without_reading_its_or_later_argv() {
         .collect(),
         ..Script::default()
     };
-    let bounded =
-        super::walk_ancestors_until(Pid(10), Pid(30), &read, is_wanted, |_| false).unwrap();
+    let bounded = super::walk_ancestors_until(
+        Pid(10),
+        Pid(30),
+        &read,
+        crate::clock::Manual::new().as_ref(),
+        is_wanted,
+        |_| false,
+    )
+    .unwrap();
     assert!(bounded.reached_boundary);
     assert_eq!(bounded.walk.matched_pids, [Pid(20)]);
     assert!(!read.argv_reads.borrow().contains(&Pid(30)));
@@ -1085,8 +1114,15 @@ fn bounded_walk_reports_a_complete_boundary_miss_separately() {
             .collect(),
         ..Script::default()
     };
-    let bounded =
-        super::walk_ancestors_until(Pid(10), Pid(30), &read, is_wanted, |_| false).unwrap();
+    let bounded = super::walk_ancestors_until(
+        Pid(10),
+        Pid(30),
+        &read,
+        crate::clock::Manual::new().as_ref(),
+        is_wanted,
+        |_| false,
+    )
+    .unwrap();
     assert!(!bounded.reached_boundary);
     assert_eq!(bounded.walk.matched_pids, [Pid(20)]);
 }
@@ -1102,8 +1138,15 @@ fn bounded_walk_uses_the_boundary_as_grandparent_after_one_ancestor() {
             .collect(),
         ..Script::default()
     };
-    let bounded =
-        super::walk_ancestors_until(Pid(10), Pid(30), &read, |_| false, |_| false).unwrap();
+    let bounded = super::walk_ancestors_until(
+        Pid(10),
+        Pid(30),
+        &read,
+        crate::clock::Manual::new().as_ref(),
+        |_| false,
+        |_| false,
+    )
+    .unwrap();
     assert!(bounded.reached_boundary);
     assert_eq!(bounded.walk.parent_pid, Some(Pid(20)));
     assert_eq!(bounded.walk.grandparent_pid, Some(Pid(30)));
@@ -1118,8 +1161,15 @@ fn bounded_walk_miss_with_one_ancestor_has_no_grandparent() {
         euids: [(Pid(20), EffectiveUid(2000))].into_iter().collect(),
         ..Script::default()
     };
-    let bounded =
-        super::walk_ancestors_until(Pid(10), Pid(30), &read, |_| false, |_| false).unwrap();
+    let bounded = super::walk_ancestors_until(
+        Pid(10),
+        Pid(30),
+        &read,
+        crate::clock::Manual::new().as_ref(),
+        |_| false,
+        |_| false,
+    )
+    .unwrap();
     assert!(!bounded.reached_boundary);
     assert_eq!(bounded.walk.parent_pid, Some(Pid(20)));
     assert_eq!(bounded.walk.grandparent_pid, None);
@@ -1133,9 +1183,16 @@ fn bounded_walk_names_an_unreadable_ancestor_before_the_boundary() {
         ..Script::default()
     };
     assert_eq!(
-        super::walk_ancestors_until(Pid(10), Pid(30), &read, is_wanted, |_| false)
-            .unwrap_err()
-            .pid,
+        super::walk_ancestors_until(
+            Pid(10),
+            Pid(30),
+            &read,
+            crate::clock::Manual::new().as_ref(),
+            is_wanted,
+            |_| false
+        )
+        .unwrap_err()
+        .pid,
         Pid(20)
     );
 }
@@ -1146,8 +1203,15 @@ fn bounded_walk_accepts_the_peer_as_its_boundary() {
         unreadable_current: true,
         ..Script::default()
     };
-    let bounded =
-        super::walk_ancestors_until(Pid(30), Pid(30), &read, is_wanted, |_| false).unwrap();
+    let bounded = super::walk_ancestors_until(
+        Pid(30),
+        Pid(30),
+        &read,
+        crate::clock::Manual::new().as_ref(),
+        is_wanted,
+        |_| false,
+    )
+    .unwrap();
     assert!(bounded.reached_boundary);
     assert!(bounded.walk.matched_pids.is_empty());
 }
@@ -1159,9 +1223,15 @@ fn walk_names_an_unreadable_same_owner_argv() {
         ..wanted_walk()
     };
     assert_eq!(
-        super::walk_ancestors(Pid(10), &read, is_wanted, |_| false)
-            .unwrap_err()
-            .pid,
+        super::walk_ancestors(
+            Pid(10),
+            &read,
+            crate::clock::Manual::new().as_ref(),
+            is_wanted,
+            |_| false
+        )
+        .unwrap_err()
+        .pid,
         Pid(20)
     );
 }
@@ -1173,9 +1243,15 @@ fn walk_names_an_unreadable_owner_or_parent() {
         ..wanted_walk()
     };
     assert_eq!(
-        super::walk_ancestors(Pid(10), &read, is_wanted, |_| false)
-            .unwrap_err()
-            .pid,
+        super::walk_ancestors(
+            Pid(10),
+            &read,
+            crate::clock::Manual::new().as_ref(),
+            is_wanted,
+            |_| false
+        )
+        .unwrap_err()
+        .pid,
         Pid(20)
     );
     let read = Script {
@@ -1183,9 +1259,15 @@ fn walk_names_an_unreadable_owner_or_parent() {
         ..wanted_walk()
     };
     assert_eq!(
-        super::walk_ancestors(Pid(10), &read, is_wanted, |_| false)
-            .unwrap_err()
-            .pid,
+        super::walk_ancestors(
+            Pid(10),
+            &read,
+            crate::clock::Manual::new().as_ref(),
+            is_wanted,
+            |_| false
+        )
+        .unwrap_err()
+        .pid,
         Pid(30)
     );
 }
@@ -1265,6 +1347,7 @@ fn incomplete_walk_records_argv_error_and_position() {
     let error = super::walk_ancestors(
         Pid(100),
         &diagnostic_walk("argv", Pid(50)),
+        crate::clock::Manual::new().as_ref(),
         |_| false,
         |_| false,
     )
@@ -1287,7 +1370,14 @@ fn walk_names_the_peer_when_the_caller_owner_is_unreadable() {
         ..wanted_walk()
     };
     assert_incomplete_walk(
-        super::walk_ancestors(Pid(10), &read, is_wanted, |_| false).unwrap_err(),
+        super::walk_ancestors(
+            Pid(10),
+            &read,
+            crate::clock::Manual::new().as_ref(),
+            is_wanted,
+            |_| false,
+        )
+        .unwrap_err(),
         Pid(10),
         "euid",
         std::io::ErrorKind::PermissionDenied,

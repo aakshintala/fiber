@@ -796,9 +796,11 @@ fn serve_from(
     // connection is judged by the same session-process pids. A websocket
     // or port connection stays remote.
     let attribution = match &who {
-        crate::pairing::Who::Local => {
-            attribute_peer(support::peer::peer_pid(&stream), read_for(&hub).as_ref())
-        }
+        crate::pairing::Who::Local => attribute_peer(
+            support::peer::peer_pid(&stream),
+            read_for(&hub).as_ref(),
+            hub.clock.as_ref(),
+        ),
         crate::pairing::Who::Device(_) => Attribution::Remote,
     };
     if let Attribution::Incomplete {
@@ -987,14 +989,16 @@ pub(crate) fn process_boundary_pid() -> support::peer::Pid {
 pub(crate) fn attribute_peer(
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
     read: &dyn support::peer::ProcessRead,
+    clock: &dyn support::clock::Clock,
 ) -> Attribution {
-    attribute_peer_at_boundary(peer, process_boundary_pid(), read)
+    attribute_peer_at_boundary(peer, process_boundary_pid(), read, clock)
 }
 
 pub(crate) fn attribute_peer_at_boundary(
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
     boundary: support::peer::Pid,
     read: &dyn support::peer::ProcessRead,
+    clock: &dyn support::clock::Clock,
 ) -> Attribution {
     match peer {
         Err(error) => Attribution::Incomplete {
@@ -1008,6 +1012,7 @@ pub(crate) fn attribute_peer_at_boundary(
                 peer_pid,
                 boundary,
                 read,
+                clock,
                 contract::session_process::is_session_process,
                 contract::session_process::is_keeper_process,
             ) {

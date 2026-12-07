@@ -923,7 +923,14 @@ re-reads the child's parent once and continues only from a changed parent,
 which proves the child was reparented. When the walk is incomplete — a parent pid cannot
 be read, an effective uid other than PID 1's cannot be read, or this
 account's process's arguments cannot be read — the refusals above still apply, and the rejection message names the
-unreadable pid. The second refusal still admits its keeper exemption on an incomplete caller walk, when the target's direct parent is a keeper whose kernel parent is the peer pid, and the target session's own parent walk reads fully. A bare direct parent gets no exemption on an incomplete walk. A live target
+unreadable pid. On Linux, when a same-owner ancestor has an empty argument
+vector, Fiber checks its process state. If the `PF_EXITING` flag is set and
+the state is not `Z` or `X`, Fiber waits up to 100 ms for `Z`, `X` or a
+failed stat read. It then rereads the child's parent once and continues
+only if that parent changed. If the deadline expires while the process is
+still exiting, the walk is incomplete with `cmdline_exiting`. A live
+process with empty arguments remains incomplete with the original `cmdline`
+error. The second refusal still admits its keeper exemption on an incomplete caller walk, when the target's direct parent is a keeper whose kernel parent is the peer pid, and the target session's own parent walk reads fully. A bare direct parent gets no exemption on an incomplete walk. A live target
 whose process, parent, or parent walk cannot be read fails the second
 refusal closed: the command is refused naming the target session. A
 synthetic replay of an exited delegate has no target process, so no refusal

@@ -4731,6 +4731,7 @@ mod session_refusal_tests {
             &contract::SessionId(OTHER.to_owned()),
             crate::relay::RelayTarget::Live { pid: TARGET },
             &read,
+            support::clock::Manual::new().as_ref(),
         )
         .expect("a target with no complete hub-boundary walk fails closed");
         assert_eq!(refused.code, contract::ErrorCode::FromSession);
@@ -4961,6 +4962,7 @@ mod session_refusal_tests {
                 &contract::SessionId(OTHER.into()),
                 crate::relay::RelayTarget::Live { pid: TARGET },
                 &fakes::process_read::ProcessReadScript::scripted(script),
+                support::clock::Manual::new().as_ref(),
             )
             .is_none(),
             "the owning session's direct client may steer its keeper-parented delegate"
@@ -4980,6 +4982,7 @@ mod session_refusal_tests {
                 &target,
                 crate::relay::RelayTarget::SyntheticReplay,
                 &fakes::process_read::ProcessReadScript::scripted(read),
+                support::clock::Manual::new().as_ref(),
             )
             .is_none()
         );
@@ -5186,6 +5189,7 @@ mod session_refusal_tests {
                 &target,
                 crate::relay::RelayTarget::SyntheticReplay,
                 &fakes::process_read::ProcessReadScript::scripted(read),
+                support::clock::Manual::new().as_ref(),
             )
             .is_none()
         );
@@ -5542,7 +5546,12 @@ mod session_refusal_tests {
         };
         let mut rig = Rig::new(script);
         let read = super::super::read_for(&rig.hub);
-        let attribution = attribute_peer_at_boundary(Ok(PEER), boundary, read.as_ref());
+        let attribution = attribute_peer_at_boundary(
+            Ok(PEER),
+            boundary,
+            read.as_ref(),
+            support::clock::Manual::new().as_ref(),
+        );
         let Attribution::Local {
             session_process_pids,
             ..
@@ -5778,6 +5787,7 @@ mod session_refusal_tests {
             Ok(support::peer::Pid(10)),
             support::peer::Pid(30),
             &fakes::process_read::ProcessReadScript::scripted(script),
+            support::clock::Manual::new().as_ref(),
         );
         assert!(matches!(
             attribution,
@@ -5821,6 +5831,7 @@ mod session_refusal_tests {
             Ok(support::peer::Pid(10)),
             support::peer::Pid(30),
             &fakes::process_read::ProcessReadScript::scripted(script),
+            support::clock::Manual::new().as_ref(),
         );
         assert!(matches!(
             attribution,
@@ -5836,6 +5847,7 @@ mod session_refusal_tests {
         let attribution = attribute_peer(
             Ok(support::peer::Pid(10)),
             &fakes::process_read::ProcessReadScript::scripted(ask_walk()),
+            support::clock::Manual::new().as_ref(),
         );
         let Attribution::Local {
             session_process_pids,
@@ -5855,6 +5867,7 @@ mod session_refusal_tests {
         let attribution = attribute_peer(
             Ok(support::peer::Pid(10)),
             &fakes::process_read::ProcessReadScript::scripted(walk),
+            support::clock::Manual::new().as_ref(),
         );
         let Attribution::Local {
             session_process_pids,
@@ -6197,7 +6210,14 @@ mod session_refusal_tests {
             release: Mutex::new(release_rx),
             exited: Arc::clone(&exited),
         };
-        let walk = thread::spawn(move || attribute_peer_at_boundary(Ok(peer), boundary, &read));
+        let walk = thread::spawn(move || {
+            attribute_peer_at_boundary(
+                Ok(peer),
+                boundary,
+                &read,
+                support::clock::Manual::new().as_ref(),
+            )
+        });
 
         fakes::Deadline::after(super::DEADLINE).recv_or_fail(
             &entered_rx,
@@ -6306,6 +6326,7 @@ mod session_refusal_tests {
                     Ok(peer),
                     boundary,
                     walk_read.as_ref(),
+                    support::clock::Manual::new().as_ref(),
                 ))
                 .unwrap_or(());
         });
