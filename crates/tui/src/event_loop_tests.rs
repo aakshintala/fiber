@@ -4499,38 +4499,31 @@ fn differential_comparison_exempts_equal_width_graphemes_and_checks_following_ce
 }
 
 fn capture_pty_output(
-    master: &std::os::fd::OwnedFd,
+    pair: &RustixPty,
     sink: &Sink,
+    replayed: usize,
     step: &str,
 ) -> Result<(), String> {
-    let mut bytes = [0u8; 8192];
-    loop {
-        match rustix::io::read(master, &mut bytes) {
-            Ok(0) => return Err(format!("PTY closed while capturing {step}")),
-            Ok(count) => {
-                let mut output = sink.clone();
-                output
-                    .write_all(&bytes[..count])
-                    .map_err(|error| format!("capture PTY output at {step}: {error}"))?;
-            }
-            Err(rustix::io::Errno::INTR) => continue,
-            Err(rustix::io::Errno::AGAIN) => break,
-            Err(error) => return Err(format!("read PTY output at {step}: {error}")),
-        }
+    let bytes = pair.drain.drained(&pair.master, replayed, step);
+    if !bytes.is_empty() {
+        let mut output = sink.clone();
+        output
+            .write_all(&bytes)
+            .map_err(|error| format!("capture PTY output at {step}: {error}"))?;
     }
     Ok(())
 }
 
 fn compare_captured_frame<W: Write>(
     lp: &Loop<DifferentialBackend<W>>,
-    master: &std::os::fd::OwnedFd,
+    pair: &RustixPty,
     sink: &Sink,
     parser: &mut vt100::Parser,
     replayed: &mut usize,
     seed: u64,
     step: &str,
 ) -> Result<(), String> {
-    capture_pty_output(master, sink, step)?;
+    capture_pty_output(pair, sink, *replayed, step)?;
     let bytes = sink.bytes();
     parser.process(&bytes[*replayed..]);
     *replayed = bytes.len();
@@ -4570,7 +4563,7 @@ fn seeded_scroll_oracle_matches_a_settled_frame() {
     );
     compare_captured_frame(
         &lp,
-        &pair.master,
+        &pair,
         &sink,
         &mut parser,
         &mut replayed,
@@ -4686,7 +4679,7 @@ impl ScrollOracle {
         let step = format!("{} {action}", self.step);
         compare_captured_frame(
             &self.lp,
-            &self.pair.master,
+            &self.pair,
             &self.sink,
             &mut self.parser,
             &mut self.replayed,
@@ -4837,9 +4830,131 @@ fn append_scroll_transcript(
     oracle.settle_hub_batch(lines, &format!("{count}-message transcript"));
 }
 
+/// How long one assertion read waits for the drain pump to move a settled
+/// frame's bytes out of the PTY queue: a hang guard, not a timing assertion.
+/// The 120 s harness kill stays the outermost bound.
+const PTY_DRAIN_WAIT: Duration = Duration::from_secs(1);
+
+/// The draining reader behind a test PTY master.
+///
+/// macOS holds at most 1024 bytes in the PTY queue with no reader, so a
+/// frame's blocking `write_all` stalls until the test side reads. The pump
+/// thread starts before the first frame write and moves every byte into
+/// `collected`, which the assertion reads below consume; the writer never
+/// blocks. The pump stops when the test releases it: the test owns the
+/// release pipe's write end, and dropping it (pass or panic) releases the
+/// pump too, which the test then joins.
+struct PtyDrain {
+    collected: Arc<Mutex<Vec<u8>>>,
+    release: Option<std::os::fd::OwnedFd>,
+    reader: Option<std::thread::JoinHandle<()>>,
+}
+
+impl PtyDrain {
+    /// Starts the pump draining `master` before the first frame write.
+    fn spawn(master: &std::os::fd::OwnedFd) -> Self {
+        use std::os::fd::AsFd as _;
+
+        let reader = master
+            .as_fd()
+            .try_clone_to_owned()
+            .unwrap_or_else(|err| panic!("dup pty master: {err}"));
+        let (release_read, release) =
+            rustix::pipe::pipe().unwrap_or_else(|err| panic!("open pty drain release: {err}"));
+        let collected = Arc::new(Mutex::new(Vec::new()));
+        let pump = collected.clone();
+        let reader = std::thread::Builder::new()
+            .name("pty-drain".to_owned())
+            .spawn(move || {
+                let mut chunk = [0u8; 8192];
+                loop {
+                    let mut fds = [
+                        rustix::event::PollFd::new(&reader, rustix::event::PollFlags::IN),
+                        rustix::event::PollFd::new(&release_read, rustix::event::PollFlags::IN),
+                    ];
+                    match rustix::event::poll(&mut fds, None) {
+                        Err(rustix::io::Errno::INTR) => continue,
+                        Err(_) => return,
+                        Ok(_) => {}
+                    }
+                    if !fds[1].revents().is_empty() {
+                        return;
+                    }
+                    // One lock hold dequeues every available byte into the
+                    // buffer: the dup is nonblocking, so read returns
+                    // instead of waiting. A queue-length check under the same
+                    // lock then sees either all of a chunk or none of it.
+                    let mut held = match pump.lock() {
+                        Ok(held) => held,
+                        Err(_) => return,
+                    };
+                    loop {
+                        match rustix::io::read(&reader, &mut chunk) {
+                            Ok(0) => return,
+                            Ok(count) => held.extend_from_slice(&chunk[..count]),
+                            Err(rustix::io::Errno::INTR) => continue,
+                            Err(rustix::io::Errno::AGAIN) => break,
+                            Err(_) => return,
+                        }
+                    }
+                }
+            })
+            .unwrap_or_else(|err| panic!("spawn pty drain: {err}"));
+        Self {
+            collected,
+            release: Some(release),
+            reader: Some(reader),
+        }
+    }
+
+    #[track_caller]
+    fn lock_collected(&self, step: &str) -> std::sync::MutexGuard<'_, Vec<u8>> {
+        match self.collected.lock() {
+            Ok(held) => held,
+            Err(_) => panic!("PTY drain lock poisoned at {step}"),
+        }
+    }
+
+    /// The bytes the pump drained since `replayed`, once the queue is empty:
+    /// with the writer done, an empty queue means every written byte is
+    /// already collected. Fails naming `step` past the drain wait.
+    #[track_caller]
+    fn drained(&self, master: &std::os::fd::OwnedFd, replayed: usize, step: &str) -> Vec<u8> {
+        let wait = Deadline::after(PTY_DRAIN_WAIT);
+        loop {
+            {
+                let held = self.lock_collected(step);
+                match rustix::io::ioctl_fionread(master) {
+                    Ok(0) => return held[replayed..].to_vec(),
+                    Ok(_) => {}
+                    Err(err) => panic!("read PTY queue length at {step}: {err}"),
+                }
+            }
+            if wait.left().is_zero() {
+                panic!("waited {PTY_DRAIN_WAIT:?} for the PTY drain at {step}");
+            }
+            std::thread::yield_now();
+        }
+    }
+}
+
+impl Drop for PtyDrain {
+    fn drop(&mut self) {
+        // Drop the write end first: the pump's read end sees end of file
+        // and returns, so the join below always terminates, on pass or panic.
+        self.release.take();
+        if let Some(reader) = self.reader.take() {
+            // The pump returns on every path instead of panicking, so the
+            // join carries no payload the test could report.
+            drop(reader.join());
+        }
+    }
+}
+
 struct RustixPty {
     master: std::os::fd::OwnedFd,
     terminal: File,
+    drain: PtyDrain,
 }
 
 fn rustix_pty(width: u16, height: u16) -> RustixPty {
@@ -4879,35 +4994,26 @@ fn rustix_pty(width: u16, height: u16) -> RustixPty {
         .unwrap_or_else(|err| panic!("read pty master flags: {err}"));
     rustix::fs::fcntl_setfl(&master, flags | rustix::fs::OFlags::NONBLOCK)
         .unwrap_or_else(|err| panic!("set pty master nonblocking: {err}"));
-    RustixPty { master, terminal }
+    let drain = PtyDrain::spawn(&master);
+    RustixPty {
+        master,
+        terminal,
+        drain,
+    }
 }
 
-fn read_pty_frame(master: &std::os::fd::OwnedFd, parser: &mut vt100::Parser, step: &str) {
-    use rustix::event::{PollFd, PollFlags, Timespec};
-
-    let mut fds = [PollFd::new(master, PollFlags::IN)];
-    let timeout = Timespec {
-        tv_sec: 1,
-        tv_nsec: 0,
-    };
-    loop {
-        match rustix::event::poll(&mut fds, Some(&timeout)) {
-            Ok(0) => panic!("PTY output timed out at {step}"),
-            Ok(_) => break,
-            Err(rustix::io::Errno::INTR) => continue,
-            Err(err) => panic!("poll PTY output at {step}: {err}"),
-        }
+/// Feeds one settled frame's drained bytes to the parser: the writer is done,
+/// so an empty queue means the frame is complete. `replayed` marks the bytes
+/// a previous step already consumed, so the caller threads it from before
+/// the first frame write. Fails naming `step` when no frame arrives within
+/// the drain wait.
+fn read_pty_frame(pair: &RustixPty, parser: &mut vt100::Parser, replayed: &mut usize, step: &str) {
+    let bytes = pair.drain.drained(&pair.master, *replayed, step);
+    if bytes.is_empty() {
+        panic!("PTY output timed out at {step}");
     }
-    let mut bytes = [0u8; 8192];
-    loop {
-        match rustix::io::read(master, &mut bytes) {
-            Ok(0) => panic!("PTY closed while reading {step}"),
-            Ok(count) => parser.process(&bytes[..count]),
-            Err(rustix::io::Errno::INTR) => continue,
-            Err(rustix::io::Errno::AGAIN) => break,
-            Err(err) => panic!("read PTY output at {step}: {err}"),
-        }
-    }
+    parser.process(&bytes);
+    *replayed += bytes.len();
 }
 
 #[test]
@@ -4945,7 +5051,8 @@ fn pty_replay_of_seed_4058_reaches_the_same_scroll_frame() {
     lp.app.end_batch();
     assert_eq!(lp.frame(&rx).expect("the transcript frame draws"), None);
     let mut parser = vt100::Parser::new(12, 60, 0);
-    read_pty_frame(&pair.master, &mut parser, "transcript");
+    let mut replayed = 0;
+    read_pty_frame(&pair, &mut parser, &mut replayed, "transcript");
 
     for page in 0..2 {
         assert_eq!(
@@ -4954,7 +5061,7 @@ fn pty_replay_of_seed_4058_reaches_the_same_scroll_frame() {
             None
         );
         let step = format!("page-up {page}");
-        read_pty_frame(&pair.master, &mut parser, &step);
+        read_pty_frame(&pair, &mut parser, &mut replayed, &step);
     }
     let painted = lp
         .screen
