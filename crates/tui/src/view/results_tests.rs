@@ -36,12 +36,9 @@ fn small_results_areas_draw_only_complete_entries() {
                 .iter()
                 .filter(|target| matches!(target.id, crate::mouse::TargetId::FindResult(_)))
                 .count(),
-            if height >= 7 { 2 } else { 0 }
+            if height >= 7 { 1 } else { 0 }
         );
-        assert_eq!(
-            crate::view::text(&buf).contains("Enter jumps to the match"),
-            height > 1
-        );
+        assert_eq!(crate::view::text(&buf).contains("Enter jump"), height > 1);
         assert!(
             targets
                 .iter()
@@ -155,6 +152,46 @@ fn two_turns_show_each_matchs_own_turn_label() {
 }
 
 #[test]
+fn result_targets_cover_only_drawn_path_and_match_text() {
+    let view = crate::app::results::ResultsView {
+        header: "1 of 1 · ⌕ needle".to_owned(),
+        query: "needle".to_owned(),
+        current: Some(0),
+        entries: vec![Snippet {
+            path: "a.txt".to_owned(),
+            turn: Some(0),
+            before: String::new(),
+            line: "needle".to_owned(),
+            at: 0..6,
+            after: String::new(),
+        }],
+        selected: 0,
+        top: 0,
+    };
+
+    for width in [0, 1, 4, 5, 6, 7, 20] {
+        let area = Rect::new(2, 3, width, 10);
+        let mut buf = Buffer::empty(area);
+        let mut targets = Vec::new();
+        super::render(&view, area, &mut buf, &mut targets);
+        let got = targets
+            .iter()
+            .filter(|target| target.id == crate::mouse::TargetId::FindResult(0))
+            .map(|target| target.rect)
+            .collect::<Vec<_>>();
+        let expected = if width == 0 {
+            Vec::new()
+        } else {
+            vec![
+                Rect::new(2, 6, width.min(5), 1),
+                Rect::new(2, 7, width.min(6), 1),
+            ]
+        };
+        assert_eq!(got, expected, "result target bounds at width {width}");
+    }
+}
+
+#[test]
 fn the_view_matches_the_doc() {
     let mut app = attached(80, 24);
     for (action, text) in [
@@ -192,24 +229,30 @@ fn the_view_matches_the_doc() {
         .iter()
         .position(|row| row.ends_with("Esc close"))
         .expect("footer Esc label");
-    let esc_x = rows[footer_y].find("Esc close").expect("footer Esc label");
+    let esc_x = (0..area.width.saturating_sub(8))
+        .find(|&x| {
+            "Esc close".chars().enumerate().all(|(offset, ch)| {
+                let offset = u16::try_from(offset).expect("label offset");
+                buf[(
+                    x.saturating_add(offset),
+                    u16::try_from(footer_y).expect("y"),
+                )]
+                    .symbol()
+                    == ch.to_string()
+            })
+        })
+        .expect("drawn footer Esc label");
     assert_eq!(
         esc.rect,
-        Rect::new(
-            u16::try_from(esc_x).expect("x"),
-            u16::try_from(footer_y).expect("y"),
-            9,
-            1
-        )
+        Rect::new(esc_x, u16::try_from(footer_y).expect("y"), 9, 1)
     );
-    for (at, y) in [(0, 3), (1, 6), (2, 9)] {
+    for (at, y, text_width) in [(0, 3, 21), (1, 6, 34), (2, 9, 23)] {
         let rows: Vec<_> = targets
             .iter()
             .filter(|target| target.id == crate::mouse::TargetId::FindResult(at))
             .collect();
-        assert_eq!(rows.len(), 2);
-        assert_eq!(rows[0].rect, Rect::new(1, y, 79, 1));
-        assert_eq!(rows[1].rect, Rect::new(1, y + 1, 79, 1));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].rect, Rect::new(1, y + 1, text_width, 1));
         assert!(targets.iter().all(|target| {
             !target
                 .rect
@@ -218,8 +261,16 @@ fn the_view_matches_the_doc() {
     }
     assert!(buf[(1, 3)].modifier.contains(Modifier::REVERSED));
     assert!(buf[(1, 4)].modifier.contains(Modifier::REVERSED));
-    assert_eq!(rows[18], "Enter jumps to the match · Esc close");
-    assert!(buf[(1, 18)].modifier.contains(Modifier::DIM));
+    assert_eq!(
+        rows[18],
+        "↑↓/j/k, PageUp/PageDown move · Enter jump · Ctrl+F close · Esc close"
+    );
+    for x in [1, 9, 32, 45, 60] {
+        assert!(buf[(x, 18)].modifier.contains(Modifier::BOLD), "key at {x}");
+    }
+    for x in [25, 38, 52, 63] {
+        assert!(buf[(x, 18)].modifier.contains(Modifier::DIM), "hint at {x}");
+    }
 }
 
 #[test]

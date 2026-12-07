@@ -48,6 +48,13 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
             .saturating_add(3)
             .saturating_add(to_u16(row.saturating_mul(3)));
         path_row(entry, Rect::new(area.x, y, area.width, 1), buf);
+        let path_width = drawn_width(&entry.path, area.width);
+        if path_width > 0 {
+            targets.push(Target {
+                id: TargetId::FindResult(at),
+                rect: Rect::new(area.x, y, path_width, 1),
+            });
+        }
         let (text, hit) = entry_row(entry, area.width);
         buf.set_stringn(
             area.x,
@@ -56,28 +63,31 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
             usize::from(area.width),
             Style::default(),
         );
-        let rect = Rect::new(
+        let hit_rect = Rect::new(
             area.x.saturating_add(hit.start),
             y + 1,
             hit.end.saturating_sub(hit.start),
             1,
         );
         buf.set_style(
-            rect.intersection(area),
+            hit_rect.intersection(area),
             if Some(at) == view.current {
                 current
             } else {
                 matched
             },
         );
-        for y in [y, y + 1] {
-            let rect = Rect::new(area.x, y, area.width, 1);
+        for row in [y, y + 1] {
+            let rect = Rect::new(area.x, row, area.width, 1);
             if at == view.selected {
                 buf.set_style(rect, SELECTED);
             }
+        }
+        let text_width = drawn_width(&text, area.width);
+        if text_width > 0 {
             targets.push(Target {
                 id: TargetId::FindResult(at),
-                rect,
+                rect: Rect::new(area.x, y + 1, text_width, 1),
             });
         }
     }
@@ -87,7 +97,16 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
             buf,
             area,
             [
-                ("Enter jumps to the match", dim),
+                ("↑↓/j/k", Style::new().add_modifier(Modifier::BOLD)),
+                (", ", dim),
+                ("PageUp/PageDown", Style::new().add_modifier(Modifier::BOLD)),
+                (" move", dim),
+                (" · ", dim),
+                ("Enter", Style::new().add_modifier(Modifier::BOLD)),
+                (" jump", dim),
+                (" · ", dim),
+                ("Ctrl+F", Style::new().add_modifier(Modifier::BOLD)),
+                (" close", dim),
                 (" · ", dim),
                 ("Esc", Style::new().add_modifier(Modifier::BOLD)),
                 (" close", dim),
@@ -96,6 +115,16 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
             targets,
         );
     }
+}
+
+/// The text's drawn width, clipped to its row.
+fn drawn_width(text: &str, width: u16) -> u16 {
+    to_u16(
+        drawn(text)
+            .last()
+            .map_or(0, |cell| cell.col.saturating_add(cell.width))
+            .min(usize::from(width)),
+    )
 }
 
 fn path_row(entry: &Snippet, area: Rect, buf: &mut Buffer) {
