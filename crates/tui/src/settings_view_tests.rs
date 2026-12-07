@@ -1060,6 +1060,68 @@ fn drawn(settings: &Settings, usage: Option<u64>, width: u16, height: u16) -> St
     text_of(&buf, width, height)
 }
 
+/// Draws the view and returns the click targets it actually exposes.
+fn drawn_with_targets(
+    settings: &Settings,
+    usage: Option<u64>,
+    width: u16,
+    height: u16,
+) -> (String, Vec<crate::mouse::Target>) {
+    let area = Rect::new(0, 0, width, height);
+    let mut buf = Buffer::empty(area);
+    let frame = settings.frame(
+        usize::from(width),
+        usize::from(height),
+        usage,
+        usize::from(width),
+    );
+    let mut targets = Vec::new();
+    render(&frame, area, &mut buf, &mut targets);
+    (text_of(&buf, width, height), targets)
+}
+
+/// The rectangle occupied by one footer action in the rendered screen.
+fn footer_action_rect(text: &str, action: &str) -> Rect {
+    let mut lines = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.trim_end().ends_with(action));
+    let (y, line) = lines
+        .next()
+        .unwrap_or_else(|| panic!("no footer action {action:?}: {text}"));
+    assert!(
+        lines.next().is_none(),
+        "more than one footer action {action:?}: {text}"
+    );
+    let line = line.trim_end();
+    let start = line.len().saturating_sub(action.len());
+    Rect::new(
+        u16::try_from(crate::format::width(&line[..start])).unwrap_or(u16::MAX),
+        u16::try_from(y).unwrap_or(u16::MAX),
+        u16::try_from(crate::format::width(action)).unwrap_or(u16::MAX),
+        1,
+    )
+}
+
+/// The shared Esc target covers exactly the visible footer action.
+fn assert_esc_target(text: &str, targets: &[crate::mouse::Target], action: &str) {
+    let mut matching = targets
+        .iter()
+        .filter(|target| target.id == crate::mouse::TargetId::View(Spot::Esc));
+    let target = matching.next().expect("the footer Esc action is clickable");
+    assert!(
+        matching.next().is_none(),
+        "multiple Esc targets: {targets:?}"
+    );
+    assert_eq!(target.rect, footer_action_rect(text, action));
+    assert!(
+        targets.iter().all(|target| {
+            target.id != crate::mouse::TargetId::View(crate::swapped::Spot::Close)
+        }),
+        "{targets:?}"
+    );
+}
+
 fn text_of(buf: &Buffer, width: u16, height: u16) -> String {
     (0..height)
         .map(|y| {
@@ -3098,6 +3160,89 @@ fn the_pages_footer_has_the_documented_words_with_bold_keys() {
     assert_eq!(bold, ["Enter", "Delete", "⌥↑⌥↓", "Esc"]);
     let text: String = spans.iter().map(|(text, _)| text.as_str()).collect();
     assert_eq!(text, frame.footer);
+}
+
+#[test]
+fn settings_esc_targets_match_the_visible_action_through_nested_states() {
+    let fake = Fake::new(rows());
+    let settings = open(&fake);
+    let (text, targets) = drawn_with_targets(&settings, None, 80, 24);
+    assert_esc_target(&text, &targets, "Esc close");
+
+    let field_fake = editor_fake();
+    let mut field = at(&field_fake, "tui.editor");
+    open_other_field(&mut field, &field_fake);
+    let (text, targets) = drawn_with_targets(&field, None, 80, 24);
+    assert_esc_target(&text, &targets, "Esc cancel");
+    assert!(matches!(one(&mut field, &field_fake, Key::Esc), Act::Stay));
+    assert!(matches!(field.mode, super::Mode::Rows));
+    assert!(field_fake.writes().is_empty());
+
+    let page_fake = Fake::new(vec![on(
+        SettingsTab::Advanced,
+        "Hook order",
+        "hooks.order.before_tool",
+        value(r#"["before"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    )]);
+    let mut page_settings = page(&page_fake, "hooks.order.before_tool");
+    let (text, targets) = drawn_with_targets(&page_settings, None, 80, 24);
+    assert_esc_target(&text, &targets, "Esc back");
+    one(&mut page_settings, &page_fake, Key::Enter);
+    let (text, targets) = drawn_with_targets(&page_settings, None, 80, 24);
+    assert_esc_target(&text, &targets, "Esc cancel");
+    assert!(matches!(
+        one(&mut page_settings, &page_fake, Key::Esc),
+        Act::Stay
+    ));
+    assert!(
+        page_settings
+            .page
+            .as_ref()
+            .is_some_and(|page| page.field.is_none())
+    );
+    assert!(matches!(
+        one(&mut page_settings, &page_fake, Key::Esc),
+        Act::Stay
+    ));
+    assert!(page_settings.page.is_none());
+
+    let mut browser = page(&fake, "repository_extensions");
+    browser.browser = Some(super::Browser {
+        path: PathBuf::from("/dev/null/not-a-directory"),
+        root: None,
+        at: None,
+        list: crate::swapped::List::gutter(),
+    });
+    let (text, targets) = drawn_with_targets(&browser, None, 80, 24);
+    assert_esc_target(&text, &targets, "Esc cancel");
+    assert!(matches!(one(&mut browser, &fake, Key::Esc), Act::Stay));
+    assert!(browser.browser.is_none());
+    assert!(browser.page.is_some());
+
+    let cards_fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(r#"["session"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let mut cards = cards_settings(&cards_fake);
+    let (text, targets) = drawn_with_targets(&cards, None, 80, 24);
+    assert_esc_target(&text, &targets, "Esc back");
+    assert!(matches!(one(&mut cards, &cards_fake, Key::Esc), Act::Stay));
+    assert!(cards.cards.is_none());
+
+    let mut choices = at(&fake, "tui.theme");
+    choices.open_choices(&ctx(&fake));
+    let (text, targets) = drawn_with_targets(&choices, None, 80, 24);
+    assert_esc_target(&text, &targets, "Esc back");
+    assert!(matches!(one(&mut choices, &fake, Key::Esc), Act::Theme(_)));
+    assert!(matches!(choices.mode, super::Mode::Rows));
 }
 
 /// The checklist over `fake`'s `tui.panel.cards` row, opened with Enter.

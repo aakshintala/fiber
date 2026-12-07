@@ -182,6 +182,48 @@ fn drawn(app: &App, width: u16, height: u16) -> Vec<Target> {
     crate::view::render(app, area, &mut buf, None)
 }
 
+/// The rectangle occupied by one footer action in the rendered screen.
+fn footer_action_rect(text: &str, action: &str) -> Rect {
+    let mut lines = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.trim_end().ends_with(action));
+    let (y, line) = lines
+        .next()
+        .unwrap_or_else(|| panic!("no footer action {action:?}: {text}"));
+    assert!(
+        lines.next().is_none(),
+        "more than one footer action {action:?}: {text}"
+    );
+    let line = line.trim_end();
+    let start = line.len().saturating_sub(action.len());
+    Rect::new(
+        u16::try_from(crate::format::width(&line[..start])).unwrap_or(u16::MAX),
+        u16::try_from(y).unwrap_or(u16::MAX),
+        u16::try_from(crate::format::width(action)).unwrap_or(u16::MAX),
+        1,
+    )
+}
+
+/// The shared Esc target covers exactly the visible footer action.
+fn assert_esc_target(text: &str, targets: &[Target], action: &str) {
+    let mut matching = targets
+        .iter()
+        .filter(|target| target.id == TargetId::View(Spot::Esc));
+    let target = matching.next().expect("the footer Esc action is clickable");
+    assert!(
+        matching.next().is_none(),
+        "multiple Esc targets: {targets:?}"
+    );
+    assert_eq!(target.rect, footer_action_rect(text, action));
+    assert!(
+        targets
+            .iter()
+            .all(|target| target.id != TargetId::View(Spot::Close)),
+        "{targets:?}"
+    );
+}
+
 /// Opens the picker.
 fn open(app: &mut App) {
     assert_eq!(app.on_key(Key::CtrlL, now()), Effect::None);
@@ -305,6 +347,16 @@ fn model_picker_targets_cover_rows_chips_and_buttons() {
     assert!(ids.iter().all(|id| *id != TargetId::View(Spot::Cell(2, 1))));
     assert_eq!(app.on_click(TargetId::View(Spot::Esc)), Effect::None);
     assert!(!app.model_picker_open());
+}
+
+#[test]
+fn the_picker_esc_target_covers_only_its_drawn_action() {
+    let mut app = attached(80, 60);
+    app.on_models(Ok(catalogue()));
+    open(&mut app);
+    let text = screen(&app, 80, 60);
+    let targets = drawn(&app, 80, 60);
+    assert_esc_target(&text, &targets, "Esc close");
 }
 
 #[test]

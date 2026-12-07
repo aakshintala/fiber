@@ -112,6 +112,48 @@ fn drawn(app: &App, width: u16, height: u16) -> Vec<crate::mouse::Target> {
     crate::view::render(app, area, &mut buf, None)
 }
 
+/// The rectangle occupied by one footer action in the rendered screen.
+fn footer_action_rect(text: &str, action: &str) -> Rect {
+    let mut lines = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.trim_end().ends_with(action));
+    let (y, line) = lines
+        .next()
+        .unwrap_or_else(|| panic!("no footer action {action:?}: {text}"));
+    assert!(
+        lines.next().is_none(),
+        "more than one footer action {action:?}: {text}"
+    );
+    let line = line.trim_end();
+    let start = line.len().saturating_sub(action.len());
+    Rect::new(
+        u16::try_from(crate::format::width(&line[..start])).unwrap_or(u16::MAX),
+        u16::try_from(y).unwrap_or(u16::MAX),
+        u16::try_from(crate::format::width(action)).unwrap_or(u16::MAX),
+        1,
+    )
+}
+
+/// The shared Esc target covers exactly the visible footer action.
+fn assert_esc_target(text: &str, targets: &[crate::mouse::Target], action: &str) {
+    let mut matching = targets
+        .iter()
+        .filter(|target| target.id == TargetId::View(Spot::Esc));
+    let target = matching.next().expect("the footer Esc action is clickable");
+    assert!(
+        matching.next().is_none(),
+        "multiple Esc targets: {targets:?}"
+    );
+    assert_eq!(target.rect, footer_action_rect(text, action));
+    assert!(
+        targets
+            .iter()
+            .all(|target| target.id != TargetId::View(Spot::Close)),
+        "{targets:?}"
+    );
+}
+
 #[test]
 fn keys_attached_80x24() {
     let mut app = attached(80, 24);
@@ -254,6 +296,42 @@ fn the_cursor_hides_while_the_screen_is_open() {
     let mut app = home(80, 24);
     slash_keys(&mut app);
     assert_eq!(crate::view::cursor(&app, area), None);
+}
+
+#[test]
+fn esc_actions_keep_their_transition_and_exact_footer_target() {
+    let mut browse = home(80, 60);
+    slash_keys(&mut browse);
+    let text = screen(&browse, 80, 60);
+    assert_esc_target(&text, &drawn(&browse, 80, 60), "Esc close");
+
+    let mut capture = home(80, 60);
+    slash_keys(&mut capture);
+    for _ in 0..5 {
+        tap(&mut capture, "down");
+    }
+    tap(&mut capture, "enter");
+    let text = screen(&capture, 80, 60);
+    assert!(text.contains("Press the key for"), "{text}");
+    assert_esc_target(&text, &drawn(&capture, 80, 60), "Esc cancel");
+    tap(&mut capture, "esc");
+    assert!(capture.keys_screen_open());
+    let text = screen(&capture, 80, 60);
+    assert_esc_target(&text, &drawn(&capture, 80, 60), "Esc close");
+    tap(&mut capture, "esc");
+    assert!(!capture.keys_screen_open());
+
+    let mut clash = home(80, 60);
+    slash_keys(&mut clash);
+    tap(&mut clash, "enter");
+    tap(&mut clash, "ctrl+o");
+    let text = screen(&clash, 80, 60);
+    assert!(text.contains("Enter swap"), "{text}");
+    assert_esc_target(&text, &drawn(&clash, 80, 60), "Esc cancel");
+    tap(&mut clash, "esc");
+    assert!(clash.keys_screen_open());
+    let text = screen(&clash, 80, 60);
+    assert_esc_target(&text, &drawn(&clash, 80, 60), "Esc close");
 }
 
 #[test]
