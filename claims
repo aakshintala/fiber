@@ -688,3 +688,7 @@ crates/tui/src/*tests.rs	fiber-4833	plan	2026-12-07T10:07:20Z	roundhouse-7010-pl
 crates/main/tests/	fiber-4833	plan	2026-12-07T10:07:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4833-extension-views	
 docs/extensions.md	fiber-4833	plan	2026-12-07T10:07:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4833-extension-views	
 docs/tui.md	fiber-4833	plan	2026-12-07T10:07:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4833-extension-views	
+crates/tui/src/app/config_views/credential.rs	fiber-5684	grant	2026-12-07T10:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
+crates/tui/src/app/config_views/credential_tests.rs	fiber-5684	grant	2026-12-07T10:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
+crates/tui/src/app/config_views/snapshots/tui__app__config_views__credential__tests__credentials_80x24.snap	fiber-5684	grant	2026-12-07T10:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
+docs/tui.md	fiber-5684	grant	2026-12-07T10:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
