@@ -414,6 +414,18 @@ session it wants to move. If the resolved path names the current workspace,
 the session answers `command_rejected` without changing state
 (`docs/events.md`, `command_rejected`).
 
+A client forks a read-only session with a hub command. Its `session_id` names
+the source session, and `workspace` is the selected absolute path on the
+hub's machine:
+
+```json
+{"id":"c_fork","command":"fork","session_id":"source-session-id","args":{"workspace":"/work/new"}}
+```
+
+The hub answers with `command_accepted` carrying `result.new_session_id`,
+the new child's id. The source remains unchanged; the child continues its
+history from the source's last durable line (`docs/events.md`, "Rewind").
+
 A line that is not a JSON object, has no string `id` or `command`, has
 `args` of the wrong type, or has a key not in this table, is rejected
 `malformed`. A client line longer than the framing cap (64 MiB) closes the
