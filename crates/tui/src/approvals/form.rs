@@ -385,7 +385,14 @@ impl Form {
 
     /// The panel for `title` at `width` columns: the title, the tab line,
     /// then the shown tab's rows (`docs/tui.md`, "A question form").
+    #[cfg(test)]
     pub(crate) fn panel(&self, title: &Title, width: u16) -> Panel {
+        self.panel_with_flat(title, width, false)
+    }
+
+    /// Builds the panel and its draw-only input, including whether the
+    /// screen reader drops every style from the slot's spans.
+    pub(crate) fn panel_with_flat(&self, title: &Title, width: u16, flat: bool) -> Panel {
         let mut built = Builder::new();
         built.title(title, width);
         built.blank();
@@ -393,7 +400,226 @@ impl Form {
             Cursor::Question { field, row } => self.question_panel(field, row, width, &mut built),
             Cursor::Submit(row) => self.submit_panel(row, width, &mut built),
         }
-        built.finish()
+        let mut panel = built.finish();
+        let choices = Self::slot_choices(&panel, width);
+        let input = self.slot_input(title, flat, &panel, &choices);
+        panel.draw_slot = Some(crate::approvals::DrawSlot {
+            name: "question_form",
+            input,
+        });
+        panel
+    }
+
+    /// The id a renderer returns for one built-in form target.
+    pub(crate) fn choice_id(spot: Spot) -> String {
+        match spot {
+            Spot::Tab(at) => format!("tab:{}", at.saturating_add(1)),
+            Spot::Option(at) => format!("option:{}", at.saturating_add(1)),
+            Spot::Words => "words".to_owned(),
+            Spot::Next => "next".to_owned(),
+            Spot::Note => "note".to_owned(),
+            Spot::Send => "send".to_owned(),
+            Spot::Chat => "chat".to_owned(),
+        }
+    }
+
+    /// The terminal-owned target for one validated form choice id.
+    pub(crate) fn choice_from_id(id: &str) -> Option<Spot> {
+        match id {
+            "words" => Some(Spot::Words),
+            "next" => Some(Spot::Next),
+            "note" => Some(Spot::Note),
+            "send" => Some(Spot::Send),
+            "chat" => Some(Spot::Chat),
+            _ => {
+                let (family, number) = id.split_once(':')?;
+                let at = number.parse::<usize>().ok()?.checked_sub(1)?;
+                match family {
+                    "tab" => Some(Spot::Tab(at)),
+                    "option" => Some(Spot::Option(at)),
+                    _ => None,
+                }
+            }
+        }
+    }
+
+    /// The input table and immutable target labels from the built-in panel.
+    fn slot_input(
+        &self,
+        title: &Title,
+        flat: bool,
+        panel: &Panel,
+        choices: &[crate::ext::DrawOnlyChoice],
+    ) -> crate::ext::ValueInput {
+        let tabs: Vec<_> = self
+            .fields
+            .iter()
+            .enumerate()
+            .map(|(at, question)| {
+                serde_json::json!({
+                    "header": question.header,
+                    "answered": self.said(at).is_some(),
+                })
+            })
+            .chain(std::iter::once(serde_json::json!({
+                "header": "Submit",
+                "answered": false,
+            })))
+            .collect();
+        let focus = match self.at {
+            Cursor::Question {
+                row: Row::Option(at),
+                ..
+            } => format!("option:{}", at.saturating_add(1)),
+            Cursor::Question {
+                row: Row::Words, ..
+            } => "words".to_owned(),
+            Cursor::Question { row: Row::Next, .. } => "next".to_owned(),
+            Cursor::Submit(SubmitRow::Note) => "note".to_owned(),
+            Cursor::Submit(SubmitRow::Send) => "send".to_owned(),
+        };
+        let mut value = serde_json::Map::from_iter([
+            ("session".to_owned(), serde_json::json!(title.session)),
+            (
+                "question_count".to_owned(),
+                serde_json::json!(self.fields.len()),
+            ),
+            ("tabs".to_owned(), serde_json::json!(tabs)),
+            (
+                "choices".to_owned(),
+                crate::ext::draw_only_choices_value(choices),
+            ),
+            ("focus".to_owned(), serde_json::json!(focus)),
+            ("flat".to_owned(), serde_json::json!(flat)),
+        ]);
+        if let Some((position, total)) = title.place {
+            value.insert(
+                "place".to_owned(),
+                serde_json::json!({ "position": position, "total": total }),
+            );
+        }
+        match self.at {
+            Cursor::Question { field, row } => {
+                if let (Some(question), Some(answer)) =
+                    (self.fields.get(field), self.answers.get(field))
+                {
+                    value.insert(
+                        "question".to_owned(),
+                        serde_json::json!({
+                            "text": question.question,
+                            "multi_select": self.is_multi(field),
+                        }),
+                    );
+                    let options = question
+                        .options
+                        .iter()
+                        .enumerate()
+                        .map(|(at, field_option)| {
+                            let mut option = serde_json::Map::from_iter([
+                                ("label".to_owned(), serde_json::json!(field_option.label)),
+                                ("chosen".to_owned(), serde_json::json!(answer.chosen(at))),
+                            ]);
+                            if let Some(description) = &field_option.description {
+                                option.insert(
+                                    "description".to_owned(),
+                                    serde_json::json!(description),
+                                );
+                            }
+                            serde_json::Value::Object(option)
+                        })
+                        .collect();
+                    value.insert("options".to_owned(), serde_json::Value::Array(options));
+                    value.insert(
+                        "words".to_owned(),
+                        serde_json::json!({
+                            "text": answer.words,
+                            "cursor": answer.caret,
+                        }),
+                    );
+                    if self.is_multi(field) {
+                        value.insert(
+                            "next".to_owned(),
+                            serde_json::json!(if field.saturating_add(1) == self.fields.len() {
+                                "Review →"
+                            } else {
+                                "Next →"
+                            }),
+                        );
+                    }
+                    if row == Row::Words
+                        && let Some((line, _)) = panel.caret
+                    {
+                        value.insert(
+                            "field".to_owned(),
+                            serde_json::json!(line.saturating_add(1)),
+                        );
+                    }
+                }
+            }
+            Cursor::Submit(_) => {
+                let answers = self
+                    .fields
+                    .iter()
+                    .enumerate()
+                    .map(|(at, question)| {
+                        let (labels, words) = self.said(at).unwrap_or_default();
+                        let mut answer = serde_json::Map::from_iter([
+                            ("choices".to_owned(), serde_json::json!(labels)),
+                            (
+                                "skipped".to_owned(),
+                                serde_json::json!(labels.is_empty() && words.is_none()),
+                            ),
+                        ]);
+                        if let Some(words) = words {
+                            answer.insert("words".to_owned(), serde_json::json!(words));
+                        }
+                        serde_json::json!({
+                            "header": question.header,
+                            "answer": serde_json::Value::Object(answer),
+                        })
+                    })
+                    .collect();
+                value.insert("answers".to_owned(), serde_json::Value::Array(answers));
+                value.insert(
+                    "note".to_owned(),
+                    serde_json::json!({
+                        "text": self.note,
+                        "cursor": self.note_caret,
+                    }),
+                );
+            }
+        }
+        crate::ext::ValueInput::new(serde_json::Value::Object(value), flat)
+    }
+
+    /// Fixed ids and exact labels of the built-in targets.
+    fn slot_choices(panel: &Panel, width: u16) -> Vec<crate::ext::DrawOnlyChoice> {
+        panel
+            .spots
+            .iter()
+            .filter_map(|spot| {
+                let text = panel.lines.get(spot.line)?;
+                let label = match spot.cols {
+                    None => text.clone(),
+                    Some((from, to)) => {
+                        let line = ratatui::text::Line::raw(text.as_str());
+                        crate::cells::place(&line, width)
+                            .into_iter()
+                            .filter(|cell| {
+                                cell.row == 0
+                                    && cell.col >= from
+                                    && cell.col.saturating_add(cell.width) <= to
+                            })
+                            .filter_map(|cell| text.get(cell.bytes).map(str::to_owned))
+                            .collect()
+                    }
+                };
+                Some(crate::ext::DrawOnlyChoice {
+                    id: Self::choice_id(spot.spot),
+                    label,
+                })
+            })
+            .collect()
     }
 
     /// Question `field`'s tab: the tab line, the question, its options with

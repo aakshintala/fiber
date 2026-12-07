@@ -83,7 +83,7 @@ impl Setup {
     /// on standard input (none is an empty, closed input).
     #[track_caller]
     fn approve(&self, name: &str, args: &[&str], input: Option<&str>) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .arg("approve")
             .args(args)
