@@ -1,9 +1,16 @@
 import asyncio
 import importlib.util
+import os
+import shlex
 import sys
+import tempfile
+import unittest
 from pathlib import Path
-from typing import Literal, get_args, get_origin, get_type_hints
 from types import SimpleNamespace
+from typing import Literal, get_args, get_origin, get_type_hints
+
+
+FAKE_CREDENTIAL_CONTENT = '{"access_token":"fake-test-token-for-4695"}'
 
 
 def load_adapter():
@@ -17,6 +24,9 @@ def load_adapter():
     return module
 
 
+ADAPTER = load_adapter()
+
+
 def literal_choices(annotation):
     annotated_type = get_args(annotation)[0]
     literal = next(
@@ -26,85 +36,403 @@ def literal_choices(annotation):
 
 
 class FakeEnvironment:
-    def __init__(self, return_code):
+    """The task container as the adapter sees it.
+
+    Only the exec commands the adapter declares are understood. Any other
+    command fails the test, so an image-building or layer operation cannot
+    slip through unnoticed. Container paths starting with ~/ resolve under
+    a temporary container home; host paths never belong in a command.
+    """
+
+    def __init__(self, return_code=0, fail_prefixes=()):
         self.return_code = return_code
-        self.command = None
+        self.fail_prefixes = tuple(fail_prefixes)
+        self.commands = []
+        self._tmp = tempfile.TemporaryDirectory()
+        self.container_home = Path(self._tmp.name)
+        self._nodes = {}
+
+    def cleanup(self):
+        self._tmp.cleanup()
+
+    def _resolve(self, container_path):
+        if not container_path.startswith("~/"):
+            return None
+        return container_path[2:]
+
+    def _mkdir(self, container_path):
+        rel = self._resolve(container_path)
+        if rel is None:
+            raise AssertionError(f"unexpected container path: {container_path!r}")
+        parts = Path(rel).parts
+        for depth in range(1, len(parts) + 1):
+            node = "/".join(parts[:depth])
+            self._nodes.setdefault(node, {"kind": "dir", "mode": 0o755})
+
+    def seed_container_file(self, container_path, mode=0o600):
+        rel = self._resolve(container_path)
+        if rel is None:
+            raise AssertionError(f"unexpected container path: {container_path!r}")
+        parent = str(Path(rel).parent)
+        if parent != ".":
+            self._mkdir("~/" + parent)
+        self._nodes[rel] = {"kind": "file", "mode": mode}
+
+    def seed_container_dir(self, container_path):
+        self._mkdir(container_path)
+
+    def container_mode(self, container_path):
+        rel = self._resolve(container_path)
+        return self._nodes[rel]["mode"] if rel in self._nodes else None
+
+    def container_is_file(self, container_path):
+        rel = self._resolve(container_path)
+        return self._nodes.get(rel, {}).get("kind") == "file"
 
     async def exec(self, *, command):
-        self.command = command
-        return SimpleNamespace(return_code=self.return_code)
+        self.commands.append(command)
+        if command.startswith(self.fail_prefixes):
+            return SimpleNamespace(return_code=1)
+        argv = shlex.split(command)
+        if argv[:2] == ["mkdir", "-p"] and len(argv) == 3:
+            self._mkdir(argv[2])
+            return SimpleNamespace(return_code=0)
+        if len(argv) >= 3 and argv[0] == "chmod" and _is_octal(argv[1]):
+            mode = int(argv[1], 8)
+            for raw in argv[2:]:
+                rel = self._resolve(raw)
+                if rel is None or rel not in self._nodes:
+                    return SimpleNamespace(return_code=1)
+            for raw in argv[2:]:
+                self._nodes[self._resolve(raw)]["mode"] = mode
+            return SimpleNamespace(return_code=0)
+        if argv[:2] == ["test", "-f"] and len(argv) == 3:
+            rel = self._resolve(argv[2])
+            if rel is None:
+                raise AssertionError(f"unexpected container path: {argv[2]!r}")
+            node = self._nodes.get(rel)
+            code = 0 if node is not None and node["kind"] == "file" else 1
+            return SimpleNamespace(return_code=code)
+        if "| fiber ask " in command:
+            return SimpleNamespace(return_code=self.return_code)
+        raise AssertionError(f"unexpected container command: {command!r}")
 
 
-def check_run(adapter, return_code):
-    environment = FakeEnvironment(return_code)
-    prompt = "fix file; do not run shell"
-    expected = (
-        "printf '%s' 'fix file; do not run shell' "
-        "| fiber ask --model fiber/codex/gpt-6-luna -"
-    )
+def _is_octal(text):
+    return len(text) == 3 and all(char in "01234567" for char in text)
 
-    async def run():
-        agent = adapter.FiberAgent()
-        if return_code == 0:
-            await agent.run(prompt, environment, None)
-            return
-        try:
-            await agent.run(prompt, environment, None)
-        except RuntimeError as error:
-            assert str(error) == f"fiber ask exited with status {return_code}"
+
+class FiberAgentBehaviorTest(unittest.TestCase):
+    def test_no_harbor_module_is_imported(self):
+        self.assertFalse(
+            any(
+                name == "harbor" or name.startswith("harbor.")
+                for name in sys.modules
+            )
+        )
+
+    def test_options_shape(self):
+        options = ADAPTER.FiberAgent.options_model
+        self.assertEqual(options.__name__, "FiberOptions")
+        self.assertEqual(options.__bases__[0].__name__, "InstalledAgentOptions")
+        self.assertEqual(
+            set(options.__annotations__),
+            {
+                "reasoning_effort",
+                "reasoning_summary",
+                "web_search",
+                "dangerously_bypass_hook_trust",
+            },
+        )
+        self.assertIsNone(options.reasoning_effort)
+        self.assertIsNone(options.reasoning_summary)
+        self.assertIsNone(options.web_search)
+        self.assertFalse(options.dangerously_bypass_hook_trust)
+
+    def test_option_literals(self):
+        fields = get_type_hints(ADAPTER.FiberAgent.options_model, include_extras=True)
+        self.assertEqual(
+            literal_choices(fields["reasoning_effort"]),
+            ("none", "minimal", "low", "medium", "high", "xhigh", "max"),
+        )
+        self.assertEqual(
+            literal_choices(fields["reasoning_summary"]),
+            ("auto", "concise", "detailed", "none"),
+        )
+        self.assertEqual(literal_choices(fields["web_search"]), ("disabled", "cached", "live"))
+
+    def test_command_for_quotes_instruction(self):
+        self.assertEqual(
+            ADAPTER.FiberAgent.command_for("don't run shell"),
+            "printf '%s' 'don'\"'\"'t run shell' "
+            "| fiber ask --model fiber/codex/gpt-6-luna -",
+        )
+
+    def test_run_reports_fiber_exit_status(self):
+        for return_code in (-1, 0, 1):
+            with self.subTest(return_code=return_code):
+                environment = FakeEnvironment(return_code)
+                self.addCleanup(environment.cleanup)
+
+                async def run():
+                    agent = ADAPTER.FiberAgent()
+                    if return_code == 0:
+                        await agent.run("fix file; do not run shell", environment, None)
+                        return
+                    try:
+                        await agent.run(
+                            "fix file; do not run shell", environment, None
+                        )
+                    except RuntimeError as error:
+                        self.assertEqual(
+                            str(error),
+                            f"fiber ask exited with status {return_code}",
+                        )
+                    else:
+                        self.fail("a failed fiber ask must fail the Harbor agent")
+
+                asyncio.run(run())
+                self.assertEqual(
+                    environment.commands,
+                    [
+                        "printf '%s' 'fix file; do not run shell' "
+                        "| fiber ask --model fiber/codex/gpt-6-luna -"
+                    ],
+                )
+
+
+class FakeFiberHomeTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.fake_home = Path(self._tmp.name)
+        self._patch_env("FIBER_HOME", str(self.fake_home))
+
+    def _patch_env(self, name, value):
+        old = os.environ.get(name)
+        if value is None:
+            os.environ.pop(name, None)
         else:
-            raise AssertionError("a failed fiber ask must fail the Harbor agent")
+            os.environ[name] = value
 
-    asyncio.run(run())
-    assert environment.command == expected
+        def restore():
+            if old is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = old
+
+        self.addCleanup(restore)
+
+    def _write_fake_host_credential(self, label="default"):
+        entry = self.fake_home / "credentials" / "codex" / label
+        entry.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        entry.write_text(FAKE_CREDENTIAL_CONTENT)
+        entry.chmod(0o600)
+        return entry
 
 
-def main():
-    adapter = load_adapter()
-    assert not any(
-        name == "harbor" or name.startswith("harbor.") for name in sys.modules
-    )
+class CredentialContractTest(FakeFiberHomeTest):
+    def test_default_copy_contract(self):
+        copy = ADAPTER.codex_credential_copy()
+        self.assertEqual(
+            copy.source, self.fake_home / "credentials" / "codex" / "default"
+        )
+        self.assertEqual(
+            copy.destination, "~/.fiber/credentials/codex/default"
+        )
+        self.assertEqual(copy.mode, 0o600)
+        self.assertEqual(oct(copy.mode), "0o600")
+        self.assertEqual(copy.mode, 384)
 
-    options = adapter.FiberAgent.options_model
-    assert options.__name__ == "FiberOptions"
-    assert options.__bases__[0].__name__ == "InstalledAgentOptions"
-    assert set(options.__annotations__) == {
-        "reasoning_effort",
-        "reasoning_summary",
-        "web_search",
-        "dangerously_bypass_hook_trust",
-    }
-    assert options.reasoning_effort is None
-    assert options.reasoning_summary is None
-    assert options.web_search is None
-    assert options.dangerously_bypass_hook_trust is False
+    def test_custom_label_changes_only_the_leaf(self):
+        copy = ADAPTER.codex_credential_copy(label="work")
+        self.assertEqual(copy.source, self.fake_home / "credentials" / "codex" / "work")
+        self.assertEqual(copy.destination, "~/.fiber/credentials/codex/work")
+        self.assertEqual(copy.mode, 0o600)
 
-    fields = get_type_hints(options, include_extras=True)
-    assert literal_choices(fields["reasoning_effort"]) == (
-        "none",
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-    )
-    assert literal_choices(fields["reasoning_summary"]) == (
-        "auto",
-        "concise",
-        "detailed",
-        "none",
-    )
-    assert literal_choices(fields["web_search"]) == ("disabled", "cached", "live")
+    def test_source_is_the_codex_entry_not_the_store(self):
+        copy = ADAPTER.codex_credential_copy()
+        self.assertEqual(copy.source.parent.name, "codex")
+        self.assertEqual(copy.source.parent.parent.name, "credentials")
+        self.assertNotEqual(copy.source, self.fake_home / "credentials")
+        self.assertNotEqual(copy.source.parent, self.fake_home / "credentials")
+        self.assertIn("codex", copy.source.parts)
 
-    command = adapter.FiberAgent.command_for("don't run shell")
-    assert command == (
-        "printf '%s' 'don'\"'\"'t run shell' "
-        "| fiber ask --model fiber/codex/gpt-6-luna -"
-    )
-    for return_code in (-1, 0, 1):
-        check_run(adapter, return_code)
+    def test_fiber_home_defaults_to_dot_fiber(self):
+        self._patch_env("FIBER_HOME", None)
+        self.assertEqual(ADAPTER.fiber_home(), Path.home() / ".fiber")
+
+    def test_fiber_home_respects_absolute_override(self):
+        self.assertEqual(ADAPTER.fiber_home(), self.fake_home)
+        self.assertEqual(
+            ADAPTER.codex_credential_source(home=self.fake_home),
+            self.fake_home / "credentials" / "codex" / "default",
+        )
+
+    def test_fiber_home_rejects_empty_and_relative_values(self):
+        for bad in ("", "relative/path"):
+            with self.subTest(value=bad):
+                self._patch_env("FIBER_HOME", bad)
+                with self.assertRaises(ValueError):
+                    ADAPTER.fiber_home()
+
+    def test_label_must_be_one_file_name(self):
+        for bad in ("", ".", "..", "a/b", "../x", "x.lock", "x.tmp", "a\x00b"):
+            with self.subTest(label=bad):
+                with self.assertRaises(ValueError):
+                    ADAPTER.codex_credential_source(label=bad)
+                with self.assertRaises(ValueError):
+                    ADAPTER.container_credential_destination(label=bad)
+
+
+class CredentialSetupTest(FakeFiberHomeTest):
+    def _run_setup(self, environment):
+        async def setup():
+            await ADAPTER.FiberAgent().setup(environment)
+
+        asyncio.run(setup())
+
+    def test_setup_commands_declare_the_transfer(self):
+        copy = ADAPTER.codex_credential_copy()
+        self.assertEqual(
+            ADAPTER.credential_setup_commands(copy),
+            (
+                "mkdir -p ~/.fiber/credentials/codex",
+                "chmod 700 ~/.fiber ~/.fiber/credentials ~/.fiber/credentials/codex",
+                "chmod 600 ~/.fiber/credentials/codex/default",
+                "test -f ~/.fiber/credentials/codex/default",
+            ),
+        )
+
+    def test_setup_hardens_permissions_before_fiber_ask(self):
+        host_entry = self._write_fake_host_credential()
+        environment = FakeEnvironment(return_code=0)
+        self.addCleanup(environment.cleanup)
+        environment.seed_container_file(
+            "~/.fiber/credentials/codex/default", mode=0o644
+        )
+
+        async def setup_then_run():
+            agent = ADAPTER.FiberAgent()
+            await agent.setup(environment)
+            await agent.run("fix file; do not run shell", environment, None)
+
+        asyncio.run(setup_then_run())
+
+        self.assertEqual(
+            environment.container_mode("~/.fiber/credentials/codex/default"), 0o600
+        )
+        for ancestor in (
+            "~/.fiber",
+            "~/.fiber/credentials",
+            "~/.fiber/credentials/codex",
+        ):
+            self.assertEqual(environment.container_mode(ancestor), 0o700)
+        self.assertEqual(
+            environment.commands,
+            [
+                "mkdir -p ~/.fiber/credentials/codex",
+                "chmod 700 ~/.fiber ~/.fiber/credentials "
+                "~/.fiber/credentials/codex",
+                "chmod 600 ~/.fiber/credentials/codex/default",
+                "test -f ~/.fiber/credentials/codex/default",
+                "printf '%s' 'fix file; do not run shell' "
+                "| fiber ask --model fiber/codex/gpt-6-luna -",
+            ],
+        )
+        for command in environment.commands:
+            self.assertNotIn(FAKE_CREDENTIAL_CONTENT, command)
+            self.assertNotIn(str(self.fake_home), command)
+            self.assertNotIn(str(host_entry), command)
+
+    def test_setup_refuses_a_missing_host_credential(self):
+        environment = FakeEnvironment(return_code=0)
+        self.addCleanup(environment.cleanup)
+        copy = ADAPTER.codex_credential_copy()
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_setup(environment)
+        self.assertIn(str(copy.source), str(caught.exception))
+        self.assertNotIn(FAKE_CREDENTIAL_CONTENT, str(caught.exception))
+        self.assertEqual(environment.commands, [])
+
+    def test_setup_refuses_a_symlinked_host_credential(self):
+        target = self.fake_home / "real-target-outside-store"
+        target.write_text(FAKE_CREDENTIAL_CONTENT)
+        link = self.fake_home / "credentials" / "codex" / "default"
+        link.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        link.symlink_to(target)
+        environment = FakeEnvironment(return_code=0)
+        self.addCleanup(environment.cleanup)
+        with self.assertRaises(RuntimeError):
+            self._run_setup(environment)
+        self.assertEqual(environment.commands, [])
+
+    def test_setup_fails_when_the_trial_copy_is_missing(self):
+        self._write_fake_host_credential()
+        environment = FakeEnvironment(return_code=0)
+        self.addCleanup(environment.cleanup)
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_setup(environment)
+        self.assertNotIn(FAKE_CREDENTIAL_CONTENT, str(caught.exception))
+        self.assertFalse(
+            any("| fiber ask " in command for command in environment.commands)
+        )
+
+    def test_setup_fails_when_the_destination_is_a_directory(self):
+        self._write_fake_host_credential()
+        environment = FakeEnvironment(return_code=0)
+        self.addCleanup(environment.cleanup)
+        environment.seed_container_dir("~/.fiber/credentials/codex/default")
+        with self.assertRaises(RuntimeError):
+            self._run_setup(environment)
+        self.assertFalse(
+            any("| fiber ask " in command for command in environment.commands)
+        )
+
+    def test_setup_reports_a_failed_mkdir(self):
+        self._write_fake_host_credential()
+        environment = FakeEnvironment(return_code=0, fail_prefixes=("mkdir",))
+        self.addCleanup(environment.cleanup)
+        environment.seed_container_file("~/.fiber/credentials/codex/default")
+        with self.assertRaises(RuntimeError):
+            self._run_setup(environment)
+        self.assertFalse(
+            any("| fiber ask " in command for command in environment.commands)
+        )
+
+
+class AdapterHygieneTest(unittest.TestCase):
+    def _adapter_source(self):
+        return Path(__file__).with_name("fiber_agent.py").read_text()
+
+    def test_no_image_layer_operation_is_declared(self):
+        source = self._adapter_source().lower()
+        for token in (
+            "dockerfile",
+            "docker build",
+            "docker cp",
+            "buildah",
+            "skopeo",
+            "crictl",
+        ):
+            self.assertNotIn(token, source)
+
+    def test_no_secret_capable_import_is_used(self):
+        source = self._adapter_source()
+        for token in (
+            "subprocess",
+            "socket",
+            "urllib",
+            "http.client",
+            "requests",
+            "shutil",
+            "tarfile",
+            "tempfile",
+        ):
+            self.assertNotIn(token, source)
 
 
 if __name__ == "__main__":
-    main()
+    unittest.main()
+
+
