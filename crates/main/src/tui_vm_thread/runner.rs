@@ -94,14 +94,14 @@ fn run_call(
                 &|input, width| request_lines(reply, input, width),
             )
             .map(Output::Animated),
-        Call::Key { raw, session_id } => vm.run_key(&raw, &session_id).map(Output::Boolean),
+        Call::Key { raw, session_id } => vm.run_key(&raw, &session_id).map(Output::Handler),
         Call::Click {
             slot,
             id,
             session_id,
         } => vm
             .run_click(&slot, &id, session_id.as_deref())
-            .map(Output::Boolean),
+            .map(Output::Handler),
         Call::OnKey {
             slot,
             input,
@@ -113,7 +113,7 @@ fn run_call(
                 FocusedInput::Paste(text) => extensions::OnKeyInput::Paste(text),
             };
             vm.run_on_key(&slot, input, session_id.as_deref())
-                .map(Output::Boolean)
+                .map(Output::Handler)
         }
         Call::Focus { session_id } => vm.run_focus(session_id.as_deref()).map(|()| Output::Unit),
         Call::Command {
@@ -122,7 +122,7 @@ fn run_call(
             args,
         } => vm
             .run_command(&name, session_id.as_deref(), &args)
-            .map(|()| Output::Unit),
+            .map(Output::Handler),
     }
 }
 

@@ -1,6 +1,95 @@
 use super::*;
 
 #[test]
+fn open_handler_result_crosses_the_vm_thread_unchanged() {
+    let (finished, result) = mpsc::channel();
+    thread::spawn(move || {
+        let source = r#"
+            fiber.slot("view:inspector", {
+                timeout = 500,
+                render = function() return {} end
+            })
+            fiber.command("inspect", {
+                timeout = 500,
+                run = function()
+                    return {open = "view:inspector", value = {title = "Run", steps = {"build", "test"}}}
+                end
+            })
+        "#;
+        let clock = fakes::clock::FakeClock::new();
+        let (mut vm, registration) =
+            VmThread::spawn("open-result", move || Ok(source.to_owned()), clock).unwrap();
+        assert!(registration.slots.contains_key("view:inspector"));
+        let result = vm.run_command_result(Duration::from_millis(500), "inspect", Some("s1"), "");
+        finished
+            .send(result)
+            .expect("the test is waiting for the worker handler result");
+    });
+
+    let result = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&result, "the open handler result from the VM thread");
+    let Ok(result) = result else {
+        panic!("the VM thread returned an error: {result:?}");
+    };
+    assert_eq!(
+        result,
+        extensions::TuiHandlerResult::Open {
+            slot: "view:inspector".to_owned(),
+            value: serde_json::json!({"title": "Run", "steps": ["build", "test"]}),
+        }
+    );
+}
+
+#[test]
+fn on_key_open_result_crosses_the_vm_thread_unchanged() {
+    let (finished, result) = mpsc::channel();
+    thread::spawn(move || {
+        let source = r#"
+            fiber.slot("view:inspector", {
+                timeout = 500,
+                render = function() return {} end
+            })
+            fiber.slot("input_box", {
+                timeout = 500,
+                render = function() return {} end,
+                on_key = {
+                    timeout = 500,
+                    run = function()
+                        return {open = "view:inspector", value = {title = "Run"}}
+                    end
+                }
+            })
+        "#;
+        let clock = fakes::clock::FakeClock::new();
+        let (mut vm, registration) =
+            VmThread::spawn("on-key-open-result", move || Ok(source.to_owned()), clock).unwrap();
+        assert!(registration.slots.contains_key("input_box"));
+        let result = vm.run_on_key_result(
+            Duration::from_millis(500),
+            "input_box",
+            OnKeyInput::Key("ctrl+o"),
+            Some("s1"),
+        );
+        finished
+            .send(result)
+            .expect("the test is waiting for the worker handler result");
+    });
+
+    let result = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&result, "the on_key open result from the VM thread");
+    let Ok(result) = result else {
+        panic!("the VM thread returned an error: {result:?}");
+    };
+    assert_eq!(
+        result,
+        extensions::TuiHandlerResult::Open {
+            slot: "view:inspector".to_owned(),
+            value: serde_json::json!({"title": "Run"}),
+        }
+    );
+}
+
+#[test]
 fn an_answered_vm_timeout_at_the_deadline_remains_typed() {
     let (reply, replies) = mpsc::channel();
     assert!(
@@ -98,8 +187,8 @@ fn focused_key_text_and_paste_reach_the_worker_handler() {
             OnKeyInput::Paste("pasted"),
         ] {
             assert!(matches!(
-                vm.run_on_key(timeout, "input_box", input, Some("s_focused")),
-                Ok(true)
+                vm.run_on_key_result(timeout, "input_box", input, Some("s_focused")),
+                Ok(extensions::TuiHandlerResult::Handled(true))
             ));
         }
         finished
@@ -138,7 +227,7 @@ fn a_hanging_focused_handler_is_abandoned_at_its_deadline() {
         .unwrap();
         assert!(registration.slots.contains_key("input_box"));
         clock.activate();
-        let result = vm.run_on_key(
+        let result = vm.run_on_key_result(
             Duration::from_millis(100),
             "input_box",
             OnKeyInput::Key("ctrl+o"),
