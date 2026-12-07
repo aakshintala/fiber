@@ -498,3 +498,5 @@ crates/extensions/tests/lua_hooks.rs	fiber-5456	plan	2026-12-07T05:30:52Z	roundh
 crates/extensions/tests/process_activation.rs	fiber-5456	plan	2026-12-07T05:30:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/extensions/tests/provider_diagnostics.rs	fiber-5456	plan	2026-12-07T05:30:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/fakes-contract/src/rules_tests.rs	fiber-5456	plan	2026-12-07T05:30:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/main/tests/support/review_sweep.rs	fiber-5706	plan	2026-12-07T05:42:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5706-reviewer-p6-dispatch	
+crates/main/tests/extension_host/review_sweep.rs	fiber-5706	plan	2026-12-07T05:42:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5706-reviewer-p6-dispatch	
