@@ -473,7 +473,10 @@ fn footer_esc_closes_release_notes() {
         .iter()
         .find(|target| target.id == TargetId::View(ViewSpot::Esc))
         .expect("the close target");
-    assert_eq!(close.rect.width, "Esc close".len() as u16);
+    assert_eq!(
+        close.rect.width,
+        u16::try_from("Esc close".len()).expect("the footer label fits")
+    );
     let footer = text.lines().nth(close.rect.y as usize).expect("footer row");
     assert_eq!(
         close.rect.x as usize,

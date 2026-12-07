@@ -531,7 +531,7 @@ fn the_list_footer_names_file_and_open_in_editor_with_bold_keys() {
     let frame = list_frame(&changes(&[("src/a.rs", 4, 2)]), List::default());
     assert_eq!(
         frame.footer,
-        "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open · Esc close"
+        "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
     );
     let chrome = frame.chrome.expect("the list carries styled keys");
     assert!(chrome.top.is_empty());
@@ -543,7 +543,7 @@ fn the_list_footer_names_file_and_open_in_editor_with_bold_keys() {
         .collect();
     assert_eq!(
         text,
-        "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open · Esc close"
+        "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
     );
     let bold = Style::new().add_modifier(Modifier::BOLD);
     for at in [0, 2, 4, 6, 8] {
@@ -567,7 +567,10 @@ fn list_close_target_covers_only_its_drawn_label() {
         .iter()
         .find(|target| target.id == TargetId::View(Spot::Esc))
         .expect("the close target");
-    assert_eq!(target.rect.width, "Esc close".len() as u16);
+    assert_eq!(
+        target.rect.width,
+        u16::try_from("Esc close".len()).expect("the footer label fits")
+    );
     assert_eq!(target.rect.y, 23);
     let row: String = (0..area.width)
         .map(|x| buf[(x, target.rect.y)].symbol())
@@ -1104,7 +1107,7 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
     assert_eq!(list.below, ["2 files  +5 −2"]);
     assert_eq!(
         list.footer,
-        "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open · Esc close"
+        "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
     );
 
     let reading = frame(

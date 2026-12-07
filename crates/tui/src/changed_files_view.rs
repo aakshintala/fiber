@@ -699,7 +699,8 @@ pub(crate) fn frame(
         gutter_mark,
         below: vec![below],
         field: None,
-        footer: "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open · Esc close".to_owned(),
+        footer: "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"
+            .to_owned(),
     }
 }
 
@@ -792,7 +793,7 @@ fn footer_spans() -> Vec<Span> {
         ("Enter/Space".to_owned(), bold),
         (" open · ".to_owned(), Ink::Muted.style()),
         ("Ctrl+G".to_owned(), bold),
-        (" open · ".to_owned(), Ink::Muted.style()),
+        (" open in editor · ".to_owned(), Ink::Muted.style()),
         ("Esc".to_owned(), bold),
         (" close".to_owned(), Ink::Muted.style()),
     ]

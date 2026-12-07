@@ -20,7 +20,7 @@ expression: screen(&app_with_files())
 
 
  2 files  +5 −2
- ↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open · Esc close
+ ↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

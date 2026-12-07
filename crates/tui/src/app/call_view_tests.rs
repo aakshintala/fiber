@@ -1987,7 +1987,10 @@ fn clicking_the_footer_esc_shuts_while_a_body_row_only_selects() {
         .iter()
         .find(|target| target.id == TargetId::View(Spot::Esc))
         .expect("the close target");
-    assert_eq!(target.rect.width, "Esc close".len() as u16);
+    assert_eq!(
+        target.rect.width,
+        u16::try_from("Esc close".len()).expect("the footer label fits")
+    );
     let shown = crate::view::text(&buffer);
     let footer = shown
         .lines()
