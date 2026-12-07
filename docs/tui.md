@@ -1068,7 +1068,7 @@ install still running.
     still has the fetched version. A hub-side edit in between leaves the
     file unwritten with the changed-file notice, and the view still reads
     the diff and numstat again.
-  - **Footer:** "↑↓ file · Ctrl+G open in editor · Esc close", with the keys bold.
+  - **Footer:** the list reads "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"; a selected diff reads "↑↓/PgUp/PgDn scroll · Ctrl+G edits · ← files · Esc close". The keys are bold, words dim, joined by " · "; the shared footer cuts from the right at a word boundary without wrapping.
 
   ```
   Changed files  /diff
@@ -1090,9 +1090,9 @@ install still running.
   nothing and opens with no session on screen. The section is the one
   headed by exactly `## <version>`; a version with no section shows "No
   notes for this version." with the releases page instead. The top row
-  reads "Release notes" bold and "  /release-notes" dim. The footer ends
-  with "Esc close". A bullet is "• " in `accent`, its wrapped lines
-  hanging two columns in; other long lines wrap at the width.
+  reads "Release notes" bold and "  /release-notes" dim. The footer is
+  "↑↓/PgUp/PgDn scroll · Esc close". A bullet is "• " in `accent`, its
+  wrapped lines hanging two columns in; other long lines wrap at the width.
 - **A call's view,** from an opened call: the whole call, drawn as it is
   inline ("Tool groups and the ledger") with no 20-line cap. The top row is
   the call's kind capitalised, bold, then its target dim ("Shell  cargo test
@@ -1105,10 +1105,11 @@ install still running.
   edge of the model's view, from the result's `kept`: "── end of the
   model's view ──" where it stops and "── the model's view resumes ──" where
   it resumes. A result cut at one end only has the one marker. The view
-  scrolls as the conversation does, y copies the whole call, and search
-  ("Search") matches inside the view only. The last row is "y copies the
-  whole call", dim. Esc returns to the conversation with the call's row
-  still focused.
+  scrolls as the conversation does. Its footer is "↑↓/PgUp/PgDn scroll ·
+  Ctrl+F search · y copy call · Esc close". Search ("Search") matches
+  inside the view only; Esc closes it and returns to the conversation with
+  the call's row still focused. Footer keys are bold and words dim, joined
+  by " · ".
 - **Search results:** every match with its surrounding lines ("Search").
   The first row is "3 of 5 · ⌕ <query>". Each match is the lines around it
   under a row with the file of the tool call it sits in, ending in `turn N`,

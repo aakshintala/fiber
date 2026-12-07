@@ -436,9 +436,9 @@ fn assert_view_chrome(grid: &Grid, kind: &str, target: &str, resume: bool) {
         "the resume marker draws exactly on a both-ends cut"
     );
     assert!(
-        grid.rows
-            .iter()
-            .any(|row| row.contains("y copies the whole call")),
+        grid.rows.iter().any(|row| {
+            row.contains("↑↓/PgUp/PgDn scroll · Ctrl+F search · y copy call · Esc close")
+        }),
         "the footer names the copy key"
     );
     assert_top_row(grid, kind, target);
@@ -499,9 +499,9 @@ fn scoped_search(run: &mut Run, hit: &str) {
     // the next `y` copies instead of typing into the bar.
     run.write(b"\x1b[27u");
     run.wait_screen("the closed find bar", |grid| {
-        grid.rows
-            .iter()
-            .any(|row| row.contains("y copies the whole call"))
+        grid.rows.iter().any(|row| {
+            row.contains("↑↓/PgUp/PgDn scroll · Ctrl+F search · y copy call · Esc close")
+        })
     });
 }
 
@@ -590,9 +590,9 @@ fn esc_keeps_call_focus(run: &mut Run, marker: &str) {
     // Enter reopens the view on the focused call row: its top row
     // draws first, then following pages to the tail marker.
     run.wait_screen("the reopened view", |grid| {
-        grid.rows
-            .iter()
-            .any(|row| row.contains("y copies the whole call"))
+        grid.rows.iter().any(|row| {
+            row.contains("↑↓/PgUp/PgDn scroll · Ctrl+F search · y copy call · Esc close")
+        })
     });
     run.wait_screen("the reopened tail", |grid| {
         grid.rows.iter().any(|row| row.contains(marker))
