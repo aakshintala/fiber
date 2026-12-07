@@ -336,3 +336,10 @@ docs/mcp.md:56-56	fiber-600	plan	2026-12-07T04:22:38Z	roundhouse-7010-plus-1:/sr
 docs/user/commands.md:53-54	fiber-600	plan	2026-12-07T04:22:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
 docs/user/commands.md:400-401	fiber-600	plan	2026-12-07T04:22:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
 docs/user/commands.md:480-481	fiber-600	plan	2026-12-07T04:22:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
+crates/loop/src/reviewer/request.rs	fiber-5713	plan	2026-12-07T04:33:17Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5713-stage2-thinking	
+crates/loop/src/reviewer/request_tests.rs	fiber-5713	plan	2026-12-07T04:33:17Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5713-stage2-thinking	
+crates/loop/src/reviewer.rs	fiber-5713	plan	2026-12-07T04:33:17Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5713-stage2-thinking	
+crates/loop/src/reviewer_tests.rs	fiber-5713	plan	2026-12-07T04:33:17Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5713-stage2-thinking	
+crates/loop/tests/reviewer.rs	fiber-5713	plan	2026-12-07T04:33:17Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5713-stage2-thinking	
+docs/permissions.md	fiber-5713	plan	2026-12-07T04:33:17Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5713-stage2-thinking	
+docs/prompt-cache.md	fiber-5713	plan	2026-12-07T04:33:17Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5713-stage2-thinking	
