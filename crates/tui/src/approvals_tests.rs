@@ -2266,7 +2266,11 @@ impl Renderer for QuestionFormSlotRenderer {
 
 /// An alert approval with all four choices available.
 fn approval_app() -> App {
-    let mut app = crate::app::testkit::attached(80, 40);
+    approval_app_with_prefix("npm test", 80, 40)
+}
+
+fn approval_app_with_prefix(prefix: &str, width: u16, height: u16) -> App {
+    let mut app = crate::app::testkit::attached(width, height);
     app.on_line(crate::app::testkit::hello());
     app.on_line(Line::Session(call(
         S_A,
@@ -2280,7 +2284,7 @@ fn approval_app() -> App {
         "r_1",
         json!({
             "step": "review",
-            "rule": {"subject": "npm test", "prefix": "npm test"},
+            "rule": {"subject": "npm test", "prefix": prefix},
             "escalation": {"cause": "consecutive_blocks", "reason": "blocked"}
         }),
     )));
@@ -2438,6 +2442,50 @@ fn slot_approval_builtin_choice_clicks_answer_as_enter_does() {
         );
         assert_eq!(reply_value(clicked), enter_approval_choice(down), "{label}");
     }
+}
+
+#[test]
+fn slot_approval_wrapped_choice_targets_stay_on_visible_label_cells() {
+    let prefix = format!("npm test {}", "long".repeat(24));
+    let mut app = approval_app_with_prefix(&prefix, 40, 100);
+    let area = Rect::new(0, 0, 40, 100);
+    let mut buffer = Buffer::empty(area);
+    let targets = crate::view::render(&app, area, &mut buffer, None);
+    let session_targets = targets
+        .iter()
+        .filter(|target| {
+            target.id == crate::mouse::TargetId::Approval(crate::approvals::Choice::Session)
+        })
+        .copied()
+        .collect::<Vec<_>>();
+    assert!(
+        session_targets.len() > 1,
+        "the long choice wraps: {session_targets:?}; all targets: {targets:?}; screen:\n{}",
+        crate::app::testkit::rows(&buffer).join("\n")
+    );
+    assert!(
+        session_targets
+            .iter()
+            .all(|target| target.rect.right() <= area.right()),
+        "no target extends past the visible panel: {session_targets:?}"
+    );
+    let target_texts = session_targets
+        .iter()
+        .map(|target| target_text(&buffer, target))
+        .collect::<Vec<_>>()
+        .concat();
+    assert!(
+        target_texts.contains("Allow for this session"),
+        "the wrapped targets cover the choice label: {target_texts:?}"
+    );
+    let clicked = click_approval_target(&mut app, &targets, session_targets[0]);
+    let mut enter = approval_app_with_prefix(&prefix, 40, 100);
+    let now = fakes::clock::FakeClock::new().now();
+    assert_eq!(enter.on_key(Key::Down, now), Effect::None);
+    assert_eq!(
+        reply_value(clicked),
+        reply_value(enter.on_key(Key::Enter, now))
+    );
 }
 
 #[test]

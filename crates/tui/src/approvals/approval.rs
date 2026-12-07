@@ -333,12 +333,9 @@ impl Approval {
             let marker = if choice == self.cursor { "▸ " } else { "  " };
             let label_from = marker.len().saturating_add(number.len()).saturating_add(1);
             let label = text.get(label_from..).unwrap_or_default().to_owned();
-            let start = u16::try_from(format::width(text.get(..label_from).unwrap_or_default()))
-                .unwrap_or(u16::MAX);
-            let end = u16::try_from(format::width(text)).unwrap_or(u16::MAX);
             spots.push(ApprovalSpot {
                 line,
-                cols: (start, end),
+                bytes: label_from..text.len(),
                 choice,
             });
             labels.push(DrawOnlyChoice {

@@ -165,6 +165,56 @@ pub(super) fn draw(
     draw_with_lines(panel, area, bottom, buf, targets, None, None)
 }
 
+/// The visible rectangles of an approval label, one per wrapped row.
+fn approval_target_rects(
+    panel: &Panel,
+    spot: &crate::approvals::ApprovalSpot,
+    layout: &Layout,
+    area: Rect,
+) -> Vec<Rect> {
+    let Some(text) = panel.lines.get(spot.line) else {
+        return Vec::new();
+    };
+    let Some((rect, skip)) = layout.place(spot.line, area) else {
+        return Vec::new();
+    };
+    let line = styled(panel, spot.line, text);
+    let mut portions: Vec<(u16, u16, u16)> = Vec::new();
+    for cell in crate::cells::place(&line, rect.width) {
+        if cell.bytes.start < spot.bytes.start || cell.bytes.end > spot.bytes.end || cell.width == 0
+        {
+            continue;
+        }
+        let Some(row) = usize::from(cell.row).checked_sub(skip) else {
+            continue;
+        };
+        if row >= usize::from(rect.height) {
+            continue;
+        }
+        let end = cell.col.saturating_add(cell.width);
+        let row = to_u16(row);
+        if let Some((last_row, _, last_end)) = portions.last_mut()
+            && *last_row == row
+            && *last_end == cell.col
+        {
+            *last_end = end;
+        } else {
+            portions.push((row, cell.col, end));
+        }
+    }
+    portions
+        .into_iter()
+        .map(|(row, from, to)| {
+            Rect::new(
+                rect.x.saturating_add(from),
+                rect.y.saturating_add(row),
+                to.saturating_sub(from),
+                1,
+            )
+        })
+        .collect()
+}
+
 /// Draws the built-in panel surface with optional fitted replacement lines.
 fn draw_with_lines(
     panel: &Panel,
@@ -272,18 +322,12 @@ fn draw_with_lines(
         if slot_lines.is_some() && field != Some(spot.line) {
             continue;
         }
-        let Some((rect, _)) = layout.place(spot.line, area) else {
-            continue;
-        };
-        targets.push(Target {
-            id: TargetId::Approval(spot.choice),
-            rect: Rect::new(
-                rect.x.saturating_add(spot.cols.0),
-                rect.y,
-                spot.cols.1.saturating_sub(spot.cols.0),
-                1,
-            ),
-        });
+        for rect in approval_target_rects(panel, spot, &layout, area) {
+            targets.push(Target {
+                id: TargetId::Approval(spot.choice),
+                rect,
+            });
+        }
     }
     if let (Some(lines), Some(cache)) = (slot_lines, cache) {
         for (line, fitted) in lines.iter().enumerate() {

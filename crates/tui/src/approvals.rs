@@ -128,12 +128,12 @@ pub(crate) struct PanelSpot {
 }
 
 /// A built-in approval choice target on its label.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ApprovalSpot {
     /// The logical line holding the choice.
     pub(crate) line: usize,
-    /// The label's display-cell range on that line.
-    pub(crate) cols: (u16, u16),
+    /// The label's byte range on that line.
+    pub(crate) bytes: std::ops::Range<usize>,
     /// The choice to answer when clicked.
     pub(crate) choice: Choice,
 }
