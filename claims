@@ -299,3 +299,7 @@ docs/extensions.md:1582-1583	fiber-4834	plan	2026-12-07T01:04:23Z	roundhouse-701
 docs/tui.md:3470-3470	fiber-4834	plan	2026-12-07T01:04:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
 docs/tui.md:3516-3517	fiber-4834	plan	2026-12-07T01:04:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/4834-6b2-view-slots	
 crates/main/tests/delegation/ask.rs	fiber-600	plan	2026-12-07T01:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
+crates/hub/src/start.rs	fiber-5456	plan	2026-12-07T01:15:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/loop/src/rewind/workspace.rs	fiber-5456	plan	2026-12-07T01:15:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/main/src/case/run.rs	fiber-5456	plan	2026-12-07T01:15:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/main/src/main.rs	fiber-5456	plan	2026-12-07T01:15:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
