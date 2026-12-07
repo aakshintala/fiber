@@ -173,10 +173,10 @@ pub(crate) fn estimate(input: &Input) -> u64 {
 
 /// The size of the last session-model reply, measured, and the conversation
 /// length it was measured at.
-#[derive(Debug, Clone, Copy)]
-struct Measured {
-    tokens: u64,
-    at: usize,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Measured {
+    pub(crate) tokens: u64,
+    pub(crate) at: usize,
 }
 
 /// What the loop keeps for compaction: the settings, the trigger the preamble
@@ -187,10 +187,8 @@ pub(crate) struct State {
     pub(crate) trigger_at: Option<u64>,
     /// Runs on every completed compaction (`docs/tools.md`, "File tools").
     forget: Option<Arc<dyn Fn() + Send + Sync>>,
-    /// What the conversation's rendering carries across a compaction.
+    /// The context's measurement, carried across rebuilds.
     pub(crate) carry: Carry,
-    /// The last reply's size; `None` in a context no reply has measured.
-    measured: Option<Measured>,
     /// A failed compaction blocks the automatic trigger for the rest of the
     /// turn.
     blocked: bool,
@@ -216,7 +214,6 @@ impl State {
             trigger_at: None,
             forget: None,
             carry,
-            measured: None,
             blocked: false,
             held: Vec::new(),
             person_turn: false,
@@ -285,16 +282,15 @@ impl Loop {
     /// Measures the context at a session-model reply: its tokens, and the
     /// conversation as it stands.
     pub(crate) fn measure(&mut self, tokens: &Tokens) {
-        self.compaction.measured = Some(Measured {
-            tokens: context_tokens(tokens),
-            at: self.conversation.len(),
-        });
+        self.compaction
+            .carry
+            .set_measurement(context_tokens(tokens), self.conversation.len());
     }
 
     /// The context's size: the last reply's tokens plus an estimate of what
     /// was rendered after it. `None` before any reply measured this context.
     fn context_size(&self) -> Option<u64> {
-        let measured = self.compaction.measured?;
+        let measured = self.compaction.carry.measurement()?;
         let after: u64 = self
             .conversation
             .get(measured.at..)

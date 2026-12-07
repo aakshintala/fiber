@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::Measured;
 use contract::ActionId;
 use contract::events::{
     CompactionCompleted, ContextNudged, Control, Event, KeptMessage, Note, ShellCommand, SkillLoad,
@@ -47,6 +48,9 @@ pub(crate) struct Carry {
     pub(crate) session_log_pinned: bool,
     /// Whether this context was nudged.
     pub(crate) nudged: bool,
+    /// The latest successful session-model reply's tokens and conversation
+    /// position, used to resume the context-size measurement after rebuild.
+    pub(crate) measured: Option<Measured>,
     /// The text parts the actions of a compaction window completed, by action:
     /// a completed compaction takes them; a window that ends otherwise leaves
     /// its few lines, which no later note names.
@@ -102,6 +106,16 @@ pub(crate) struct Carry {
 }
 
 impl Carry {
+    /// The context size measured by the latest successful assistant reply.
+    pub(crate) fn measurement(&self) -> Option<Measured> {
+        self.measured
+    }
+
+    /// Records the latest successful assistant reply's context measurement.
+    pub(crate) fn set_measurement(&mut self, tokens: u64, at: usize) {
+        self.measured = Some(Measured { tokens, at });
+    }
+
     /// Opens the summary's temporary conversation without replacing turn input.
     pub(crate) fn open_summary(&mut self, at: usize) {
         self.summary = Some(at);
@@ -275,6 +289,7 @@ impl Carry {
         previous: &[Input],
         window_end: Option<usize>,
     ) -> Vec<Input> {
+        self.measured = None;
         let mut conversation = self.input.clone();
         self.input_positions = (0..conversation.len()).collect();
         self.pending_tail = match &done.note {

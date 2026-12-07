@@ -4,20 +4,21 @@
 //! it writes it, and a resume renders the log the same way, so the two never
 //! differ.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use contract::events::EventKind;
 use contract::events::{
     CallStatus, Class, Control, Event, InputItem, InstructionFile, InstructionReason,
-    InstructionSent, Outcome, ShellCommand, SkillLoad, ToolCallCompleted, ToolCallRequested,
+    InstructionSent, MessageOutcome, Outcome, ShellCommand, SkillLoad, ToolCallCompleted,
+    ToolCallRequested,
 };
 use contract::provider::{ImageRef, Input, PdfRef};
 use contract::shapes::ContentPart;
 use contract::{ActionId, Envelope, Seq};
 
 use crate::Error;
-use crate::compaction::Carry;
+use crate::compaction::{Carry, context_tokens};
 use crate::prompt::{fill, message};
 
 /// A call with no `tool_call_completed`, which only a crash can leave
@@ -56,6 +57,25 @@ pub(crate) fn completed_actions(lines: &[Envelope]) -> Result<HashSet<ActionId>,
             && let Some(action) = &line.action_id
         {
             completed.insert(action.clone());
+        }
+    }
+    Ok(completed)
+}
+
+/// Successful assistant messages in `lines`, by action and completion seq.
+/// Usage only measures a context when its own message completed successfully.
+fn completed_messages(lines: &[Envelope]) -> Result<HashMap<ActionId, u64>, Error> {
+    let mut completed = HashMap::new();
+    for line in lines
+        .iter()
+        .filter(|line| line.is_durable() && line.kind() == EventKind::AssistantMessageCompleted)
+    {
+        if let Some(Event::AssistantMessageCompleted(done)) =
+            Event::from_envelope(line).map_err(Error::Unreadable)?
+            && done.outcome == MessageOutcome::Completed
+            && let (Some(action), Some(seq)) = (&line.action_id, line.seq)
+        {
+            completed.insert(action.clone(), seq.0);
         }
     }
     Ok(completed)
@@ -105,6 +125,7 @@ fn rebuild_with_cut(
     cut: usize,
 ) -> Result<Rebuilt, Error> {
     let completed = completed_actions(lines)?;
+    let completed_messages = completed_messages(lines)?;
     let coverage_boundaries: HashSet<u64> = lines
         .iter()
         .filter(|line| line.kind() == EventKind::CompactionCompleted)
@@ -132,6 +153,7 @@ fn rebuild_with_cut(
     }
     let mut rendered = Rendered {
         carry: seed,
+        completed_messages,
         ..Rendered::default()
     };
     let mut sent = None;
@@ -176,6 +198,9 @@ fn rebuild_with_cut(
                 && done.outcome == Outcome::Completed
             {
                 sent = None;
+                if let Some(seq) = line.seq {
+                    rendered.measurement_boundary = Some(seq.0);
+                }
             }
         }
     }
@@ -208,6 +233,12 @@ struct Rendered {
     /// What a compaction reads: this turn's input, the jobs running, the
     /// window a compaction has open.
     carry: Carry,
+    /// Successful assistant-message completion sequences, so failed and
+    /// incomplete calls cannot seed a resumed context measurement.
+    completed_messages: HashMap<ActionId, u64>,
+    /// The latest completed compaction boundary, which prevents a late usage
+    /// correction for an earlier context from measuring the new one.
+    measurement_boundary: Option<u64>,
 }
 
 struct Pending {
@@ -226,6 +257,22 @@ impl Rendered {
         open: &HashSet<ActionId>,
     ) {
         let seq_key = seq.map(Seq);
+        if let Event::UsageRecorded(usage) = event
+            && let Some(action) = action
+            && let Some(completed_at) = self.completed_messages.get(action)
+            && self
+                .measurement_boundary
+                .is_none_or(|boundary| *completed_at > boundary)
+            && self.carry.window.is_none()
+            && usage.model == model
+            && usage.reviewer.is_none()
+            && usage.warming != Some(true)
+            && usage.origin_session_id.is_none()
+            && usage.extension.is_none()
+        {
+            self.carry
+                .set_measurement(context_tokens(&usage.tokens), self.conversation.len());
+        }
         let was_summary = self.carry.in_summary();
         self.carry
             .observe_reviewed(event, action, seq_key, was_summary);
