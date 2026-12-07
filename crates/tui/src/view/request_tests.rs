@@ -1,7 +1,9 @@
 //! The request panel's frame: question form snapshots, scrolling, its click
 //! targets and the text cursor.
 
+use std::cell::Cell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use contract::clock::Clock;
 use contract::{HubEventKind, events::EventKind};
@@ -14,6 +16,10 @@ use super::{draw, draw_noted, height};
 use crate::app::{App, Effect};
 use crate::approvals::form::Spot;
 use crate::approvals::{Panel, PanelSpot, Queue};
+use crate::ext::tests::{click_span, raw};
+use crate::ext::{
+    Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, ValueInput,
+};
 use crate::keys::Key;
 use crate::link::Line;
 use crate::mouse::{Target, TargetId, hit};
@@ -22,6 +28,69 @@ use crate::theme::Role;
 use ratatui::style::{Color, Modifier};
 
 const S_A: &str = "s_aaaaaaaaaaaaaaaa";
+
+#[derive(Debug)]
+struct QuestionFormSlotRenderer {
+    calls: Cell<usize>,
+}
+
+impl QuestionFormSlotRenderer {
+    fn new() -> Rc<Self> {
+        Rc::new(Self {
+            calls: Cell::new(0),
+        })
+    }
+}
+
+impl Renderer for QuestionFormSlotRenderer {
+    fn name(&self) -> &str {
+        "question-form-field-test"
+    }
+
+    fn fills(&self, slot: &str) -> bool {
+        slot == "question_form"
+    }
+
+    fn render(
+        &self,
+        _ctx: &SessionCtx,
+        _slot: &str,
+        input: &RendererInput<'_>,
+        width: u16,
+        builtin: &dyn Fn(&RendererInput<'_>, u16) -> Vec<Vec<RawSpan>>,
+    ) -> Decision {
+        self.calls.set(self.calls.get().saturating_add(1));
+        let RendererInput::QuestionForm(ValueInput { value, .. }) = input else {
+            panic!("question_form slot received {input:?}");
+        };
+        let field = usize::try_from(value["field"].as_u64().expect("field line"))
+            .expect("field line fits usize")
+            .saturating_sub(1);
+        let count = builtin(input, width).len();
+        let mut lines: Vec<_> = (0..count)
+            .map(|at| vec![raw(&format!("extension row {at}"))])
+            .collect();
+        let mut next = 0usize;
+        for choice in value["choices"].as_array().expect("choice table") {
+            let id = choice["id"].as_str().expect("choice id");
+            let label = choice["label"].as_str().expect("choice label");
+            while next == field {
+                next = next.saturating_add(1);
+            }
+            let at = next;
+            next = next.saturating_add(1);
+            lines[at] = vec![click_span(label, id)];
+        }
+        Decision::Draw {
+            extension: self.name().to_owned(),
+            lines,
+        }
+    }
+
+    fn on_click(&self, _ctx: &SessionCtx, _slot: &str, _id: &str) -> KeyOutcome {
+        KeyOutcome::Handled
+    }
+}
 
 /// A session line of `kind` from [`S_A`].
 fn session_line(kind: &str, payload: Value) -> Line {
@@ -283,6 +352,8 @@ fn numbered(count: usize, form: bool) -> Panel {
             cols: None,
             spot: Spot::Chat,
         }],
+        approval_spots: Vec::new(),
+        draw_slot: None,
         cursor: form.then(|| count.saturating_sub(1)),
         caret: None,
     }
@@ -577,6 +648,8 @@ fn approval(lines: &[&str], alert: bool) -> Panel {
         marks: Vec::new(),
         alert,
         spots: Vec::new(),
+        approval_spots: Vec::new(),
+        draw_slot: None,
         cursor: None,
         caret: None,
     }
@@ -782,6 +855,86 @@ fn one_question_screens() {
     let mut text = asking_one("text_input", 60, 12);
     press(&mut text, &[Key::Char('h'), Key::Char('i')]);
     insta::assert_snapshot!("one_question_text_input_typed", screen(&text, 60, 12).0);
+}
+
+#[test]
+// The terminal draws the `field` line and caret and places targets on spans (`docs/tui.md`, "The slots").
+fn slot_field_keeps_the_builtin_words_line_and_caret() {
+    let mut app = asking(four_long_options(), 60, 30);
+    press(&mut app, &[Key::Down, Key::Down, Key::Down, Key::Down]);
+    press(
+        &mut app,
+        &"typed words".chars().map(Key::Char).collect::<Vec<_>>(),
+    );
+    let screen_area = Rect::new(0, 0, 60, 30);
+    let expected_caret = crate::view::cursor(&app, screen_area);
+    assert!(expected_caret.is_some(), "the words field owns the cursor");
+    let panel = app.panel().expect("form panel");
+    let field = usize::try_from(
+        panel
+            .draw_slot
+            .as_ref()
+            .and_then(|slot| slot.input.value["field"].as_u64())
+            .expect("projected field line"),
+    )
+    .expect("field line fits usize")
+    .saturating_sub(1);
+    let builtin_field = panel.lines[field].clone();
+    let renderer = QuestionFormSlotRenderer::new();
+    app.install_renderer(renderer.clone());
+    let (shown, targets) = screen(&app, 60, 30);
+    assert!(
+        shown.contains("extension row"),
+        "other lines use the replacement: {shown}"
+    );
+    assert!(
+        shown.contains(&builtin_field),
+        "the field row stays built in: {shown}"
+    );
+    assert!(
+        !shown.contains(&format!("extension row {field}")),
+        "the replacement field is hidden: {shown}"
+    );
+    let native = targets
+        .iter()
+        .filter(|target| matches!(target.id, TargetId::Form(_)));
+    assert_eq!(native.count(), 1);
+    assert!(
+        targets
+            .iter()
+            .any(|target| target.id == TargetId::Form(Spot::Words))
+    );
+    assert_eq!(
+        crate::view::cursor(&app, screen_area),
+        expected_caret,
+        "the caret stays at the built-in words row"
+    );
+    assert_eq!(renderer.calls.get(), 1);
+
+    use crate::keys::{Button, Mouse, MouseKind};
+    let (field_y, field_line) = shown
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("typed words"))
+        .expect("the built-in words row is visible");
+    let at = field_line.find("typed words").expect("words field text");
+    let x = crate::text::to_u16(crate::format::width(&field_line[..at]));
+    let end = x.saturating_add(crate::text::to_u16("typed words".len()));
+    let y = u16::try_from(field_y).unwrap_or(u16::MAX);
+    let mut pointer = crate::mouse::Pointer::default();
+    let now = fakes::clock::FakeClock::new().now();
+    let mut report = |kind, col, row| {
+        let mut frame = Buffer::empty(screen_area);
+        let targets = crate::view::render(&app, screen_area, &mut frame, None);
+        app.on_mouse(&Mouse { kind, col, row }, &targets, &mut pointer, true, now)
+    };
+    let _ = report(MouseKind::Press(Button::Left), x, y);
+    let _ = report(MouseKind::Drag(Button::Left), end, y);
+    assert_eq!(
+        report(MouseKind::Release, end, y),
+        Effect::Copy("typed words".to_owned()),
+        "the field's copy text also stays built in"
+    );
 }
 
 #[test]
@@ -1345,6 +1498,8 @@ fn marked(text: &str, marks: Vec<crate::approvals::Mark>) -> Panel {
         marks,
         alert: false,
         spots: Vec::new(),
+        approval_spots: Vec::new(),
+        draw_slot: None,
         cursor: None,
         caret: None,
     }

@@ -728,8 +728,6 @@ extension renderer supplies the body. The views are:
   finished opens the same view read-only: its status shows the outcome
   (`completed`, `failed` or `cancelled`) and the transcript is the replay of
   its log; Enter keeps the finished notice instead of steering.
-  A delegate on another harness, with no fiber log to replay, shows one dim
-  line under the path line instead: "No transcript for <harness> delegates".
   A finished delegate whose log is missing or unreadable shows "No
   transcript: <reason>", dim.
 
@@ -954,7 +952,8 @@ install still running.
   answer, which also updates the panel card.
 - **The status view,** `/status`: what the terminal already holds about the
   session on screen, asking nothing. The top row reads "Status" bold and
-  "  /status" dim. Its footer ends with "Esc close". Its body has three groups,
+  "  /status" dim. Its footer reads "↑↓/PgUp/PgDn move · Esc close", with
+  the clickable Esc close action last. Its body has three groups,
   "Session", "Model" and "Fiber", with headings bold in `accent` and one
   blank row between groups. Within each group, labels are `muted` and padded
   so their values align; values are `text` unless a row below says otherwise:
@@ -1070,7 +1069,7 @@ install still running.
     still has the fetched version. A hub-side edit in between leaves the
     file unwritten with the changed-file notice, and the view still reads
     the diff and numstat again.
-  - **Footer:** "↑↓ file · Ctrl+G open in editor · Esc close", with the keys bold.
+  - **Footer:** the list reads "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open in editor · Esc close"; a selected diff reads "↑↓/PgUp/PgDn scroll · Ctrl+G edits · ← files · Esc close". The keys are bold, words dim, joined by " · "; the shared footer cuts from the right at a word boundary without wrapping.
 
   ```
   Changed files  /diff
@@ -1092,9 +1091,9 @@ install still running.
   nothing and opens with no session on screen. The section is the one
   headed by exactly `## <version>`; a version with no section shows "No
   notes for this version." with the releases page instead. The top row
-  reads "Release notes" bold and "  /release-notes" dim. The footer ends
-  with "Esc close". A bullet is "• " in `accent`, its wrapped lines
-  hanging two columns in; other long lines wrap at the width.
+  reads "Release notes" bold and "  /release-notes" dim. The footer is
+  "↑↓/PgUp/PgDn scroll · Esc close". A bullet is "• " in `accent`, its
+  wrapped lines hanging two columns in; other long lines wrap at the width.
 - **A call's view,** from an opened call: the whole call, drawn as it is
   inline ("Tool groups and the ledger") with no 20-line cap. The top row is
   the call's kind capitalised, bold, then its target dim ("Shell  cargo test
@@ -1107,10 +1106,11 @@ install still running.
   edge of the model's view, from the result's `kept`: "── end of the
   model's view ──" where it stops and "── the model's view resumes ──" where
   it resumes. A result cut at one end only has the one marker. The view
-  scrolls as the conversation does, y copies the whole call, and search
-  ("Search") matches inside the view only. The last row is "y copies the
-  whole call", dim. Esc returns to the conversation with the call's row
-  still focused.
+  scrolls as the conversation does. Its footer is "↑↓/PgUp/PgDn scroll ·
+  Ctrl+F search · y copy call · Esc close". Search ("Search") matches
+  inside the view only; Esc closes it and returns to the conversation with
+  the call's row still focused. Footer keys are bold and words dim, joined
+  by " · ".
 - **Search results:** every match with its surrounding lines ("Search").
   The first row is "3 of 5 · ⌕ <query>". Each match is the lines around it
   under a row with the file of the tool call it sits in, ending in `turn N`,
@@ -3997,6 +3997,84 @@ reorder their choices. It cannot add, remove or relabel one, and its key
 handler never sees their keys. The choices, their keys and the `reply` they
 send stay the terminal's, so an extension never approves a tool call
 (`docs/extensions.md`, "Host calls").
+
+Each draw-only input also carries `flat`; width is a separate renderer argument.
+Optional fields are absent when they do not apply. The `choices` field lists
+each built-in target's id and exact label. A replacement can change its style
+and position, but not its id or label.
+
+**`approval`** draws one approval panel.
+
+| Field | What it holds |
+|---|---|
+| `position`, `total` | This approval's one-based place and the number waiting |
+| `session` | The asking session's name, or its id when it has no name |
+| `irreversible` | Whether the call is irreversible |
+| `call` | When present, its `tool` and `argument`, and the ordered `changed_by` list of extension names; the list is empty when no extension rewrote the call |
+| `facts` | The exact facts line: declared effects, paths and why the call needs approval |
+| `choices` | The available choices in order, each with `id` and exact target `label`; `once` and `deny` always appear, while `session` and `project` appear only when a rule can be remembered |
+| `focus` | The focused choice id, never a row number |
+| `field` | The one-based line of the feedback row when its text cursor is visible |
+| `flat` | Whether the screen reader drops every style |
+
+The `deny` label includes the feedback prompt when empty, or the typed feedback.
+
+**`question_form`** draws a question form.
+
+| Field | What it holds |
+|---|---|
+| `session` | The asking session's name, or its id when it has no name |
+| `place` | When more than one request waits, its one-based `position` and the `total` waiting |
+| `question_count` | The number of questions, not counting Submit |
+| `tabs` | Each question's `header` and `answered` flag, followed by Submit |
+| `question` | The shown question's `text` and whether it accepts several choices (`multi_select`); absent on Submit |
+| `options` | The shown question's options in order, each with its `label`, optional `description` and `chosen` mark; absent on Submit |
+| `words` | The shown question's answer `text` and text-cursor `cursor`; an empty answer draws the built-in prompt |
+| `next` | The row text, `Next →` or `Review →`, on a multi-choice question; absent otherwise |
+| `answers` | On Submit, each question's `header` and `answer` in order; each `answer` has `choices` with chosen labels, a `skipped` flag and `words` for a free-text answer |
+| `note` | On Submit, the note's `text` and text-cursor `cursor` |
+| `choices` | Each built-in target's `id` and exact target `label`, including tabs, options, words, next or review, note, Submit and Chat about this |
+| `focus` | The focused choice id, never a row number |
+| `field` | The one-based line of the words row when its text cursor is active |
+| `flat` | Whether the screen reader drops every style |
+
+**`repository_offer`** draws an open offer of repository code.
+
+| Field | What it holds |
+|---|---|
+| `items` | The offered items in order, each with `kind` (`extension`, `hook` or `mcp_server`), `name`, `summary`, `files`, and optional `version` and `diff` |
+| `decisions` | One decision per item, in the same order: `approve`, `skip` or `never` |
+| `cursor` | The one-based item under the cursor, or `send` when the Send row is under it |
+| `choices` | Each built-in target's `id` and exact target `label`, including item decisions, item headers, `send` and `close` (shown as ✕) |
+| `focus` | The focused choice id, never a row number |
+| `flat` | Whether the screen reader drops every style |
+
+Choice ids are fixed. Each target is exactly one span whose `click` value is
+its id and whose text is its label. Every target must appear once. No other
+span can use a choice id. A click runs the terminal's choice handler, never an
+`on_click` handler; a click on any approval choice answers with that choice,
+just as Enter does. The terminal puts each target where its span draws.
+
+For `approval`, the ids are `once`, `session`, `project` and `deny`. For
+`question_form`, they are `tab:<n>`, `option:<n>`, `words`, `next`, `note`,
+`send` and `chat`. For `repository_offer`, they are
+`choice:<item>:<decision>`, `item:<item>`, `send` and `close`. In all three
+slots, each `<n>` and `<item>` counts from 1 as drawn. A form's Submit tab is
+`tab:<question_count + 1>`. An offer decision uses the `OfferDecision` variant
+in snake case: `approve`, `skip` or `never`. The form's `next` id applies to
+either the `Next →` or `Review →` row.
+
+A replacement returns as many lines as `builtin(input, width)`, in any order.
+A different line count is the wrong shape. The panel's height, edges, alert
+tint and ✕ stay built in. The terminal does not map targets by row number; it
+places each target where its span draws. `repository_offer` scrolls its lines
+with the built-in scroll offset, as a view does. The offset is not an input
+field.
+
+The approval's feedback and the form's words row are open edit fields. The
+terminal draws the built-in line at the input's `field` line, counted from 1,
+with its caret, in place of the replacement's line. All other lines come from
+the replacement.
 
 A TUI extension also binds keys to its own commands or to built-in actions, and
 adds slash commands, which join the one list ("Slash commands"). A theme stays

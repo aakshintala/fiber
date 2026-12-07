@@ -131,14 +131,14 @@ A binary-level test that walks one flow a person takes, end to end. See
 
 ### Delegate
 
-An agent session a session starts to do part of its work, running Fiber or
-another harness. It is a job, and its own session.
+A Fiber session a session starts to do part of its work. It is a job, and its
+own session.
 _Avoid_: subagent, child, worker
 
 ### Harness
 
-The agent program a delegate runs: Fiber, or another vendor's, such as Claude
-Code or cursor-agent.
+An agent program, such as Fiber, Claude Code or Codex. A delegate always runs
+Fiber; `fiber import` copies another harness's configuration.
 _Avoid_: agent type, backend
 
 ### Session tree

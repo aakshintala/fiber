@@ -1547,6 +1547,9 @@ fn input_value(input: &Input<'_>) -> Value {
         Input::StatusRows(rows) => status_rows_value(rows),
         Input::InputStatus(status) => input_status_value(status),
         Input::Card(card) => card_value(card),
+        Input::Approval(input) | Input::QuestionForm(input) | Input::RepositoryOffer(input) => {
+            input.value.clone()
+        }
     }
 }
 

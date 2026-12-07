@@ -72,7 +72,7 @@ An extension is one directory. Its manifest, `extension.json`, states
   only the commands the manifest declares. Any other registration from a lazy
   start stops the extension loading with the notice `extension_failed`, as a
   replacement or provider the manifest does not declare does. An extension
-  that also registers tools, hooks, watchers, harnesses or search backends
+  that also registers tools, hooks, watchers or search backends
   leaves `commands` out of its manifest and registers its commands at session
   start
 - the files in its data directories whose text goes in the opening message,
@@ -302,16 +302,11 @@ extension sends the same calls as messages.
 ```
 fiber.tool(name, { description, input_schema, effects, timeout, run, keep? })
 fiber.provider(name, { models, quota, credential, sign, cost })
-fiber.harness(name, { auto, models, command, line, quota })
 fiber.search_backend(name, { timeout, run })
 fiber.hook(point, { phase, on_failure, timeout, run })
 fiber.watch(kinds, { timeout, run })
 fiber.command(name, { description, timeout, run })
 ```
-
-`fiber.harness` is not built yet: see #545.
-
-What a harness declares is `docs/delegates.md`, "Harness extensions".
 
 A tool's `effects` is a table, `{ effects, paths?, reversible, hosts? }` as
 `docs/permissions.md`, "Effects", and `docs/tools.md`, "What a tool declares",
@@ -340,7 +335,7 @@ a list of `{ title, url, snippet }` results, every field a string. An empty
 list is a success; anything else fails the call `tool_error`, naming the
 backend, its extension and the result's position.
 
-A tool, harness, search backend, hook or watcher registers before the
+A tool, search backend, hook or watcher registers before the
 session's tool set is fixed (`docs/prompt-cache.md`, "Tools"), which is why
 every enabled Lua extension with `init.lua` runs it at session start ("Loading,
 and cost when nothing is loaded"), except a lazy extension whose manifest
@@ -1700,7 +1695,7 @@ Each Lua extension gets its own Lua VM and thread. At session start, every
 installed Lua extension with `init.lua` that is enabled for the project runs it,
 except a lazy extension whose manifest declares `commands` ("Commands and
 screens"),
-because a tool, hook, watcher, harness or search backend must register before
+because a tool, hook, watcher or search backend must register before
 the session's tool set is fixed (`docs/prompt-cache.md`, "Tools"), and Fiber
 cannot know a non-provider extension's registrations without running it. Each started
 extension costs about 120 to 150 KiB and a thread for the whole session. These cost
@@ -1903,12 +1898,10 @@ under `providers/` or `extensions/` in Fiber's own repository has one, and a
 new package adds one. `fiber extension install openrouter` means
 `github.com/aakshintala/fiber/providers/openrouter`. Today the provider short
 names are `anthropic`, `openai`, `gemini`, `codex`, `openrouter`, `opencode`,
-`databricks`, `muse`, `bedrock`, `vertex` and `azure`, and `claude`,
-`cursor-agent`, `hooks`, `init`, `memory`, `export` and `codemode` are short names for
-`github.com/aakshintala/fiber/extensions/<name>`. A harness's short name is
-the name it registers (`docs/delegates.md`, "Harness extensions").
-`azure`, `claude` and `cursor-agent` are not built yet: see #224, #545 and
-#546.
+`databricks`, `muse`, `bedrock`, `vertex` and `azure`, and `hooks`, `init`,
+`memory`, `export` and `codemode` are short names for
+`github.com/aakshintala/fiber/extensions/<name>`.
+`azure` is not built yet: see #224.
 A short name also names the extension's directories in Fiber home
 (`docs/state.md`, "What each part holds").
 
@@ -2036,8 +2029,7 @@ start ("Loading, and cost when nothing is loaded").
 
 ### A fresh install
 
-A fresh install has every first-party extension: the ten built providers,
-the Claude Code and cursor-agent harnesses (not built yet: see #545 and #546), `hooks`, `init` (`docs/system-prompt.md`, "Skills"), `memory` (`docs/memory.md`), `export` and `codemode` ("Code mode"). They arrive in the release's extensions archive, which `install.sh`
+A fresh install has every first-party extension: the ten built providers, `hooks`, `init` (`docs/system-prompt.md`, "Skills"), `memory` (`docs/memory.md`), `export` and `codemode` ("Code mode"). They arrive in the release's extensions archive, which `install.sh`
 installs into Fiber home's `extensions/` (`docs/releasing.md`), so a first run needs no
 `git` and no network beyond the download. They are ordinary extensions,
 recorded under their full names: nothing is compiled in, and
