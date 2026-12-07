@@ -927,7 +927,7 @@ fn render_deadline_reports_typed_extension_failure_and_switches_off() {
     else {
         panic!("overdue render fails")
     };
-    assert_eq!(failure.kind, FailureKind::ExtensionFailed);
+    assert_eq!(failure.kind, FailureKind::ExtensionFailedAlreadyReported);
     assert_eq!(failure.extension, "slow");
     // A cooperative timeout switches the extension off and reports once.
     let notices = renderer.take_pending();
