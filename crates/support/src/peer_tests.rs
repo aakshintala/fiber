@@ -17,9 +17,11 @@ use std::sync::mpsc;
 #[cfg(target_os = "macos")]
 use std::thread;
 
+#[cfg(target_os = "linux")]
+use super::ExitState;
 use super::{
-    EffectiveUid, ExitState, IncompleteWalk, KernelProcessRead, Pid, ProcessInfo, ProcessRead,
-    ReadError, within_dir,
+    EffectiveUid, IncompleteWalk, KernelProcessRead, Pid, ProcessInfo, ProcessRead, ReadError,
+    within_dir,
 };
 use crate::deadline::Deadline;
 use rustix::process::Signal;
