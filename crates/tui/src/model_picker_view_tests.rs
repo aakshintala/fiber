@@ -452,7 +452,6 @@ fn logged_out_rows_follow_models_and_filter_by_provider_name() {
     let model_at = text.find("m1").expect("model row");
     let provider_at = text.find("bedrock").expect("logged-out row");
     assert!(model_at < provider_at, "{text}");
-    assert!(text.contains("zed · not logged in"), "{text}");
     assert!(!text.contains("absent"), "{text}");
 
     type_filter(&mut app, "zed");

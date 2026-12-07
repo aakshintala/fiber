@@ -103,6 +103,32 @@ pub(crate) fn fit_width(content: u16, prefer: u16, footer: Option<&Row>, area_w:
     footer.map_or(body, |footer| body.max(self::footer::width(footer, area_w)))
 }
 
+/// The widest wrapped footer row, used to keep later sizing from rewrapping visible content.
+pub(crate) fn footer_width_row(footer: &Row, inner_width: u16) -> Row {
+    let max = usize::from(inner_width);
+    let widest = footer_rows(Some(footer), inner_width)
+        .into_iter()
+        .max_by_key(|row| {
+            spans_width(&row.spans)
+                .saturating_add(spans_width(&row.right))
+                .saturating_add(usize::from(!row.right.is_empty()))
+        })
+        .unwrap_or_else(|| Row {
+            spans: Vec::new(),
+            right: Vec::new(),
+            targets: Vec::new(),
+            barred: false,
+        });
+    let spans = cut_spans(&widest.spans, max);
+    let right = cut_spans(&widest.right, max.saturating_sub(spans_width(&spans)));
+    Row {
+        spans,
+        right,
+        targets: Vec::new(),
+        barred: false,
+    }
+}
+
 /// The text columns inside an overlay `width` wide.
 pub(crate) fn inner(width: u16) -> u16 {
     width.saturating_sub(4)
