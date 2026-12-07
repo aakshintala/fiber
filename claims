@@ -282,7 +282,6 @@ crates/main/src/tui_extensions.rs	fiber-5690	plan	2026-12-07T02:24:39Z	Amoghs-Ma
 crates/tui/src/app_focus.rs	fiber-5690	plan	2026-12-07T02:24:39Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
 crates/main/src/tui_extensions_tests.rs	fiber-5690	plan	2026-12-07T02:24:39Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
 crates/tui/src/ext/cache.rs	fiber-5690	plan	2026-12-07T02:24:39Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
-crates/main/tests/screens/steer_drawn.rs	fiber-5564	grant	2026-12-07T02:27:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/flake/5564-steer-drawn	
 crates/tui/src/swapped.rs::Frame	fiber-5682	plan	2026-12-07T02:28:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 crates/tui/src/offer.rs::title_layout	fiber-5682	plan	2026-12-07T02:28:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 crates/tui/src/swapped_tests.rs	fiber-5682	plan	2026-12-07T02:28:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
