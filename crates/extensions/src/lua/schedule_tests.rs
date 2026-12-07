@@ -10,7 +10,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
 
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use super::super::CredentialFor;
 use super::super::host_calls::{Pause, pause_settle, unpause_settle};
@@ -1753,6 +1754,53 @@ fn a_finished_command_records_no_timer_done() {
     );
 }
 
+static HUB_LOCK_TRACE_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone)]
+struct HubLockTrace {
+    events: Arc<std::sync::Mutex<Vec<HubLockTraceEvent>>>,
+}
+
+struct HubLockTraceEvent {
+    sequence: usize,
+    thread: String,
+    step: String,
+}
+
+impl HubLockTrace {
+    fn new() -> Self {
+        Self {
+            events: Arc::default(),
+        }
+    }
+
+    fn record(&self, step: impl std::fmt::Display) {
+        let thread = std::thread::current();
+        let event = HubLockTraceEvent {
+            sequence: HUB_LOCK_TRACE_SEQUENCE.fetch_add(1, Ordering::SeqCst),
+            thread: thread.name().unwrap_or("<unnamed>").to_owned(),
+            step: step.to_string(),
+        };
+        self.events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(event);
+    }
+
+    fn format(&self) -> String {
+        let mut events = self
+            .events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        events.sort_by_key(|event| event.sequence);
+        events
+            .iter()
+            .map(|event| format!("#{} {}: {}", event.sequence, event.thread, event.step))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
 /// A `HostDelegate` for the abandon tests: `start` reports its call and
 /// waits for the test's answer, `cancel` records the ids and whether the
 /// hub lock was free when it ran. A cancel under the hub lock would find
@@ -1765,6 +1813,7 @@ struct AbandonDelegate {
     cancels: std::sync::Mutex<Vec<Vec<contract::JobId>>>,
     free_at_cancel: std::sync::Mutex<Vec<bool>>,
     starts: std::sync::atomic::AtomicUsize,
+    trace: std::sync::Mutex<Option<HubLockTrace>>,
 }
 
 /// What a held `start` answers once the test releases it: the started id,
@@ -1812,6 +1861,14 @@ impl contract::extension::HostDelegate for AbandonDelegate {
             .as_ref()
             .and_then(|hub| hub.upgrade())
             .is_some_and(|hub| hub.try_lock().is_some());
+        if let Some(trace) = self
+            .trace
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+        {
+            trace.record(format!("cancel probe: hub lock free={free}"));
+        }
         self.free_at_cancel
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1874,6 +1931,7 @@ fn watch_delegates(
         cancels: std::sync::Mutex::new(Vec::new()),
         free_at_cancel: std::sync::Mutex::new(Vec::new()),
         starts: std::sync::atomic::AtomicUsize::new(0),
+        trace: std::sync::Mutex::new(None),
     });
     hub.set_delegate(fake.clone());
     {
@@ -1921,7 +1979,13 @@ fn assert_cancelled_free(fake: &AbandonDelegate, bound: &[&str]) {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .iter()
             .all(|free| *free),
-        "the cancel runs after the hub lock is released"
+        "the cancel runs after the hub lock is released\nhub-lock trace:\n{}",
+        fake.trace
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(HubLockTrace::format)
+            .unwrap_or_default()
     );
 }
 
@@ -1931,19 +1995,27 @@ fn assert_cancelled_free(fake: &AbandonDelegate, bound: &[&str]) {
 fn an_abandoned_watch_cancels_its_bound_delegates() {
     use super::super::hub::Next;
 
+    let trace = HubLockTrace::new();
     let (hub, _watched, target, _timeout, deadline) = armed_hook();
     let fake = watch_delegates(&hub).0;
+    *fake
+        .trace
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(trace.clone());
     let at = deadline
         .checked_add(GRACE)
         .and_then(|at| at.checked_add(Duration::from_millis(1)))
         .unwrap();
     let unsent = {
         let mut shared = hub.lock();
+        trace.record("acquired hub lock: judge the watched hook past grace");
         let probe = shared.push(target.clone(), serde_json::Value::Null, at);
-        match shared.judge("ext", probe, &target, at, at) {
+        let unsent = match shared.judge("ext", probe, &target, at, at) {
             (Next::Return(Err(Error::Abandoned { .. })), unsent) => unsent,
             _ => panic!("the armed watch past its grace abandons the VM"),
-        }
+        };
+        trace.record("releasing hub lock: judge the watched hook past grace");
+        unsent
     };
     drop(unsent);
     assert_cancelled_free(&fake, &["j_1", "j_2"]);
