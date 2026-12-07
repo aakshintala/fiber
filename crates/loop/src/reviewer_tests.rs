@@ -552,7 +552,7 @@ fn a_named_dispatch_is_judged_without_showing_its_brief() {
     ));
     assert!(
         prompt.contains(
-            "If the call launches a separate lane, the lane's target worktree or destination must also be named; naming only the brief file does not name where the lane will run."
+            "Starting a separate lane creates a new target. Naming a `--brief` file does not name the lane's target worktree or destination. Allow the launch only if the person's message names that target and the call matches it; otherwise block it."
         )
     );
     assert!(prompt.contains(
