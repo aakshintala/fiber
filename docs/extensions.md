@@ -1566,6 +1566,10 @@ session half's extension state and what that half sends with `host.emit`, and
 sends driver commands, including its own extension's commands. A crash in a
 TUI extension cannot stop the session (`docs/invocation.md`, "Processes").
 
+TUI extensions are a preview in v0.0.1. The slots built so far work, and the
+parts marked "Not built yet" are not in v0.0.1. The slot contract may change
+in v0.0.2, which decides how apps are packaged (#5736).
+
 A TUI extension registers each slot it fills with `fiber.slot(name, {
 timeout, render, animate, on_key, on_click })`, the same shape as
 `fiber.command` above: `timeout` in milliseconds is required, `render` draws
