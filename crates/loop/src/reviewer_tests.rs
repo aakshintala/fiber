@@ -1278,14 +1278,10 @@ fn staged_second_stage_requests_use_the_reviewers_selected_thinking_level() {
     );
     let endpoint = looped.review_endpoint().expect("reviewer endpoint");
     let prompt = sections();
-    let item = Input::User {
-        text: "Call under review: shell.".into(),
-        images: Vec::new(),
-    };
 
     for note in [None, Some("The previous reply could not be read.")] {
         looped
-            .send_stage2(&endpoint, &prompt, &item, 0, note)
+            .send_stage2(&endpoint, &prompt, &[], note)
             .expect("the staged request sends");
     }
 
@@ -1530,10 +1526,12 @@ fn batch_stage1_build_matches_the_serial_path_byte_for_byte() {
         })
         .collect::<Vec<_>>();
     let mut sent = None;
+    let mut chain = Vec::new();
     let mut built = Vec::new();
     for under in &unders {
-        let one = looped.build_stage1(under, &endpoint, shared, stage, None, sent);
+        let one = looped.build_stage1(under, &endpoint, shared, stage, None, sent, &chain);
         sent = Some(one.cut);
+        chain = one.request.conversation.to_vec();
         built.push(one);
     }
     // The serial path chains from the start: the batch build moved no
@@ -1595,11 +1593,12 @@ fn batch_stage1_build_matches_the_serial_path_byte_for_byte() {
         );
     }
     assert_eq!(
-        built
-            .iter()
-            .map(|one| one.request.previous_end)
-            .collect::<Vec<_>>(),
-        [None, Some(1), Some(2)],
+        built[1].request.previous_end,
+        Some(built[0].request.conversation.len())
+    );
+    assert_eq!(
+        built[2].request.previous_end,
+        Some(built[1].request.conversation.len())
     );
 }
 
@@ -1695,10 +1694,13 @@ fn stage1_requests_extend_the_previous_request_in_serial_and_batch_paths() {
     // cursor across the fixed three-call snapshot.
     looped.reviewer_sent = None;
     let mut sent = None;
+    let mut chain = Vec::new();
     let mut batch = Vec::new();
     for under in &unders {
-        let built = looped.build_stage1(under, &endpoint, "shared", "first-pass", None, sent);
+        let built =
+            looped.build_stage1(under, &endpoint, "shared", "first-pass", None, sent, &chain);
         sent = Some(built.cut);
+        chain = built.request.conversation.to_vec();
         batch.push(built.request);
     }
     assert_eq!(batch.len(), 3);
@@ -1773,9 +1775,8 @@ fn second_stage_extends_its_own_first_stage_request() {
         second_thinking: Some(contract::ThinkingLevel::Medium),
     };
     let prompt = sections();
-    let item = super::under_item(&prepared, "shell", "/workspace", &[]);
     looped
-        .send_stage2(&endpoint, &prompt, &item, 1, None)
+        .send_stage2(&endpoint, &prompt, &first_stage, None)
         .expect("the second-stage request sends");
     let second_stage = provider.requests().pop().expect("the second-stage request");
     assert!(

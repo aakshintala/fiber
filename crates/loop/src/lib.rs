@@ -330,10 +330,14 @@ pub struct Loop {
     reviewer_key: String,
     /// The session's id plus `:notes`, isolating proposals from conversation and reviewer caches.
     notes_key: String,
-    /// How much of `reviewed` the previous reviewer request sent. A
-    /// completed compaction resets it, as a resume and a model switch do:
-    /// `None` means no earlier prefix may be reused.
+    /// How much of `reviewed` the previous stage-one request sent. A
+    /// completed compaction resets it, as a resume and model switch do:
+    /// `None` means `reviewer_chain` is invalid and no earlier prefix may
+    /// be reused.
     reviewer_sent: Option<usize>,
+    /// The most recent stage-one request's complete conversation. It is
+    /// valid only while `reviewer_sent` is `Some`.
+    reviewer_chain: Vec<Input>,
     /// `permission_resolved` lines phase A of a concurrent batch buffered
     /// instead of appending: phase C drains each call's lines in request
     /// order at write-back. `None` outside phase A, when `decided` appends.
@@ -805,6 +809,7 @@ impl Loop {
             reviewed,
             pending_asks: carry.pending_asks.clone(),
             reviewer_sent: None,
+            reviewer_chain: Vec::new(),
             decision_buffer: None,
             consecutive,
             session_blocks,
