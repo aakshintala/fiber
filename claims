@@ -712,3 +712,4 @@ crates/tui/src/logout_view.rs	fiber-5688	plan	2026-12-07T10:52:00Z	roundhouse-70
 crates/tui/src/logout_view_tests.rs	fiber-5688	plan	2026-12-07T10:52:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
 crates/tui/src/snapshots/tui__logout_view__tests__*.snap	fiber-5688	plan	2026-12-07T10:52:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
 docs/tui.md	fiber-5688	plan	2026-12-07T10:52:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
+crates/tui/src/event_loop_tests.rs	fiber-4058	grant	2026-12-07T10:56:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4058-scroll-glyph-diff	
