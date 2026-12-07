@@ -987,7 +987,7 @@ fn frame_footer_parts(frame: &Frame, title_esc: Option<&str>) -> Vec<(String, St
 
 /// Uses the overlay's shared footer breaker for a footer in swapped-view
 /// text columns.
-fn wrapped_footer_rows(parts: &[(String, Style)], width: u16) -> Vec<overlay::Row> {
+pub(crate) fn wrapped_footer_rows(parts: &[(String, Style)], width: u16) -> Vec<overlay::Row> {
     let row = overlay::Row {
         spans: parts
             .iter()

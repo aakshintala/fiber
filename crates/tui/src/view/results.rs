@@ -33,7 +33,33 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
             dim,
         );
     }
-    let height = usize::from(area.height).saturating_sub(4) / 3;
+    let footer_parts = [
+        ("↑↓/j/k", Style::new().add_modifier(Modifier::BOLD)),
+        (", ", dim),
+        ("PageUp/PageDown", Style::new().add_modifier(Modifier::BOLD)),
+        (" move", dim),
+        (" · ", dim),
+        ("Enter", Style::new().add_modifier(Modifier::BOLD)),
+        (" jump", dim),
+        (" · ", dim),
+        ("Ctrl+F", Style::new().add_modifier(Modifier::BOLD)),
+        (" close", dim),
+        (" · ", dim),
+        ("Esc", Style::new().add_modifier(Modifier::BOLD)),
+        (" close", dim),
+    ]
+    .map(|(text, style)| (text.to_owned(), style));
+    let footer_extra = if area.height > 1 {
+        crate::swapped::wrapped_footer_rows(&footer_parts, area.width)
+            .len()
+            .saturating_sub(1)
+    } else {
+        0
+    };
+    let height = usize::from(area.height)
+        .saturating_sub(4)
+        .saturating_sub(footer_extra)
+        / 3;
     let (matched, current) = super::marks::hit_styles();
     for (row, (at, entry)) in view
         .entries
@@ -96,21 +122,9 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
         crate::swapped::draw_footer(
             buf,
             area,
-            [
-                ("↑↓/j/k", Style::new().add_modifier(Modifier::BOLD)),
-                (", ", dim),
-                ("PageUp/PageDown", Style::new().add_modifier(Modifier::BOLD)),
-                (" move", dim),
-                (" · ", dim),
-                ("Enter", Style::new().add_modifier(Modifier::BOLD)),
-                (" jump", dim),
-                (" · ", dim),
-                ("Ctrl+F", Style::new().add_modifier(Modifier::BOLD)),
-                (" close", dim),
-                (" · ", dim),
-                ("Esc", Style::new().add_modifier(Modifier::BOLD)),
-                (" close", dim),
-            ],
+            footer_parts
+                .iter()
+                .map(|(text, style)| (text.as_str(), *style)),
             TargetId::View(crate::swapped::Spot::Esc),
             targets,
         );

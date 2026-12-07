@@ -16,11 +16,11 @@ expression: painted_text(&saved)
 ⋮
 ⋮
 ⋮
-
  About tui.theme.
  tui.theme · set in global · Applies now.
  Saved to global config.
- ←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
+ ↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
+ Delete reset · Ctrl+G open file · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────
