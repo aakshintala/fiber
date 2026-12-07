@@ -788,3 +788,6 @@ crates/main/src/tui_extensions_tests.rs:1092-1093	fiber-5668	plan	2026-12-07T18:
 crates/main/src/tui_extensions_tests.rs:1118-1119	fiber-5668	plan	2026-12-07T18:23:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
 crates/main/src/tui_extensions_tests.rs:1121-1121	fiber-5668	plan	2026-12-07T18:23:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
 crates/main/src/tui_extensions_tests.rs:1123-1123	fiber-5668	plan	2026-12-07T18:23:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
+research/harness-bench/fiber_agent.py	fiber-4695	grant	2026-12-07T18:41:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/research/4695-fiber-codex-credential	
+research/harness-bench/test_fiber_agent.py	fiber-4695	grant	2026-12-07T18:41:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/research/4695-fiber-codex-credential	
+research/harness-bench/README.md	fiber-4695	grant	2026-12-07T18:41:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/research/4695-fiber-codex-credential	
