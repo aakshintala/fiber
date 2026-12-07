@@ -29,6 +29,8 @@ mod hook_tests;
 use note::cancelled;
 #[cfg(test)]
 pub(crate) use note::note_request_text;
+#[cfg(test)]
+pub(crate) use note::{BackgroundOutput, BackgroundPending, BackgroundUsage};
 pub(crate) use note::{failure, reply_note};
 
 pub(crate) use carry::Carry;
