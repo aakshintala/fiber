@@ -330,10 +330,11 @@ pub struct Loop {
     reviewer_key: String,
     /// The session's id plus `:notes`, isolating proposals from conversation and reviewer caches.
     notes_key: String,
-    /// How much of `reviewed` the previous stage-one request sent. A
-    /// completed compaction resets it, as a resume and model switch do:
-    /// `None` means `reviewer_chain` is invalid and no earlier prefix may
-    /// be reused.
+    /// How much of `reviewed` the previous reviewer request sent. A
+    /// completed compaction resets it, as a resume and a model switch do:
+    /// `None` means no earlier prefix may be reused.
+    /// The cursor covers the history in the most recent stage-one request;
+    /// `reviewer_chain` holds that request's full conversation.
     reviewer_sent: Option<usize>,
     /// The most recent stage-one request's complete conversation. It is
     /// valid only while `reviewer_sent` is `Some`.
