@@ -678,20 +678,24 @@ printf 'git stderr\n' >&2
 /// before checking again.
 #[test]
 fn bounded_output_uses_a_short_first_poll() {
+    use rustix::process::{Pid, WaitId, WaitIdOptions};
     use std::io::Write;
 
     const EXPECTED_FIRST_POLL: Duration = Duration::from_millis(1);
 
+    let (pre, marker) = Watchdog::matching();
     let clock = Manual::with_sleep(Sleep::Waits);
     let expected = clock.now() + EXPECTED_FIRST_POLL;
-    let (release, child_input) = UnixStream::pair().unwrap();
+    let (mut release, child_input) = UnixStream::pair().unwrap();
     let mut command = Command::new("sh");
     command
         .args([
             "-c",
-            "read -r _; printf 'git stdout\\n'; printf 'git stderr\\n' >&2",
+            r#"printf '%s\n' "$$" >&0; read -r _; printf 'git stdout\n'; printf 'git stderr\n' >&2"#,
         ])
+        .arg(&marker)
         .stdin(Stdio::from(OwnedFd::from(child_input)));
+    let ready = ReadyLines::new(&release);
     let worker_clock = Arc::clone(&clock);
     let (finished, result) = mpsc::channel();
     let worker = thread::spawn(move || {
@@ -707,19 +711,46 @@ fn bounded_output_uses_a_short_first_poll() {
     // | ---: | ---: | ---: |
     // | 10,000 | 1 | 9,999 |
     let first_poll = clock.await_parked(expected, Deadline::after(MUST_SUCCEED_WITHIN));
-    let parked = clock.parked().into_iter().flatten().next();
-    let mut release = release;
+    let parked = clock
+        .parked()
+        .into_iter()
+        .flatten()
+        .next()
+        .expect("bounded-output worker is parked");
+    let leader = ready.pid(Deadline::after(MUST_SUCCEED_WITHIN));
+    let watchdog = Watchdog::group(leader);
     release.write_all(b"\n").unwrap();
-    if let Some(until) = parked {
-        let advance = until.saturating_duration_since(clock.now());
-        clock.advance_when_parked(
-            Some(until),
-            None,
-            advance,
-            &Deadline::after(MUST_SUCCEED_WITHIN),
-        );
-    }
-    let output = bounded_output_result(&clock, &result, MUST_SUCCEED_WITHIN, false).unwrap();
+
+    let pid =
+        Pid::from_raw(i32::try_from(leader).expect("child pid fits")).expect("child pid is valid");
+    // Leave the exit status for output_bounded's next try_wait call to reap.
+    let exited = within(
+        "the bounded-output child to exit",
+        Deadline::after(MUST_SUCCEED_WITHIN),
+        move || {
+            rustix::process::waitid(
+                WaitId::Pid(pid),
+                WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+            )
+            .expect("waitid observes the bounded-output child")
+            .is_some()
+        },
+    );
+    assert!(
+        exited,
+        "bounded-output child exited before fake time advances"
+    );
+
+    let advance = parked.saturating_duration_since(clock.now());
+    clock.advance_when_parked(
+        Some(parked),
+        None,
+        advance,
+        &Deadline::after(MUST_SUCCEED_WITHIN),
+    );
+    let output = Deadline::after(MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&result, "bounded-output worker after child exit")
+        .unwrap();
     assert!(output.status.success());
     assert_eq!(output.stdout, b"git stdout\n");
     assert_eq!(output.stderr, b"git stderr\n");
@@ -728,6 +759,8 @@ fn bounded_output_uses_a_short_first_poll() {
         Deadline::after(MUST_SUCCEED_WITHIN),
         move || worker.join().unwrap(),
     );
+    watchdog.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
+    pre.stand_down(Deadline::after(MUST_SUCCEED_WITHIN));
     assert!(
         first_poll,
         "the bounded command slept for a full 10 ms quantum"
