@@ -784,3 +784,16 @@ crates/tui/src/view/request_tests.rs:786-787	fiber-688	plan	2026-12-07T11:32:53Z
 crates/tui/src/view/request_tests.rs:1347-1348	fiber-688	plan	2026-12-07T11:32:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
 crates/tui/src/view_tests.rs:3355-3356	fiber-688	plan	2026-12-07T11:32:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
 docs/tui.md:3976-3977	fiber-688	plan	2026-12-07T11:32:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
+crates/tui/src/app/hooks_view.rs	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
+crates/tui/src/app/hooks_view_tests.rs	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
+crates/tui/src/mcp_view.rs	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
+crates/tui/src/mcp_view_tests.rs	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
+crates/tui/src/offer.rs	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
+crates/tui/src/view/offer.rs	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
+crates/tui/src/view/offer_tests.rs	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
+crates/tui/src/view/snapshots/tui__view__offer__tests__*.snap	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
+crates/tui/src/view/results.rs	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
+crates/tui/src/view/results_tests.rs	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
+crates/tui/src/view/snapshots/tui__view__results__tests__*.snap	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
+crates/main/tests/screen_looks/search_look.rs	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
+docs/tui.md	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
