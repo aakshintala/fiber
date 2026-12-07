@@ -75,6 +75,8 @@ class CodexCredentialCopy:
 def fiber_home(home: str | os.PathLike[str] | None = None) -> Path:
     """The active Fiber home: ``FIBER_HOME`` when set, else ``~/.fiber``."""
     if home is not None:
+        if not os.fspath(home) or not Path(home).is_absolute():
+            raise ValueError("FIBER_HOME must be an absolute path")
         return Path(home)
     raw = os.environ.get("FIBER_HOME")
     if raw is None:
@@ -85,6 +87,7 @@ def fiber_home(home: str | os.PathLike[str] | None = None) -> Path:
 
 
 def _check_label(label: str) -> str:
+    # `.lock`/`.tmp` are the lock and temp-file suffixes, so `x.lock` would collide with `x`'s lock.
     if (
         not label
         or label in (".", "..")
@@ -105,9 +108,14 @@ def codex_credential_source(
     return fiber_home(home) / "credentials" / CODEX_PROVIDER / _check_label(label)
 
 
+def _container_credential_dir() -> str:
+    """The container directory holding the copied codex entry."""
+    return f"~/.fiber/credentials/{CODEX_PROVIDER}"
+
+
 def container_credential_destination(label: str = DEFAULT_CREDENTIAL_LABEL) -> str:
     """The container path of one stored codex entry, shell-quoted."""
-    return f"~/.fiber/credentials/{CODEX_PROVIDER}/{shlex.quote(_check_label(label))}"
+    return f"{_container_credential_dir()}/{shlex.quote(_check_label(label))}"
 
 
 def codex_credential_copy(
@@ -127,7 +135,7 @@ def credential_setup_commands(copy: CodexCredentialCopy) -> tuple[str, ...]:
 
     Every command names paths only; credential bytes never appear in one.
     """
-    dest_dir = f"~/.fiber/credentials/{CODEX_PROVIDER}"
+    dest_dir = _container_credential_dir()
     return (
         f"mkdir -p {dest_dir}",
         f"chmod {CREDENTIAL_DIR_MODE:o} ~/.fiber ~/.fiber/credentials {dest_dir}",

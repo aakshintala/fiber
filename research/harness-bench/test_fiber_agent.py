@@ -275,6 +275,10 @@ class CredentialContractTest(FakeFiberHomeTest):
                 self._patch_env("FIBER_HOME", bad)
                 with self.assertRaises(ValueError):
                     ADAPTER.fiber_home()
+        for bad in ("", "relative/path"):
+            with self.subTest(param=bad):
+                with self.assertRaises(ValueError):
+                    ADAPTER.fiber_home(home=bad)
 
     def test_label_must_be_one_file_name(self):
         for bad in ("", ".", "..", "a/b", "../x", "x.lock", "x.tmp", "a\x00b"):
