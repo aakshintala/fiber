@@ -27,8 +27,7 @@ use contract::commands::Command;
 pub(crate) const TUI_FILES: &str = "A package's TUI files are never installed from a repository.";
 
 /// The hint closing every offer.
-pub(crate) const HINT: &str =
-    "↑↓ choose an item · ←→ its answer · Send answers them all · Esc puts it aside";
+pub(crate) const HINT: &str = "↑↓ choose an item · ←→ its answer · Enter/Space open source or send answers · PageUp/PageDown scroll · Esc puts it aside";
 
 /// The decisions in the order ← → step through them.
 const DECISIONS: [OfferDecision; 3] = [
@@ -72,9 +71,8 @@ pub(crate) enum FileAction {
     Next,
 }
 
-/// One drawn row before wrapping, with its click targets as column
-/// ranges. A row that carries targets is clipped at the view's width and
-/// never wraps, so a target never covers cells it does not draw.
+/// One drawn row before wrapping, with click targets as column ranges in
+/// its source text. The draw maps each range only to cells it shows.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Row {
     pub(crate) line: Line<'static>,
@@ -528,8 +526,18 @@ impl Offer {
         for row in rows {
             builtin.extend(visual_raw_lines(row, width));
             for (from, to, spot) in &row.spots {
+                // The draw-only slot rejects a repeated choice id, so two
+                // spots for one action project a single choice: the title
+                // and the footer Esc label both put the offer aside.
+                let id = choice_id(*spot);
+                if choices
+                    .iter()
+                    .any(|choice: &crate::ext::DrawOnlyChoice| choice.id == id)
+                {
+                    continue;
+                }
                 choices.push(crate::ext::DrawOnlyChoice {
-                    id: choice_id(*spot),
+                    id,
                     label: spot_label(row, *from, *to, width),
                 });
             }
@@ -863,7 +871,14 @@ fn layout(held: &Held, width: u16) -> (Vec<Row>, Vec<usize>) {
     }
     rows.push(dim_row(TUI_FILES));
     rows.push(Row::text(Line::raw("")));
-    rows.push(dim_row(HINT));
+    let mut hint = dim_row(HINT);
+    let close_label = "Esc puts it aside";
+    if let Some(close_start) = HINT.find(close_label) {
+        let close_from = to_u16(crate::format::width(&HINT[..close_start]));
+        let close_to = close_from.saturating_add(to_u16(crate::format::width(close_label)));
+        hint.spots.push((close_from, close_to, Spot::Close));
+    }
+    rows.push(hint);
     cursor_rows.push(rows.len());
     let tally = |wanted: OfferDecision| {
         held.decisions
