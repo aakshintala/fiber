@@ -295,10 +295,6 @@ crates/loop/tests/fixtures/reviewer_eval/extract.sh	fiber-477	grant	2026-12-07T0
 crates/loop/tests/reviewer_eval.rs	fiber-477	grant	2026-12-07T03:51:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/477-reviewer-eval	
 crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-477	grant	2026-12-07T03:51:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/477-reviewer-eval	
 docs/testing/fakes.md	fiber-477	grant	2026-12-07T03:51:06Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/477-reviewer-eval	
-.config/nextest.toml:83-84	fiber-5235	plan	2026-12-07T04:00:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-resume-refusal-terminal	
-crates/main/tests/screens/main.rs:34-35	fiber-5235	plan	2026-12-07T04:00:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-resume-refusal-terminal	
-crates/main/tests/screens/resume_bind_timeout.rs	fiber-5235	plan	2026-12-07T04:00:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-resume-refusal-terminal	
-scripts/check:348-349	fiber-5235	plan	2026-12-07T04:00:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5235-resume-refusal-terminal	
 crates/bench/examples/bench/wheel.rs	fiber-5456	plan	2026-12-07T04:01:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/bench/examples/bench/wheel_tests.rs	fiber-5456	plan	2026-12-07T04:01:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/config/tests/rules.rs	fiber-5456	plan	2026-12-07T04:01:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
