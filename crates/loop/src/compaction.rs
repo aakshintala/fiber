@@ -15,7 +15,7 @@ use contract::provider::{Input, ModelRequest};
 use contract::shapes::{DeclaredEffects, Effect, Failure, Tokens};
 use contract::skills::{SkillRead, Skills};
 use contract::tool::Effects;
-use contract::{ActionId, ErrorCode, TurnId};
+use contract::{ActionId, ErrorCode, Seq, TurnId};
 
 use crate::{Error, Loop, Step};
 
@@ -73,6 +73,68 @@ pub(crate) fn trigger_at(settings: &CompactionSettings, window: u64) -> Option<u
     }
     let by_window = (settings.window_fraction * window as f64).floor() as u64;
     Some(settings.tokens.min(by_window))
+}
+
+/// The size at which a background note starts, rounded up to the next
+/// whole token. A context at the configured trigger takes the synchronous
+/// compaction path instead.
+pub(crate) fn background_eligible(trigger_at: Option<u64>, size: u64) -> bool {
+    let Some(trigger_at) = trigger_at else {
+        return false;
+    };
+    let start = trigger_at - trigger_at / 5;
+    size >= start && size < trigger_at
+}
+
+/// The exact context boundary a background note represents. The sequence
+/// locates the last durable line at that boundary; the snapshot lets the
+/// loop verify the cached prefix and retain every later input verbatim.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct BackgroundCoverage {
+    boundary: Seq,
+    session: String,
+    model: String,
+    cache_key: String,
+    conversation: Vec<Input>,
+}
+
+impl BackgroundCoverage {
+    pub(crate) fn new(
+        boundary: Seq,
+        session: &str,
+        model: &str,
+        cache_key: &str,
+        conversation: Vec<Input>,
+    ) -> Self {
+        Self {
+            boundary,
+            session: session.to_owned(),
+            model: model.to_owned(),
+            cache_key: cache_key.to_owned(),
+            conversation,
+        }
+    }
+
+    pub(crate) fn boundary(&self) -> Seq {
+        self.boundary
+    }
+
+    /// The exact tail after this note's coverage, only when the original
+    /// session, model, cache key and complete covered prefix still match.
+    pub(crate) fn tail_for<'a>(
+        &self,
+        session: &str,
+        model: &str,
+        cache_key: &str,
+        conversation: &'a [Input],
+    ) -> Option<&'a [Input]> {
+        if self.session != session || self.model != model || self.cache_key != cache_key {
+            return None;
+        }
+        conversation
+            .starts_with(&self.conversation)
+            .then(|| &conversation[self.conversation.len()..])
+    }
 }
 
 /// The tokens a request held and its reply added: the prompt plus the

@@ -12,8 +12,8 @@ use contract::shapes::{Question, Tokens};
 use serde_json::json;
 
 use super::{
-    Carry, CompactionSettings, context_tokens, estimate, note_request_text, prompt_tokens,
-    trigger_at,
+    BackgroundCoverage, Carry, CompactionSettings, background_eligible, context_tokens, estimate,
+    note_request_text, prompt_tokens, trigger_at,
 };
 
 // Task 1 coverage: the skills sent again after a compaction (`docs/compaction.md`,
@@ -36,6 +36,102 @@ fn the_defaults_are_the_documented_ones() {
     assert_eq!(defaults.tokens, 400_000);
     assert!((defaults.window_fraction - 0.7).abs() < f64::EPSILON);
     assert!(defaults.nudge);
+}
+
+#[test]
+fn background_compaction_starts_at_four_fifths_but_not_at_the_trigger() {
+    let trigger = Some(1_000);
+    assert!(!background_eligible(trigger, 799));
+    assert!(background_eligible(trigger, 800));
+    assert!(background_eligible(trigger, 801));
+    assert!(background_eligible(trigger, 999));
+    assert!(!background_eligible(trigger, 1_000));
+    assert!(!background_eligible(None, 800));
+
+    // For a non-divisible trigger, the first whole token at four fifths is
+    // the ceiling: ceil(4/5 * 1,001) = 801.
+    assert!(!background_eligible(Some(1_001), 800));
+    assert!(background_eligible(Some(1_001), 801));
+    assert!(background_eligible(Some(1_001), 802));
+}
+
+#[test]
+fn background_coverage_keeps_the_exact_ordered_tail_and_checks_identity() {
+    let covered = vec![user("covered prefix")];
+    let coverage = BackgroundCoverage::new(
+        contract::Seq(41),
+        "s_session",
+        "fake/model",
+        "cache-key",
+        covered.clone(),
+    );
+    let current = [covered[0].clone(), user("step 42"), user("step 43")];
+
+    assert_eq!(coverage.boundary(), contract::Seq(41));
+    assert_eq!(
+        coverage.tail_for("s_session", "fake/model", "cache-key", &current),
+        Some(&current[1..])
+    );
+    assert_eq!(
+        coverage.tail_for("other-session", "fake/model", "cache-key", &current),
+        None
+    );
+    assert_eq!(
+        coverage.tail_for("s_session", "other/model", "cache-key", &current),
+        None
+    );
+    assert_eq!(
+        coverage.tail_for("s_session", "fake/model", "other-key", &current),
+        None
+    );
+    assert_eq!(
+        coverage.tail_for(
+            "s_session",
+            "fake/model",
+            "cache-key",
+            &[user("changed prefix"), user("step 42")]
+        ),
+        None
+    );
+}
+
+#[test]
+fn background_note_completion_is_nonblocking_and_signal_controlled() {
+    use super::note::{BackgroundOutput, BackgroundPending, PollBackground};
+    use contract::provider::{Finish, InputSize, Reply};
+    use contract::shapes::Tokens;
+    use std::sync::mpsc;
+
+    let coverage = BackgroundCoverage::new(
+        contract::Seq(9),
+        "s_session",
+        "fake/model",
+        "cache-key",
+        vec![user("covered")],
+    );
+    let (send, receive) = mpsc::channel();
+    let mut pending = BackgroundPending::from_receiver(coverage, receive);
+
+    assert!(matches!(pending.poll(), PollBackground::Pending));
+    send.send(BackgroundOutput {
+        reply: Ok(Reply {
+            actions: Vec::new(),
+            finish: Finish::Completed,
+            generation_id: None,
+            tokens: Tokens {
+                input: 1,
+                cache_read: 0,
+                cache_write: BTreeMap::new(),
+                output: 1,
+            },
+            web_searches: None,
+            cost: None,
+            input_size: InputSize::default(),
+        }),
+        deltas: Vec::new(),
+    })
+    .unwrap();
+    assert!(matches!(pending.poll(), PollBackground::Ready(_)));
 }
 
 #[test]

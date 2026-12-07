@@ -1,19 +1,58 @@
 //! Owns the note request to the model, its recording, and the compaction run.
 
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use contract::events::{
     CompactionCompleted, CompactionStarted, CompactionTrigger, ContextAdded, Event, Note, Notice,
     Outcome, TurnCompleted, TurnOutcome,
 };
-use contract::provider::{Finish, Input, ModelRequest, Reply, ReplyAction};
+use contract::provider::{CallError, Delta, Finish, Input, ModelRequest, Reply, ReplyAction};
 use contract::shapes::Failure;
 use contract::{ActionId, ErrorCode, TurnId};
 
+use super::BackgroundCoverage;
 use crate::lifecycle::Started;
 use crate::prompt::{fill, message};
 use crate::retry::Attempted;
 use crate::{Error, Loop, cancel};
+
+/// A completed background request, kept out of the event stream until the
+/// loop can account for its usage or use its note.
+pub(super) struct BackgroundOutput {
+    pub(super) reply: Result<Reply, CallError>,
+    pub(super) deltas: Vec<Delta>,
+}
+
+/// How a nonblocking poll of a background request ended.
+pub(super) enum PollBackground {
+    Pending,
+    Ready(BackgroundOutput),
+    Closed,
+}
+
+/// A request being written for a particular covered context.
+pub(super) struct BackgroundPending {
+    pub(super) coverage: BackgroundCoverage,
+    receiver: Receiver<BackgroundOutput>,
+}
+
+impl BackgroundPending {
+    pub(super) fn from_receiver(
+        coverage: BackgroundCoverage,
+        receiver: Receiver<BackgroundOutput>,
+    ) -> Self {
+        Self { coverage, receiver }
+    }
+
+    pub(super) fn poll(&mut self) -> PollBackground {
+        match self.receiver.try_recv() {
+            Ok(output) => PollBackground::Ready(output),
+            Err(TryRecvError::Empty) => PollBackground::Pending,
+            Err(TryRecvError::Disconnected) => PollBackground::Closed,
+        }
+    }
+}
 
 /// The request for the note: `compaction-note`, then `compaction-focus` when there
 /// are instructions.
