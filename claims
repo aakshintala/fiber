@@ -952,3 +952,5 @@ docs/tui.md:1071-1071	fiber-5682	plan	2026-12-07T09:05:51Z	roundhouse-7010-plus-
 docs/tui.md:1090-1091	fiber-5682	plan	2026-12-07T09:05:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 docs/tui.md:1382-1382	fiber-5682	plan	2026-12-07T09:05:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 docs/tui.md:1386-1386	fiber-5682	plan	2026-12-07T09:05:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
+crates/support/src/group.rs	fiber-5719	grant	2026-12-07T09:11:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5719-watchdog-lookup-race	
+crates/fakes/src/process_group_tests.rs	fiber-5719	grant	2026-12-07T09:11:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5719-watchdog-lookup-race	
