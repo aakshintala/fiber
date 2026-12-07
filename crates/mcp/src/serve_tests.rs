@@ -204,6 +204,27 @@ fn tools_call_runs_the_named_tool_and_reports_unknown_names() {
 }
 
 #[test]
+fn invalid_params_use_the_json_rpc_invalid_params_code() {
+    let responses = run(&format!(
+        "{}\n{}\n{}\n{}\n{}\n",
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": []}),
+        json!({
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18"}
+        }),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": []}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": []}),
+    ));
+    assert_eq!(responses.len(), 4);
+    assert_eq!(responses[0]["error"]["code"], -32602);
+    assert_eq!(responses[2]["error"]["code"], -32602);
+    assert_eq!(responses[3]["error"]["code"], -32602);
+}
+
+#[test]
 fn notification_methods_with_request_ids_are_invalid_requests() {
     let responses = run(&format!(
         "{}\n{}\n",
