@@ -1054,9 +1054,7 @@ fn entry_text(job: &Job) -> String {
         )
     };
     let failure = match (&job.phase, &job.delegate) {
-        (Phase::Ended(completed), Some(started)) if started.harness == "fiber" => {
-            completed.error.as_ref()
-        }
+        (Phase::Ended(completed), Some(_)) => completed.error.as_ref(),
         _ => None,
     };
     let missing = failure.is_some() && log_missing(&job.path);

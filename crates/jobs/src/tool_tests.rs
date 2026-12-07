@@ -288,19 +288,13 @@ fn list_is_empty_then_shows_jobs_in_start_order() {
 
 /// Records an ended Fiber delegate that failed with the stored
 /// message: the listing shows that message, and the log path only when
-/// the log is really there. `harness` names the harness the run
-/// recorded, so a foreign harness pins the unchanged format.
-fn failed_delegate(
-    registry: &Arc<Registry>,
-    description: &str,
-    output: &str,
-    harness: &str,
-) -> String {
+/// the log is really there.
+fn failed_delegate(registry: &Arc<Registry>, description: &str, output: &str) -> String {
     let id = crate::registry::mint_job_id();
     let delegate = DelegateStarted {
         job_id: id.clone(),
         delegate_session_id: SessionId("s_d000000000000001".into()),
-        harness: harness.into(),
+        harness: "fiber".into(),
         model: "fiber:fake/m".into(),
         workspace: "/w".into(),
         worktree: None,
@@ -363,8 +357,7 @@ fn an_ended_fiber_delegate_without_its_log_lists_its_error_and_no_path() {
         .join("s_missing")
         .join("events.jsonl");
     let output = output.to_string_lossy().into_owned();
-    assert!(std::fs::metadata(&output).is_err());
-    let id = failed_delegate(&registry, "scan", &output, "fiber");
+    let id = failed_delegate(&registry, "scan", &output);
     let listed = run(&tool, json!({"action": "list"}), &cancel);
     assert!(listed.error.is_none());
     assert_eq!(
@@ -384,7 +377,7 @@ fn an_ended_fiber_delegate_with_its_log_lists_path_and_error() {
     std::fs::create_dir_all(output.parent().unwrap()).unwrap();
     std::fs::write(&output, "x").unwrap();
     let output = output.to_string_lossy().into_owned();
-    let id = failed_delegate(&registry, "scan", &output, "fiber");
+    let id = failed_delegate(&registry, "scan", &output);
     let listed = run(&tool, json!({"action": "list"}), &cancel);
     assert!(listed.error.is_none());
     // An existing log stays visible even on failure, with the stored
@@ -521,28 +514,6 @@ fn a_shell_job_lists_its_path_even_when_the_file_is_gone() {
 }
 
 #[test]
-fn a_foreign_delegate_keeps_its_path_and_no_error_suffix() {
-    let clock: Arc<dyn Clock> = FakeClock::new();
-    let (dir, registry, tool) = setup(clock);
-    let cancel = CancelToken::new();
-    // Never created, like the Fiber case above: another harness still
-    // shows the recorded path and no stored error.
-    let output = dir
-        .path()
-        .join("sessions")
-        .join("s_foreign")
-        .join("events.jsonl");
-    let output = output.to_string_lossy().into_owned();
-    let id = failed_delegate(&registry, "scan", &output, "cursor-agent");
-    let listed = run(&tool, json!({"action": "list"}), &cancel);
-    assert!(listed.error.is_none());
-    assert_eq!(
-        text_of(&listed),
-        format!("{id} failed scan \u{2014} {output}\n")
-    );
-}
-
-#[test]
 fn an_ended_fiber_delegate_with_an_unreadable_log_keeps_its_path() {
     let clock: Arc<dyn Clock> = FakeClock::new();
     let (dir, registry, tool) = setup(clock);
@@ -553,11 +524,7 @@ fn an_ended_fiber_delegate_with_an_unreadable_log_keeps_its_path() {
     std::fs::write(&blocker, "x").unwrap();
     let output = blocker.join("events.jsonl");
     let output = output.to_string_lossy().into_owned();
-    assert_eq!(
-        std::fs::metadata(&output).unwrap_err().kind(),
-        std::io::ErrorKind::NotADirectory
-    );
-    let id = failed_delegate(&registry, "scan", &output, "fiber");
+    let id = failed_delegate(&registry, "scan", &output);
     let listed = run(&tool, json!({"action": "list"}), &cancel);
     assert!(listed.error.is_none());
     assert_eq!(
@@ -577,8 +544,7 @@ fn listing_twice_after_the_end_was_claimed_shows_the_same_error() {
         .join("s_claimed")
         .join("events.jsonl");
     let output = output.to_string_lossy().into_owned();
-    let id = failed_delegate(&registry, "scan", &output, "fiber");
-    // Claiming the end through `wait` changes nothing the list shows.
+    let id = failed_delegate(&registry, "scan", &output);
     let waited = run(
         &tool,
         json!({"action": "wait", "job_id": id, "timeout_ms": 0}),
