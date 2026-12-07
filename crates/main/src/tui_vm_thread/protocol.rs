@@ -3,7 +3,7 @@
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use extensions::{LayoutRect, RenderOut, Span};
+use extensions::{LayoutRect, RenderOut, Span, TuiHandlerResult};
 use serde_json::Value;
 
 use super::Registration;
@@ -92,6 +92,6 @@ pub(super) enum Output {
     Lines(Vec<Vec<Span>>),
     Layout(Vec<(String, LayoutRect)>),
     Animated(RenderOut),
-    Boolean(bool),
+    Handler(TuiHandlerResult),
     Unit,
 }

@@ -263,6 +263,36 @@ pub enum KeyOutcome {
     NotHandled,
 }
 
+/// One handler's result across the terminal renderer seam. Existing
+/// renderers keep their boolean handling behavior; TUI extensions may
+/// additionally open one registered view or overlay, or close the active
+/// extension-owned surface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HandlerResult {
+    /// The handler's established handled/not-handled answer.
+    Handled(bool),
+    /// Open a same-extension view or overlay with its unchanged value.
+    Open {
+        /// The extension that registered the destination slot.
+        extension: String,
+        /// The full registered slot name, such as `view:inspector`.
+        slot: String,
+        /// The handler's value table, unchanged.
+        value: serde_json::Value,
+    },
+    /// Close the active extension-owned surface from its own handler.
+    Close {
+        /// The extension whose own handler requested close.
+        extension: String,
+    },
+}
+
+impl From<KeyOutcome> for HandlerResult {
+    fn from(outcome: KeyOutcome) -> Self {
+        Self::Handled(outcome == KeyOutcome::Handled)
+    }
+}
+
 /// One TUI extension slash command for the `/` list: the command, its
 /// description, and the extension that registered it, which the merge
 /// shows as the row's tag (`docs/extensions.md`, "Commands and
@@ -379,17 +409,37 @@ pub trait Renderer: std::fmt::Debug {
     fn run_key(&self, _ctx: &SessionCtx, _key: &str, _person_bound: bool) -> KeyOutcome {
         KeyOutcome::NotHandled
     }
+    /// The result-bearing variant for handlers that can open a surface.
+    /// The default preserves `run_key` implementors unchanged.
+    fn run_key_result(&self, ctx: &SessionCtx, key: &str, person_bound: bool) -> HandlerResult {
+        self.run_key(ctx, key, person_bound).into()
+    }
     /// Whether the winning `on_key` handler for the focused `slot` handled
     /// `input` (`docs/tui.md`, "Input and focus"). The default handles no
     /// input, so renderers without focused handlers need no edit.
     fn on_key(&self, _ctx: &SessionCtx, _slot: &str, _input: FocusedInput<'_>) -> KeyOutcome {
         KeyOutcome::NotHandled
     }
+    /// The result-bearing variant for an active extension surface. The
+    /// default preserves `on_key` implementors unchanged.
+    fn on_key_result(
+        &self,
+        ctx: &SessionCtx,
+        slot: &str,
+        input: FocusedInput<'_>,
+    ) -> HandlerResult {
+        self.on_key(ctx, slot, input).into()
+    }
     /// Whether the winning `on_click` handler for `slot` handled the
     /// click with id `id` (`docs/tui.md`, "Input and focus"). The
     /// default draws no click target.
     fn on_click(&self, _ctx: &SessionCtx, _slot: &str, _id: &str) -> KeyOutcome {
         KeyOutcome::NotHandled
+    }
+    /// The result-bearing variant for an active extension surface. The
+    /// default preserves `on_click` implementors unchanged.
+    fn on_click_result(&self, ctx: &SessionCtx, slot: &str, id: &str) -> HandlerResult {
+        self.on_click(ctx, slot, id).into()
     }
     /// Runs every loaded focus handler for the session on screen:
     /// `session_id` when a session is on screen, none on home. The
@@ -411,6 +461,11 @@ pub trait Renderer: std::fmt::Debug {
     /// the stroke. The default registers no command.
     fn run_tui_command(&self, _ctx: &SessionCtx, _name: &str, _args: &str) -> KeyOutcome {
         KeyOutcome::NotHandled
+    }
+    /// The result-bearing variant for TUI commands that can open a view
+    /// or overlay. The default preserves `run_tui_command` implementors.
+    fn run_tui_command_result(&self, ctx: &SessionCtx, name: &str, args: &str) -> HandlerResult {
+        self.run_tui_command(ctx, name, args).into()
     }
 }
 

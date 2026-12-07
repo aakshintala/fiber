@@ -89,6 +89,120 @@ fn clicked_app(clicked: &Rc<Clicked>) -> (App, crate::ext::cache::ClickKey) {
     (app, key)
 }
 
+#[derive(Debug, Default)]
+struct ClosingSurfaceClick {
+    calls: RefCell<Vec<(String, String)>>,
+}
+
+impl Renderer for ClosingSurfaceClick {
+    fn name(&self) -> &str {
+        "click-owner"
+    }
+
+    fn fills(&self, _slot: &str) -> bool {
+        false
+    }
+
+    fn render(
+        &self,
+        _ctx: &SessionCtx,
+        _slot: &str,
+        _input: &crate::ext::Input<'_>,
+        _width: u16,
+        _builtin: &dyn Fn(&crate::ext::Input<'_>, u16) -> Vec<Vec<crate::ext::RawSpan>>,
+    ) -> Decision {
+        Decision::Draw {
+            extension: self.name().to_owned(),
+            lines: Vec::new(),
+        }
+    }
+
+    fn on_click_result(
+        &self,
+        _ctx: &SessionCtx,
+        slot: &str,
+        id: &str,
+    ) -> crate::ext::HandlerResult {
+        self.calls
+            .borrow_mut()
+            .push((slot.to_owned(), id.to_owned()));
+        crate::ext::HandlerResult::Close {
+            extension: "acme".to_owned(),
+        }
+    }
+}
+
+fn surface_click_app(
+    extension: &str,
+    slot: &str,
+) -> (App, crate::ext::cache::ClickKey, Rc<ClosingSurfaceClick>) {
+    let mut app = attached(80, 24);
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        serde_json::json!({"title": "Inspector"}),
+    ));
+    let renderer = Rc::new(ClosingSurfaceClick::default());
+    app.install_renderer(renderer.clone());
+    let key = app.screen.pages().ext.cache.intern_click(
+        &SessionId(SESSION.to_owned()),
+        extension,
+        slot,
+        "dismiss",
+    );
+    (app, key, renderer)
+}
+
+#[test]
+fn extension_click_closes_only_the_surface_that_owns_its_result() {
+    let value = serde_json::json!({"title": "Inspector"});
+    let (mut different_extension, key, renderer) = surface_click_app("other", "view:inspector");
+    assert_eq!(
+        different_extension.extension_click(&crate::mouse::ClickRoute {
+            id: key,
+            fallback: None,
+        }),
+        (false, Effect::None)
+    );
+    assert_eq!(
+        renderer.calls.borrow().as_slice(),
+        &[("view:inspector".to_owned(), "dismiss".to_owned())]
+    );
+    assert_eq!(
+        different_extension.top_surface(),
+        crate::app::Surface::ExtensionView
+    );
+    assert_eq!(
+        different_extension.extension_surface().unwrap().value,
+        value
+    );
+
+    let (mut different_slot, key, _) = surface_click_app("acme", "view:other");
+    assert_eq!(
+        different_slot.extension_click(&crate::mouse::ClickRoute {
+            id: key,
+            fallback: None,
+        }),
+        (false, Effect::None)
+    );
+    assert_eq!(
+        different_slot.top_surface(),
+        crate::app::Surface::ExtensionView
+    );
+    assert_eq!(different_slot.extension_surface().unwrap().value, value);
+
+    let (mut matching, key, _) = surface_click_app("acme", "view:inspector");
+    assert_eq!(
+        matching.extension_click(&crate::mouse::ClickRoute {
+            id: key,
+            fallback: None,
+        }),
+        (true, Effect::None)
+    );
+    assert_eq!(matching.extension_surface(), None);
+    assert_eq!(matching.top_surface(), crate::app::Surface::Draft);
+}
+
 /// A jobs panel target under an extension target sharing its cells:
 /// the fallback toggles the jobs panel, which a consumed click never
 /// reaches.
