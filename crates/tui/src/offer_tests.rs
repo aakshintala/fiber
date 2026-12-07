@@ -1590,12 +1590,22 @@ fn slot_offer_draw_only_projects_exact_choice_labels_and_builtin_rows() {
             .unwrap_or_else(|| panic!("missing choice {id:?}"));
         assert_eq!(choice["label"], label, "{id}");
     }
-    assert_eq!(
-        draw_only_texts(&frame.builtin),
-        rows.iter()
-            .map(|row| row.line.to_string())
-            .collect::<Vec<_>>()
+    // The draw-only builtin carries visual rows, so the hint names its
+    // wrapped rows at this width while the source rows keep one line.
+    let mut expected: Vec<String> = rows.iter().map(|row| row.line.to_string()).collect();
+    let hint_at = expected
+        .iter()
+        .position(|line| line == HINT)
+        .expect("hint row");
+    expected.splice(
+        hint_at..=hint_at,
+        [
+            "↑↓ choose an item · ←→ its answer · Enter/Space open source or send answers ·"
+                .to_owned(),
+            "PageUp/PageDown scroll · Esc puts it aside".to_owned(),
+        ],
     );
+    assert_eq!(draw_only_texts(&frame.builtin), expected);
 }
 
 #[test]

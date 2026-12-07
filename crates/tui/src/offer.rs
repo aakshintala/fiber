@@ -526,8 +526,18 @@ impl Offer {
         for row in rows {
             builtin.extend(visual_raw_lines(row, width));
             for (from, to, spot) in &row.spots {
+                // The draw-only slot rejects a repeated choice id, so two
+                // spots for one action project a single choice: the title
+                // and the footer Esc label both put the offer aside.
+                let id = choice_id(*spot);
+                if choices
+                    .iter()
+                    .any(|choice: &crate::ext::DrawOnlyChoice| choice.id == id)
+                {
+                    continue;
+                }
                 choices.push(crate::ext::DrawOnlyChoice {
-                    id: choice_id(*spot),
+                    id,
                     label: spot_label(row, *from, *to, width),
                 });
             }
