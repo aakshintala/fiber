@@ -2006,9 +2006,7 @@ pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each contr
   job that still runs, all of which stop.
 - The history and its details follow the swapped-view margins, with a blank
   row under the top row. The summary checkbox and Rewind button are separate
-  controls below the history. The footer names every key: `↑↓` moves, Enter
-  opens a turn or chooses the point, Space follows Enter (and toggles the
-  summary on its checkbox), and Esc closes the view.
+  controls below the history. The footer is `↑↓ move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox.
 - An optional summary, then Rewind. The conversation is cut at the point, and a
   ⟲ line names the new session and says what was not restored and which jobs
   stopped. The new session waits for a prompt.
@@ -2833,9 +2831,11 @@ opens an overlay ("Look", "Overlays") titled "Log in" with a ✕: the providers 
 the extension credentials under "Secrets", the first row focused. Providers
 with a usable credential come first, each marked "✓ <label>" in `success`
 with its default label, or the variable's name for a key read from the
-environment. The rest follow in the text colour. Every row can be picked,
+environment. The rest follow in the text color. Every row can be picked,
 so a signed-in provider can be signed in again or under another label.
-Footer on the list: "↑↓ move · Enter log in · Esc close"; Esc or the ✕
+Footer on the list: "↑↓ move · PgUp/PgDn page · Enter log in · Space log in · Esc close". From 26 to 39 columns, it shortens to "↑↓ move/PgUp/PgDn page · Enter/Space, Esc close". Enter and Space act on the selected row.
+Within the body and footer, only the drawn provider name, tag, saved mark and
+Esc label take clicks; other footer entries remain keyboard hints. Esc or the ✕
 closes the overlay.
 
 On a remote terminal, login runs on the hub and stores its credential in the
@@ -2857,8 +2857,9 @@ widening it. Esc goes back to the provider list.
   "Waiting for the browser…" dim. Footer: "y copy URL · Esc back"; `y` copies
   the whole URL.
 - **Key entry.** "Label (--as): default." and "Key for google:", the key
-  masked as dots with the cursor ("The input box"). Tab moves between the key and the
-  label. Footer: "Tab key or label · Enter submit · Esc back".
+  masked as dots with the cursor ("The input box"). Tab or Shift+Tab moves
+  between the key and the label. Footer: "Tab/Shift+Tab move · Enter save ·
+  Esc back".
 - **Done.** "✓ Logged in to anthropic." in `success`. Footer: "Esc back".
 - **Failed.** "Login to anthropic failed: token expired.", the reason in
   `error`. Footer: "Esc back".
@@ -2867,11 +2868,11 @@ widening it. Esc goes back to the provider list.
   else the package default: "1) fast-1", the saved row marked
   " (saved)", or "Saved reviewer `gone` is not listed; Enter keeps it."
   when the pick left the list. With nothing preselected no row is
-  highlighted until the person moves or clicks; Enter saves the highlighted
-  row, or the kept pick, and stays open otherwise. An empty list keeps the
-  login with a note naming the provider; a failed save keeps it with an
-  error naming the key. Footer: "↑↓ move · Enter save · Esc back". Esc
-  returns to the provider list writing nothing.
+  highlighted until the person moves or clicks; Enter or Space saves the
+  highlighted row, or the kept pick, and stays open otherwise. An empty list
+  keeps the login with a note naming the provider; a failed save keeps it with
+  an error naming the key. Footer: "↑↓ move · Enter/Space save · Esc back".
+  Esc returns to the provider list writing nothing.
 
 ### Feedback report
 
@@ -2907,7 +2908,8 @@ Enter on a deletable row asks for confirmation, naming the provider and the labe
 and, when other providers read the same stored directory, naming them: "Delete
 acme/work?" with "Also used by: beta" below it. The confirm keeps the list's
 height and shares its width, so the overlay does not jump between the steps.
-Footer: "Enter confirm · Esc back"; Esc goes back to the list deleting nothing.
+Footer: "Enter confirm · Esc back"; only the Esc label takes clicks within the
+body and footer. Esc goes back to the list deleting nothing.
 
 Confirming deletes the stored file only, leaving `providers."<name>".credential` as
 is, then re-lists the rows with the overlay still open: the deleted row is gone,
@@ -2915,7 +2917,11 @@ and "Removed credentials/acme/work." shows below the list, with ", which beta al
 reads" when siblings share the stored directory. When a configured source covers
 the deleted label its dim row remains, and later sessions use that source. A
 failed delete keeps the row with the seam's message below the list. Footer on the
-list: "↑↓ move · Enter delete · Esc close".
+list: "↑↓ move · PgUp/PgDn page · Enter delete · Space delete · Esc close". From
+26 to 39 columns, it shortens to "↑↓ move/PgUp/PgDn page · Enter/Space, Esc
+close". Enter and Space still ask for confirmation on the selected row. Within
+the body and footer, only the drawn row text and the Esc label take clicks; other
+footer entries remain keyboard hints.
 
 ### Quit
 

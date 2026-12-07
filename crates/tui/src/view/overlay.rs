@@ -285,27 +285,54 @@ pub(crate) fn choice_question(
 /// A legend footer: each key bold and its label dim, joined by " · ".
 pub(crate) fn legend(items: &[(&str, &str)]) -> Row {
     let mut spans = Vec::new();
+    let mut targets = Vec::new();
+    let mut column = 0usize;
     for (at, (key, label)) in items.iter().enumerate() {
         if at != 0 {
             spans.push(Span::styled(
                 " · ".to_owned(),
                 Style::new().add_modifier(Modifier::DIM),
             ));
+            column = column.saturating_add(cells(" · "));
         }
+        let start = column;
         spans.push(Span::styled(
             (*key).to_owned(),
             Style::new().add_modifier(Modifier::BOLD),
         ));
+        column = column.saturating_add(cells(key));
         spans.push(Span::raw(" ".to_owned()));
+        column = column.saturating_add(cells(" "));
         spans.push(Span::styled(
             (*label).to_owned(),
             Style::new().add_modifier(Modifier::DIM),
         ));
+        column = column.saturating_add(cells(label));
+        let esc_start = if *key == "Esc" {
+            Some(start)
+        } else {
+            key.strip_suffix(", Esc")
+                .filter(|prefix| !prefix.is_empty())
+                .map(|prefix| {
+                    start
+                        .saturating_add(cells(prefix))
+                        .saturating_add(cells(", "))
+                })
+        };
+        if at + 1 == items.len()
+            && let Some(esc_start) = esc_start
+        {
+            targets.push((
+                u16::try_from(esc_start).unwrap_or(u16::MAX),
+                u16::try_from(column).unwrap_or(u16::MAX),
+                TargetId::View(crate::swapped::Spot::Esc),
+            ));
+        }
     }
     Row {
         spans,
         right: Vec::new(),
-        targets: Vec::new(),
+        targets,
         barred: false,
     }
 }
@@ -456,9 +483,58 @@ enum Slot {
 
 /// The footer's rows at the overlay's inner width.
 fn footer_rows(footer: Option<&Row>, slab_width: u16) -> Vec<Row> {
-    footer
-        .map(|footer| self::footer::rows(footer, inner(slab_width)))
-        .unwrap_or_default()
+    let Some(footer) = footer else {
+        return Vec::new();
+    };
+    let inner_w = inner(slab_width);
+    let mut rows = self::footer::rows(footer, inner_w);
+    for &(start, end, id) in &footer.targets {
+        if id != TargetId::View(crate::swapped::Spot::Esc) || start >= end || end - start > inner_w
+        {
+            continue;
+        }
+        let Some(label) = footer_target_text(footer, start, end) else {
+            continue;
+        };
+        let label_width = usize::from(end - start);
+        for row in &mut rows {
+            let text: String = row.spans.iter().map(|span| span.content.as_ref()).collect();
+            let Some(byte_start) = text.rfind(&label) else {
+                continue;
+            };
+            let row_start = cells(&text[..byte_start]);
+            let row_end = row_start.saturating_add(label_width);
+            if row_end > usize::from(inner_w) {
+                continue;
+            }
+            let target = (
+                u16::try_from(row_start).unwrap_or(u16::MAX),
+                u16::try_from(row_end).unwrap_or(u16::MAX),
+                id,
+            );
+            if !row.targets.contains(&target) {
+                row.targets.push(target);
+            }
+            break;
+        }
+    }
+    rows
+}
+
+/// The text covered by a footer target, when its bounds are on cell edges.
+fn footer_target_text(footer: &Row, start: u16, end: u16) -> Option<String> {
+    let mut column = 0usize;
+    let mut text = String::new();
+    for ch in footer.spans.iter().flat_map(|span| span.content.chars()) {
+        let next = column.saturating_add(cells(&ch.to_string()));
+        if column >= usize::from(start) && next <= usize::from(end) {
+            text.push(ch);
+        } else if column < usize::from(end) && next > usize::from(start) {
+            return None;
+        }
+        column = next;
+    }
+    (cells(&text) == usize::from(end - start)).then_some(text)
 }
 
 /// The laid-out slab, stack, fitted footer and visible overflow markers.
@@ -479,16 +555,28 @@ struct Marker {
 
 /// The overflow-only scroll labels; choices already use Up and Down to move.
 fn scroll_legend(overlay: &Overlay) -> Row {
-    if overlay.body.iter().any(|row| row.barred)
+    let page_already_named = overlay.footer.as_ref().is_some_and(|footer| {
+        let text: String = footer
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
+        text.contains("PgUp/PgDn page")
+    });
+    let choices = overlay.body.iter().any(|row| row.barred)
         || overlay
             .footer
             .as_ref()
-            .is_some_and(|footer| !footer.targets.is_empty())
-    {
-        legend(&[("PgUp/PgDn", "page"), ("wheel", "scroll")])
-    } else {
-        legend(&[("PgUp/PgDn", "page"), ("wheel", "scroll"), ("↑↓", "scroll")])
+            .is_some_and(|footer| !footer.targets.is_empty());
+    let mut items = Vec::new();
+    if !page_already_named {
+        items.push(("PgUp/PgDn", "page"));
     }
+    items.push(("wheel", "scroll"));
+    if !choices {
+        items.push(("↑↓", "scroll"));
+    }
+    legend(&items)
 }
 
 /// The slab and visible rows with one offset. Overflow is measured before
