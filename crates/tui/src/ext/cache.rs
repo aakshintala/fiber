@@ -20,7 +20,7 @@ macro_rules! probe_5690 {
         if let Some(path) = std::env::var_os("FIBER_5690_PROBE") {
             use std::io::Write as _;
             if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-                let _ = writeln!(file, "[5690-probe] {}", format_args!($($arg)*));
+                writeln!(file, "[5690-probe] {}", format_args!($($arg)*)).unwrap_or(());
             }
         }
     }};
