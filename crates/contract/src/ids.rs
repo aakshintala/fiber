@@ -21,6 +21,11 @@ mod tests;
 pub struct SessionId(pub String);
 
 impl SessionId {
+    /// Returns the session id's inner string unchanged.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
     /// Parses a session id: `s_` followed by exactly 16 lowercase hex digits.
     pub fn parse(text: &str) -> Result<Self, String> {
         let Some(hex) = text.strip_prefix("s_") else {

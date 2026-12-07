@@ -72,7 +72,7 @@ fn cloning_writes_n_directories_and_n_rows_that_parse_as_recent_rows() {
     for row in &parsed {
         let recent: hub::RecentRow = serde_json::from_value(row.clone()).unwrap();
         assert_eq!(recent.project, project);
-        seen.insert(recent.session_id.0.clone());
+        seen.insert(recent.session_id.as_str().to_owned());
         stamps.insert(recent.ts);
     }
     assert_eq!(seen, BTreeSet::from_iter(ids.iter().cloned()));

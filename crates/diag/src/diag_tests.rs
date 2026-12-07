@@ -80,7 +80,7 @@ fn pid_file(kind: &str) -> String {
 }
 
 fn session() -> SessionId {
-    SessionId("s_0123456789abcdef".into())
+    SessionId::parse("s_0123456789abcdef").unwrap()
 }
 
 fn request() -> HttpRequest {
@@ -123,7 +123,7 @@ fn a_hub_info_line_has_today_s_bytes() {
 fn a_session_info_line_has_today_s_bytes_and_creates_logs_mode_0700() {
     let home = Home::new("ld-session-info");
     let diag = home.diag(Process::Session, Level::Info);
-    diag.attach(&SessionId("s-1".into()));
+    diag.attach(&SessionId::parse("s_0000000000000001").unwrap());
     assert!(!home.path().join("logs").exists());
     diag.line(
         Severity::Info,
@@ -138,9 +138,9 @@ fn a_session_info_line_has_today_s_bytes_and_creates_logs_mode_0700() {
         & 0o777;
     assert_eq!(mode, 0o700);
     assert_eq!(
-        home.text("session-s-1.log"),
+        home.text("session-s_0000000000000001.log"),
         "{\"ts\":1700000000000,\"level\":\"info\",\"process\":\"session\",\
-         \"session_id\":\"s-1\",\"code\":\"extension_log\",\
+         \"session_id\":\"s_0000000000000001\",\"code\":\"extension_log\",\
          \"message\":\"fiber.test/notes: a\\nb\\\"c\"}\n"
     );
 }
@@ -209,12 +209,12 @@ fn at_debug_an_http_request_is_one_line_with_data_last() {
     let home = Home::new("ld-debug-request");
     let diag = home.diag(Process::Ask, Level::Debug);
     assert!(diag.debugging());
-    diag.attach(&SessionId("s_7f3a".into()));
+    diag.attach(&SessionId::parse("s_0000000000000002").unwrap());
     diag.http_request(&request());
     assert_eq!(
-        home.text("ask-s_7f3a.log"),
+        home.text("ask-s_0000000000000002.log"),
         "{\"ts\":1700000000000,\"level\":\"debug\",\"process\":\"ask\",\
-         \"session_id\":\"s_7f3a\",\"code\":\"http_request\",\
+         \"session_id\":\"s_0000000000000002\",\"code\":\"http_request\",\
          \"message\":\"An HTTP request ended.\",\"data\":{\"provider\":\"fake\",\
          \"model\":\"m\",\"purpose\":\"model_call\",\"host\":\"127.0.0.1:50731\",\
          \"status\":200,\"attempt\":1,\"request_bytes\":2214,\"response_bytes\":913,\
@@ -300,16 +300,16 @@ fn each_process_names_its_file_before_and_after_attach() {
 fn a_named_session_wins_over_the_attached_one() {
     let home = Home::new("ld-named");
     let diag = home.diag(Process::Session, Level::Info);
-    diag.attach(&SessionId("s-1".into()));
+    diag.attach(&SessionId::parse("s_0000000000000001").unwrap());
     diag.line(
         Severity::Warn,
-        Some(&SessionId("s-2".into())),
+        Some(&SessionId::parse("s_0000000000000002").unwrap()),
         "w",
         "Warned.",
     );
     assert!(
-        home.text("session-s-1.log")
-            .contains("\"session_id\":\"s-2\"")
+        home.text("session-s_0000000000000001.log")
+            .contains("\"session_id\":\"s_0000000000000002\"")
     );
 }
 

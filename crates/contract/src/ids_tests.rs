@@ -26,6 +26,13 @@ fn parses_a_lowercase_session_id() {
 }
 
 #[test]
+fn session_id_as_str_returns_the_exact_parsed_text() {
+    let text = "s_0123456789abcdef";
+    let id = SessionId::parse(text).unwrap();
+    assert_eq!(id.as_str(), text);
+}
+
+#[test]
 fn rejects_invalid_session_id_forms() {
     for id in [
         "",

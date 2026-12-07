@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 fn envelope(kind: &str, action: Option<&str>, payload: Map<String, Value>) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_1".into()),
+        session_id: SessionId::parse("s_0000000000000001").unwrap(),
         ts: 1,
         schema_version: SCHEMA_VERSION,
         turn_id: None,
@@ -282,7 +282,7 @@ fn only_the_builds_first_own_usage_counts() {
         usage_line(
             Some("a_1"),
             UsageRecorded {
-                origin_session_id: Some(SessionId("s_2".into())),
+                origin_session_id: Some(SessionId::parse("s_0000000000000002").unwrap()),
                 ..recorded("g_x")
             },
         ),
