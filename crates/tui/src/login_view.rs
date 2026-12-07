@@ -523,7 +523,7 @@ impl Login {
                 }
                 row.spans.push(Span::styled(format!("  ✓ {label}"), mark));
                 let mark_start = tag_start.saturating_add(tag_width).saturating_add(2);
-                let mark_width = u16::try_from(format::width(&format!("✓ {label}").trim_end()))
+                let mark_width = u16::try_from(format::width(format!("✓ {label}").trim_end()))
                     .unwrap_or(u16::MAX);
                 if mark_width > 0 {
                     row.targets
