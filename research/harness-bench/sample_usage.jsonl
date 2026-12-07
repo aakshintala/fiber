@@ -1,0 +1,3 @@
+{"kind":"usage_recorded","session_id":"sample","ts":1,"schema_version":1,"action_id":"a1","payload":{"generation_id":"generation-corrected","model":"provider/model","tokens":{"input":10,"cache_read":2,"cache_write":{},"output":3}}}
+{"kind":"usage_recorded","session_id":"sample","ts":2,"schema_version":1,"action_id":"a1","payload":{"generation_id":"generation-corrected","model":"provider/model","tokens":{"input":12,"cache_read":2,"cache_write":{},"output":4}}}
+{"kind":"usage_recorded","session_id":"sample","ts":3,"schema_version":1,"action_id":"a2","payload":{"generation_id":"generation-independent","model":"provider/model","tokens":{"input":20,"cache_read":3,"cache_write":{},"output":5}}}
