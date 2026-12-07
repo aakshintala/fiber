@@ -92,7 +92,7 @@ impl Setup {
         argv.extend_from_slice(extra);
         argv.push("hi");
         let what = format!("`fiber {}` to exit", argv.join(" "));
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(argv)
             .current_dir(self.root.path().join("w"))

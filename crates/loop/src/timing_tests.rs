@@ -15,7 +15,7 @@
 use std::collections::VecDeque;
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use contract::clock::{Clock, Wake};
@@ -1301,32 +1301,16 @@ fn a_failed_preamble_write_times_once_and_installs_nothing() {
 
 /// A clock counting its monotonic reads: at `info` the build contributes
 /// none, while ordinary product reads would still count.
-struct SpyClock {
-    inner: Arc<FakeClock>,
-    reads: std::sync::atomic::AtomicU64,
-}
-
-impl Clock for SpyClock {
-    fn now(&self) -> Instant {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        self.inner.now()
-    }
-
-    fn wall(&self) -> std::time::SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, d: Duration) {
-        self.inner.sleep(d);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        self.inner.wait_until(until, wait);
-    }
-
-    fn subscribe(&self, waker: Weak<dyn Wake>) {
-        self.inner.subscribe(waker);
-    }
+fn spy_clock() -> (Arc<fakes::Overridden>, Arc<std::sync::atomic::AtomicU64>) {
+    let inner = FakeClock::new();
+    let clock = Arc::new(fakes::Overridden::wrap(&inner));
+    let reads = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let observed = Arc::clone(&reads);
+    *support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        observed.fetch_add(1, Ordering::SeqCst);
+        now()
+    }));
+    (clock, reads)
 }
 
 #[test]
@@ -1357,10 +1341,7 @@ fn at_info_ensure_preamble_takes_no_monotonic_read() {
     let credentials = home.path().join("credentials");
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(&credentials).unwrap();
-    let spy = Arc::new(SpyClock {
-        inner: FakeClock::new(),
-        reads: 0.into(),
-    });
+    let (spy, reads) = spy_clock();
     let dyn_clock = Arc::clone(&spy) as Arc<dyn Clock>;
     let log = Arc::new(
         Log::create(
@@ -1406,10 +1387,10 @@ fn at_info_ensure_preamble_takes_no_monotonic_read() {
     )
     .unwrap();
     let _ = inbox_tx;
-    spy.reads.store(0, Ordering::SeqCst);
+    reads.store(0, Ordering::SeqCst);
     looped.ensure_preamble().unwrap();
     assert_eq!(
-        spy.reads.load(Ordering::SeqCst),
+        reads.load(Ordering::SeqCst),
         0,
         "at info the timer takes no monotonic read"
     );

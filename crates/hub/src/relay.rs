@@ -226,6 +226,7 @@ pub(crate) fn session_command_refusal(
     target: &SessionId,
     target_state: RelayTarget,
     read: &dyn support::peer::ProcessRead,
+    clock: &dyn support::clock::Clock,
 ) -> Option<crate::connection::Refused> {
     use crate::connection::{Attribution, Refused};
     let caller_matches: &[support::peer::Pid] = match attribution {
@@ -274,6 +275,7 @@ pub(crate) fn session_command_refusal(
         target_pid,
         crate::connection::process_boundary_pid(),
         read,
+        clock,
         contract::session_process::is_session_process,
         contract::session_process::is_keeper_process,
     ) {
@@ -550,6 +552,7 @@ pub(crate) fn route(
                 &SessionId(session.to_owned()),
                 target_state,
                 read.as_ref(),
+                hub.clock.as_ref(),
             ) {
                 crate::retire::refuse(
                     writer,
@@ -808,6 +811,7 @@ pub(crate) fn route(
             &SessionId(session.to_owned()),
             target_state,
             read.as_ref(),
+            hub.clock.as_ref(),
         ) {
             crate::retire::refuse(
                 writer,

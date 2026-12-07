@@ -10,10 +10,10 @@
 
 use std::fs::OpenOptions;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, mpsc};
-use std::time::{Duration, Instant, SystemTime};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
-use contract::clock::{Clock, Wake};
+use contract::clock::Clock;
 use contract::emit::Emit;
 use contract::events::{Event, JobCompleted, JobLine, JobStarted, Outcome};
 use contract::jobs::{End, Lines, Opened, Stop};
@@ -30,35 +30,16 @@ fn deadline() -> Deadline {
 
 /// The fake clock, telling the test each time the code under test reads it:
 /// a read is the signal that the runner has its time for the burst in hand.
-struct ProbeClock {
-    inner: Arc<FakeClock>,
-    reads: Mutex<mpsc::Sender<()>>,
-}
-
-impl Clock for ProbeClock {
-    fn now(&self) -> Instant {
-        let now = self.inner.now();
-        match support::lock(&self.reads).send(()) {
+fn probe_clock(inner: &Arc<FakeClock>, reads: mpsc::Sender<()>) -> Arc<fakes::Overridden> {
+    let clock = Arc::new(fakes::Overridden::wrap(inner));
+    *::support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        let value = now();
+        match reads.send(()) {
             Ok(()) | Err(_) => {}
         }
-        now
-    }
-
-    fn wall(&self) -> SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, d: Duration) {
-        self.inner.sleep(d);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        self.inner.wait_until(until, wait);
-    }
-
-    fn subscribe(&self, waker: std::sync::Weak<dyn Wake>) {
-        self.inner.subscribe(waker);
-    }
+        value
+    }));
+    clock
 }
 
 /// A handed-over job's execution under test: its files, its event sender,
@@ -138,10 +119,7 @@ fn run_for_with_sinks(
     };
     let fake = FakeClock::new();
     let (read_send, reads) = mpsc::channel();
-    let clock: Arc<dyn Clock> = Arc::new(ProbeClock {
-        inner: Arc::clone(&fake),
-        reads: Mutex::new(read_send),
-    });
+    let clock: Arc<dyn Clock> = probe_clock(&fake, read_send);
     let stop = Stop(Box::new(move || match stop_send.send(()) {
         Ok(()) | Err(_) => {}
     }));

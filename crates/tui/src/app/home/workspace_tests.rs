@@ -314,6 +314,271 @@ fn remote() -> App {
     app
 }
 
+fn read_only_remote(path: &str) -> App {
+    let mut app = remote();
+    linked(&mut app);
+    app.home.chooser.picker = None;
+    let session = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+    app.phase = crate::app::Phase::Attached {
+        session: session.clone(),
+        busy: false,
+    };
+    app.set_unwritable(session, path.to_owned());
+    app
+}
+
+/// The typed path in an open picker, including while attached read only.
+fn picker_typed(app: &App) -> Option<&str> {
+    app.home.chooser.picker().map(|picker| picker.typed.text())
+}
+
+#[test]
+fn fork_picker_walks_to_the_nearest_existing_hub_ancestor() {
+    let mut app = read_only_remote("/parent/work/gone");
+    let root = directories_of(&app.home_click(Spot::Workspace));
+    assert_eq!(
+        root.iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["/"]
+    );
+    assert_eq!(picker_typed(&app), Some("/"));
+
+    let next = app.on_line(accepted(
+        &root[0].0,
+        json!({"directories": ["parent", "other"], "path": "/"}),
+    ));
+    let parent = sent_directories(&next);
+    assert_eq!(
+        parent
+            .iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["/parent/"]
+    );
+    assert_eq!(picker_typed(&app), Some("/parent/"));
+
+    let next = app.on_line(accepted(
+        &parent[0].0,
+        json!({"directories": ["work"], "path": "/parent"}),
+    ));
+    let ancestor = sent_directories(&next);
+    assert_eq!(
+        ancestor
+            .iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["/parent/work/"]
+    );
+    assert_eq!(picker_typed(&app), Some("/parent/work/"));
+}
+
+#[test]
+fn fork_picker_stops_ancestor_probe_at_the_source_workspace_boundary() {
+    let mut app = read_only_remote("/parent/work/gone");
+    let root = directories_of(&app.home_click(Spot::Workspace));
+    let parent = sent_directories(&app.on_line(accepted(
+        &root[0].0,
+        json!({"directories": ["parent"], "path": "/"}),
+    )));
+    assert_eq!(
+        parent
+            .iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["/parent/"]
+    );
+
+    let work = sent_directories(&app.on_line(accepted(
+        &parent[0].0,
+        json!({"directories": ["work"], "path": "/parent"}),
+    )));
+    assert_eq!(
+        work.iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["/parent/work/"]
+    );
+
+    let next = app.on_line(accepted(
+        &work[0].0,
+        json!({"directories": ["gone"], "path": "/parent/work"}),
+    ));
+    assert!(sent_directories(&next).is_empty());
+    assert_eq!(picker_typed(&app), Some("/parent/work/"));
+    assert_eq!(
+        app.read_only_picker_screen()
+            .unwrap()
+            .typed
+            .unwrap()
+            .completions,
+        ["gone"],
+        "the source workspace name is listed as a completion, not probed as an ancestor"
+    );
+}
+
+#[test]
+fn fork_picker_uses_home_when_root_is_the_only_existing_ancestor() {
+    let mut app = read_only_remote("/gone/work");
+    let root = directories_of(&app.home_click(Spot::Workspace));
+    assert_eq!(
+        root.iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["/"]
+    );
+    let next = app.on_line(accepted(
+        &root[0].0,
+        json!({"directories": [], "path": "/"}),
+    ));
+    assert_eq!(picker_typed(&app), Some("~/"));
+    assert_eq!(
+        sent_directories(&next)
+            .iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["~/"]
+    );
+}
+
+#[test]
+fn fork_picker_uses_home_for_a_non_absolute_source_path() {
+    let mut app = read_only_remote("relative/work");
+    let home = directories_of(&app.home_click(Spot::Workspace));
+    assert_eq!(picker_typed(&app), Some("~/"));
+    assert_eq!(
+        home.iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["~/"]
+    );
+    assert!(app.read_only_picker_screen().unwrap().forking);
+}
+
+#[test]
+fn fork_picker_for_root_starts_at_home() {
+    let mut app = read_only_remote("/");
+    let home = directories_of(&app.home_click(Spot::Workspace));
+    assert_eq!(picker_typed(&app), Some("~/"));
+    assert_eq!(
+        home.iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["~/"]
+    );
+}
+
+#[test]
+fn failed_fork_ancestor_listing_falls_back_without_a_notice() {
+    let mut app = read_only_remote("/parent/work/gone");
+    let root = directories_of(&app.home_click(Spot::Workspace));
+    let next = app.on_line(refused(&root[0].0, "listing failed"));
+    assert_eq!(picker_typed(&app), Some("~/"));
+    assert_eq!(
+        sent_directories(&next)
+            .iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["~/"]
+    );
+    let screen = app.read_only_picker_screen().expect("fork picker screen");
+    assert!(screen.forking);
+    assert!(screen.typed.expect("typed row").completions.is_empty());
+    assert!(app.notice().is_none());
+}
+
+#[test]
+fn fork_picker_for_a_single_missing_component_uses_home() {
+    let mut app = read_only_remote("/gone");
+    let home = directories_of(&app.home_click(Spot::Workspace));
+    assert_eq!(picker_typed(&app), Some("~/"));
+    assert_eq!(
+        home.iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["~/"]
+    );
+}
+
+#[test]
+fn fork_picker_uses_the_parent_of_a_single_missing_child() {
+    let mut app = read_only_remote("/parent/gone");
+    let root = directories_of(&app.home_click(Spot::Workspace));
+    let next = app.on_line(accepted(
+        &root[0].0,
+        json!({"directories": ["parent"], "path": "/"}),
+    ));
+    assert_eq!(picker_typed(&app), Some("/parent/"));
+    assert_eq!(
+        sent_directories(&next)
+            .iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["/parent/"]
+    );
+}
+
+#[test]
+fn fork_picker_stops_at_the_nearest_existing_parent_when_a_middle_component_is_missing() {
+    let mut app = read_only_remote("/parent/missing/deep");
+    let root = directories_of(&app.home_click(Spot::Workspace));
+    let parent = app.on_line(accepted(
+        &root[0].0,
+        json!({"directories": ["parent"], "path": "/"}),
+    ));
+    let parent_listing = sent_directories(&parent);
+    let next = app.on_line(accepted(
+        &parent_listing[0].0,
+        json!({"directories": ["other"], "path": "/parent"}),
+    ));
+    assert_eq!(picker_typed(&app), Some("/parent/"));
+    assert!(
+        sent_directories(&next).is_empty(),
+        "no deeper path is probed after the first missing component"
+    );
+    assert_eq!(
+        app.read_only_picker_screen()
+            .unwrap()
+            .typed
+            .unwrap()
+            .completions,
+        ["other"]
+    );
+}
+
+#[test]
+fn fork_picker_enter_while_disconnected_is_inert() {
+    let mut app = read_only_remote("/parent/gone");
+    app.home_click(Spot::Workspace);
+    app.outbox.link = crate::app::outbox::Link::Down;
+    assert_eq!(key(&mut app, Key::Enter), Effect::None);
+    assert!(app.home.chooser.picker().is_some());
+    assert_eq!(app.unwritable(), Some("/parent/gone"));
+}
+
+#[test]
+fn fork_picker_with_recents_stays_open_when_entered_while_disconnected() {
+    let mut app = read_only_remote("/parent/gone");
+    app.on_line(live("s_bbbbbbbbbbbbbbbb", "recent", "/recent"));
+    app.home_click(Spot::Workspace);
+    key(&mut app, Key::Backspace);
+    assert_eq!(picker_typed(&app), Some(""));
+
+    app.outbox.link = crate::app::outbox::Link::Down;
+    assert_eq!(key(&mut app, Key::Enter), Effect::None);
+    assert!(app.home.chooser.picker().is_some());
+    assert_eq!(app.unwritable(), Some("/parent/gone"));
+}
+
+#[test]
+fn fork_picker_reuses_the_workspace_recents() {
+    let mut app = read_only_remote("/parent/gone");
+    app.on_line(live("s_bbbbbbbbbbbbbbbb", "recent", "/recent"));
+    app.home_click(Spot::Workspace);
+    let screen = app.read_only_picker_screen().expect("fork picker screen");
+    assert_eq!(screen.recents, ["/recent"]);
+}
+
 #[test]
 fn remote_starts_with_no_workspace_and_cannot_escape() {
     let mut app = remote();

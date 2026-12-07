@@ -1352,3 +1352,162 @@ fn drawn_from_with_targets(
     let slab = super::draw_from(&mut buf, area, overlay, Place::Centre, top, &mut targets);
     (buf, slab, targets)
 }
+
+#[test]
+fn only_a_trailing_esc_action_in_a_legend_is_clickable() {
+    use crate::swapped::Spot;
+
+    let footer = legend(&[("↑↓", "move"), ("Enter", "save"), ("Esc", "back")]);
+    let text = footer
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect::<String>();
+    let start = crate::format::width(&text[..text.find("Esc back").expect("Esc entry")]);
+    assert_eq!(
+        footer.targets,
+        [(
+            u16::try_from(start).expect("footer start fits"),
+            u16::try_from(start + crate::format::width("Esc back")).expect("footer end fits"),
+            TargetId::View(Spot::Esc),
+        )]
+    );
+    assert!(
+        legend(&[("Esc", "back"), ("Enter", "save")])
+            .targets
+            .is_empty()
+    );
+    assert!(
+        legend(&[("↑↓", "move"), ("Enter", "save")])
+            .targets
+            .is_empty()
+    );
+
+    let compact = legend(&[("↑↓/PgUp/PgDn", "move/page"), ("Enter/Space, Esc", "close")]);
+    let compact_text = compact
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect::<String>();
+    let compact_start =
+        crate::format::width(&compact_text[..compact_text.find("Esc close").expect("Esc entry")]);
+    assert_eq!(
+        compact.targets,
+        [(
+            u16::try_from(compact_start).expect("compact footer start fits"),
+            u16::try_from(compact_start + crate::format::width("Esc close"))
+                .expect("compact footer end fits"),
+            TargetId::View(Spot::Esc),
+        )]
+    );
+    assert!(
+        legend(&[("Enter/Space, Esc", "close"), ("Enter", "save"),])
+            .targets
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_wrapped_esc_target_covers_only_its_drawn_label_cells() {
+    use crate::swapped::Spot;
+
+    let footer = legend(&[("Enter", "confirm"), ("Esc", "back")]);
+    let framed = super::Overlay {
+        title: Some(("Confirm".to_owned(), Some(Span::raw("✕")))),
+        close: None,
+        body: vec![Row {
+            spans: vec![Span::raw("Delete item?")],
+            right: Vec::new(),
+            targets: Vec::new(),
+            barred: false,
+        }],
+        footer: Some(footer),
+        prefer: 71,
+    };
+
+    for (width, expected) in [(11, false), (12, true), (13, true)] {
+        let area = Rect::new(0, 0, width, 18);
+        let (buf, _, targets) = drawn(&framed, area, Place::Centre);
+        let esc: Vec<_> = targets
+            .iter()
+            .filter(|target| target.id == TargetId::View(Spot::Esc))
+            .collect();
+        assert_eq!(esc.len() == 1, expected, "area width {width}");
+        if let Some(target) = esc.first() {
+            assert_eq!(target.rect.width, 8);
+            assert_eq!(
+                (target.rect.x..target.rect.right())
+                    .map(|x| buf[(x, target.rect.y)].symbol())
+                    .collect::<String>(),
+                "Esc back"
+            );
+        }
+        assert_eq!(targets.len(), esc.len(), "other legend entries stay hints");
+    }
+}
+
+#[test]
+fn a_compact_list_footer_only_targets_its_drawn_esc_label() {
+    use crate::swapped::Spot;
+
+    let footer = legend(&[("↑↓", "move/PgUp/PgDn page"), ("Enter/Space, Esc", "close")]);
+    let framed = super::Overlay {
+        title: Some(("Log in".to_owned(), Some(Span::raw("✕")))),
+        close: None,
+        body: vec![Row {
+            spans: vec![Span::raw("Provider")],
+            right: Vec::new(),
+            targets: Vec::new(),
+            barred: false,
+        }],
+        footer: Some(footer),
+        prefer: 71,
+    };
+
+    for (width, expected) in [(25, false), (26, true), (27, true)] {
+        let area = Rect::new(0, 0, width, 18);
+        let (buf, _, targets) = drawn(&framed, area, Place::Centre);
+        let esc: Vec<_> = targets
+            .iter()
+            .filter(|target| target.id == TargetId::View(Spot::Esc))
+            .collect();
+        assert_eq!(esc.len() == 1, expected, "area width {width}");
+        if let Some(target) = esc.first() {
+            assert_eq!(target.rect.width, 9);
+            assert_eq!(
+                (target.rect.x..target.rect.right())
+                    .map(|x| buf[(x, target.rect.y)].symbol())
+                    .collect::<String>(),
+                "Esc close"
+            );
+        }
+        assert_eq!(targets.len(), esc.len(), "other list keys stay hints");
+    }
+}
+
+#[test]
+fn overflow_legend_does_not_repeat_a_footer_page_hint() {
+    let overflow = |footer| {
+        super::scroll_legend(&super::Overlay {
+            title: None,
+            close: None,
+            body: Vec::new(),
+            footer: Some(footer),
+            prefer: 71,
+        })
+    };
+    let text = |row: Row| {
+        row.spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect::<String>()
+    };
+
+    let page_already_named = text(overflow(legend(&[("PgUp/PgDn", "page"), ("Esc", "close")])));
+    assert!(!page_already_named.contains("PgUp/PgDn page"));
+    assert!(page_already_named.contains("wheel scroll"));
+
+    let page_not_named = text(overflow(legend(&[("Esc", "close")])));
+    assert!(page_not_named.contains("PgUp/PgDn page"));
+    assert!(page_not_named.contains("wheel scroll"));
+}

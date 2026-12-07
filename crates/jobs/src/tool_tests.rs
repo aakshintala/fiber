@@ -8,9 +8,9 @@ use std::os::unix::process::CommandExt as _;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use contract::clock::{Clock, Wake};
 use contract::events::{DelegateFinished, DelegateStarted, JobCompleted, Outcome};
@@ -124,20 +124,18 @@ fn completed(id: &str, status: Outcome) -> JobCompleted {
     }
 }
 
-struct RecordingClock {
-    inner: Arc<FakeClock>,
+struct RecordingState {
     untils: Mutex<Vec<Option<Instant>>>,
     cv: Condvar,
-    /// When set, [`Clock::now`] returns this instead of the inner clock.
+    /// When set, the clock returns this instead of its wrapped fake time.
     /// A `now` near the end of `Instant`'s range makes `u64::MAX`
     /// milliseconds overflow `checked_add`.
     at: Mutex<Option<Instant>>,
 }
 
-impl RecordingClock {
+impl RecordingState {
     fn new() -> Arc<Self> {
         Arc::new(Self {
-            inner: FakeClock::new(),
             untils: Mutex::new(Vec::new()),
             cv: Condvar::new(),
             at: Mutex::new(None),
@@ -162,31 +160,24 @@ impl RecordingClock {
     }
 }
 
-impl Clock for RecordingClock {
-    fn now(&self) -> Instant {
-        self.at.lock().unwrap().unwrap_or_else(|| self.inner.now())
-    }
-
-    fn wall(&self) -> SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, duration: Duration) {
-        self.inner.sleep(duration);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
+fn recording_clock() -> (Arc<fakes::Overridden>, Arc<RecordingState>) {
+    let inner = FakeClock::new();
+    let clock = Arc::new(fakes::Overridden::wrap(&inner));
+    let state = RecordingState::new();
+    let now_state = Arc::clone(&state);
+    *::support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        (*::support::lock(&now_state.at)).unwrap_or_else(now)
+    }));
+    let wait_state = Arc::clone(&state);
+    *::support::lock(&clock.on_wait_until) = Some(Box::new(move |until, wait, delegate| {
         {
-            let mut guard = self.untils.lock().unwrap();
+            let mut guard = ::support::lock(&wait_state.untils);
             guard.push(until);
-            self.cv.notify_all();
+            wait_state.cv.notify_all();
         }
-        self.inner.wait_until(until, wait);
-    }
-
-    fn subscribe(&self, waker: Weak<dyn Wake>) {
-        self.inner.subscribe(waker);
-    }
+        delegate(until, wait);
+    }));
+    (clock, state)
 }
 
 #[test]
@@ -1022,13 +1013,13 @@ fn instant_where_max_millis_overflows(base: Instant) -> Instant {
 
 #[test]
 fn a_timeout_that_overflows_the_clock_waits_until_the_job_ends() {
-    let clock = RecordingClock::new();
+    let (clock, state) = recording_clock();
     let late = instant_where_max_millis_overflows(clock.now());
     assert!(
         late.checked_add(Duration::from_millis(u64::MAX)).is_none(),
         "the timeout still fits on the clock"
     );
-    clock.set_now(late);
+    state.set_now(late);
     let as_clock: Arc<dyn Clock> = clock.clone();
     let (_dir, registry, tool) = setup(as_clock);
     let opened = open(&registry, "npm test", idle_stop());
@@ -1042,7 +1033,7 @@ fn a_timeout_that_overflows_the_clock_waits_until_the_job_ends() {
             &CancelToken::new(),
         ));
     });
-    assert_eq!(clock.await_first(), vec![None]);
+    assert_eq!(state.await_first(), vec![None]);
     assert!(rx.try_recv().is_err(), "the overflow wait returned early");
     (opened.end.0)(completed(&end_id, Outcome::Completed));
     let output = Deadline::after(MUST_SUCCEED_WITHIN)
@@ -1251,7 +1242,7 @@ fn output_id(output: &Output) -> String {
 
 #[test]
 fn cancelling_stop_after_the_stop_was_sent_returns_at_once() {
-    let clock = RecordingClock::new();
+    let (clock, state) = recording_clock();
     let as_clock: Arc<dyn Clock> = clock.clone();
     let (_dir, registry, tool) = setup(as_clock);
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -1274,7 +1265,7 @@ fn cancelling_stop_after_the_stop_was_sent_returns_at_once() {
             &in_call,
         ));
     });
-    assert_eq!(clock.await_first(), vec![None]);
+    assert_eq!(state.await_first(), vec![None]);
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert!(
         rx.try_recv().is_err(),

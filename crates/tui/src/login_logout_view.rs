@@ -60,9 +60,32 @@ pub(super) fn build(provider_rows: &[bool]) -> Vec<Item> {
 pub(super) fn list_footer(login: bool) -> overlay::Row {
     overlay::legend(&[
         ("↑↓", "move"),
+        ("PgUp/PgDn", "page"),
         ("Enter", if login { "log in" } else { "delete" }),
+        ("Space", if login { "log in" } else { "delete" }),
         ("Esc", "close"),
     ])
+}
+
+/// Groups keys that share an action when the screen is narrower than an overlay.
+pub(super) fn list_footer_for_width(login: bool, width: u16) -> overlay::Row {
+    if width >= 40 {
+        return list_footer(login);
+    }
+    overlay::legend(&[
+        ("↑↓", "move"),
+        ("PgUp/PgDn", "page"),
+        ("Enter/Space", if login { "log in" } else { "delete" }),
+        ("Esc", "close"),
+    ])
+}
+
+/// Keeps all list keys and the close action in a compact footer on narrow screens.
+pub(super) fn list_footer_for_view(login: bool, width: u16) -> overlay::Row {
+    if width >= 40 {
+        return list_footer_for_width(login, width);
+    }
+    overlay::legend(&[("↑↓", "move/PgUp/PgDn page"), ("Enter/Space, Esc", "close")])
 }
 
 /// A rectangle from the view context's terminal dimensions.
