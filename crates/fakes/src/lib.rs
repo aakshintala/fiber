@@ -73,6 +73,34 @@ pub use wait_until::wait_until;
 pub use watchdog::Watchdog;
 pub use within::{MUST_SUCCEED_WITHIN, WHOLE_SUBSYSTEM_WITHIN, within, within_with_diagnostics};
 
+/// Finds a built example beside the current test binary, warms it with
+/// `args`, and returns its path after it exits with `expected_status`.
+///
+/// Every example jig test derives its binary from the same `target/<profile>/examples`
+/// directory as the test executable, so it never starts cargo or waits on a build lock.
+#[allow(clippy::expect_used, reason = "a test helper; a failure is the test's")]
+#[track_caller]
+pub fn example_path(name: &str, args: &[&str], expected_status: i32) -> WarmedJig {
+    let mut path = std::env::current_exe().expect("the test binary knows its path");
+    path.pop();
+    path.pop();
+    WarmedJig::warm(path.join("examples").join(name), args, expected_status)
+}
+
+/// Sets Unix permission bits on a test path.
+#[cfg(unix)]
+#[allow(clippy::expect_used, reason = "a test helper; a failure is the test's")]
+#[track_caller]
+pub fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut perms = std::fs::metadata(path)
+        .expect("the test path exists")
+        .permissions();
+    perms.set_mode(mode);
+    std::fs::set_permissions(path, perms).expect("the test path permissions change");
+}
+
 /// Single-quotes a path for use in a shell command.
 pub fn shell_quote(path: &Path) -> String {
     format!("'{}'", path.display().to_string().replace('\'', "'\\''"))
