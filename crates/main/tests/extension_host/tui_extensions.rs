@@ -11,6 +11,17 @@ use serde_json::{Value, json};
 use support::pty::Run;
 use support::{Setup, write_json};
 
+macro_rules! probe_5690 {
+    ($($arg:tt)*) => {{
+        if let Some(path) = std::env::var_os("FIBER_5690_PROBE") {
+            use std::io::Write as _;
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(file, "[5690-probe] {}", format_args!($($arg)*));
+            }
+        }
+    }};
+}
+
 fn fixture_dir(
     setup: &Setup,
     name: &str,
@@ -124,7 +135,12 @@ fn install_path_names_lock_when_busy_past_deadline() {
 }
 
 fn turn(setup: &Setup) -> Run {
-    let mut run = Run::spawn(setup, 160, 48, &[], &[]);
+    let probe_path = std::env::var("FIBER_5690_PROBE").ok();
+    let probe_env = probe_path
+        .as_deref()
+        .map(|path| vec![("FIBER_5690_PROBE", path)])
+        .unwrap_or_default();
+    let mut run = Run::spawn(setup, 160, 48, &[], &probe_env);
     run.ready(); // Existing mode/first-frame signal, not a grid match.
     let from = run.output().len();
     run.write(b"run the tool\r");
@@ -237,7 +253,7 @@ fn timeout_compaction_never_reuses_the_disabled_winners_cached_row() {
     );
     install(&setup, "beta", &source("BETA-REPLACEMENT"), None);
     let mut run = turn(&setup);
-    run.wait_screen("timeout hands cached X to surviving B", |grid| {
+    let final_screen = run.wait_screen("timeout hands cached X to surviving B", |grid| {
         // `docs/tui.md`, "When an extension fails": the timeout switches the extension off, so both rows leave it for the surviving contender.
         grid.contents.matches("BETA-REPLACEMENT").count() == 2
             && !grid.contents.contains("ALPHA-CACHED")
@@ -246,6 +262,10 @@ fn timeout_compaction_never_reuses_the_disabled_winners_cached_row() {
             && !grid.contents.contains("hook_failed")
             && !grid.contents.contains("command_conflict")
     });
+    probe_5690!(
+        "final_screen wait=timeout hands cached X to surviving B expected=BETA-REPLACEMENT twice; no ALPHA-CACHED; one timeout notice; no hook_failed/command_conflict\\n{}",
+        final_screen.contents
+    );
     quit(run);
 }
 #[test]
@@ -340,7 +360,7 @@ fn renderer_timeout_switches_off_with_one_extension_notice() {
         None,
     );
     let mut run = turn(&setup);
-    run.wait_screen("timeout fallback", |grid| {
+    let final_screen = run.wait_screen("timeout fallback", |grid| {
         let timeout_notices = grid.contents.matches("extension_failed").count()
             + grid.contents.matches("extension_abandoned").count();
         grid.contents.contains("builtin-marker")
@@ -349,6 +369,10 @@ fn renderer_timeout_switches_off_with_one_extension_notice() {
             // `docs/tui.md`, "When an extension fails": a timeout switches the extension off with one notice.
             && timeout_notices == 1
     });
+    probe_5690!(
+        "final_screen wait=timeout fallback expected=builtin-marker + slow + exactly one extension_failed/extension_abandoned; no hook_failed\\n{}",
+        final_screen.contents
+    );
     quit(run);
 }
 #[test]
@@ -387,22 +411,30 @@ fn reload_rebuilds_a_timed_out_vm_from_changed_source() {
         None,
     );
     let mut run = turn(&setup);
-    run.wait_screen("disabled VM notice", |grid| {
+    let initial_screen = run.wait_screen("disabled VM notice", |grid| {
         let timeout_notices = grid.contents.matches("extension_failed").count()
             + grid.contents.matches("extension_abandoned").count();
         grid.contents.contains("builtin-marker")
             && grid.contents.contains("slow")
             && timeout_notices == 1
     });
+    probe_5690!(
+        "final_screen wait=disabled VM notice expected=builtin-marker + slow + exactly one extension_failed/extension_abandoned\\n{}",
+        initial_screen.contents
+    );
     std::fs::write(
         config::extensions_dir(&setup.home()).join("slow/tui/init.lua"),
         source("REBUILT-AFTER-TIMEOUT"),
     )
     .unwrap();
     run.write(b"/reload\r");
-    run.wait_screen("rebuilt renderer after slash reload", |grid| {
+    let reload_screen = run.wait_screen("rebuilt renderer after slash reload", |grid| {
         grid.contents.contains("REBUILT-AFTER-TIMEOUT")
     });
+    probe_5690!(
+        "final_screen wait=rebuilt renderer after slash reload expected=REBUILT-AFTER-TIMEOUT\\n{}",
+        reload_screen.contents
+    );
     quit(run);
 }
 #[test]

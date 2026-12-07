@@ -24,6 +24,17 @@ use crate::mouse::Target;
 use crate::theme::Role;
 use crate::view;
 
+macro_rules! probe_5690 {
+    ($($arg:tt)*) => {{
+        if let Some(path) = std::env::var_os("FIBER_5690_PROBE") {
+            use std::io::Write as _;
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(file, "[5690-probe] {}", format_args!($($arg)*));
+            }
+        }
+    }};
+}
+
 /// One frame: the cells, and where the cursor shows, if anywhere.
 type Frame = (Buffer, Option<Position>);
 
@@ -110,10 +121,13 @@ impl<B: Backend> Screen<B> {
     ) -> Result<(), B::Error> {
         let mut cells = themed(self.area);
         self.targets = render(app, self.area, &mut cells, pointer);
-        if app.drawn(&self.targets) {
+        let redraw = app.drawn(&self.targets);
+        probe_5690!("screen first_draw_redraw={redraw}; second_render={redraw}");
+        if redraw {
             cells = themed(self.area);
             self.targets = render(app, self.area, &mut cells, pointer);
-            let _ = app.drawn(&self.targets);
+            let drained_again = app.drawn(&self.targets);
+            probe_5690!("screen after_second_render redraw={drained_again}");
         }
         let next = (cells, view::cursor(app, self.area));
         if self.last.as_ref() == Some(&next) {

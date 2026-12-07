@@ -18,6 +18,17 @@ use tui::ext::{
 use tui::layout::Region;
 use tui::{CallState, Failure, RawSpan, RendererInput as Input};
 
+macro_rules! probe_5690 {
+    ($($arg:tt)*) => {{
+        if let Some(path) = std::env::var_os("FIBER_5690_PROBE") {
+            use std::io::Write as _;
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(file, "[5690-probe] {}", format_args!($($arg)*));
+            }
+        }
+    }};
+}
+
 pub(crate) struct Loader {
     sources: config::Sources,
     clock: Arc<dyn Clock>,
@@ -815,7 +826,13 @@ impl Renderer for Composite {
         SlotSelection::Suppressed
     }
     fn take_pending(&self) -> Vec<(String, String)> {
-        std::mem::take(&mut *self.pending.borrow_mut())
+        let pending_len_before = self.pending.borrow().len();
+        let pending = std::mem::take(&mut *self.pending.borrow_mut());
+        probe_5690!(
+            "take_pending pending_len_before={pending_len_before} returned_len={} returned={pending:?}",
+            pending.len()
+        );
+        pending
     }
     fn half(&self, ctx: &SessionCtx, extension: &str) -> Option<String> {
         let candidate = self.candidates.get(extension)?;
@@ -1385,6 +1402,11 @@ fn abandoned_notice(extension: &str, callback: &str) -> (String, String) {
 impl Composite {
     /// Records a worker the terminal could not stop at its callback deadline.
     fn abandon(&self, candidate: &Candidate, extension: &str, callback: &str) {
+        probe_5690!(
+            "abandon extension={extension} callback={callback} off_before={} abandoned_before={}",
+            candidate.off.get(),
+            candidate.abandoned.get()
+        );
         if candidate.abandoned.replace(true) {
             return;
         }
@@ -1402,6 +1424,11 @@ impl Composite {
         extension: String,
         error: extensions::Error,
     ) -> Failure {
+        probe_5690!(
+            "failure extension={extension} error={error:?} off_before={} abandoned={}",
+            candidate.off.get(),
+            candidate.abandoned.get()
+        );
         let timed_out = matches!(error, extensions::Error::TuiTimeout);
         let kind = if timed_out || matches!(error, extensions::Error::TuiOff) {
             candidate.off.set(true);

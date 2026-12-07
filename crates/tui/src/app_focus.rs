@@ -12,6 +12,17 @@ use crate::keys::Key;
 use crate::mouse::{Target, TargetId};
 use contract::ErrorCode;
 
+macro_rules! probe_5690 {
+    ($($arg:tt)*) => {{
+        if let Some(path) = std::env::var_os("FIBER_5690_PROBE") {
+            use std::io::Write as _;
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(file, "[5690-probe] {}", format_args!($($arg)*));
+            }
+        }
+    }};
+}
+
 impl App {
     /// The focused click target in navigate mode; None while the input box
     /// has focus.
@@ -64,15 +75,32 @@ impl App {
         let cache = &self.screen.pages().ext.cache;
         let mut failures = cache.take_failures();
         let mut queued = cache.take_notices();
+        probe_5690!(
+            "drain primary failures={} queued={} failures_data={failures:?} queued_data={queued:?}",
+            failures.len(),
+            queued.len()
+        );
         if let Some(stashed) = self
             .items
             .open
             .as_ref()
             .and_then(|open| open.stashed.as_ref())
         {
-            failures.extend(stashed.pages().ext.cache.take_failures());
-            queued.extend(stashed.pages().ext.cache.take_notices());
+            let stashed_failures = stashed.pages().ext.cache.take_failures();
+            let stashed_queued = stashed.pages().ext.cache.take_notices();
+            probe_5690!(
+                "drain stashed failures={} queued={} failures_data={stashed_failures:?} queued_data={stashed_queued:?}",
+                stashed_failures.len(),
+                stashed_queued.len()
+            );
+            failures.extend(stashed_failures);
+            queued.extend(stashed_queued);
         }
+        probe_5690!(
+            "drain total failures={} queued={} failures_data={failures:?} queued_data={queued:?}",
+            failures.len(),
+            queued.len()
+        );
         let mut batch: Vec<contract::events::Notice> = queued
             .into_iter()
             .map(|(code, text)| contract::events::Notice {
@@ -110,8 +138,10 @@ impl App {
             }
         }
         if batch.is_empty() {
+            probe_5690!("drain batch empty");
             return false;
         }
+        probe_5690!("drain batch={batch:?}");
         for notice in contract::events::group_notices(batch, contract::events::grouped_lead) {
             self.notices.push(notice.code.clone(), notice.message);
         }

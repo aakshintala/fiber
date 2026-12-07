@@ -15,6 +15,17 @@ use crate::rows::Join;
 use crate::turn::Row;
 use ratatui::layout::Rect;
 
+macro_rules! probe_5690 {
+    ($($arg:tt)*) => {{
+        if let Some(path) = std::env::var_os("FIBER_5690_PROBE") {
+            use std::io::Write as _;
+            if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                let _ = writeln!(file, "[5690-probe] {}", format_args!($($arg)*));
+            }
+        }
+    }};
+}
+
 /// An extension click target's opaque identity: the interned
 /// (session, extension, slot, click id) tuple's key. Copy so targets
 /// stay Copy; only the cache mints keys, so an input event or a
@@ -1123,6 +1134,7 @@ impl Cache {
 
     /// Selection notices have no page lifetime and are already deduplicated.
     pub(crate) fn queue_notice(&self, notice: (String, String)) {
+        probe_5690!("cache queue_notice={notice:?}");
         support::lock(&self.pending).notices.push(notice);
     }
 
