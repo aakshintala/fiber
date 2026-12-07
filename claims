@@ -294,3 +294,6 @@ crates/tui/src/view/model_picker.rs	fiber-5682	plan	2026-12-07T02:12:56Z	roundho
 model_picker_tests.rs	fiber-5682	plan	2026-12-07T02:12:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 crates/tui/src/view/snapshots/tui__view__model_picker__tests__*.snap	fiber-5682	plan	2026-12-07T02:12:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 docs/tui.md	fiber-5682	plan	2026-12-07T02:12:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
+crates/tui/src/app_mouse.rs	fiber-5682	grant	2026-12-07T02:18:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
+crates/tui/src/app/top.rs	fiber-5682	grant	2026-12-07T02:18:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
+crates/tui/src/app/config_views_tests.rs	fiber-5682	grant	2026-12-07T02:18:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
