@@ -443,12 +443,10 @@ fn a_pending_background_note_is_cancelled_for_the_synchronous_fallback() {
             _sink: &mut dyn FnMut(Delta),
         ) -> Result<contract::provider::Reply, CallError> {
             let _sent = self.entered.send(());
-            let _released = self
-                .release
-                .lock()
-                .unwrap()
-                .recv_timeout(fakes::MUST_SUCCEED_WITHIN)
-                .expect("the test releases the background call");
+            fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN).recv_or_fail(
+                &self.release.lock().unwrap(),
+                "the test releases the background call",
+            );
             let mut reply = fakes::reply("late background note");
             reply.generation_id = Some(contract::GenerationId("g_late_background".into()));
             reply.tokens.input = 1_000_000;
