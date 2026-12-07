@@ -844,3 +844,6 @@ docs/tui.md:1071-1071	fiber-5682	plan	2026-12-07T07:51:44Z	roundhouse-7010-plus-
 docs/tui.md:1090-1091	fiber-5682	plan	2026-12-07T07:51:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 docs/tui.md:1382-1382	fiber-5682	plan	2026-12-07T07:51:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 docs/tui.md:1386-1386	fiber-5682	plan	2026-12-07T07:51:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
+events.rs	fiber-5702	plan	2026-12-07T07:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5702-background-compaction	
+xtask/src/rules.rs	fiber-5702	plan	2026-12-07T07:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5702-background-compaction	
+xtask/src/rules_tests.rs	fiber-5702	plan	2026-12-07T07:54:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5702-background-compaction	
