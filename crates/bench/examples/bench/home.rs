@@ -8,10 +8,13 @@
 use std::cell::RefCell;
 use std::ffi::OsStr;
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::thread;
+use std::time::Duration;
 
 use fakes::{ProviderServer, Response, TempDir, Watchdog};
 use serde_json::{Value, json};
@@ -32,6 +35,134 @@ const HUB_IDLE_EXIT_MS: u64 = 1_000;
 /// not be read.
 pub(crate) type DiagnosticLogs = Rc<RefCell<Vec<Result<String, String>>>>;
 
+/// One paced drip after another: 80 bytes every 16 ms, about 5,000 body
+/// bytes per second. The relay drips at this steady rate so a scripted
+/// reply streams past the session the way a live model sends it, instead
+/// of arriving in one loopback burst the terminal would render as one
+/// frame.
+const DRIP_BYTES: usize = 80;
+const DRIP_EVERY: Duration = Duration::from_millis(16);
+
+/// A read's bytes at a time: the relay's largest single read from the
+/// provider, split into drips below.
+const RELAY_READ: usize = 65_536;
+
+/// The provider's address in a `http://host:port` URL: the fake server
+/// serves `http://127.0.0.1:<port>`, with no path. Anything else is a
+/// setup error naming the URL, never a default address.
+fn upstream_addr(url: &str) -> Result<SocketAddr, String> {
+    url.strip_prefix("http://")
+        .and_then(|rest| rest.split('/').next())
+        .ok_or_else(|| format!("the provider URL has no http:// address: {url:?}"))?
+        .parse()
+        .map_err(|_| format!("the provider URL holds no host:port: {url:?}"))
+}
+
+/// The base URL the install points at the fake provider through: the
+/// relay's address when the home paces its provider, the server's own
+/// URL otherwise.
+fn provider_base_url(server_url: &str, relay: Option<SocketAddr>) -> String {
+    match relay {
+        Some(addr) => format!("http://{addr}"),
+        None => server_url.to_owned(),
+    }
+}
+
+/// Copies the provider's reply to the session one drip at a time, so the
+/// reply streams: reads from `up` and writes each [`DRIP_BYTES`]-sized
+/// piece to `down`, pausing `sleep` past every piece. `sleep` is wall
+/// time in the workload and a recording no-op under test, so no test
+/// waits on the real clock (`docs/testing.md`, "Waits and timeouts").
+fn drip_down(
+    down: &mut impl Write,
+    up: &mut impl Read,
+    sleep: &mut impl FnMut(Duration),
+) -> std::io::Result<()> {
+    let mut buf = [0u8; RELAY_READ];
+    loop {
+        let n = up.read(&mut buf)?;
+        if n == 0 {
+            return Ok(());
+        }
+        for piece in buf.get(..n).unwrap_or_default().chunks(DRIP_BYTES) {
+            down.write_all(piece)?;
+            sleep(DRIP_EVERY);
+        }
+    }
+}
+
+/// Wall time for the relay's drips: the paced replay runs on the real
+/// clock, and the workload never asserts the drip rate.
+fn wall_sleep(d: Duration) {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the pacing relay drips in wall time; the workload never asserts its rate"
+    )]
+    thread::sleep(d);
+}
+
+/// One relayed connection: the session's request crosses to the provider
+/// verbatim on a thread, while the provider's reply drips back here. The
+/// copy thread idles in its read once the request has crossed; it leaves
+/// when the session closes, after the dripped reply ends. A connection
+/// the relay cannot serve ends the replay's turn with the session's own
+/// error, so relay failures return silently here.
+fn relay_conn(down: TcpStream, upstream: SocketAddr) {
+    let Ok(up) = TcpStream::connect(upstream) else {
+        return;
+    };
+    let mut down_read = match down.try_clone() {
+        Ok(read) => read,
+        Err(_) => return,
+    };
+    let mut down_write = down;
+    let mut up_write = match up.try_clone() {
+        Ok(write) => write,
+        Err(_) => return,
+    };
+    thread::spawn(move || {
+        #[allow(
+            clippy::let_underscore_must_use,
+            reason = "a relay copy's failure surfaces as the session's own error"
+        )]
+        let _ = std::io::copy(&mut down_read, &mut up_write);
+    });
+    let mut up_read = up;
+    let mut sleep = wall_sleep;
+    #[allow(
+        clippy::let_underscore_must_use,
+        reason = "a relay copy's failure surfaces as the session's own error"
+    )]
+    let _ = drip_down(&mut down_write, &mut up_read, &mut sleep);
+}
+
+/// The relay's accept loop: every connection the install pointed at the
+/// relay's address relays to the provider. The loop's thread is detached:
+/// it ends with the harness process, like the reader threads
+/// (`run.rs`, `read_on_thread`).
+fn accept_loop(listener: TcpListener, upstream: SocketAddr) {
+    for down in listener.incoming() {
+        let Ok(down) = down else {
+            continue;
+        };
+        thread::spawn(move || relay_conn(down, upstream));
+    }
+}
+
+/// Serves the fake provider at `upstream` through a pacing relay on
+/// loopback: returns the relay's address, which the install points the
+/// provider at instead of the server's own URL.
+fn spawn_relay(upstream: &str) -> Result<SocketAddr, String> {
+    let addr: SocketAddr = upstream_addr(upstream)?;
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .map_err(|err| format!("binding the pacing relay: {err}"))?;
+    let relay = listener
+        .local_addr()
+        .map_err(|err| format!("reading the pacing relay's address: {err}"))?;
+    thread::spawn(move || accept_loop(listener, addr));
+    Ok(relay)
+}
+
 /// The temporary root, removed on drop. The copy of `fiber` gives every
 /// process the harness starts, the hub and its sessions included, one
 /// unique path on its command line, which the matching watchdog kills. If
@@ -51,14 +182,14 @@ impl Home {
     /// Copies `fiber` into a new root and installs the provider and the
     /// configuration. The provider answers no request.
     pub(crate) fn new(fiber: &Path) -> Result<Self, String> {
-        Self::start(fiber, [], None, None)
+        Self::start(fiber, [], None, None, false)
     }
 
     /// [`Home::new`] with `diagnostics.level` set to `debug`. The home's
     /// `logs/` are read into the returned sink when it drops.
     pub(crate) fn debug(fiber: &Path) -> Result<(Self, DiagnosticLogs), String> {
         let logs = DiagnosticLogs::default();
-        let home = Self::start(fiber, [], Some(Rc::clone(&logs)), None)?;
+        let home = Self::start(fiber, [], Some(Rc::clone(&logs)), None, false)?;
         Ok((home, logs))
     }
 
@@ -66,7 +197,31 @@ impl Home {
     /// each request with the next response of `script`. It shares this
     /// home's sink, so it is debug when this home is.
     pub(crate) fn child(&self, script: impl IntoIterator<Item = Response>) -> Result<Self, String> {
-        Self::start(self.fiber(), script, self.diagnostic_logs.clone(), None)
+        Self::start(
+            self.fiber(),
+            script,
+            self.diagnostic_logs.clone(),
+            None,
+            false,
+        )
+    }
+
+    /// A new home from this home's copy of `fiber`, its provider
+    /// answering through a pacing relay: the session reads the script's
+    /// reply in steady drips instead of one loopback burst, so a paced
+    /// replay renders the way a live stream does. It shares this home's
+    /// sink, so it is debug when this home is.
+    pub(crate) fn child_paced(
+        &self,
+        script: impl IntoIterator<Item = Response>,
+    ) -> Result<Self, String> {
+        Self::start(
+            self.fiber(),
+            script,
+            self.diagnostic_logs.clone(),
+            None,
+            true,
+        )
     }
 
     /// A child home configured for the listing workload.
@@ -80,6 +235,7 @@ impl Home {
             script,
             self.diagnostic_logs.clone(),
             keep_exited,
+            false,
         )
     }
 
@@ -88,9 +244,18 @@ impl Home {
         script: impl IntoIterator<Item = Response>,
         diagnostic_logs: Option<DiagnosticLogs>,
         keep_exited: Option<usize>,
+        paced: bool,
     ) -> Result<Self, String> {
         let server = ProviderServer::start(script)
             .map_err(|err| format!("starting the fake provider: {err}"))?;
+        let relay = if paced {
+            Some(
+                spawn_relay(&server.url())
+                    .map_err(|err| format!("starting the pacing relay: {err}"))?,
+            )
+        } else {
+            None
+        };
         let root = TempDir::new("fb");
         for dir in ["h", "w"] {
             create(&root.path().join(dir))?;
@@ -120,7 +285,7 @@ impl Home {
             server,
             diagnostic_logs,
         };
-        home.install(keep_exited)?;
+        home.install(&provider_base_url(&home.server.url(), relay), keep_exited)?;
         home.seed_models_dev_cache()?;
         Ok(home)
     }
@@ -139,7 +304,7 @@ impl Home {
             .map_err(|err| format!("writing {}: {err}", file.display()))
     }
 
-    fn install(&self, keep_exited: Option<usize>) -> Result<(), String> {
+    fn install(&self, base_url: &str, keep_exited: Option<usize>) -> Result<(), String> {
         let source = self.root.path().join("src");
         write(
             &source.join("extension.json"),
@@ -148,7 +313,7 @@ impl Home {
                 "version": "v0.0.0",
                 "fiber": "0.0.0",
                 "api": 1,
-                "providers": {"fake": [format!("{}/v1", self.server.url())]}
+                "providers": {"fake": [format!("{base_url}/v1")]}
             }),
         )?;
         write(
@@ -159,7 +324,7 @@ impl Home {
                 "models": [{
                     "id": "m",
                     "protocol": "openai-responses",
-                    "base_url": format!("{}/v1", self.server.url()),
+                    "base_url": format!("{base_url}/v1"),
                     "context_window": fakes::CONTEXT_WINDOW
                 }]
             }),

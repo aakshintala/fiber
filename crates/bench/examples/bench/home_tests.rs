@@ -1,10 +1,13 @@
 use std::fs;
+use std::io::Read;
 use std::time::Duration;
 
 use fakes::TempDir;
 use serde_json::{Value, json};
 
-use super::{Home, config, read_logs, write_config};
+use super::{
+    DRIP_BYTES, Home, config, drip_down, provider_base_url, read_logs, upstream_addr, write_config,
+};
 
 #[test]
 fn a_new_home_seeds_a_fresh_catalog_cache() {
@@ -137,4 +140,105 @@ fn read_logs_names_a_log_path_it_cannot_read() {
         panic!("one unreadable log, got {logs:?}");
     };
     assert!(err.contains("bad.log"), "{err}");
+}
+
+#[test]
+fn the_relay_takes_the_fake_servers_loopback_address() {
+    let addr = upstream_addr("http://127.0.0.1:41231").expect("a loopback URL parses");
+    assert_eq!(addr.ip().to_string(), "127.0.0.1");
+    assert_eq!(addr.port(), 41231);
+}
+
+#[test]
+fn a_provider_url_without_its_scheme_or_address_is_a_setup_error() {
+    for url in [
+        "127.0.0.1:41231",
+        "http://",
+        "http://127.0.0.1:notaport",
+        "",
+    ] {
+        assert!(
+            upstream_addr(url).is_err(),
+            "{url:?} holds no relay address"
+        );
+    }
+}
+
+#[test]
+fn the_install_points_at_the_relay_only_when_paced() {
+    let server = "http://127.0.0.1:41231";
+    let relay = upstream_addr(server).expect("a loopback URL parses");
+    assert_eq!(provider_base_url(server, None), server);
+    assert_eq!(
+        provider_base_url(server, Some(relay)),
+        "http://127.0.0.1:41231"
+    );
+    let elsewhere = upstream_addr("http://127.0.0.1:1").expect("a loopback URL parses");
+    assert_ne!(
+        provider_base_url(server, Some(elsewhere)),
+        provider_base_url(server, None)
+    );
+}
+
+#[test]
+fn a_paced_child_installs_beside_a_direct_one() {
+    let exe = std::env::current_exe().expect("the test binary has a path");
+    let home = Home::new(&exe).expect("a home copies the test binary");
+    home.child_paced(Vec::<fakes::Response>::new())
+        .expect("a paced child installs");
+}
+
+/// A reader handing back at most 100 bytes per read: the relay's reads
+/// land mid-reply, not only at its end.
+struct Halves<'a> {
+    rest: &'a [u8],
+}
+
+impl Read for Halves<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.rest.len().min(100).min(buf.len());
+        buf[..n].copy_from_slice(&self.rest[..n]);
+        self.rest = &self.rest[n..];
+        Ok(n)
+    }
+}
+
+fn dripped(input: &[u8], chunked: bool) -> (Vec<u8>, u32) {
+    let mut out = Vec::new();
+    let mut sleeps = 0u32;
+    let mut sleep = |_: Duration| sleeps += 1;
+    let mut up: &mut dyn Read = if chunked {
+        &mut Halves { rest: input }
+    } else {
+        &mut &input[..]
+    };
+    drip_down(&mut out, &mut up, &mut sleep).expect("drips copy the reply");
+    (out, sleeps)
+}
+
+#[test]
+fn drips_split_a_read_into_steady_pieces() {
+    let body = vec![b'x'; 2 * DRIP_BYTES + 40];
+    let (out, sleeps) = dripped(&body, false);
+    assert_eq!(out, body);
+    // One pause past every piece, the last included: the rate stays
+    // steady across the read.
+    assert_eq!(sleeps, 3);
+}
+
+#[test]
+fn drips_split_each_read_as_it_arrives() {
+    let body = vec![b'x'; 2 * DRIP_BYTES + 40];
+    let (out, sleeps) = dripped(&body, true);
+    assert_eq!(out, body);
+    // Two reads of 100 bytes: each read's pieces pause alike, so a
+    // mid-reply read boundary drips like any other piece.
+    assert_eq!(sleeps, 4);
+}
+
+#[test]
+fn an_empty_reply_drips_nothing() {
+    let (out, sleeps) = dripped(&[], false);
+    assert!(out.is_empty());
+    assert_eq!(sleeps, 0);
 }
