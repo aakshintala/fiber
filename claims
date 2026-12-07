@@ -281,3 +281,7 @@ docs/tui.md	fiber-5682	plan	2026-12-07T01:51:51Z	roundhouse-7010-plus-1:/srv/lan
 crates/fakes/src/process_read.rs	fiber-4483	grant	2026-12-07T01:54:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
 crates/fakes/src/process_read_tests.rs	fiber-4483	grant	2026-12-07T01:54:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
 crates/hub/src/connection_tests.rs	fiber-4483	grant	2026-12-07T01:54:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
+crates/log/src/fixtures.rs	fiber-5456	plan	2026-12-07T01:55:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/loop/src/usage.rs	fiber-5456	plan	2026-12-07T01:55:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/loop/src/resume.rs	fiber-5456	plan	2026-12-07T01:55:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/main/src/session_extensions.rs	fiber-5456	plan	2026-12-07T01:55:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
