@@ -529,7 +529,10 @@ fn the_list_footer_names_file_and_open_in_editor_with_bold_keys() {
     use crate::swapped::Ink;
     use ratatui::style::{Modifier, Style};
     let frame = list_frame(&changes(&[("src/a.rs", 4, 2)]), List::default());
-    assert_eq!(frame.footer, "↑↓ file · Ctrl+G open in editor");
+    assert_eq!(
+        frame.footer,
+        "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open · Esc close"
+    );
     let chrome = frame.chrome.expect("the list carries styled keys");
     assert!(chrome.top.is_empty());
     assert!(chrome.draft.is_none());
@@ -538,12 +541,39 @@ fn the_list_footer_names_file_and_open_in_editor_with_bold_keys() {
         .iter()
         .map(|(text, _)| text.as_str())
         .collect();
-    assert_eq!(text, "↑↓ file · Ctrl+G open in editor");
+    assert_eq!(
+        text,
+        "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open · Esc close"
+    );
     let bold = Style::new().add_modifier(Modifier::BOLD);
-    assert_eq!(chrome.footer[0].1, bold);
-    assert_eq!(chrome.footer[1].1, Ink::Muted.style());
-    assert_eq!(chrome.footer[2].1, bold);
-    assert_eq!(chrome.footer[3].1, Ink::Muted.style());
+    for at in [0, 2, 4, 6, 8] {
+        assert_eq!(chrome.footer[at].1, bold);
+    }
+    for at in [1, 3, 5, 7, 9] {
+        assert_eq!(chrome.footer[at].1, Ink::Muted.style());
+    }
+}
+
+#[test]
+fn list_close_target_covers_only_its_drawn_label() {
+    use crate::mouse::TargetId;
+    use crate::swapped::Spot;
+    let frame = list_frame(&changes(&[("src/a.rs", 4, 2)]), List::default());
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    crate::swapped::render(&frame, area, &mut buf, &mut targets);
+    let target = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .expect("the close target");
+    assert_eq!(target.rect.width, "Esc close".len() as u16);
+    assert_eq!(target.rect.y, 23);
+    let row: String = (0..area.width)
+        .map(|x| buf[(x, target.rect.y)].symbol())
+        .collect();
+    let label_at = row.find("Esc close").expect("drawn close label");
+    assert_eq!(target.rect.x as usize, crate::text::width(&row[..label_at]),);
 }
 
 #[test]
@@ -1072,7 +1102,10 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
     assert_eq!(row(&list, 2), "    M  b.rs  +1 −0");
     assert!(row(&list, 3).chars().all(|cell| cell == '─'));
     assert_eq!(list.below, ["2 files  +5 −2"]);
-    assert_eq!(list.footer, "↑↓ file · Ctrl+G open in editor");
+    assert_eq!(
+        list.footer,
+        "↑↓ file · PgUp/PgDn page · Enter/Space open · Ctrl+G open · Esc close"
+    );
 
     let reading = frame(
         &changes,
@@ -1109,7 +1142,7 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
     assert_eq!(row(&local_diff, 1), "+new");
     assert_eq!(
         local_diff.footer,
-        "↑↓ scroll · Ctrl+G edits · ← files · Esc close"
+        "↑↓/PgUp/PgDn scroll · Ctrl+G edits · ← files · Esc close"
     );
     let remote_diff = frame(
         &changes,
@@ -1123,7 +1156,7 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
     );
     assert_eq!(
         remote_diff.footer,
-        "↑↓ scroll · Ctrl+G edits · ← files · Esc close"
+        "↑↓/PgUp/PgDn scroll · Ctrl+G edits · ← files · Esc close"
     );
     let empty = frame(
         &changes,
