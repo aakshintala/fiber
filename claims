@@ -561,8 +561,6 @@ docs/tui.md:2909-2909	fiber-5688	plan	2026-12-07T15:48:20Z	roundhouse-7010-plus-
 docs/tui.md:2917-2917	fiber-5688	plan	2026-12-07T15:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
 crates/tui/src/app/snapshots/tui__app__overlay__tests__stacked__report_over_keys_screen_on_home.snap	fiber-5686	grant	2026-12-07T15:51:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
 crates/main/tests/screen_looks/swapped_panels_look.rs	fiber-5686	grant	2026-12-07T15:51:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
-crates/main/tests/screens/inline_images.rs:331-332	fiber-3504	plan	2026-12-07T15:58:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3504-inline-images-flake	
-crates/main/tests/screens/inline_images.rs:456-460	fiber-3504	plan	2026-12-07T15:58:35Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3504-inline-images-flake	
 crates/main/tests/screen_looks/search_look.rs:919-921	fiber-5687	plan	2026-12-07T16:07:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
 crates/main/tests/screen_looks/search_look.rs:923-923	fiber-5687	plan	2026-12-07T16:07:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
 crates/main/tests/screen_looks/search_look.rs:925-926	fiber-5687	plan	2026-12-07T16:07:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
@@ -749,3 +747,5 @@ docs/invocation.md:1264-1264	fiber-4597	plan	2026-12-07T16:11:56Z	roundhouse-701
 docs/invocation.md:1274-1275	fiber-4597	plan	2026-12-07T16:11:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
 docs/tui.md:335-336	fiber-4597	plan	2026-12-07T16:11:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
 xtask/src/rules.rs:1259-1260	fiber-4597	plan	2026-12-07T16:11:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
+crates/main/tests/screens/inline_images.rs:331-332	fiber-3504	plan	2026-12-07T16:20:24Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3504-inline-images-flake	
+crates/main/tests/screens/inline_images.rs:456-460	fiber-3504	plan	2026-12-07T16:20:24Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3504-inline-images-flake	
