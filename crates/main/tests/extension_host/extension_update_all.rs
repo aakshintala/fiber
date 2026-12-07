@@ -28,7 +28,7 @@ impl Setup {
     /// closed, in its own process group under the test's deadline.
     #[track_caller]
     fn fiber_with_env(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.root.path().join("w"))

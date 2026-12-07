@@ -45,6 +45,12 @@ pub enum Input<'a> {
     InputStatus(InputStatus<'a>),
     /// One panel card's source data.
     Card(Card<'a>),
+    /// An approval panel's source values and fixed choices.
+    Approval(ValueInput),
+    /// A question form's source values and fixed choices.
+    QuestionForm(ValueInput),
+    /// A repository offer's source values and fixed choices.
+    RepositoryOffer(ValueInput),
 }
 
 mod chrome;

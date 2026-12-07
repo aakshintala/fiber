@@ -93,6 +93,11 @@ impl App {
         effect
     }
 
+    /// Routes a validated draw-only offer id to the built-in offer action.
+    pub(crate) fn offer_click_id(&mut self, id: &str) -> Effect {
+        crate::offer::Offer::choice_from_id(id).map_or(Effect::None, |spot| self.offer_click(spot))
+    }
+
     fn ask_offered_file(&mut self, action: FileAction) -> Effect {
         if !self.outbox.is_up() {
             return Effect::None;
@@ -155,6 +160,16 @@ impl App {
     /// The offer's rows at `width` and its top row, while it is open.
     pub(crate) fn offer_rows(&self, width: u16) -> Option<(Vec<Row>, usize)> {
         self.offer.rows(width)
+    }
+
+    /// The offer's draw-only slot values and width-fitted built-in rows.
+    pub(crate) fn offer_draw_only(
+        &self,
+        width: u16,
+        flat: bool,
+        rows: &[Row],
+    ) -> Option<crate::offer::DrawOnlyFrame> {
+        self.offer.draw_only(width, flat, rows)
     }
 }
 

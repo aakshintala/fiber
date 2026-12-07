@@ -158,6 +158,7 @@ fn frame_carries_the_view_title_and_command() {
     let shown = frame(SOURCE, VERSION, List::default(), 80, 24);
     assert_eq!(shown.title, "Release notes");
     assert_eq!(shown.command, "/release-notes");
+    assert_eq!(shown.footer, "↑↓/PgUp/PgDn scroll · Esc close");
     assert!(shown.field.is_none());
 }
 
@@ -467,11 +468,19 @@ fn escape_closes_and_reopening_starts_at_the_top() {
 fn footer_esc_closes_release_notes() {
     let mut app = attached_app(80, 24, VERSION, SOURCE);
     open_notes(&mut app);
-    let (_, targets) = screen(&app, 80, 24);
-    assert!(
-        targets
-            .iter()
-            .any(|target| target.id == TargetId::View(ViewSpot::Esc))
+    let (text, targets) = screen(&app, 80, 24);
+    let close = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(ViewSpot::Esc))
+        .expect("the close target");
+    assert_eq!(
+        close.rect.width,
+        u16::try_from("Esc close".len()).expect("the footer label fits")
+    );
+    let footer = text.lines().nth(close.rect.y as usize).expect("footer row");
+    assert_eq!(
+        close.rect.x as usize,
+        crate::format::width(&footer[..footer.find("Esc close").expect("drawn close")])
     );
     assert_eq!(app.on_click(TargetId::View(ViewSpot::Esc)), Effect::None);
     assert!(!app.session_view_open());

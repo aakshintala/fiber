@@ -249,7 +249,7 @@ struct Ask {
 /// reaps the child when the test fails before its explicit wait.
 fn spawn_ask(setup: &Setup, args: &[&str]) -> Ask {
     use std::os::unix::process::CommandExt as _;
-    let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+    let mut command = Command::new(crate::support::fiber_release_binary());
     command
         .args(args)
         .current_dir(setup.workspace())
@@ -1786,10 +1786,11 @@ fn foreign_hub_session_can_prompt_this_hub() {
 
     let probe = caller.workspace().join("foreign_hub_probe.py");
     fs::write(&probe, FOREIGN_HUB_PROBE).unwrap();
+    let fiber = support::fiber_release_binary();
     let command = format!(
         "python3 {} {} {} {} {}",
         fakes::shell_quote(&probe),
-        fakes::shell_quote(std::path::Path::new(env!("CARGO_BIN_EXE_fiber"))),
+        fakes::shell_quote(&fiber),
         fakes::shell_quote(receiver.root.path()),
         fakes::shell_quote(&receiver.home()),
         fakes::shell_quote(&receiver.workspace()),
@@ -2202,7 +2203,8 @@ fn shell_started_ask_steered_by_the_shell_is_refused_from_session() {
     let (client, _) = connect_hub(&setup, &hub);
     let session = start_session(&client, &workspace, "hello");
     let first_sub = subscribe(&client, &session);
-    let fiber = env!("CARGO_BIN_EXE_fiber");
+    let fiber = crate::support::fiber_release_binary();
+    let fiber = fakes::shell_quote(&fiber);
     let fifo = setup
         .workspace()
         .join("ask.fifo")
@@ -2368,7 +2370,8 @@ s.sendall((json.dumps(steer) + "\n").encode())
 print(json.dumps(wait_for("c_fifo_steer")), flush=True)
 "#;
     let setup = Setup::new();
-    let fiber = env!("CARGO_BIN_EXE_fiber");
+    let fiber = crate::support::fiber_release_binary();
+    let fiber = fakes::shell_quote(&fiber);
     fs::write(
         setup.home().join("rules"),
         format!(
