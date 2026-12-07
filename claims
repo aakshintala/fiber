@@ -619,3 +619,6 @@ crates/tui/src/event_loop_tests.rs:4882-4909	fiber-5774	plan	2026-12-07T22:38:23
 crates/tui/src/event_loop_tests.rs:4910-4911	fiber-5774	plan	2026-12-07T22:38:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
 crates/tui/src/event_loop_tests.rs:4948-4948	fiber-5774	plan	2026-12-07T22:38:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
 crates/tui/src/event_loop_tests.rs:4957-4957	fiber-5774	plan	2026-12-07T22:38:23Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
+research/harness-bench/fiber_agent.py	fiber-4695	grant	2026-12-07T23:04:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-in-container	
+research/harness-bench/test_fiber_agent.py	fiber-4695	grant	2026-12-07T23:04:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-in-container	
+research/harness-bench/README.md	fiber-4695	grant	2026-12-07T23:04:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-in-container	
