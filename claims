@@ -468,13 +468,6 @@ crates/tui/src/logout_view.rs	fiber-5688	plan	2026-12-07T10:52:00Z	roundhouse-70
 crates/tui/src/logout_view_tests.rs	fiber-5688	plan	2026-12-07T10:52:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
 crates/tui/src/snapshots/tui__logout_view__tests__*.snap	fiber-5688	plan	2026-12-07T10:52:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
 docs/tui.md	fiber-5688	plan	2026-12-07T10:52:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
-crates/loop/src/status_tests.rs:2122-2123	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
-crates/loop/src/status_tests.rs:2140-2145	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
-crates/loop/src/status_tests.rs:2183-2184	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
-crates/loop/src/status_tests.rs:2185-2186	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
-crates/loop/src/status_tests.rs:2199-2200	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
-crates/loop/tests/fixtures/status_git/git:6-6	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
-crates/loop/tests/fixtures/status_git/git:7-8	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
 crates/tui/src/model_picker.rs	fiber-5686	plan	2026-12-07T11:03:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
 crates/tui/src/view/model_picker.rs	fiber-5686	plan	2026-12-07T11:03:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
 crates/tui/src/model_picker_view_tests.rs	fiber-5686	plan	2026-12-07T11:03:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
