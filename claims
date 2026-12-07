@@ -499,10 +499,6 @@ crates/cli/src/model_lists.rs	fiber-5734	plan	2026-12-07T12:06:47Z	roundhouse-70
 crates/main/src/delegates_tests.rs	fiber-5734	plan	2026-12-07T12:06:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/doors/src/session.rs	fiber-5734	plan	2026-12-07T12:06:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/doors/src/sessions_tests.rs	fiber-5734	plan	2026-12-07T12:06:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
-crates/tui/src/status_view.rs	fiber-5683	grant	2026-12-07T12:09:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5683-status-footer	
-crates/tui/src/status_view_tests.rs	fiber-5683	grant	2026-12-07T12:09:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5683-status-footer	
-crates/tui/src/snapshots/tui__status_view__tests__status_80x16.snap	fiber-5683	grant	2026-12-07T12:09:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5683-status-footer	
-docs/tui.md	fiber-5683	grant	2026-12-07T12:09:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5683-status-footer	
 crates/jobs/src/registry/runs_tests.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/tui/src/app.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/tui/src/view/item.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
