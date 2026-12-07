@@ -683,7 +683,6 @@ crates/main/tests/	fiber-4833	plan	2026-12-07T10:07:20Z	roundhouse-7010-plus-1:/
 docs/extensions.md	fiber-4833	plan	2026-12-07T10:07:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4833-extension-views	
 docs/tui.md	fiber-4833	plan	2026-12-07T10:07:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4833-extension-views	
 crates/tui/src/app/config_views/credential.rs	fiber-5684	grant	2026-12-07T10:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
-crates/tui/src/app/config_views/credential_tests.rs	fiber-5684	grant	2026-12-07T10:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
 crates/tui/src/app/config_views/snapshots/tui__app__config_views__credential__tests__credentials_80x24.snap	fiber-5684	grant	2026-12-07T10:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
 docs/tui.md	fiber-5684	grant	2026-12-07T10:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
 crates/loop/tests/reviewer_eval.rs	fiber-5456	plan	2026-12-07T10:30:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
@@ -730,3 +729,6 @@ crates/tui/src/settings_view_tests.rs	fiber-5686	plan	2026-12-07T11:03:05Z	round
 crates/tui/src/snapshots/tui__settings_view__tests__*.snap	fiber-5686	plan	2026-12-07T11:03:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
 docs/tui.md	fiber-5686	plan	2026-12-07T11:03:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
 docs/mockups/settings.html	fiber-5686	plan	2026-12-07T11:03:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
+crates/tui/src/app/config_views/credential_tests.rs:172-172	fiber-5684	plan	2026-12-07T11:03:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
+crates/tui/src/app/config_views/credential_tests.rs:181-182	fiber-5684	plan	2026-12-07T11:03:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
+crates/tui/src/app/config_views/credential_tests.rs:189-190	fiber-5684	plan	2026-12-07T11:03:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
