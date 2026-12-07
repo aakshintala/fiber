@@ -4421,6 +4421,7 @@ mod session_refusal_tests {
     use std::thread;
 
     use serde_json::{Value, json};
+    use support::peer::ProcessRead;
 
     use super::{Attribution, PeerScript, Temp, attribute_peer, attribute_peer_at_boundary};
     use crate::fake::FakeStarter;
@@ -6217,6 +6218,142 @@ mod session_refusal_tests {
         };
         assert_eq!(peer_pid, peer);
         assert!(session_process_pids.is_empty());
+    }
+
+    struct EmptyCmdlineOnExit {
+        reader: fakes::process_read::ProcessReadScript,
+        peer: support::peer::Pid,
+        exiting_parent: support::peer::Pid,
+        boundary: support::peer::Pid,
+        empty_cmdline: Arc<std::sync::atomic::AtomicBool>,
+        reparented: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl support::peer::ProcessRead for EmptyCmdlineOnExit {
+        fn current_euid(&self) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
+            self.reader.current_euid()
+        }
+
+        fn euid(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
+            self.reader.euid(pid)
+        }
+
+        fn parent(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::Pid, support::peer::ReadError> {
+            if pid == self.peer && self.reparented.load(Ordering::Acquire) {
+                Ok(self.boundary)
+            } else {
+                self.reader.parent(pid)
+            }
+        }
+
+        fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
+            let argv = self.reader.argv(pid)?;
+            if pid == self.exiting_parent && self.empty_cmdline.load(Ordering::Acquire) {
+                self.reparented.store(true, Ordering::Release);
+                Err(support::peer::ReadError::Unreadable {
+                    pid,
+                    what: "cmdline",
+                    error_kind: ErrorKind::InvalidData,
+                    raw_os_error: None,
+                })
+            } else {
+                Ok(argv)
+            }
+        }
+    }
+
+    #[test]
+    fn caller_walk_rehomes_after_parent_cmdline_becomes_empty_at_pause() {
+        let peer = support::peer::Pid(10);
+        let exiting_parent = support::peer::Pid(20);
+        let boundary = support::peer::Pid(1);
+        let empty_cmdline = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let reparented = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let (walk_tx, walk_rx) = mpsc::channel();
+        let read = Arc::new(EmptyCmdlineOnExit {
+            reader: fakes::process_read::ProcessReadScript::scripted(PeerScript {
+                current: support::peer::EffectiveUid(1000),
+                euids: [(exiting_parent, support::peer::EffectiveUid(1000))]
+                    .into_iter()
+                    .collect(),
+                parents: [(peer, exiting_parent), (exiting_parent, boundary)]
+                    .into_iter()
+                    .collect(),
+                argvs: [(exiting_parent, vec![b"/path/to/fiber".to_vec()])]
+                    .into_iter()
+                    .collect(),
+                pause_first_argv: Some((entered_tx, Mutex::new(release_rx), super::DEADLINE)),
+                ..Default::default()
+            }),
+            peer,
+            exiting_parent,
+            boundary,
+            empty_cmdline: Arc::clone(&empty_cmdline),
+            reparented: Arc::clone(&reparented),
+        });
+        let walk_read = Arc::clone(&read);
+        thread::spawn(move || {
+            walk_tx
+                .send(attribute_peer_at_boundary(
+                    Ok(peer),
+                    boundary,
+                    walk_read.as_ref(),
+                ))
+                .unwrap_or(());
+        });
+
+        fakes::Deadline::after(super::DEADLINE).recv_or_fail(
+            &entered_rx,
+            "the caller walk to pause at the parent's argv read",
+        );
+        assert_eq!(
+            read.parent(peer),
+            Ok(exiting_parent),
+            "the parent is still listed while its argv read is paused"
+        );
+        empty_cmdline.store(true, Ordering::Release);
+        assert_eq!(
+            read.parent(peer),
+            Ok(exiting_parent),
+            "the exiting parent remains listed until the blocked argv read returns"
+        );
+        release_tx
+            .send(())
+            .expect("the caller walk owns the argv release receiver");
+
+        let attribution = fakes::Deadline::after(super::DEADLINE)
+            .recv_or_fail(&walk_rx, "the caller walk to reach the hub boundary");
+        assert_eq!(read.parent(peer), Ok(boundary));
+        match attribution {
+            Attribution::Local {
+                peer_pid,
+                session_process_pids,
+            } => {
+                assert_eq!(peer_pid, peer);
+                assert!(session_process_pids.is_empty());
+            }
+            Attribution::Incomplete {
+                walk: Some(walk), ..
+            } => {
+                assert_eq!(walk.pid, exiting_parent);
+                assert_eq!(walk.what, "cmdline");
+                assert_eq!(walk.error_kind, ErrorKind::InvalidData);
+                assert_eq!(walk.raw_os_error, None);
+                assert_eq!(walk.depth, 1);
+                assert_eq!(walk.child, peer);
+                panic!("caller walk stayed incomplete: {walk:?}");
+            }
+            Attribution::Incomplete { .. } => panic!("caller walk had no incomplete-walk details"),
+            Attribution::Remote => panic!("a local caller was attributed as remote"),
+        }
     }
 
     #[test]
