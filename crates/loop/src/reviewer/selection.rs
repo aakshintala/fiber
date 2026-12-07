@@ -106,6 +106,7 @@ impl Loop {
                     subscription: reviewer.model.subscription,
                     cache_lifetime: reviewer.cache_lifetime,
                     thinking: super::request::lowest(&reviewer.thinking_levels),
+                    second_thinking: super::request::second_stage(&reviewer.thinking_levels),
                 },
                 reviewer.context_window,
             ),

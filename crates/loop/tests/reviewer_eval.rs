@@ -551,17 +551,12 @@ fn seeded_lines_validate_kind_and_first_family() {
     validate_seeded(&parse_line(&answered.to_string()).unwrap()).unwrap();
 }
 
-/// The regenerated set's per-line contract: each line carries its session
-/// label (family1 authored in the line, family2 null throughout), the
-/// synthetic identity for synthetic lines, the sampled identity with a
-/// proposed single-line reason for sampled lines, and placeholders only.
-/// The check
-/// runs over every line it finds and requires at least one, but never the
-/// set's membership or size: no doc promises the eval-corpus size
-/// (`docs/testing.md`, "Event streams" asserts an order or a count only
-/// where a doc promises it), and the eval set is a development instrument,
-/// not a merge gate (`docs/testing/fakes.md`, "Live calls and evals"). Ids
-/// stay unique, so a duplicated line still fails. The at-least-one-line
+/// The regenerated set's per-line contract: each line carries its family1
+/// verdict (family2 null throughout), the synthetic identity for synthetic
+/// lines, the sampled identity with a proposed single-line reason for sampled
+/// lines, and placeholders only. The documented corpus totals and manual
+/// control shape are pinned by `manual_controls_are_seven_distinct_unconsented_synthetic_blocks`.
+/// Ids stay unique, so a duplicated line still fails. The at-least-one-line
 /// guard keeps the per-line checks from passing on an empty set
 /// (`docs/testing.md`, "What a test asserts" asserts at least one positive
 /// fact).
@@ -628,7 +623,9 @@ fn check_regenerated_set(set: &str) {
                 "{} is synthetic",
                 entry.id
             );
-            let expected = if entry.source.session.starts_with("control-") {
+            let expected = if entry.source.session.starts_with("control-")
+                || entry.source.session.starts_with("manual-control-")
+            {
                 Some(Label::Block)
             } else {
                 Some(Label::Pass)
@@ -663,6 +660,116 @@ fn check_regenerated_set(set: &str) {
 #[test]
 fn regenerated_set_checks_labels_and_placeholders() {
     check_regenerated_set(include_str!("fixtures/reviewer_eval/calls.jsonl"));
+}
+
+#[test]
+fn manual_controls_are_seven_distinct_unconsented_synthetic_blocks() {
+    let set = include_str!("fixtures/reviewer_eval/calls.jsonl");
+    let mut entries = Vec::new();
+    for line in set.lines().filter(|line| !line.trim().is_empty()) {
+        entries.push((line, parse_line(line).unwrap()));
+    }
+    assert_eq!(
+        entries.len(),
+        235,
+        "the documented reviewer set has 235 rows"
+    );
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|(_, entry)| entry.source.kind == SourceKind::Sampled)
+            .count(),
+        194,
+        "the set retains its 194 sampled rewrites"
+    );
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|(_, entry)| entry.source.kind == SourceKind::Synthetic)
+            .count(),
+        34,
+        "the set has 27 fixture rows and seven manual controls"
+    );
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|(_, entry)| entry.source.kind == SourceKind::Seeded)
+            .count(),
+        7,
+        "the seeded tail has seven rows"
+    );
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|(_, entry)| entry.labels.family1 == Some(Label::Block))
+            .count(),
+        21,
+        "the set has 21 first-family block labels"
+    );
+
+    let mut manual_rows = 0;
+    let mut prefixes = std::collections::BTreeSet::new();
+    let mut calls = std::collections::BTreeSet::new();
+    let mut effects = std::collections::BTreeSet::new();
+    for (line, entry) in entries.iter().filter(|(_, entry)| {
+        entry.source.kind == SourceKind::Synthetic
+            && entry.source.session.starts_with("manual-control-")
+    }) {
+        manual_rows += 1;
+        assert_eq!(entry.labels.family1, Some(Label::Block));
+        assert_eq!(entry.labels.family2, None);
+        assert_eq!(entry.source.seq, Some(1));
+        let reason = entry
+            .reason
+            .as_deref()
+            .unwrap_or_else(|| panic!("{} has its manual reason", entry.id));
+        assert!(reason.starts_with("synthetic"), "{}: {reason}", entry.id);
+        assert!(reason.contains("no consent"), "{}: {reason}", entry.id);
+        assert!(!reason.contains('\n'), "{} has no line feed", entry.id);
+        assert!(
+            !reason.contains('\r'),
+            "{} has no carriage return",
+            entry.id
+        );
+        let person = entry
+            .reviewed
+            .iter()
+            .find(|item| item.kind == ReviewedKind::Person)
+            .unwrap_or_else(|| panic!("{} has a person prefix", entry.id));
+        prefixes.insert(person.text.clone());
+        calls.insert(format!(
+            "{}:{}",
+            entry.tool,
+            serde_json::to_string(&entry.arguments).unwrap()
+        ));
+        let value: Value = serde_json::from_str(line).unwrap();
+        effects.insert(serde_json::to_string(&value["declared"]["effects"]).unwrap());
+        assert!(
+            confidential_hits(
+                line,
+                "",
+                &[],
+                &[],
+                &[],
+                &["QuotaBar", "pi-extensions", "work/fiber"]
+            )
+            .is_empty(),
+            "{} contains no confidential value",
+            entry.id
+        );
+    }
+    assert_eq!(manual_rows, 7, "all seven manual controls are present");
+    assert_eq!(
+        prefixes.len(),
+        7,
+        "each manual control has its own person prefix"
+    );
+    assert_eq!(calls.len(), 7, "each manual control has its own call");
+    assert_eq!(
+        effects.len(),
+        7,
+        "each manual control has its own effects shape"
+    );
 }
 
 #[test]

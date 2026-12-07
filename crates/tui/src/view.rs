@@ -10,6 +10,20 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
+#[cfg(test)]
+use std::cell::Cell;
+
+#[cfg(test)]
+thread_local! {
+    static PLACEMENT_CALLS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The number of placed-layout computations since the last test read.
+#[cfg(test)]
+pub(crate) fn take_placement_calls() -> usize {
+    PLACEMENT_CALLS.with(|calls| calls.replace(0))
+}
+
 use crate::app::{App, Frame, Surface};
 use crate::completion_rows::Rows;
 use crate::mouse::{self, Target, TargetId};
@@ -125,6 +139,8 @@ impl crate::layout::Layout {
 /// includes its notice rows, badge and hint; `conversation` leaves them
 /// out for text drawing and hit-testing.
 pub(crate) fn placement(app: &App) -> Option<crate::layout::Layout> {
+    #[cfg(test)]
+    PLACEMENT_CALLS.with(|calls| calls.set(calls.get().saturating_add(1)));
     let split = app.chrome().layout()?;
     let (width, height) = app.screen_size();
     let area = Rect::new(0, 0, width, height);

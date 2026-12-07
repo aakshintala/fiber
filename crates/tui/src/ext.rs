@@ -166,6 +166,8 @@ pub enum FailureKind {
     HookFailed,
     /// A timeout switched the VM off until reload.
     ExtensionFailed,
+    /// A timeout already queued its user-facing extension failure notice.
+    ExtensionFailedAlreadyReported,
 }
 
 /// One span of a returned line: `text` is required, everything else is

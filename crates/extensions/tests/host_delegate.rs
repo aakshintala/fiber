@@ -7,8 +7,7 @@ mod common;
 use fakes::MUST_SUCCEED_WITHIN;
 use std::sync::{Arc, Mutex, mpsc};
 
-use common::{Setup, install_lua};
-use config::{Config, ProjectKey, Sources};
+use common::{Setup, install_lua, load_session};
 use contract::events::{Event, ExtensionLog, JobCompleted, Outcome};
 use contract::extension::{ExtensionDoor, HostDelegate};
 use contract::hook::Hooks;
@@ -16,8 +15,8 @@ use contract::inbox::Delivery;
 use contract::shapes::Failure;
 use contract::{CommandId, JobId};
 use extensions::SessionExtensions;
+use fakes::Deadline;
 use fakes::clock::FakeClock;
-use fakes::{Deadline, NoLock};
 use serde_json::{Map, json};
 
 /// A [`HostDelegate`] handing out queued ids, recording every start.
@@ -68,24 +67,7 @@ impl HostDelegate for Fake {
 #[allow(clippy::unwrap_used, reason = "a test helper; a failure is the test's")]
 #[track_caller]
 fn load(setup: &Setup, clock: Arc<FakeClock>) -> Arc<SessionExtensions> {
-    let config = Config::load(Sources {
-        home: setup.home(),
-        workspace: setup.workspace(),
-        project: ProjectKey::new("p").unwrap(),
-        overrides: Vec::new(),
-    })
-    .expect("the test home loads");
-    let home = setup.home();
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
-        let locks: Arc<dyn contract::files::PathLock> = Arc::new(NoLock);
-        let _sent = tx.send(SessionExtensions::load(&home, &config, clock, locks, None));
-    });
-    Arc::new(
-        Deadline::after(MUST_SUCCEED_WITHIN)
-            .recv(&rx)
-            .expect("waited for the extensions to load"),
-    )
+    load_session(setup, clock)
 }
 
 /// Runs the extension command `name` through the session door: the waiter
