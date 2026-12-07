@@ -546,50 +546,18 @@ fn run_call(
     )
 }
 
-/// A clock that counts its `now()` reads, delegating the time itself.
-struct SpyClock {
-    inner: Arc<fakes::clock::FakeClock>,
-    reads: std::sync::atomic::AtomicU64,
-}
-
-impl SpyClock {
-    fn wrap(clock: &Arc<fakes::clock::FakeClock>) -> Arc<Self> {
-        Arc::new(Self {
-            inner: Arc::clone(clock),
-            reads: std::sync::atomic::AtomicU64::new(0),
-        })
-    }
-
-    fn reads(&self) -> u64 {
-        self.reads.load(std::sync::atomic::Ordering::SeqCst)
-    }
-}
-
-impl contract::clock::Clock for SpyClock {
-    fn now(&self) -> std::time::Instant {
-        self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.inner.now()
-    }
-
-    fn wall(&self) -> std::time::SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, duration: Duration) {
-        self.inner.sleep(duration);
-    }
-
-    fn wait_until(
-        &self,
-        until: Option<std::time::Instant>,
-        on_wake: &mut dyn FnMut(Option<Duration>),
-    ) {
-        self.inner.wait_until(until, on_wake);
-    }
-
-    fn subscribe(&self, wake: std::sync::Weak<dyn contract::clock::Wake>) {
-        self.inner.subscribe(wake);
-    }
+/// A clock hook that counts its `now()` reads and delegates the time.
+fn spy_clock(
+    inner: &Arc<fakes::clock::FakeClock>,
+) -> (Arc<fakes::Overridden>, Arc<std::sync::atomic::AtomicU64>) {
+    let clock = Arc::new(fakes::Overridden::wrap(inner));
+    let reads = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let observed = Arc::clone(&reads);
+    *::support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        now()
+    }));
+    (clock, reads)
 }
 
 #[test]
@@ -675,7 +643,7 @@ fn at_info_an_observed_call_runs_unobserved() {
     let (plain_reply, plain_deltas) = run_call(plain);
     let log = Capture::new(false);
     let clock = fakes::clock::FakeClock::new();
-    let spy = SpyClock::wrap(&clock);
+    let (spy, reads) = spy_clock(&clock);
     let info = RequestObservation::new(
         Arc::clone(&log) as Arc<dyn DebugLog>,
         Arc::clone(&spy) as Arc<dyn contract::clock::Clock>,
@@ -698,6 +666,10 @@ fn at_info_an_observed_call_runs_unobserved() {
         "the same reply"
     );
     assert_eq!(plain_deltas, info_deltas, "the same deltas");
-    assert_eq!(spy.reads(), 0, "no diagnostic clock read");
+    assert_eq!(
+        reads.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "no diagnostic clock read"
+    );
     assert!(log.lines().is_empty(), "no line at info");
 }
