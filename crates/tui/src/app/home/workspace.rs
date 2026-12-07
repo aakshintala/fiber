@@ -58,7 +58,11 @@ pub(super) struct Chooser {
 /// alone.
 #[derive(Debug)]
 pub(super) struct Picker {
-    /// The recent workspaces, refreshed until a key touches the picker.
+    /// Whether this picker chooses a workspace for a read-only fork.
+    forking: bool,
+    /// The source path's hub-side ancestor walk, if still in progress.
+    fork_probe: Option<ForkProbe>,
+    /// The recent workspaces shown by the picker, refreshed until a key touches it.
     recents: Vec<String>,
     /// The first scrollable body row shown after any fixed typed row.
     top: usize,
@@ -69,6 +73,18 @@ pub(super) struct Picker {
     /// No key has touched the picker since it opened: the recents
     /// below the typed row refill.
     untouched: bool,
+}
+
+/// The hub-side walk that finds the nearest existing ancestor of a
+/// read-only session's missing workspace.
+#[derive(Debug)]
+struct ForkProbe {
+    /// The path's components, without its leading slash.
+    components: Vec<String>,
+    /// The deepest existing directory found so far.
+    current: String,
+    /// The next component to check in `current`'s directory listing.
+    next: usize,
 }
 
 impl Picker {
@@ -89,6 +105,11 @@ impl Picker {
     #[cfg(test)]
     pub(super) fn selected(&self) -> usize {
         self.selected
+    }
+
+    /// Whether this picker was opened to choose a fork workspace.
+    pub(super) fn forking(&self) -> bool {
+        self.forking
     }
 }
 
@@ -234,6 +255,7 @@ impl Home {
             },
         };
         Some(PickerScreen {
+            forking: picker.forking,
             escapes: !self.no_workspace(),
             recents: picker.recents.clone(),
             focus,
@@ -309,9 +331,38 @@ impl App {
         // fall through as stale ids.
         self.outbox
             .settle_where(|waiting| matches!(waiting, Waiting::Directories(_)));
+        let fork_path = self.unwritable().map(str::to_owned);
+        let normal_root = self.home.picker_root();
+        let (forking, fork_probe, root) = match fork_path {
+            Some(path) if path.starts_with('/') => {
+                let components = path
+                    .trim_matches('/')
+                    .split('/')
+                    .filter(|component| !component.is_empty())
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                if components.len() > 1 {
+                    (
+                        true,
+                        Some(ForkProbe {
+                            components,
+                            current: "/".to_owned(),
+                            next: 0,
+                        }),
+                        "/".to_owned(),
+                    )
+                } else {
+                    (true, None, "~/".to_owned())
+                }
+            }
+            Some(_) => (true, None, "~/".to_owned()),
+            None => (false, None, normal_root),
+        };
         let home = &mut self.home;
-        let typed = Typed::at(&home.picker_root());
+        let typed = Typed::at(&root);
         home.chooser.picker = Some(Picker {
+            forking,
+            fork_probe,
             recents: home.picker_recents(),
             top: 0,
             selected: 0,
@@ -335,6 +386,53 @@ impl App {
             return None;
         };
         let picker = self.home.chooser.picker.as_mut()?;
+        if let Some(probe) = picker.fork_probe.take() {
+            let probe_dir = if probe.current == "/" {
+                "/".to_owned()
+            } else {
+                format!("{}/", probe.current.trim_end_matches('/'))
+            };
+            if dir == probe_dir {
+                let names = accepted
+                    .then(|| {
+                        payload
+                            .get("result")
+                            .and_then(Value::as_object)
+                            .and_then(|result| result.get("directories"))
+                            .and_then(Value::as_array)
+                            .map(|names| names.iter().filter_map(Value::as_str).collect::<Vec<_>>())
+                    })
+                    .flatten()
+                    .unwrap_or_default();
+                let last_ancestor = probe.components.len().saturating_sub(1);
+                let next = probe.components.get(probe.next);
+                let child_exists = next.is_some_and(|next| names.contains(&next.as_str()));
+                if child_exists {
+                    let child = next
+                        .map(|next| typed::join(&probe.current, next))
+                        .unwrap_or_else(|| probe.current.clone());
+                    let mut advanced = probe;
+                    advanced.current = child.clone();
+                    advanced.next = advanced.next.saturating_add(1);
+                    if advanced.next < last_ancestor {
+                        picker.typed = Typed::at(&format!("{child}/"));
+                        picker.fork_probe = Some(advanced);
+                    } else {
+                        picker.typed = Typed::at(&format!("{child}/"));
+                    }
+                } else if probe.current == "/" {
+                    picker.typed = Typed::at("~/");
+                } else if accepted {
+                    picker.typed.answered(&dir, payload.get("result"));
+                } else {
+                    picker.typed.rejected(&dir);
+                }
+                picker.untouched = true;
+                self.outbox.settled(id);
+                return Some(Vec::new());
+            }
+            picker.fork_probe = Some(probe);
+        }
         if accepted {
             picker.typed.answered(&dir, payload.get("result"));
         } else {
