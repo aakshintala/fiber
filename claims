@@ -307,8 +307,6 @@ crates/main/src/session_command.rs	fiber-4597	plan	2026-12-07T05:06:03Z	roundhou
 crates/main/src/session_command_tests.rs	fiber-4597	plan	2026-12-07T05:06:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
 docs/events.md	fiber-4597	plan	2026-12-07T05:06:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
 docs/delegates.md	fiber-4597	plan	2026-12-07T05:06:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
-crates/tui/src/screen.rs	fiber-5715	grant	2026-12-07T05:17:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5715-redraw-notice	
-crates/tui/src/event_loop_loop_tests.rs	fiber-5715	grant	2026-12-07T05:17:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5715-redraw-notice	
 crates/hub/src/relay_tests.rs	fiber-4483	grant	2026-12-07T05:30:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline-r2	
 crates/cli/src/feedback.rs	fiber-5456	plan	2026-12-07T05:30:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/cli/src/feedback_tests.rs	fiber-5456	plan	2026-12-07T05:30:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
