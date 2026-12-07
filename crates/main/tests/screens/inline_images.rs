@@ -453,11 +453,21 @@ fn an_inline_image_transmits_once_then_deletes_on_session_change() {
     run.wait_screen("the new-messages row", |grid| {
         grid.contents.contains("New messages below · End")
     });
-    let follow_from = run.output().len();
-    run.click_where("the new-messages pill", |grid| {
-        grid.text_at("New messages below")
-    });
-    run.wait_bytes(follow_from, FRAME_END, "the followed second-turn frame");
+    // The app can advance the frame between the click's find and its
+    // dispatch, landing the click off the pill while the pill stays
+    // published: confirm the follow and re-click while the pill row is
+    // still up. Every attempt reuses this test's own deadline through
+    // the click helper, adding no new wait, bound or count.
+    loop {
+        let follow_from = run.output().len();
+        run.click_where("the new-messages pill", |grid| {
+            grid.text_at("New messages below")
+        });
+        run.wait_bytes(follow_from, FRAME_END, "the followed second-turn frame");
+        if !run.screen().contents.contains("New messages below · End") {
+            break;
+        }
+    }
     run.wait_screen("the second turn", |grid| grid.contents.contains("Second."));
 
     // Closing changes the session, deleting the shown image.
