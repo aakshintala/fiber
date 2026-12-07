@@ -1270,8 +1270,8 @@ fn staged_second_stage_requests_use_the_reviewers_selected_thinking_level() {
             .map(|request| request.thinking)
             .collect::<Vec<_>>(),
         [
-            Some(contract::ThinkingLevel::Medium),
-            Some(contract::ThinkingLevel::Medium),
+            Some(super::request::SECOND_STAGE_TARGET),
+            Some(super::request::SECOND_STAGE_TARGET),
         ]
     );
 }

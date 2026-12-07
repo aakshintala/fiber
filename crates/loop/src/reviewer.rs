@@ -42,8 +42,8 @@ pub struct Reviewer {
     pub provider: Arc<dyn Provider>,
     /// The reviewer's model, and how its calls are priced.
     pub model: Model,
-    /// The thinking levels the reviewer's model declares (`docs/model-routing.md`, "Thinking").
-    /// Every reviewer request asks for the lowest; none when it declares none.
+    /// Stage one asks for the lowest declared level. Stage two asks the
+    /// selected target with a fallback to that baseline.
     pub thinking_levels: Vec<contract::ThinkingLevel>,
     /// The prompt-cache lifetime its requests ask for: `cache.lifetime`
     /// resolved for the reviewer's model (`docs/prompt-cache.md`, "Cache
