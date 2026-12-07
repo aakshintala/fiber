@@ -393,8 +393,8 @@ fn background_compaction_keeps_the_steps_after_coverage_in_live_and_rebuilt_cont
     });
 
     let (outcome, lines) = run(&mut session, "hi");
-    let covered_through = coverage_received
-        .recv_timeout(DEADLINE)
+    let covered_through = Deadline::after(DEADLINE)
+        .recv(&coverage_received)
         .expect("the provider signaled the background request");
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     let requests = session.requests();
@@ -434,14 +434,14 @@ fn background_compaction_keeps_the_steps_after_coverage_in_live_and_rebuilt_cont
             .collect::<Vec<_>>(),
         vec![EventKind::ToolCallRequested, EventKind::ToolCallCompleted]
     );
-    let tail_call_id = match &restarted[3] {
-        Input::ToolCall { action_id, .. } => action_id,
-        other => panic!("expected the first post-coverage input to be a call: {other:?}"),
+    let Input::ToolCall { action_id, .. } = &restarted[3] else {
+        panic!("expected the first post-coverage input to be a call");
     };
-    let tail_result_id = match &restarted[4] {
-        Input::ToolResult { action_id, .. } => action_id,
-        other => panic!("expected the second post-coverage input to be a result: {other:?}"),
+    let tail_call_id = action_id;
+    let Input::ToolResult { action_id, .. } = &restarted[4] else {
+        panic!("expected the second post-coverage input to be a result");
     };
+    let tail_result_id = action_id;
     assert_eq!(tail_call_id, tail_lines[0].action_id.as_ref().unwrap());
     assert_eq!(tail_result_id, tail_lines[1].action_id.as_ref().unwrap());
     let rebuilt = session.rebuilt();
