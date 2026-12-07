@@ -45,6 +45,34 @@ pub(crate) const SLOT_NAMES: [&str; 21] = [
 /// The slot names that take a suffix after the colon.
 pub(crate) const SLOT_PREFIXES: [&str; 4] = ["ledger_row:", "card:", "view:", "overlay:"];
 
+/// Built-in swapped views whose input and key handling belong to the terminal.
+const BUILT_IN_VIEW_SLOTS: &[&str] = &[
+    "view:settings",
+    "view:theme",
+    "view:tools",
+    "view:skills",
+    "view:rules",
+    "view:mcp",
+    "view:credential",
+    "view:doctor",
+    "view:keys",
+    "view:usage",
+    "view:quota",
+    "view:context",
+    "view:status",
+    "view:diff",
+    "view:release_notes",
+    "view:running_delegates",
+    "view:jobs",
+    "view:delegates",
+    "view:call",
+    "view:rewind",
+    "view:hooks",
+    "view:model_picker",
+    "view:login",
+    "view:logout",
+];
+
 /// Whether `name` is a slot name (`docs/tui.md`, "The slots").
 fn slot_name_ok(name: &str) -> bool {
     SLOT_NAMES.contains(&name)
@@ -88,7 +116,7 @@ pub struct Span {
 // `{ interval_ms }` table: the adapter normalizes it to the tick floor
 // at registration, while the VM stores the validated raw value.
 const PRELUDE: &str = r#"
-local create, loading, valid = ...
+local create, loading, valid, builtin_view = ...
 local slots, violations, key_bindings, key_rejections, commands, command_rejections, focus, focus_rejections = {}, {}, {}, {}, {}, {}, {}, {}
 local seen_keys = {}
 local resume, pack, unpack = coroutine.resume, table.pack, table.unpack
@@ -137,6 +165,13 @@ fiber = {
     if spec.key ~= nil then
       refuse("fiber.slot: `" .. shown .. "`: slots take no `key` field")
     end
+    local on_key = spec.on_key
+    if on_key ~= nil and builtin_view(name) then
+      key_rejections[#key_rejections + 1] = {
+        reason = "fiber.slot: `" .. shown .. "`: `on_key` is not registered on a built-in view; the view keeps its terminal key handling",
+      }
+      on_key = nil
+    end
     if spec.animate ~= nil then
       if type(spec.animate) ~= "table" then
         refuse("fiber.slot: `" .. shown .. "`: `animate` must be a table with `interval_ms`")
@@ -151,17 +186,17 @@ fiber = {
       end
     end
     -- A focused-slot key handler is optional and has its own timeout.
-    if spec.on_key ~= nil then
-      if type(spec.on_key) ~= "table" then
+    if on_key ~= nil then
+      if type(on_key) ~= "table" then
         refuse("fiber.slot: `" .. shown .. "`: `on_key` must be a table with `timeout` and `run`")
       end
-      if spec.on_key.timeout == nil then
+      if on_key.timeout == nil then
         refuse("fiber.slot: `" .. shown .. "`: `on_key` is missing `timeout`")
       end
-      if math.type(spec.on_key.timeout) ~= "integer" or spec.on_key.timeout <= 0 then
+      if math.type(on_key.timeout) ~= "integer" or on_key.timeout <= 0 then
         refuse("fiber.slot: `" .. shown .. "`: `on_key.timeout` must be a whole number of milliseconds above 0")
       end
-      if type(spec.on_key.run) ~= "function" then
+      if type(on_key.run) ~= "function" then
         refuse("fiber.slot: `" .. shown .. "`: `on_key.run` must be a function")
       end
     end
@@ -182,7 +217,7 @@ fiber = {
         refuse("fiber.slot: `" .. shown .. "`: `on_click.run` must be a function")
       end
     end
-    slots[name] = { timeout = spec.timeout, render = spec.render, animate = spec.animate, on_click = spec.on_click, on_key = spec.on_key }
+    slots[name] = { timeout = spec.timeout, render = spec.render, animate = spec.animate, on_click = spec.on_click, on_key = on_key }
   end,
   -- A malformed binding records one rejection and skips that
   -- registration, leaving the extension loaded; the adapter reports
@@ -429,9 +464,8 @@ pub struct KeyBinding {
     pub form: KeyForm,
 }
 
-/// One skipped `fiber.key` registration: its reason names the offending
-/// field and, for a string key, its spelling, so the adapter reports it
-/// with one notice.
+/// One skipped key callback registration: its reason names the offending
+/// slot or key and field, so the adapter reports it with one notice.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyRejection {
     /// What was wrong, naming the offending field.
@@ -634,6 +668,9 @@ impl TuiVm {
         let valid = lua
             .create_function(|_, name: String| Ok(slot_name_ok(&name)))
             .map_err(lua_error)?;
+        let builtin_view = lua
+            .create_function(|_, name: String| Ok(BUILT_IN_VIEW_SLOTS.contains(&name.as_str())))
+            .map_err(lua_error)?;
         let (
             registered,
             violations,
@@ -646,7 +683,7 @@ impl TuiVm {
         ): (Table, Table, Table, Table, Table, Table, Table, Table) = lua
             .load(PRELUDE)
             .set_name("=prelude")
-            .call((create, is_loading, valid))
+            .call((create, is_loading, valid, builtin_view))
             .map_err(lua_error)?;
 
         let script = lua
@@ -851,7 +888,7 @@ impl TuiVm {
             .collect()
     }
 
-    /// The skipped `fiber.key` registrations, taken once: the loader
+    /// The skipped key callback registrations, taken once: the loader
     /// reports each with one notice. A second call finds none.
     pub fn key_rejections(&self) -> Vec<KeyRejection> {
         self.key_rejections.take()

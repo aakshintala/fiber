@@ -1114,21 +1114,27 @@ install still running.
   current match on `match_current`. The last row is "Enter jumps to the
   match", dim.
 - **The tools view,** `/tools` (`docs/tools.md`, "Seeing the tools"): every
-  tool by source, full or deferred, and its approximate size. Each MCP
-  server's or extension's tool has two on/off switches, this project and
-  everywhere, that write that source's `tools.enabled` and `tools.disabled`
-  in the project's or the global file (`docs/configuration.md`). A change takes effect on
-  reload, and the view says what the reload's cache rebuild costs. Built-in
-  tools have no switch: they are always declared, so every session sends the
-  same tool list, and the view shows them as rows without a switch.
+  tool by source, full or deferred, and its approximate size. Its top row is
+  "Tools  /tools" only. Each MCP server's or extension's tool has two on/off
+  switches, this project and everywhere, that write that source's
+  `tools.enabled` and `tools.disabled` in the project's or the global file
+  (`docs/configuration.md`). A change takes effect on reload, and the view
+  says what the reload's cache rebuild costs. Built-in tools have no switch:
+  they are always declared, so every session sends the same tool list, and
+  the view shows them as rows without a switch.
   Each source is a bold heading ("Built-in", "MCP · linear", "Extension ·
   notes"), then one row per tool: "<name> · full · ~1.2k", or "deferred",
   then " · this project " and its switch and " · everywhere " and its switch.
   A switch reads "[on]" bold or "[off]" dim. On the focused row, a bold "›"
   marks the focused switch, and ← and → move it between the two. The mark
   takes the place of the space before the switch, so columns do not move. It
-  shows on the focused row only. The last row is "a change rebuilds the
-  cache (~84k tokens · $0.31) on reload", dim.
+  shows on the focused row only. When a row takes a switch, the body's last
+  row is "a change rebuilds the cache (~84k tokens · $0.31) on reload", dim,
+  and the footer is "↑↓ move · ←→ switch · Space toggle · Esc close". When no
+  row takes a switch, the body's last row is "Built-in tools are always on.
+  Tools from MCP servers and extensions get switches here.", dim, instead;
+  the footer is "↑↓ move · Esc close". Footer keys are bold, words dim, joined
+  by " · ".
 - **The hooks view,** `/hooks`: one row per hook and watcher the session
   registered, hooks first in hook-point table order and run order, then
   watchers in registration order. One row per hook: its source (the declared
@@ -1155,13 +1161,16 @@ install still running.
   the browser opens on the hub's machine, so the row's URL is the one to
   open by hand.
 - **`/rules`:** every standing rule by scope, global and then this project.
-  Each shows the prefix it allows, when and from which session it was added,
-  and a ✕ that revokes it. Revoking deletes the line and applies to the next
-  call judged. Ctrl+G opens the rules file (`docs/permissions.md`,
-  "Remembering a decision"); on a remote terminal it opens the hub's file
-  instead ("Swapped views"). "Global" and "This project" are bold headings;
-  a rule's row is "allow shell:git status · added 2d ago in review #688 · "
-  and the ✕ in `error`. The last row is "Ctrl+G opens the rules file", dim.
+  Its top row is "Rules  /rules" only. Each rule shows the prefix it allows,
+  when and from which session it was added, and a ✕ that revokes it.
+  Revoking deletes the line and applies to the next call judged. Ctrl+G opens
+  the rules file (`docs/permissions.md`, "Remembering a decision"); on a
+  remote terminal it opens the hub's file instead ("Swapped views"). "Global"
+  and "This project" are bold headings; a rule's row is "allow
+  shell:git status · added 2d ago in review #688 · " and the ✕ in `error`.
+  The footer is "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc
+  close"; keys are bold and words dim, joined by " · ". Clicking "Esc close"
+  closes the view.
 - **`/settings`:** every configuration key with no `*` in its path, sorted
   into tabs by what it is for, except `hub.port`, which `fiber config set`
   and `fiber hub install --port` write. The design is from #4280, and
@@ -3467,7 +3476,7 @@ the panel's scrolling. So every extension keeps what "History and paging" and
 itself is a separate client of the hub, not a TUI extension.
 
 ### The slots
-Built-in Configuration and Buffer views are not built yet; they are deferred to parts 6b-2 and 6b-3.
+Built-in Buffer views are not built yet; they are deferred to part 6b-3.
 
 | Slot | What it draws |
 |---|---|
@@ -3513,6 +3522,70 @@ Each slot's input holds exactly what its built-in renderer reads. Every input li
 **Built-in swapped views**
 
 Each built-in swapped view has a `view:<name>` slot. It receives source values and may call `builtin(input, width)` to decorate the built-in body rows. A replacement must return the same number of lines in the same order as those rows. The frame chrome, below text, footer, whole-row targets and terminal selection stay built in. Search, paging, scrolling and panel scrolling stay terminal-owned. When a renderer calls `builtin`, those rows join its cache key; a replacement-only renderer is cached by its projected input and width. Countdown text can change in Rust without adding a clock to the input.
+
+`/theme` opens the theme choices inside the settings view and uses `view:theme`. `/settings` uses `view:settings`, including when the view changes mode. The slot name stays the one chosen by the command that opened the view. `/keys` uses `view:keys`; the key-map overlay does not use a view slot.
+
+**`view:settings`** draws `/settings`.
+
+| Field | What it holds |
+|---|---|
+| `rows` | Setting rows with their key, source value, layer, tab, label, description, control and write scope; screen rows with their label, description, tab and command |
+| `view` | The active source state: selected tab, field key and layer, choice key and names, page values, saved panel cards, or file-browser path and entries |
+
+**`view:theme`** draws `/theme` and its theme choices.
+
+| Field | What it holds |
+|---|---|
+| `rows` | The same source setting and screen rows as `view:settings` |
+| `view` | The active source state, including choice names and the current theme when choices are open |
+
+**`view:tools`** draws `/tools`.
+
+| Field | What it holds |
+|---|---|
+| `tools` | Tool source rows returned by the configure seam |
+| `switches` | Per-tool project and everywhere enabled and disabled names, grouped by extension or MCP server |
+| `unlisted` | Extension or MCP tools without a matching switch row |
+
+**`view:skills`** draws `/skills`.
+
+| Field | What it holds |
+|---|---|
+| `skills` | Skill source rows returned by the configure seam |
+| `disabled` | Project and everywhere disabled skill names |
+| `text` | Whether a skill text view is open and, when open, its name, path and source text |
+
+**`view:rules`** draws `/rules`.
+
+| Field | What it holds |
+|---|---|
+| `global`, `project` | Each rule file and its source rows, including line, text and rule fields; an `added` timestamp remains epoch milliseconds |
+
+**`view:mcp`** draws `/mcp`.
+
+| Field | What it holds |
+|---|---|
+| `servers` | MCP server source rows returned by the configure seam |
+| `waiting` | Server names waiting for login |
+
+**`view:credential`** draws `/credentials`.
+
+| Field | What it holds |
+|---|---|
+| `credentials` | Sorted credential labels used to draw the rows; an unanswered request has an empty list |
+| `current` | The current credential label, only when the source answer includes one |
+
+**`view:doctor`** draws `/doctor`.
+
+| Field | What it holds |
+|---|---|
+| `lines` | The captured report, one source line per row |
+
+**`view:keys`** draws `/keys`.
+
+| Field | What it holds |
+|---|---|
+| `bindings` | Each action id, its effective key strokes and description |
 
 **`view:usage`** draws `/usage`.
 

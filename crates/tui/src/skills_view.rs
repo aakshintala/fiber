@@ -477,6 +477,27 @@ impl Skills {
         self.said = vec![message.to_owned()];
     }
 
+    /// The source values read by the skills body, without the selected
+    /// row, scroll position or width-fitted text.
+    pub(crate) fn slot_value(&self) -> serde_json::Value {
+        let text = self.text.as_ref().map_or_else(
+            || serde_json::json!({"open": false}),
+            |text| {
+                serde_json::json!({
+                    "open": true,
+                    "name": text.name,
+                    "path": text.path.to_string_lossy(),
+                    "text": text.raw,
+                })
+            },
+        );
+        serde_json::json!({
+            "skills": self.infos,
+            "disabled": {"project": self.off.project, "everywhere": self.off.everywhere},
+            "text": text,
+        })
+    }
+
     /// The frame to draw at `width` columns and `height` rows: the text
     /// pane while open, else the rows, then at most two details lines
     /// for the selected skill and the last action's line, budgeted so
