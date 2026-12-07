@@ -125,6 +125,7 @@ pub use reload::{
 };
 pub use resume::{Resumed, resumed};
 pub use retry::{Decision, Retry};
+pub use reviewer::render_tool_call_text;
 pub use reviewer::{
     BlockLimits, NO_MODEL_MESSAGE, PendingAsks, Reviewed, Reviewer, Shown, render_reviewed,
     summary_skips,
