@@ -782,10 +782,6 @@ docs/tui.md:258-259	fiber-5687	plan	2026-12-07T17:58:46Z	roundhouse-7010-plus-1:
 docs/tui.md:1117-1118	fiber-5687	plan	2026-12-07T17:58:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
 docs/tui.md:1146-1146	fiber-5687	plan	2026-12-07T17:58:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
 docs/tui.md:1165-1165	fiber-5687	plan	2026-12-07T17:58:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
-crates/loop/src/reviewer.rs	fiber-5773	grant	2026-12-07T18:14:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-2	
-crates/loop/src/wire_tests.rs	fiber-5773	grant	2026-12-07T18:14:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-2	
-crates/provider/src/openai_responses.rs	fiber-5773	grant	2026-12-07T18:14:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-2	
-crates/provider/src/openai_responses_tests.rs	fiber-5773	grant	2026-12-07T18:14:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-2	
 crates/main/src/tui_extensions_tests.rs:1059-1060	fiber-5668	plan	2026-12-07T18:23:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
 crates/main/src/tui_extensions_tests.rs:1084-1085	fiber-5668	plan	2026-12-07T18:23:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
 crates/main/src/tui_extensions_tests.rs:1092-1093	fiber-5668	plan	2026-12-07T18:23:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5668-tui-extensions-flake	
