@@ -312,22 +312,18 @@ impl Registry {
             // checks fail closed: anything unexpected answers live and
             // changes nothing.
             if job.run != run {
-                let session = job
-                    .delegate
-                    .as_ref()
-                    .map(|delegate| delegate.delegate_session_id.clone())
-                    .unwrap_or_else(|| SessionId("s_gone".into()));
-                return Err(Resume::Live(session, job.run));
+                let Some(delegate) = &job.delegate else {
+                    return Err(Resume::NotDelegate);
+                };
+                return Err(Resume::Live(delegate.delegate_session_id.clone(), job.run));
             }
             let completed = match &job.phase {
                 super::Phase::Ended(completed) => completed.clone(),
                 super::Phase::Running => {
-                    let session = job
-                        .delegate
-                        .as_ref()
-                        .map(|delegate| delegate.delegate_session_id.clone())
-                        .unwrap_or_else(|| SessionId("s_gone".into()));
-                    return Err(Resume::Live(session, job.run));
+                    let Some(delegate) = &job.delegate else {
+                        return Err(Resume::NotDelegate);
+                    };
+                    return Err(Resume::Live(delegate.delegate_session_id.clone(), job.run));
                 }
             };
             job.phase = super::Phase::Running;
