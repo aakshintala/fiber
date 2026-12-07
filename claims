@@ -262,3 +262,4 @@ crates/fakes/src/lib.rs	fiber-4972	plan	2026-12-07T00:31:56Z	Amoghs-MacBook-Pro:
 crates/main/src/completion_tests.rs	fiber-600	plan	2026-12-07T00:32:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
 crates/main/tests/commands/completion.rs	fiber-600	plan	2026-12-07T00:32:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
 docs/user/commands.md	fiber-600	plan	2026-12-07T00:32:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
+crates/main/tests/extension_host/review_sweep.rs	fiber-4972	plan	2026-12-07T00:37:18Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4972-fakes-scaffold	
