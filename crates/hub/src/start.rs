@@ -74,6 +74,10 @@ pub(crate) struct Held {
     clippy::too_many_arguments,
     reason = "the start call takes each launch option once"
 )]
+#[allow(
+    clippy::expect_used,
+    reason = "mint appends exactly 16 lowercase hexadecimal digits to the prefix"
+)]
 pub(crate) fn run_with_pre_session_exit(
     hub: &Hub,
     command: &CommandId,
@@ -105,7 +109,7 @@ pub(crate) fn run_with_pre_session_exit(
     if !workspace_path.is_dir() {
         return invalid("The workspace is not an existing directory.");
     }
-    let id = SessionId(mint("s_"));
+    let id = SessionId::parse(&mint("s_")).expect("mint creates a valid session id");
     if let Some(old) = continues {
         if worktree {
             return invalid(

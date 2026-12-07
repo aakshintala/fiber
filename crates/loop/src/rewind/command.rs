@@ -53,6 +53,10 @@ impl Loop {
     /// session, appends `rewound`, sets `rewound`, drains what came after,
     /// and only then accepts, so the acknowledgement is sent after
     /// `rewound` is written.
+    #[allow(
+        clippy::expect_used,
+        reason = "mint appends exactly 16 lowercase hexadecimal digits to the prefix"
+    )]
     pub(crate) fn take_rewind(
         &mut self,
         id: contract::CommandId,
@@ -133,7 +137,8 @@ impl Loop {
         self.close_admission();
         self.close_extension_starts();
         self.stop_jobs_for_rewind()?;
-        let new_session_id = SessionId(crate::mint("s_"));
+        let new_session_id =
+            SessionId::parse(&crate::mint("s_")).expect("mint creates a valid session id");
         // `rewound` names the point's session only for an ancestor point:
         // for this session's own point the key is absent.
         let from_session_id = (target.session != own).then(|| target.session.clone());
