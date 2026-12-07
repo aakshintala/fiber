@@ -143,10 +143,8 @@ pub(crate) struct ApprovalSpot {
 pub(crate) struct DrawSlot {
     /// The renderer slot name.
     pub(crate) name: &'static str,
-    /// The table sent to the renderer.
+    /// The projected input, including the built-in choice ids and labels.
     pub(crate) input: crate::ext::ValueInput,
-    /// The built-in choice ids and exact target labels.
-    pub(crate) choices: Vec<crate::ext::DrawOnlyChoice>,
 }
 
 /// Who a question panel asks for and where it sits in the queue: the
@@ -240,8 +238,8 @@ impl Queue {
         self.panel_with_flat(width, name, false)
     }
 
-    /// [`Queue::panel_with`], also carrying the screen reader's flat style
-    /// flag in the draw-only slot input.
+    /// Projects the shown request panel, carrying the screen reader's flat
+    /// style flag in any draw-only slot input.
     pub(crate) fn panel_with_flat(
         &self,
         width: u16,
@@ -280,7 +278,6 @@ impl Queue {
                     draw_slot: Some(DrawSlot {
                         name: "approval",
                         input,
-                        choices,
                     }),
                     cursor: None,
                     caret,
@@ -300,10 +297,7 @@ impl Queue {
                     place: (waiting.len() > 1).then_some((k, waiting.len())),
                     questions: None,
                 };
-                let mut panel = question.panel(&title, width);
-                panel.approval_spots = Vec::new();
-                panel.draw_slot = None;
-                panel
+                question.panel(&title, width)
             }
         })
     }
@@ -383,12 +377,7 @@ impl Queue {
 
     /// A click id on an approval replacement, answering as Enter would.
     pub(crate) fn click_approval_id(&mut self, id: &str) -> Option<PanelKey> {
-        Self::click_choice_id(id).and_then(|choice| self.click_approval(choice))
-    }
-
-    /// Parses a fixed approval choice id.
-    fn click_choice_id(id: &str) -> Option<Choice> {
-        Approval::choice_from_id(id)
+        Approval::choice_from_id(id).and_then(|choice| self.click_approval(choice))
     }
 
     /// A click on the shown question's `spot`; `None` when no question is shown.

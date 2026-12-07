@@ -13,6 +13,7 @@ use std::rc::Rc;
 
 use super::{HINT, Offer, OfferKey, Spot, TUI_FILES};
 use crate::app::{App, Effect};
+use crate::ext::tests::{click_span, raw};
 use crate::ext::{
     Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, ValueInput,
 };
@@ -127,7 +128,7 @@ impl Renderer for RepositoryOfferSlotRenderer {
         let RendererInput::RepositoryOffer(ValueInput { value, .. }) = input else {
             panic!("repository_offer slot received {input:?}");
         };
-        let mut lines = vec![vec![raw_span("offer replacement")]; builtin(input, width).len()];
+        let mut lines = vec![vec![raw("offer replacement")]; builtin(input, width).len()];
         if self.wrong_count {
             lines.pop();
         } else {
@@ -148,21 +149,6 @@ impl Renderer for RepositoryOfferSlotRenderer {
     fn on_click(&self, _ctx: &SessionCtx, _slot: &str, _id: &str) -> KeyOutcome {
         self.clicks.set(self.clicks.get().saturating_add(1));
         KeyOutcome::Handled
-    }
-}
-
-fn raw_span(text: &str) -> RawSpan {
-    RawSpan {
-        text: text.to_owned(),
-        ..RawSpan::default()
-    }
-}
-
-fn click_span(text: &str, id: &str) -> RawSpan {
-    RawSpan {
-        text: text.to_owned(),
-        click: Some(id.to_owned()),
-        ..RawSpan::default()
     }
 }
 
@@ -213,10 +199,11 @@ fn slot_target(app: &App, targets: &[Target], id: &str) -> Target {
     let area = app.conversation_area();
     let (rows, _) = app.offer_rows(area.width).unwrap();
     let slot = app.offer_draw_only(area.width, false, &rows).unwrap();
-    let index = slot
-        .choices
+    let index = slot.input.value["choices"]
+        .as_array()
+        .expect("choice table")
         .iter()
-        .position(|choice| choice.id == id)
+        .position(|choice| choice["id"] == id)
         .unwrap_or_else(|| panic!("no offer choice {id:?}"));
     let row = area
         .y
@@ -1481,6 +1468,7 @@ fn wheel_from_below_clamps_before_an_exact_bottom_edge() {
 }
 
 #[test]
+// Fixed offer ids route to terminal actions, never `on_click` (`docs/tui.md`, "The slots").
 fn slot_choice_ids_route_to_native_offer_actions() {
     for (id, decision) in [
         ("choice:1:approve", "approve"),
@@ -1549,6 +1537,8 @@ fn slot_choice_ids_route_to_native_offer_actions() {
 }
 
 #[test]
+// Offer rows use the built-in scroll offset, which is not input; unchanged input is cached
+// (`docs/tui.md`, "The slots" and "How a TUI extension runs").
 fn slot_scroll_windows_replacement_lines_without_a_renderer_call() {
     let height = 20;
     let mut app = slot_offer_app(10, height);
@@ -1608,6 +1598,8 @@ fn slot_scroll_windows_replacement_lines_without_a_renderer_call() {
 }
 
 #[test]
+// Wrong line counts fall back (`docs/tui.md`, "The slots") and cache one notice
+// (`docs/tui.md`, "When an extension fails").
 fn slot_wrong_line_count_falls_back_with_one_cached_notice() {
     let mut app = slot_offer_app(2, 40);
     let renderer = RepositoryOfferSlotRenderer::new(true);

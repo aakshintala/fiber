@@ -76,13 +76,7 @@ pub(super) fn render_frame(
     let fitted = app
         .offer_draw_only(area.width, bound.flat, rows)
         .and_then(|slot| {
-            bound.draw_only_lines(
-                "repository_offer",
-                &slot.input,
-                area.width,
-                &slot.builtin,
-                &slot.choices,
-            )
+            bound.draw_only_lines("repository_offer", &slot.input, area.width, &slot.builtin)
         });
     let Some(lines) = fitted else {
         render(rows, top, area, buf, targets);

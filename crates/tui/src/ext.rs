@@ -630,7 +630,6 @@ impl Bound {
         input: &ValueInput,
         width: u16,
         builtin_rows: &[Vec<RawSpan>],
-        choices: &[DrawOnlyChoice],
     ) -> Option<Arc<Vec<spans::FittedLine>>> {
         let input = match slot {
             "approval" => Input::Approval(input.clone()),
@@ -655,7 +654,6 @@ impl Bound {
             &input,
             width,
             builtin_rows,
-            choices,
             |builtin| renderer.render(&self.ctx, slot, &input, width, builtin),
         );
         for queued in renderer.take_pending() {

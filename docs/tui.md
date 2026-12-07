@@ -3910,7 +3910,7 @@ and position, but not its id or label.
 | `position`, `total` | This approval's one-based place and the number waiting |
 | `session` | The asking session's name, or its id when it has no name |
 | `irreversible` | Whether the call is irreversible |
-| `call` | When present, its `tool`, `argument` and `changed_by` names; `changed_by` is empty when no extension rewrote the call |
+| `call` | When present, its `tool` and `argument`, and the ordered `changed_by` list of extension names; the list is empty when no extension rewrote the call |
 | `facts` | The exact facts line: declared effects, paths and why the call needs approval |
 | `choices` | The available choices in order, each with `id` and exact target `label`; `once` and `deny` always appear, while `session` and `project` appear only when a rule can be remembered |
 | `focus` | The focused choice id, never a row number |

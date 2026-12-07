@@ -253,6 +253,9 @@ fn view_count_accepts_equal_line_count() {
 }
 
 #[test]
+// `docs/tui.md`, "The slots": replacements keep the built-in line count and each choice
+// appears once with its exact label. `docs/tui.md`, "When an extension fails": a wrong shape
+// is cached against the input and raises one notice.
 fn draw_only_cache_accepts_reordered_choices_and_caches_wrong_shapes() {
     let choices = [
         DrawOnlyChoice {
@@ -264,7 +267,13 @@ fn draw_only_cache_accepts_reordered_choices_and_caches_wrong_shapes() {
             label: "Deny".into(),
         },
     ];
-    let input = Input::Approval(ValueInput::new(serde_json::json!({"flat": false}), false));
+    let input = Input::Approval(ValueInput::new(
+        serde_json::json!({
+            "flat": false,
+            "choices": crate::ext::draw_only_choices_value(&choices),
+        }),
+        false,
+    ));
     let builtin_rows = vec![vec![raw("Allow")], vec![raw("Deny")]];
     let cache = Cache::default();
     let reordered = vec![
@@ -279,7 +288,6 @@ fn draw_only_cache_accepts_reordered_choices_and_caches_wrong_shapes() {
         &input,
         20,
         &builtin_rows,
-        &choices,
         |_| Decision::Draw {
             extension: "test".into(),
             lines: reordered,
@@ -335,7 +343,6 @@ fn draw_only_cache_accepts_reordered_choices_and_caches_wrong_shapes() {
                 &input,
                 20,
                 &builtin_rows,
-                &choices,
                 |_| {
                     calls.set(calls.get().saturating_add(1));
                     Decision::Draw {

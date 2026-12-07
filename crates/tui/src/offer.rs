@@ -86,12 +86,10 @@ pub(crate) struct Row {
 /// The repository offer's projected draw-only input and its built-in rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DrawOnlyFrame {
-    /// The documented values the Lua renderer reads.
+    /// The documented values the Lua renderer reads, including its choices.
     pub(crate) input: crate::ext::ValueInput,
     /// Built-in visual rows at the current width.
     pub(crate) builtin: Vec<Vec<crate::ext::RawSpan>>,
-    /// The immutable choice ids and exact labels.
-    pub(crate) choices: Vec<crate::ext::DrawOnlyChoice>,
 }
 
 impl Row {
@@ -597,7 +595,6 @@ impl Offer {
         Some(DrawOnlyFrame {
             input: crate::ext::ValueInput::new(value, flat),
             builtin,
-            choices,
         })
     }
 

@@ -137,6 +137,18 @@ fn edged(panel: &Panel, width: u16, room: usize) -> bool {
     surface::edged(rows, room) > rows
 }
 
+fn field_line(panel: &Panel) -> Option<usize> {
+    panel
+        .draw_slot
+        .as_ref()?
+        .input
+        .value
+        .get("field")?
+        .as_u64()
+        .and_then(|line| usize::try_from(line).ok())
+        .map(|line| line.saturating_sub(1))
+}
+
 /// Draws `panel` on the rows above `bottom` in `area`: one surface in
 /// its tint with edges where they fit, the stripe on an approval's rows,
 /// pushing a target per spot shown; returns the row above its top edge,
@@ -163,13 +175,7 @@ fn draw_with_lines(
     slot_lines: Option<&[crate::ext::spans::FittedLine]>,
     cache: Option<&crate::ext::cache::Cache>,
 ) -> u16 {
-    let field = panel
-        .draw_slot
-        .as_ref()
-        .and_then(|slot| slot.input.value.get("field"))
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|line| usize::try_from(line).ok())
-        .map(|line| line.saturating_sub(1));
+    let field = field_line(panel);
     let room = usize::from(area.height);
     // The edges draw only when the rows with an edge above and below
     // fit; the text then sits one row above `bottom`, leaving the bottom
@@ -329,7 +335,7 @@ fn slot_lines(
             crate::ext::spans::from_ratatui(&line.spans)
         })
         .collect();
-    bound.draw_only_lines(slot.name, &slot.input, width, &builtin, &slot.choices)
+    bound.draw_only_lines(slot.name, &slot.input, width, &builtin)
 }
 
 /// Draws `panel` as `draw` does and notes its text rows for the
@@ -369,13 +375,7 @@ pub(super) fn draw_noted(
     let fits = edged(panel, area.width, room);
     let layout = Layout::new(panel, area, bottom.saturating_sub(u16::from(fits)));
     let mut noted = Vec::new();
-    let field = panel
-        .draw_slot
-        .as_ref()
-        .and_then(|slot| slot.input.value.get("field"))
-        .and_then(serde_json::Value::as_u64)
-        .and_then(|line| usize::try_from(line).ok())
-        .map(|line| line.saturating_sub(1));
+    let field = field_line(panel);
     for (line, text) in panel.lines.iter().enumerate() {
         let Some((rect, skip)) = layout.place(line, area) else {
             continue;

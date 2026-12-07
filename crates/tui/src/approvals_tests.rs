@@ -2,6 +2,7 @@
 
 use super::{Mark, Panel, PanelKey, Queue};
 use crate::app::{App, Effect};
+use crate::ext::tests::{click_span, raw};
 use crate::ext::{
     Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, ValueInput,
 };
@@ -2127,7 +2128,7 @@ impl Renderer for ApprovalSlotRenderer {
         let RendererInput::Approval(ValueInput { value, .. }) = input else {
             panic!("approval slot received {input:?}");
         };
-        let mut lines = vec![vec![raw_span("approval replacement")]; builtin(input, width).len()];
+        let mut lines = vec![vec![raw("approval replacement")]; builtin(input, width).len()];
         if self.wrong_count {
             lines.pop();
         } else {
@@ -2216,7 +2217,7 @@ impl Renderer for QuestionFormSlotRenderer {
         let RendererInput::QuestionForm(ValueInput { value, .. }) = input else {
             panic!("question_form slot received {input:?}");
         };
-        let mut lines = vec![vec![raw_span("form replacement")]; builtin(input, width).len()];
+        let mut lines = vec![vec![raw("form replacement")]; builtin(input, width).len()];
         if self.shape == FormSlotShape::WrongCount {
             lines.pop();
         } else {
@@ -2260,21 +2261,6 @@ impl Renderer for QuestionFormSlotRenderer {
     fn on_click(&self, _ctx: &SessionCtx, _slot: &str, _id: &str) -> KeyOutcome {
         self.clicks.set(self.clicks.get().saturating_add(1));
         KeyOutcome::Handled
-    }
-}
-
-fn raw_span(text: &str) -> RawSpan {
-    RawSpan {
-        text: text.to_owned(),
-        ..RawSpan::default()
-    }
-}
-
-fn click_span(text: &str, id: &str) -> RawSpan {
-    RawSpan {
-        text: text.to_owned(),
-        click: Some(id.to_owned()),
-        ..RawSpan::default()
     }
 }
 
@@ -2432,6 +2418,7 @@ fn enter_approval_choice(down: usize) -> Value {
 }
 
 #[test]
+// The fixed choices and Enter-equivalent clicks (`docs/tui.md`, "The slots").
 fn slot_approval_builtin_choice_clicks_answer_as_enter_does() {
     for (label, down) in [
         ("Allow once", 0),
@@ -2454,6 +2441,7 @@ fn slot_approval_builtin_choice_clicks_answer_as_enter_does() {
 }
 
 #[test]
+// Choice clicks use the terminal handler, never `on_click` (`docs/tui.md`, "The slots").
 fn slot_approval_replacement_routes_project_click_to_the_native_choice() {
     let mut app = approval_app();
     let renderer = ApprovalSlotRenderer::new(false);
@@ -2483,6 +2471,7 @@ fn slot_approval_replacement_routes_project_click_to_the_native_choice() {
 }
 
 #[test]
+// The height, edges, alert tint and ✕ stay built in (`docs/tui.md`, "The slots").
 fn slot_approval_replacement_keeps_the_alert_panel_edges_and_height() {
     let mut app = approval_app();
     let renderer = ApprovalSlotRenderer::new(false);
@@ -2501,6 +2490,7 @@ fn slot_approval_replacement_keeps_the_alert_panel_edges_and_height() {
 }
 
 #[test]
+// A drag that leaves a target does not click it (`docs/tui.md`, "Selection and copy").
 fn slot_approval_drag_from_a_choice_does_not_answer() {
     let mut app = approval_app();
     let (buffer, targets) = approval_frame(&app);
@@ -2557,6 +2547,8 @@ fn slot_approval_drag_from_a_choice_does_not_answer() {
 }
 
 #[test]
+// Wrong shapes fall back (`docs/tui.md`, "The slots") and cache one notice
+// (`docs/tui.md`, "When an extension fails").
 fn slot_approval_wrong_line_count_falls_back_and_caches_one_notice() {
     let mut app = approval_app();
     let renderer = ApprovalSlotRenderer::new(true);
@@ -2574,6 +2566,7 @@ fn slot_approval_wrong_line_count_falls_back_and_caches_one_notice() {
 }
 
 #[test]
+// The built-in `field` line keeps its caret and target (`docs/tui.md`, "The slots").
 fn slot_approval_feedback_line_stays_builtin_with_its_caret() {
     let mut app = approval_app();
     let now = fakes::clock::FakeClock::new().now();
@@ -2604,17 +2597,23 @@ fn slot_approval_feedback_line_stays_builtin_with_its_caret() {
 /// The exact input label and the extension target for a question-form id.
 fn form_choice_target(app: &App, buffer: &Buffer, targets: &[Target], id: &str) -> Target {
     let panel = app.panel().expect("question panel");
-    let choice = panel
-        .draw_slot
-        .expect("question-form slot")
-        .choices
-        .into_iter()
-        .find(|choice| choice.id == id)
+    let slot = panel.draw_slot.expect("question-form slot");
+    let choices = slot.input.value["choices"]
+        .as_array()
+        .expect("choice table");
+    let choice = choices
+        .iter()
+        .find(|choice| choice["id"] == id)
         .unwrap_or_else(|| panic!("no question-form choice {id:?}"));
-    extension_target(buffer, targets, &choice.label)
+    extension_target(
+        buffer,
+        targets,
+        choice["label"].as_str().expect("choice label"),
+    )
 }
 
 #[test]
+// Choice ids land on terminal actions and never `on_click` (`docs/tui.md`, "The slots").
 fn slot_form_clicks_route_each_visible_choice_family_to_the_terminal() {
     for (id, expected_question) in [
         ("tab:2", Some("Which channel?")),
@@ -2653,6 +2652,7 @@ fn slot_form_clicks_route_each_visible_choice_family_to_the_terminal() {
 }
 
 #[test]
+// Submit-tab choice ids keep their terminal actions (`docs/tui.md`, "The slots").
 fn slot_form_submit_targets_note_send_and_chat_keep_native_actions() {
     for id in ["note", "send", "chat"] {
         let mut app = form_app();
@@ -2682,6 +2682,8 @@ fn slot_form_submit_targets_note_send_and_chat_keep_native_actions() {
 }
 
 #[test]
+// Wrong shapes fall back (`docs/tui.md`, "The slots") and cache one notice
+// (`docs/tui.md`, "When an extension fails").
 fn slot_form_wrong_shapes_fall_back_with_one_cached_notice() {
     for shape in [
         FormSlotShape::Missing,

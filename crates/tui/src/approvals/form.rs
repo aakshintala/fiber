@@ -390,8 +390,8 @@ impl Form {
         self.panel_with_flat(title, width, false)
     }
 
-    /// [`Form::panel`], also projecting whether the screen reader drops
-    /// every style from the draw-only slot's spans.
+    /// Builds the panel and its draw-only input, including whether the
+    /// screen reader drops every style from the slot's spans.
     pub(crate) fn panel_with_flat(&self, title: &Title, width: u16, flat: bool) -> Panel {
         let mut built = Builder::new();
         built.title(title, width);
@@ -406,7 +406,6 @@ impl Form {
         panel.draw_slot = Some(crate::approvals::DrawSlot {
             name: "question_form",
             input,
-            choices,
         });
         panel
     }

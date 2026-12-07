@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::anim::{AnimKey, effective_interval};
 use super::spans::{self, FittedLine};
-use super::{Decision, DrawOnlyChoice, Failure, FailureKind, Input, LayoutInput, RawRect, RawSpan};
+use super::{Decision, Failure, FailureKind, Input, LayoutInput, RawRect, RawSpan};
 use crate::layout::{Region, RegionMap};
 use crate::mouse::Target;
 use crate::rows::Join;
@@ -463,7 +463,6 @@ impl Cache {
         input: &Input<'_>,
         width: u16,
         builtin_rows: &[Vec<RawSpan>],
-        choices: &[DrawOnlyChoice],
         call: impl FnOnce(&dyn Fn(&Input<'_>, u16) -> Vec<Vec<RawSpan>>) -> Decision,
     ) -> Option<Arc<Vec<FittedLine>>> {
         let (input_key, flat) = key_of(input, slot);
@@ -490,7 +489,7 @@ impl Cache {
                 let shape_error = if lines.len() != builtin_rows.len() {
                     Some("draw-only slot returned the wrong number of lines".to_owned())
                 } else {
-                    draw_only_choice_error(&lines, choices)
+                    draw_only_choice_error(&lines, input)
                 };
                 if let Some(message) = shape_error {
                     self.fail(
@@ -1592,28 +1591,44 @@ fn builtin_rows_key(rows: &[Vec<RawSpan>]) -> u64 {
     key.finish()
 }
 
-/// Checks the immutable choices against every click-bearing span.
-fn draw_only_choice_error(lines: &[Vec<RawSpan>], choices: &[DrawOnlyChoice]) -> Option<String> {
-    let mut seen: HashMap<&str, usize> = HashMap::new();
+/// Checks the input's immutable choices against every click-bearing span.
+fn draw_only_choice_error(lines: &[Vec<RawSpan>], input: &Input<'_>) -> Option<String> {
+    let value = match input {
+        Input::Approval(input) | Input::QuestionForm(input) | Input::RepositoryOffer(input) => {
+            &input.value
+        }
+        _ => return Some("draw-only slot input must carry choices".to_owned()),
+    };
+    let Some(choices) = value.get("choices").and_then(serde_json::Value::as_array) else {
+        return Some("draw-only slot input must carry a choices array".to_owned());
+    };
+    let mut choices_by_id: HashMap<&str, (&str, usize)> = HashMap::with_capacity(choices.len());
+    for choice in choices {
+        let (Some(id), Some(label)) = (
+            choice.get("id").and_then(serde_json::Value::as_str),
+            choice.get("label").and_then(serde_json::Value::as_str),
+        ) else {
+            return Some("draw-only slot input must carry choice ids and labels".to_owned());
+        };
+        if choices_by_id.insert(id, (label, 0)).is_some() {
+            return Some(format!("draw-only slot input repeats choice id `{id}`"));
+        }
+    }
+
     for span in lines.iter().flatten() {
         let Some(id) = span.click.as_deref() else {
             continue;
         };
-        let Some(choice) = choices.iter().find(|choice| choice.id == id) else {
+        let Some((label, count)) = choices_by_id.get_mut(id) else {
             return Some(format!("draw-only slot returned unknown choice id `{id}`"));
         };
-        if span.text != choice.label {
+        if span.text != *label {
             return Some(format!("draw-only slot returned a wrong label for `{id}`"));
         }
-        *seen.entry(id).or_default() += 1;
+        *count = (*count).saturating_add(1);
     }
-    choices.iter().find_map(|choice| {
-        (seen.get(choice.id.as_str()).copied().unwrap_or_default() != 1).then(|| {
-            format!(
-                "draw-only slot must return choice id `{}` exactly once",
-                choice.id
-            )
-        })
+    choices_by_id.iter().find_map(|(id, (_, count))| {
+        (*count != 1).then(|| format!("draw-only slot must return choice id `{id}` exactly once"))
     })
 }
 

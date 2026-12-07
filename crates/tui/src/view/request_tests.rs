@@ -16,6 +16,7 @@ use super::{draw, draw_noted, height};
 use crate::app::{App, Effect};
 use crate::approvals::form::Spot;
 use crate::approvals::{Panel, PanelSpot, Queue};
+use crate::ext::tests::{click_span, raw};
 use crate::ext::{
     Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, ValueInput,
 };
@@ -67,7 +68,7 @@ impl Renderer for QuestionFormSlotRenderer {
             .saturating_sub(1);
         let count = builtin(input, width).len();
         let mut lines: Vec<_> = (0..count)
-            .map(|at| vec![raw_span(&format!("extension row {at}"))])
+            .map(|at| vec![raw(&format!("extension row {at}"))])
             .collect();
         let mut next = 0usize;
         for choice in value["choices"].as_array().expect("choice table") {
@@ -88,21 +89,6 @@ impl Renderer for QuestionFormSlotRenderer {
 
     fn on_click(&self, _ctx: &SessionCtx, _slot: &str, _id: &str) -> KeyOutcome {
         KeyOutcome::Handled
-    }
-}
-
-fn raw_span(text: &str) -> RawSpan {
-    RawSpan {
-        text: text.to_owned(),
-        ..RawSpan::default()
-    }
-}
-
-fn click_span(text: &str, id: &str) -> RawSpan {
-    RawSpan {
-        text: text.to_owned(),
-        click: Some(id.to_owned()),
-        ..RawSpan::default()
     }
 }
 
@@ -872,6 +858,7 @@ fn one_question_screens() {
 }
 
 #[test]
+// The terminal draws the `field` line and caret and places targets on spans (`docs/tui.md`, "The slots").
 fn slot_field_keeps_the_builtin_words_line_and_caret() {
     let mut app = asking(four_long_options(), 60, 30);
     press(&mut app, &[Key::Down, Key::Down, Key::Down, Key::Down]);
