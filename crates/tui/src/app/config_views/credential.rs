@@ -145,7 +145,9 @@ impl Picker {
                 );
                 pick
             }
-            Spot::Cell(..) | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => Pick::Stay,
+            Spot::Esc | Spot::Cell(..) | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => {
+                Pick::Stay
+            }
         }
     }
 

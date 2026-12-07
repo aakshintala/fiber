@@ -217,6 +217,10 @@ impl App {
             // overlay, Ctrl+C goes through the bindings, and every other
             // stroke reaches neither the screen nor the draft. A `None`
             // falls through to the bindings below.
+            if self.notice_overlay().is_none() && stroke == esc() {
+                let effect = self.keys_screen_esc();
+                return (effect, true);
+            }
             let effect = if self.notice_overlay().is_none() {
                 let height = self.keys_height();
                 let width = self.keys_width();
@@ -483,9 +487,25 @@ impl App {
         Some(("view:keys", crate::ext::ValueInput::new(value, flat)))
     }
 
-    /// A click on the screen's `spot`: the ✕ closes it, a display line
-    /// selects its action while browsing. The click entry settles after
-    /// the dispatch.
+    /// Handles Esc on the screen the same way its key path does: it
+    /// cancels a capture or clash, or closes the screen while browsing.
+    pub(super) fn keys_screen_esc(&mut self) -> Effect {
+        let height = self.keys_height();
+        let width = self.keys_width();
+        let outcome = self
+            .keyboard
+            .screen
+            .as_mut()
+            .map(|screen| screen.press(&esc(), &self.keyboard.keys, width, height));
+        if matches!(outcome, Some(Outcome::Close)) {
+            self.keyboard.screen = None;
+        }
+        self.edited();
+        Effect::None
+    }
+
+    /// A click on the screen's `spot`: a display line selects its action
+    /// while browsing. The click entry settles after the dispatch.
     pub(crate) fn keys_screen_click(&mut self, spot: Spot) -> Effect {
         let height = self.keys_height();
         let width = self.keys_width();

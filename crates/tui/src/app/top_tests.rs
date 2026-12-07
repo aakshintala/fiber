@@ -648,8 +648,8 @@ pub(in crate::app) fn press_at(
     )
 }
 
-/// The first screen corner outside `slab` that is no model-picker header
-/// cell: the header's whole top row closes the picker outright instead.
+/// The first screen corner outside `slab` that is not a model-picker
+/// footer action.
 #[track_caller]
 pub(in crate::app) fn outside_corner(
     label: &str,
@@ -669,7 +669,7 @@ pub(in crate::app) fn outside_corner(
         !slab.contains(Position::new(col, row))
             && !matches!(
                 mouse::hit(targets, col, row),
-                Some(TargetId::View(crate::swapped::Spot::Close))
+                Some(TargetId::View(crate::swapped::Spot::Esc))
             )
     })
     .unwrap_or_else(|| panic!("{label}: no screen corner outside {slab:?}"))
@@ -1274,7 +1274,7 @@ fn the_workspace_picker_without_a_workspace_swallows_the_press() {
 }
 
 #[test]
-fn a_press_on_a_picker_header_cell_closes_it_outright() {
+fn a_press_on_a_picker_header_cell_does_not_close_it() {
     let mut app = session_app();
     open(&mut app, Surface::Picker);
     app.on_key(Key::Char('m'), now());
@@ -1282,8 +1282,8 @@ fn a_press_on_a_picker_header_cell_closes_it_outright() {
     let (_, targets) = drawn(&app);
     assert_eq!(
         mouse::hit(&targets, 40, 0),
-        Some(TargetId::View(crate::swapped::Spot::Close)),
-        "the header cell closes the picker"
+        None,
+        "the header is not clickable"
     );
     let mut pointer = Pointer::default();
     app.on_mouse(
@@ -1309,8 +1309,12 @@ fn a_press_on_a_picker_header_cell_closes_it_outright() {
         now(),
     );
     assert!(
-        !app.top_surfaces().contains(&Surface::Picker),
-        "the picker closed outright, where Esc would only clear the query"
+        app.top_surfaces().contains(&Surface::Picker),
+        "a title-row click leaves the picker open"
+    );
+    assert!(
+        app.model_picker.query().is_empty(),
+        "the outside click routes Esc"
     );
     // With the quit question on top over the open picker the same
     // header press is outside its frame and closes the question.

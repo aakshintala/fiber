@@ -184,26 +184,31 @@ fn rows_name_esc_close_only_in_the_footer_for_both_switch_states() {
 }
 
 #[test]
-fn clicking_the_rows_footer_closes_tools() {
+fn the_footer_esc_target_is_for_app_dispatch() {
     let fake = Fake::new(Vec::new());
     let mut tools = opened(&fake, &[extension("t", "e")], None);
     let area = Rect::new(0, 0, 80, 24);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&tools.frame(80, None), area, &mut buf, &mut targets);
-    let close = targets
+    let esc = targets
         .iter()
-        .find(|target| target.id == TargetId::View(Spot::Close))
+        .find(|target| target.id == TargetId::View(Spot::Esc))
         .expect("the footer draws Esc close");
-    assert_eq!(close.rect.y, 23);
-    assert_eq!(close.rect.width, 9);
+    assert_eq!(esc.rect.y, 23);
+    assert_eq!(esc.rect.width, 9);
     assert_eq!(
-        crate::mouse::hit(&targets, close.rect.x, close.rect.y),
-        Some(TargetId::View(Spot::Close))
+        crate::mouse::hit(&targets, esc.rect.x, esc.rect.y),
+        Some(TargetId::View(Spot::Esc))
+    );
+    assert!(
+        targets
+            .iter()
+            .all(|target| target.id != TargetId::View(Spot::Close))
     );
     assert!(matches!(
-        tools.click(Spot::Close, &ctx(&fake, None)),
-        Act::Close
+        tools.click(Spot::Esc, &ctx(&fake, None)),
+        Act::Stay
     ));
 }
 

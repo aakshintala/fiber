@@ -1038,13 +1038,13 @@ fn quota_notice_then_next_prompt_drawn_as_person() {
             // `10%` alone could match the panel card, which the default
             // cards include (`crates/config/src/keys.rs`,
             // `tui.panel.cards`), before the view opens: the wait names
-            // the view's own top row (`/quota` and `Esc returns`,
-            // `swapped.rs`, `draw_top_row`), so only the open view's
-            // fetched value passes. No wall-clock read or sleep of its own.
+            // the view's title and footer (`/quota` and `Esc close`), so
+            // only the open view's fetched value passes. No wall-clock
+            // read or sleep of its own.
             run.write(b"/quota\r");
             run.wait_screen("the fetched quota value", |grid| {
                 grid.contents.contains("/quota")
-                    && grid.contents.contains("Esc returns")
+                    && grid.contents.contains("Esc close")
                     && grid.contents.contains("10%")
                     && !grid.contents.contains("fetching")
             });

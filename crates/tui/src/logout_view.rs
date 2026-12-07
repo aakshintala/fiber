@@ -290,7 +290,11 @@ impl Logout {
     pub(crate) fn click(&mut self, spot: Spot, _ctx: &Ctx<'_>) -> Act {
         match spot {
             Spot::Close => Act::Close,
-            Spot::Switch { .. } | Spot::Revoke(_) | Spot::Cell(_, _) | Spot::Item(_) => Act::Stay,
+            Spot::Esc
+            | Spot::Switch { .. }
+            | Spot::Revoke(_)
+            | Spot::Cell(_, _)
+            | Spot::Item(_) => Act::Stay,
             Spot::Row(at) => {
                 if matches!(self.mode, Mode::Confirm { .. }) {
                     return Act::Stay;
