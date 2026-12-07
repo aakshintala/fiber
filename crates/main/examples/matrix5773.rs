@@ -44,6 +44,21 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("--send-child") => send_child(),
+        Some("--h-send-child") => send_h_child(),
+        Some("--h-offline") => match run_h_offline() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("matrix5773: H offline checks failed: {error}");
+                ExitCode::from(2)
+            }
+        },
+        Some("--h-live") => match run_h_live() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("matrix5773: H stopped: {error}");
+                ExitCode::from(2)
+            }
+        },
         Some("--live") => match run_live() {
             Ok(()) => ExitCode::SUCCESS,
             Err(_) => {
@@ -132,6 +147,337 @@ struct SendResult {
     stop: bool,
 }
 
+struct HPlan {
+    request1: ModelRequest,
+    request2: ModelRequest,
+    system_prompt: String,
+    cache_key: String,
+    suffix3: Vec<Input>,
+}
+
+struct HReply {
+    send: SendResult,
+    reply_text: Option<String>,
+    reply_model: Option<String>,
+}
+
+fn run_h_offline() -> Result<(), String> {
+    let inputs = read_inputs()?;
+    let _plan = build_h_plan(&inputs)?;
+    Ok(())
+}
+
+fn build_h_plan(inputs: &Inputs) -> Result<HPlan, String> {
+    let (prompt25, line25) = inputs
+        .reviewer
+        .first()
+        .ok_or_else(|| "review line 25 missing".to_owned())?;
+    let (prompt26, line26) = inputs
+        .reviewer
+        .get(1)
+        .ok_or_else(|| "review line 26 missing".to_owned())?;
+    let (prompt27, line27) = inputs
+        .reviewer
+        .get(2)
+        .ok_or_else(|| "review line 27 missing".to_owned())?;
+    if prompt25 != prompt26 || prompt26 != prompt27 {
+        return Err("review instructions differ across H inputs".to_owned());
+    }
+    let cut25 = line25
+        .len()
+        .checked_sub(2)
+        .ok_or_else(|| "review line 25 is too short".to_owned())?;
+    let cut26 = line26
+        .len()
+        .checked_sub(2)
+        .ok_or_else(|| "review line 26 is too short".to_owned())?;
+    let history25 = serialized_input_prefix(&line25[..cut25], line26)?;
+    let history26 = serialized_input_prefix(&line26[..cut26], line27)?;
+    println!(
+        "Reviewer history prefix checks: line 25[..{cut25}] -> line 26: {}; line 26[..{cut26}] -> line 27: {}",
+        if history25 { "PASS" } else { "FAIL" },
+        if history26 { "PASS" } else { "FAIL" }
+    );
+    if !history25 || !history26 {
+        return Err("reviewer history prefix check failed".to_owned());
+    }
+
+    let session_id = support::id::mint("s_");
+    if !contract::is_minted_session_id(&session_id) {
+        return Err("H session id malformed".to_owned());
+    }
+    let salt_nonce = support::id::mint("").chars().take(8).collect::<String>();
+    let salt = format!("[matrix H {salt_nonce}] ");
+    let cache_key = format!("{session_id}:reviewer");
+    let mut messages1 = line25.clone();
+    prepend_salt(&mut messages1, &salt)?;
+    let mut messages2 = messages1.clone();
+    messages2.extend(line26[cut25..].iter().cloned());
+    let request1 = model_request(
+        prompt25.clone(),
+        Vec::new(),
+        Some(ThinkingLevel::Low),
+        "auto".to_owned(),
+        CacheLifetime::OneHour,
+        cache_key.clone(),
+        messages1,
+    );
+    let request2 = model_request(
+        prompt25.clone(),
+        Vec::new(),
+        Some(ThinkingLevel::Low),
+        "auto".to_owned(),
+        CacheLifetime::OneHour,
+        cache_key.clone(),
+        messages2,
+    );
+    let request1_prefix = serialized_input_prefix(
+        request1.conversation.as_ref(),
+        request2.conversation.as_ref(),
+    )?;
+    let mut request3_shape = request2.conversation.to_vec();
+    request3_shape.push(Input::Assistant {
+        model: MODEL.to_owned(),
+        text: String::new(),
+        provider_item: None,
+    });
+    request3_shape.extend(line27[cut26..].iter().cloned());
+    let request2_prefix = serialized_input_prefix(request2.conversation.as_ref(), &request3_shape)?;
+    println!(
+        "H request extension checks: request 1 -> request 2: {}; request 2 -> request 3 shape: {}",
+        if request1_prefix { "PASS" } else { "FAIL" },
+        if request2_prefix { "PASS" } else { "FAIL" }
+    );
+    if !request1_prefix || !request2_prefix {
+        return Err("H request extension check failed".to_owned());
+    }
+    println!(
+        "H message counts: request 1 = {}; request 2 = {}; request 3 shape = {}",
+        request1.conversation.len(),
+        request2.conversation.len(),
+        request3_shape.len()
+    );
+    Ok(HPlan {
+        request1,
+        request2,
+        system_prompt: prompt25.clone(),
+        cache_key,
+        suffix3: line27[cut26..].to_vec(),
+    })
+}
+
+fn serialized_input_prefix(prefix: &[Input], full: &[Input]) -> Result<bool, String> {
+    let prefix =
+        serde_json::to_value(prefix).map_err(|_| "input prefix serialization failed".to_owned())?;
+    let full =
+        serde_json::to_value(full).map_err(|_| "full input serialization failed".to_owned())?;
+    let prefix = prefix
+        .as_array()
+        .ok_or_else(|| "serialized input prefix is not an array".to_owned())?;
+    let full = full
+        .as_array()
+        .ok_or_else(|| "serialized input list is not an array".to_owned())?;
+    Ok(full.get(..prefix.len()) == Some(prefix.as_slice()))
+}
+
+fn run_h_live() -> Result<(), String> {
+    let inputs = read_inputs()?;
+    let plan = build_h_plan(&inputs)?;
+    println!("H LIVE TABLE");
+    println!(
+        "| Request | Gap (s) | Message count | Uncached input | cache_read | cache_write | HTTP status |"
+    );
+    println!("|---:|---:|---:|---:|---:|---|---|");
+
+    let mut total_sends = 21usize;
+    let mut previous_send = None;
+    let mut reply_text = None;
+    let mut reply_model = None;
+    let mut request2_succeeded = false;
+    for (number, request) in [(1usize, &plan.request1), (2usize, &plan.request2)] {
+        if total_sends >= SEND_LIMIT {
+            break;
+        }
+        let (result, sent_at, gap) = send_h_live(request, previous_send)?;
+        total_sends = total_sends.saturating_add(1);
+        previous_send = Some(sent_at);
+        print_h_row(number, gap, request.conversation.len(), &result.send);
+        if number == 2 && result.send.success {
+            reply_text = result.reply_text;
+            reply_model = result.reply_model;
+            request2_succeeded = true;
+        }
+        if result.send.stop || !result.send.success {
+            break;
+        }
+    }
+
+    if request2_succeeded && total_sends < SEND_LIMIT {
+        let text = reply_text
+            .as_ref()
+            .ok_or_else(|| "request 2 reply text missing".to_owned())?;
+        let model = reply_model
+            .as_ref()
+            .ok_or_else(|| "request 2 model reference missing".to_owned())?;
+        let mut messages3 = plan.request2.conversation.to_vec();
+        messages3.push(Input::Assistant {
+            model: model.clone(),
+            text: text.clone(),
+            provider_item: None,
+        });
+        messages3.extend(plan.suffix3.iter().cloned());
+        let request3 = model_request(
+            plan.system_prompt.clone(),
+            Vec::new(),
+            Some(ThinkingLevel::Low),
+            "auto".to_owned(),
+            CacheLifetime::OneHour,
+            plan.cache_key.clone(),
+            messages3,
+        );
+        let request2_prefix = serialized_input_prefix(
+            plan.request2.conversation.as_ref(),
+            request3.conversation.as_ref(),
+        )?;
+        println!(
+            "H actual request 2 -> request 3 prefix: {}",
+            if request2_prefix { "PASS" } else { "FAIL" }
+        );
+        if !request2_prefix {
+            return Err("actual request 2 is not a prefix of request 3".to_owned());
+        }
+        let (result, sent_at, gap) = send_h_live(&request3, previous_send)?;
+        total_sends = total_sends.saturating_add(1);
+        print_h_row(3, gap, request3.conversation.len(), &result.send);
+    }
+    let reply = reply_text.unwrap_or_else(|| "unavailable".to_owned());
+    let reply = reply
+        .chars()
+        .take(200)
+        .collect::<String>()
+        .replace(['\r', '\n'], " ");
+    println!("Request 2 reply text (up to 200 characters): {reply}");
+    println!("Total live sends including prior matrix: {total_sends}");
+    Ok(())
+}
+
+fn send_h_live(
+    request: &ModelRequest,
+    last_sent: Option<Instant>,
+) -> Result<(HReply, Instant, Option<f64>), String> {
+    let executable =
+        std::env::current_exe().map_err(|_| "harness executable unavailable".to_owned())?;
+    let mut command = Command::new(executable);
+    command
+        .arg("--h-send-child")
+        .env_remove("FIBER_5773_NO_CACHE_HEADER")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = command
+        .spawn()
+        .map_err(|_| "H send child could not start".to_owned())?;
+    let mut child_stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| "H send child input unavailable".to_owned())?;
+    let child_stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "H send child output unavailable".to_owned())?;
+    let bytes =
+        serde_json::to_vec(request).map_err(|_| "H request serialization failed".to_owned())?;
+    child_stdin
+        .write_all(&bytes)
+        .and_then(|()| child_stdin.write_all(b"\n"))
+        .map_err(|_| "H request handoff failed".to_owned())?;
+    child_stdin
+        .flush()
+        .map_err(|_| "H request handoff failed".to_owned())?;
+    let mut child_stdout = BufReader::new(child_stdout);
+    let mut ready = String::new();
+    child_stdout
+        .read_line(&mut ready)
+        .map_err(|_| "H send child setup failed".to_owned())?;
+    if ready.trim() != "READY" {
+        let _status = child.wait();
+        return Err("H send child setup failed".to_owned());
+    }
+    if let Some(last_sent) = last_sent {
+        let elapsed = last_sent.elapsed();
+        if elapsed < LIVE_GAP {
+            thread::sleep(LIVE_GAP.saturating_sub(elapsed));
+        }
+    }
+    child_stdin
+        .write_all(b"GO\n")
+        .and_then(|()| child_stdin.flush())
+        .map_err(|_| "H send child not ready".to_owned())?;
+    drop(child_stdin);
+    let mut sent = String::new();
+    child_stdout
+        .read_line(&mut sent)
+        .map_err(|_| "H send child did not start request".to_owned())?;
+    if sent.trim() != "SENT" {
+        let _status = child.wait();
+        return Err("H send child did not start request".to_owned());
+    }
+    let start = Instant::now();
+    let gap = last_sent.map(|previous| start.duration_since(previous).as_secs_f64());
+    let mut result_line = String::new();
+    let read_ok = child_stdout.read_line(&mut result_line).is_ok();
+    let child_status = child.wait().ok();
+    let result = if read_ok && child_status.is_some_and(|status| status.success()) {
+        parse_h_result(&result_line).unwrap_or_else(failed_h_result)
+    } else {
+        failed_h_result()
+    };
+    Ok((result, start, gap))
+}
+
+fn parse_h_result(line: &str) -> Option<HReply> {
+    let value: Value = serde_json::from_str(line).ok()?;
+    Some(HReply {
+        send: parse_send_result(line)?,
+        reply_text: value
+            .get("reply_text")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        reply_model: value
+            .get("reply_model")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    })
+}
+
+fn failed_h_result() -> HReply {
+    HReply {
+        send: failed_send_result(),
+        reply_text: None,
+        reply_model: None,
+    }
+}
+
+fn print_h_row(number: usize, gap: Option<f64>, message_count: usize, result: &SendResult) {
+    let gap = gap.map_or_else(|| "n/a".to_owned(), |value| format!("{value:.3}"));
+    let cache_write = if result.cache_write.is_empty() {
+        "0".to_owned()
+    } else {
+        result
+            .cache_write
+            .iter()
+            .map(|(kind, count)| format!("{kind}={count}"))
+            .collect::<Vec<_>>()
+            .join(",")
+    };
+    let status = result
+        .status
+        .map_or_else(|| "error".to_owned(), |status| format!("HTTP {status}"));
+    println!(
+        "| {number} | {gap} | {message_count} | {} | {} | {cache_write} | {status} |",
+        result.input, result.cache_read
+    );
+}
 fn run_offline() -> Result<(), String> {
     let inputs = read_inputs()?;
     let fixtures = build_initial_fixtures(&inputs)?;
@@ -1223,6 +1569,69 @@ fn failed_send_result() -> SendResult {
         success: false,
         stop: true,
     }
+}
+
+fn send_h_child() -> ExitCode {
+    match send_h_child_inner() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(()) => ExitCode::from(2),
+    }
+}
+
+fn send_h_child_inner() -> Result<(), ()> {
+    let stdin = io::stdin();
+    let mut stdin = stdin.lock();
+    let mut serialized = String::new();
+    stdin.read_line(&mut serialized).map_err(|_| ())?;
+    let request: ModelRequest = serde_json::from_str(&serialized).map_err(|_| ())?;
+    let home = config::fiber_home_path_from_env().map_err(|_| ())?;
+    let workspace = std::env::current_dir().map_err(|_| ())?;
+    let clock: Arc<dyn contract::clock::Clock> = Arc::new(fakes::clock::SystemClock);
+    let (provider, model) =
+        sweep::reviewer_provider(&home, &workspace, MODEL, &clock).map_err(|_| ())?;
+    let mut stdout = io::stdout().lock();
+    stdout.write_all(b"READY\n").map_err(|_| ())?;
+    stdout.flush().map_err(|_| ())?;
+    let mut go = String::new();
+    stdin.read_line(&mut go).map_err(|_| ())?;
+    if go.trim() != "GO" {
+        return Err(());
+    }
+    stdout.write_all(b"SENT\n").map_err(|_| ())?;
+    stdout.flush().map_err(|_| ())?;
+    let mut ignore_delta = |_delta: Delta| {};
+    let (result, reply_text) = match provider.call(&request).run(&mut ignore_delta) {
+        Ok(reply) => {
+            let reply_text = reply.text();
+            let tokens = reply.tokens;
+            (
+                SendResult {
+                    status: Some(200),
+                    input: tokens.input,
+                    cache_read: tokens.cache_read,
+                    cache_write: tokens.cache_write,
+                    success: true,
+                    stop: false,
+                },
+                Some(reply_text),
+            )
+        }
+        Err(error) => (send_error_result(&error), None),
+    };
+    let serialized_result = json!({
+        "status": result.status,
+        "input": result.input,
+        "cache_read": result.cache_read,
+        "cache_write": result.cache_write,
+        "success": result.success,
+        "stop": result.stop,
+        "reply_text": reply_text,
+        "reply_model": model.reference,
+    });
+    serde_json::to_writer(&mut stdout, &serialized_result).map_err(|_| ())?;
+    stdout.write_all(b"\n").map_err(|_| ())?;
+    stdout.flush().map_err(|_| ())?;
+    Ok(())
 }
 
 fn send_child() -> ExitCode {
