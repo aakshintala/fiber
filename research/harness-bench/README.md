@@ -29,7 +29,7 @@ The Harbor version's options model was checked in its installed source. In Harbo
 
 Harbor loads `research/harness-bench/fiber_agent.py` as `fiber_agent:FiberAgent`. The adapter sends the task instruction to `fiber ask --model fiber/codex/gpt-6-luna -` and fails the Harbor run when Fiber exits unsuccessfully. It does not approve requests on a person's behalf. An escalation without a connected person blocks under Fiber's unattended escalation rule.
 
-For the Fiber trial, the adapter declares a per-task copy of the host's stored codex entry (`$FIBER_HOME/credentials/codex/<label>`, label `default` unless configured) to the container's `~/.fiber/credentials/codex/<label>` with mode 600. The trial performs that copy before the adapter's setup runs; setup prepares the container directories (mode 700), re-applies mode 600, and refuses to start `fiber ask` until the entry is present. The copy dies with its disposable container and changes no image. Trial steps below stay pending.
+For the Fiber trial, the adapter performs a per-task copy of the host's stored codex entry (`$FIBER_HOME/credentials/codex/<label>`, label `default` unless configured): `setup()` uploads that one host file with Harbor's `environment.upload_file` to the container staging path `/tmp/fiber-secrets/codex/<label>`, chowns it to the agent uid:gid and applies mode 600 through `environment.exec` as root, then symlinks the container's `~/.fiber/credentials/codex/<label>` at which `fiber ask` reads it. Setup prepares the container directories (mode 700), re-applies mode 600, and refuses to start `fiber ask` until the entry is present. The copy dies with its disposable container and changes no image. Trial steps below stay pending.
 
 The adapter does not log in, read credential contents, mount files, or change network settings. The owner must provide the existing Fiber subscription login locally before any trial. Keep credentials on the switchyard box; do not place them in this repository, a task image, or a hosted runtime. The per-task codex copy above is the only credential exposure the trial uses.
 
@@ -80,6 +80,8 @@ At trial time Harbor's built-in Codex agent copies ~/.codex/auth.json into each 
 
 3. [pending the owner's answer on the auth.json copy (yard console, from surveyor) and the owner's Codex logins] From the repository root, run `bash research/harness-bench/run_trials.sh` to run both tasks through Fiber and Harbor's built-in Codex agent. The script keeps the task's normal network isolation and allows only `chatgpt.com` during the agent phase.
 4. [pending the owner's answer on the auth.json copy (yard console, from surveyor) and the owner's Codex logins] After each complete trial, record its pass or fail result, token counts, and wall time in the tables below. For Fiber's token counts, run `python3 research/harness-bench/read_usage.py PATH_TO_EVENTS.jsonl`. Do not infer results from incomplete runs.
+
+Note for switchyard's Codex steps: Harbor's built-in codex arm uploads `auth.json` only when `CODEX_FORCE_AUTH_JSON=1` or `CODEX_AUTH_JSON_PATH` is set (`harbor/agents/installed/codex.py:2158-2159`), so set one of them when running the Codex steps in `run_trials.sh`.
 
 The probe command is recorded exactly as refused and is not yet run. It records Harbor output for `chatgpt.com` and `example.com`; it does not run a model or use the Codex agent. The trial runner uses Harbor v0.28.0's `harbor run --agent`, `--task`, and `--allow-agent-host` options, as defined in the installed Harbor source.
 

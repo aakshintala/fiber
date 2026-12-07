@@ -38,16 +38,19 @@ def literal_choices(annotation):
 class FakeEnvironment:
     """The task container as the adapter sees it.
 
-    Only the exec commands the adapter declares are understood. Any other
-    command fails the test, so an image-building or layer operation cannot
-    slip through unnoticed. Container paths starting with ~/ resolve under
-    a temporary container home; host paths never belong in a command.
+    Only the exec commands the adapter declares plus ``upload_file`` are
+    understood. Any other command fails the test, so an image-building or
+    layer operation cannot slip through unnoticed. Container paths starting
+    with ~/ resolve under a temporary container home; /tmp paths are
+    absolute staging paths; host paths never belong in a command.
     """
 
-    def __init__(self, return_code=0, fail_prefixes=()):
+    def __init__(self, return_code=0, fail_prefixes=(), fail_upload=False):
         self.return_code = return_code
         self.fail_prefixes = tuple(fail_prefixes)
+        self.fail_upload = fail_upload
         self.commands = []
+        self.uploads = []
         self._tmp = tempfile.TemporaryDirectory()
         self.container_home = Path(self._tmp.name)
         self._nodes = {}
@@ -56,61 +59,141 @@ class FakeEnvironment:
         self._tmp.cleanup()
 
     def _resolve(self, container_path):
-        if not container_path.startswith("~/"):
-            return None
-        return container_path[2:]
+        if container_path.startswith("~/"):
+            return container_path
+        if container_path.startswith("/tmp/"):
+            return container_path
+        return None
 
     def _mkdir(self, container_path):
-        rel = self._resolve(container_path)
-        if rel is None:
+        key = self._resolve(container_path)
+        if key is None:
             raise AssertionError(f"unexpected container path: {container_path!r}")
-        parts = Path(rel).parts
-        for depth in range(1, len(parts) + 1):
-            node = "/".join(parts[:depth])
+        if key.startswith("~/"):
+            rel = key[2:]
+            parts = Path(rel).parts
+            for depth in range(1, len(parts) + 1):
+                node = "~/" + "/".join(parts[:depth])
+                self._nodes.setdefault(node, {"kind": "dir", "mode": 0o755})
+            return
+        parts = Path(key).parts
+        for depth in range(2, len(parts) + 1):
+            node = "/" + "/".join(part for part in parts[:depth] if part != "/")
+            if not node.startswith("/tmp"):
+                continue
             self._nodes.setdefault(node, {"kind": "dir", "mode": 0o755})
 
+    def _follow(self, container_path):
+        seen = set()
+        current = container_path
+        while True:
+            if current in seen:
+                return None
+            seen.add(current)
+            node = self._nodes.get(current)
+            if node is None:
+                return None
+            if node["kind"] == "symlink":
+                current = node["target"]
+                continue
+            return current
+
     def seed_container_file(self, container_path, mode=0o600):
-        rel = self._resolve(container_path)
-        if rel is None:
+        key = self._resolve(container_path)
+        if key is None:
             raise AssertionError(f"unexpected container path: {container_path!r}")
-        parent = str(Path(rel).parent)
-        if parent != ".":
-            self._mkdir("~/" + parent)
-        self._nodes[rel] = {"kind": "file", "mode": mode}
+        if key.startswith("~/"):
+            rel = key[2:]
+            parent = str(Path(rel).parent)
+            if parent != ".":
+                self._mkdir("~/" + parent)
+        else:
+            parent = str(Path(key).parent)
+            if parent.startswith("/tmp"):
+                self._mkdir(parent)
+        self._nodes[key] = {"kind": "file", "mode": mode}
 
     def seed_container_dir(self, container_path):
         self._mkdir(container_path)
 
     def container_mode(self, container_path):
-        rel = self._resolve(container_path)
-        return self._nodes[rel]["mode"] if rel in self._nodes else None
+        real = self._follow(container_path)
+        return self._nodes[real]["mode"] if real in self._nodes else None
 
     def container_is_file(self, container_path):
-        rel = self._resolve(container_path)
-        return self._nodes.get(rel, {}).get("kind") == "file"
+        real = self._follow(container_path)
+        return self._nodes.get(real, {}).get("kind") == "file"
+
+    async def upload_file(self, source_path, target_path):
+        self.uploads.append((Path(source_path), target_path))
+        if self.fail_upload:
+            raise OSError("fake upload refused")
+        src = Path(source_path)
+        if src.is_symlink() or not src.is_file():
+            raise FileNotFoundError(f"missing host credential: {src}")
+        key = self._resolve(target_path)
+        if key is None:
+            raise AssertionError(f"unexpected upload target: {target_path!r}")
+        parent = str(Path(key).parent) if key.startswith("~/") else str(
+            Path(key).parent
+        )
+        if key.startswith("~/"):
+            rel = key[2:]
+            parent_rel = str(Path(rel).parent)
+            if parent_rel != ".":
+                self._mkdir("~/" + parent_rel)
+        else:
+            self._mkdir(parent)
+        # Harbor copies as root; the adapter must chown/chmod after.
+        # Create wider so the test proves the adapter hardens to 0600.
+        self._nodes[key] = {"kind": "file", "mode": 0o644}
 
     async def exec(self, *, command):
         self.commands.append(command)
         if command.startswith(self.fail_prefixes):
             return SimpleNamespace(return_code=1)
         argv = shlex.split(command)
-        if argv[:2] == ["mkdir", "-p"] and len(argv) == 3:
-            self._mkdir(argv[2])
+        if argv[:2] == ["mkdir", "-p"] and len(argv) >= 3:
+            for raw in argv[2:]:
+                if self._resolve(raw) is None:
+                    raise AssertionError(f"unexpected container path: {raw!r}")
+                self._mkdir(raw)
+            return SimpleNamespace(return_code=0)
+        if argv[0] == "chown" and len(argv) >= 2:
+            target = argv[-1]
+            if self._resolve(target) is None:
+                raise AssertionError(f"unexpected container path: {target!r}")
+            if target not in self._nodes:
+                return SimpleNamespace(return_code=1)
             return SimpleNamespace(return_code=0)
         if len(argv) >= 3 and argv[0] == "chmod" and _is_octal(argv[1]):
             mode = int(argv[1], 8)
             for raw in argv[2:]:
-                rel = self._resolve(raw)
-                if rel is None or rel not in self._nodes:
+                if self._resolve(raw) is None:
+                    raise AssertionError(f"unexpected container path: {raw!r}")
+                real = self._follow(raw)
+                if real is None:
                     return SimpleNamespace(return_code=1)
             for raw in argv[2:]:
-                self._nodes[self._resolve(raw)]["mode"] = mode
+                real = self._follow(raw)
+                self._nodes[real]["mode"] = mode
+            return SimpleNamespace(return_code=0)
+        if argv[:2] == ["ln", "-sf"] and len(argv) == 4:
+            _, _, src, dst = argv
+            if self._resolve(src) is None or self._resolve(dst) is None:
+                raise AssertionError(f"unexpected link: {src!r} -> {dst!r}")
+            dst_node = self._nodes.get(dst)
+            if dst_node is not None and dst_node["kind"] == "dir":
+                link = dst.rstrip("/") + "/" + Path(src).name
+                self._nodes[link] = {"kind": "symlink", "target": src}
+                return SimpleNamespace(return_code=0)
+            self._nodes[dst] = {"kind": "symlink", "target": src}
             return SimpleNamespace(return_code=0)
         if argv[:2] == ["test", "-f"] and len(argv) == 3:
-            rel = self._resolve(argv[2])
-            if rel is None:
+            if self._resolve(argv[2]) is None:
                 raise AssertionError(f"unexpected container path: {argv[2]!r}")
-            node = self._nodes.get(rel)
+            real = self._follow(argv[2])
+            node = self._nodes.get(real) if real is not None else None
             code = 0 if node is not None and node["kind"] == "file" else 1
             return SimpleNamespace(return_code=code)
         if "| fiber ask " in command:
@@ -287,6 +370,18 @@ class CredentialContractTest(FakeFiberHomeTest):
                     ADAPTER.codex_credential_source(label=bad)
                 with self.assertRaises(ValueError):
                     ADAPTER.container_credential_destination(label=bad)
+                with self.assertRaises(ValueError):
+                    ADAPTER.container_staging_destination(label=bad)
+
+    def test_staging_destination_changes_only_the_leaf(self):
+        self.assertEqual(
+            ADAPTER.container_staging_destination(),
+            "/tmp/fiber-secrets/codex/default",
+        )
+        self.assertEqual(
+            ADAPTER.container_staging_destination("work"),
+            "/tmp/fiber-secrets/codex/work",
+        )
 
 
 class CredentialSetupTest(FakeFiberHomeTest):
@@ -301,8 +396,15 @@ class CredentialSetupTest(FakeFiberHomeTest):
         self.assertEqual(
             ADAPTER.credential_setup_commands(copy),
             (
-                "mkdir -p ~/.fiber/credentials/codex",
-                "chmod 700 ~/.fiber ~/.fiber/credentials ~/.fiber/credentials/codex",
+                "mkdir -p /tmp/fiber-secrets/codex ~/.fiber/credentials/codex",
+                "chmod 700 ~/.fiber ~/.fiber/credentials "
+                "~/.fiber/credentials/codex "
+                "/tmp/fiber-secrets /tmp/fiber-secrets/codex",
+                "chown $(stat -c %u:%g ~/.fiber) "
+                "/tmp/fiber-secrets/codex/default",
+                "chmod 600 /tmp/fiber-secrets/codex/default",
+                "ln -sf /tmp/fiber-secrets/codex/default "
+                "~/.fiber/credentials/codex/default",
                 "chmod 600 ~/.fiber/credentials/codex/default",
                 "test -f ~/.fiber/credentials/codex/default",
             ),
@@ -312,9 +414,6 @@ class CredentialSetupTest(FakeFiberHomeTest):
         host_entry = self._write_fake_host_credential()
         environment = FakeEnvironment(return_code=0)
         self.addCleanup(environment.cleanup)
-        environment.seed_container_file(
-            "~/.fiber/credentials/codex/default", mode=0o644
-        )
 
         async def setup_then_run():
             agent = ADAPTER.FiberAgent()
@@ -323,6 +422,10 @@ class CredentialSetupTest(FakeFiberHomeTest):
 
         asyncio.run(setup_then_run())
 
+        self.assertEqual(len(environment.uploads), 1)
+        self.assertEqual(
+            environment.container_mode("/tmp/fiber-secrets/codex/default"), 0o600
+        )
         self.assertEqual(
             environment.container_mode("~/.fiber/credentials/codex/default"), 0o600
         )
@@ -330,14 +433,22 @@ class CredentialSetupTest(FakeFiberHomeTest):
             "~/.fiber",
             "~/.fiber/credentials",
             "~/.fiber/credentials/codex",
+            "/tmp/fiber-secrets",
+            "/tmp/fiber-secrets/codex",
         ):
             self.assertEqual(environment.container_mode(ancestor), 0o700)
         self.assertEqual(
             environment.commands,
             [
-                "mkdir -p ~/.fiber/credentials/codex",
+                "mkdir -p /tmp/fiber-secrets/codex ~/.fiber/credentials/codex",
                 "chmod 700 ~/.fiber ~/.fiber/credentials "
-                "~/.fiber/credentials/codex",
+                "~/.fiber/credentials/codex "
+                "/tmp/fiber-secrets /tmp/fiber-secrets/codex",
+                "chown $(stat -c %u:%g ~/.fiber) "
+                "/tmp/fiber-secrets/codex/default",
+                "chmod 600 /tmp/fiber-secrets/codex/default",
+                "ln -sf /tmp/fiber-secrets/codex/default "
+                "~/.fiber/credentials/codex/default",
                 "chmod 600 ~/.fiber/credentials/codex/default",
                 "test -f ~/.fiber/credentials/codex/default",
                 "printf '%s' 'fix file; do not run shell' "
@@ -349,6 +460,62 @@ class CredentialSetupTest(FakeFiberHomeTest):
             self.assertNotIn(str(self.fake_home), command)
             self.assertNotIn(str(host_entry), command)
 
+    def test_setup_upload_is_the_producer(self):
+        host_entry = self._write_fake_host_credential()
+        environment = FakeEnvironment(return_code=0)
+        self.addCleanup(environment.cleanup)
+
+        async def setup_then_run():
+            agent = ADAPTER.FiberAgent()
+            await agent.setup(environment)
+            await agent.run("fix file; do not run shell", environment, None)
+
+        asyncio.run(setup_then_run())
+
+        self.assertEqual(len(environment.uploads), 1)
+        source, target = environment.uploads[0]
+        self.assertEqual(source, host_entry)
+        self.assertEqual(target, "/tmp/fiber-secrets/codex/default")
+        chown_commands = [
+            command
+            for command in environment.commands
+            if command.startswith("chown ")
+        ]
+        self.assertEqual(len(chown_commands), 1)
+        self.assertIn("stat -c %u:%g", chown_commands[0])
+        self.assertIn(":", chown_commands[0])
+        self.assertIn("/tmp/fiber-secrets/codex/default", chown_commands[0])
+        self.assertIn(
+            "chmod 600 /tmp/fiber-secrets/codex/default", environment.commands
+        )
+        self.assertIn(
+            "chmod 600 ~/.fiber/credentials/codex/default", environment.commands
+        )
+        test_index = environment.commands.index(
+            "test -f ~/.fiber/credentials/codex/default"
+        )
+        ask_index = next(
+            index
+            for index, command in enumerate(environment.commands)
+            if "| fiber ask " in command
+        )
+        self.assertLess(test_index, ask_index)
+        self.assertTrue(
+            environment.container_is_file("~/.fiber/credentials/codex/default")
+        )
+        for command in environment.commands:
+            lowered = command.lower()
+            for token in (
+                "dockerfile",
+                "docker build",
+                "docker cp",
+                "buildah",
+                "skopeo",
+                "crictl",
+            ):
+                self.assertNotIn(token, lowered)
+            self.assertNotIn(FAKE_CREDENTIAL_CONTENT, command)
+
     def test_setup_refuses_a_missing_host_credential(self):
         environment = FakeEnvironment(return_code=0)
         self.addCleanup(environment.cleanup)
@@ -358,6 +525,7 @@ class CredentialSetupTest(FakeFiberHomeTest):
         self.assertIn(str(copy.source), str(caught.exception))
         self.assertNotIn(FAKE_CREDENTIAL_CONTENT, str(caught.exception))
         self.assertEqual(environment.commands, [])
+        self.assertEqual(environment.uploads, [])
 
     def test_setup_refuses_a_symlinked_host_credential(self):
         target = self.fake_home / "real-target-outside-store"
@@ -370,16 +538,22 @@ class CredentialSetupTest(FakeFiberHomeTest):
         with self.assertRaises(RuntimeError):
             self._run_setup(environment)
         self.assertEqual(environment.commands, [])
+        self.assertEqual(environment.uploads, [])
 
-    def test_setup_fails_when_the_trial_copy_is_missing(self):
-        self._write_fake_host_credential()
-        environment = FakeEnvironment(return_code=0)
+    def test_setup_upload_failure_refuses_fiber_ask(self):
+        host_entry = self._write_fake_host_credential()
+        environment = FakeEnvironment(return_code=0, fail_upload=True)
         self.addCleanup(environment.cleanup)
         with self.assertRaises(RuntimeError) as caught:
             self._run_setup(environment)
+        self.assertIn(str(host_entry), str(caught.exception))
         self.assertNotIn(FAKE_CREDENTIAL_CONTENT, str(caught.exception))
+        self.assertEqual(len(environment.uploads), 1)
         self.assertFalse(
             any("| fiber ask " in command for command in environment.commands)
+        )
+        self.assertFalse(
+            any("test -f " in command for command in environment.commands)
         )
 
     def test_setup_fails_when_the_destination_is_a_directory(self):
@@ -397,9 +571,9 @@ class CredentialSetupTest(FakeFiberHomeTest):
         self._write_fake_host_credential()
         environment = FakeEnvironment(return_code=0, fail_prefixes=("mkdir",))
         self.addCleanup(environment.cleanup)
-        environment.seed_container_file("~/.fiber/credentials/codex/default")
         with self.assertRaises(RuntimeError):
             self._run_setup(environment)
+        self.assertEqual(environment.uploads, [])
         self.assertFalse(
             any("| fiber ask " in command for command in environment.commands)
         )
