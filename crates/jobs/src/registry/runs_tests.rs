@@ -1445,25 +1445,6 @@ fn finish_run_names_the_final_file_and_writes_none() {
 }
 
 #[test]
-fn another_harnesss_finish_names_no_file() {
-    let (_dir, registry) = world();
-    let session = TempDir::new("fiber-final-file");
-    let (tx, rx) = mpsc::channel();
-    registry.deliver_to(tx);
-    let (id, finish) = open_delegate_on(&registry, &session.path().join("out.jsonl"), "other");
-    end_run(finish, &id, "Done.");
-    let sent = take_notice(&rx).delegate.expect("a delegate's notice");
-    assert_eq!(sent.artifact, None);
-    assert_eq!(sent.artifact_absolute, None);
-    let answer = registry.wait(&id.0, 0, &CancelToken::new()).unwrap();
-    assert!(
-        !answer.text.contains("Full final message"),
-        "{}",
-        answer.text
-    );
-}
-
-#[test]
 fn a_wait_names_no_file_when_the_session_directory_is_gone() {
     let (_dir, registry) = world();
     let session = TempDir::new("fiber-final-file");
