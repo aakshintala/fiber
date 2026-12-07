@@ -173,3 +173,67 @@ fn a_span_boundary_keeps_a_variation_selector_with_its_source_width() {
         ["❤️ · b"]
     );
 }
+
+#[test]
+fn wrapped_esc_target_follows_its_entry_to_the_last_row() {
+    use crate::swapped::Spot;
+
+    let footer = legend(&[("Enter", "confirm"), ("Esc", "back")]);
+    // "Enter confirm" is 13 columns and "Esc back" is 8: inner 8 keeps
+    // each entry on its own row without changing the wrap points.
+    let fitted = rows(&footer, 8);
+    assert_eq!(
+        fitted.iter().map(text).collect::<Vec<_>>(),
+        ["Enter confirm", "Esc back"]
+    );
+    assert!(fitted[0].targets.is_empty());
+    assert_eq!(
+        fitted[1].targets,
+        [(0, 8, crate::mouse::TargetId::View(Spot::Esc))]
+    );
+}
+
+#[test]
+fn wrapped_middle_target_stays_on_its_own_row() {
+    let mut footer = hint("a · b · c");
+    footer.targets.push((4, 5, crate::mouse::TargetId::Badge));
+    let fitted = rows(&footer, 4);
+    assert_eq!(fitted.iter().map(text).collect::<Vec<_>>(), ["a", "b", "c"]);
+    assert!(fitted[0].targets.is_empty());
+    assert_eq!(fitted[1].targets, [(0, 1, crate::mouse::TargetId::Badge)]);
+    assert!(fitted[2].targets.is_empty());
+}
+
+#[test]
+fn wrapped_whole_footer_target_clips_to_each_drawn_row() {
+    let mut footer = hint("a · b");
+    footer
+        .targets
+        .push((0, u16::MAX, crate::mouse::TargetId::Badge));
+    let fitted = rows(&footer, 4);
+    assert_eq!(fitted.iter().map(text).collect::<Vec<_>>(), ["a", "b"]);
+    assert_eq!(fitted[0].targets, [(0, 1, crate::mouse::TargetId::Badge)]);
+    assert_eq!(fitted[1].targets, [(0, 1, crate::mouse::TargetId::Badge)]);
+}
+
+#[test]
+fn empty_target_does_not_appear_on_wrapped_rows() {
+    let mut footer = hint("a · b");
+    footer.targets.push((2, 2, crate::mouse::TargetId::Badge));
+    let fitted = rows(&footer, 4);
+    assert_eq!(fitted.iter().map(text).collect::<Vec<_>>(), ["a", "b"]);
+    assert!(fitted.iter().all(|row| row.targets.is_empty()));
+}
+
+#[test]
+fn overwide_esc_entry_carries_no_target_when_clipped() {
+    let footer = legend(&[("Enter", "confirm"), ("Esc", "back")]);
+    // Inner 7 fits neither 13-wide "Enter confirm" nor 8-wide "Esc back":
+    // each entry still takes its own row, but the Esc target cannot fit.
+    let fitted = rows(&footer, 7);
+    assert_eq!(
+        fitted.iter().map(text).collect::<Vec<_>>(),
+        ["Enter confirm", "Esc back"]
+    );
+    assert!(fitted.iter().all(|row| row.targets.is_empty()));
+}
