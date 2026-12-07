@@ -2445,6 +2445,7 @@ fn slot_approval_builtin_choice_clicks_answer_as_enter_does() {
 }
 
 #[test]
+// Targets stay on their choice label (`docs/tui.md`, "The slots").
 fn slot_approval_wrapped_choice_targets_stay_on_visible_label_cells() {
     let prefix = format!("npm test {}", "long".repeat(24));
     let mut app = approval_app_with_prefix(&prefix, 40, 100);
