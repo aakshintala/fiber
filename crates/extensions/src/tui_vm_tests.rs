@@ -1050,7 +1050,9 @@ fn rejections(source: &str) -> (Vec<KeyBinding>, Vec<KeyRejection>) {
 fn handled(result: TuiHandlerResult) -> bool {
     match result {
         TuiHandlerResult::Handled(handled) => handled,
-        other => panic!("expected a legacy handled result, got {other:?}"),
+        other @ TuiHandlerResult::Open { .. } | other @ TuiHandlerResult::Close => {
+            panic!("expected a legacy handled result, got {other:?}")
+        }
     }
 }
 

@@ -1561,7 +1561,17 @@ fn callback_result_from(
     if fields.len() == 2 && fields.contains("open") && fields.contains("value") {
         let slot = match returned.raw_get::<mlua::Value>("open").map_err(lua_error)? {
             mlua::Value::String(slot) => slot.to_str().map_err(|_| shape(shape_msg))?.to_owned(),
-            _ => return Err(shape(shape_msg)),
+            mlua::Value::Nil
+            | mlua::Value::Boolean(_)
+            | mlua::Value::LightUserData(_)
+            | mlua::Value::Integer(_)
+            | mlua::Value::Number(_)
+            | mlua::Value::Table(_)
+            | mlua::Value::Function(_)
+            | mlua::Value::Thread(_)
+            | mlua::Value::UserData(_)
+            | mlua::Value::Error(_)
+            | mlua::Value::Other(_) => return Err(shape(shape_msg)),
         };
         if !extension_view_slot(&slot) || !slots.contains_key(&slot) {
             return Err(shape(shape_msg));
@@ -1573,7 +1583,17 @@ fn callback_result_from(
             mlua::Value::Table(value) => lua
                 .from_value::<Value>(mlua::Value::Table(value))
                 .map_err(|_| shape(shape_msg))?,
-            _ => return Err(shape(shape_msg)),
+            mlua::Value::Nil
+            | mlua::Value::Boolean(_)
+            | mlua::Value::LightUserData(_)
+            | mlua::Value::Integer(_)
+            | mlua::Value::Number(_)
+            | mlua::Value::String(_)
+            | mlua::Value::Function(_)
+            | mlua::Value::Thread(_)
+            | mlua::Value::UserData(_)
+            | mlua::Value::Error(_)
+            | mlua::Value::Other(_) => return Err(shape(shape_msg)),
         };
         return Ok(TuiHandlerResult::Open { slot, value });
     }

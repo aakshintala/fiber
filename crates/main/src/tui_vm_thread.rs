@@ -283,17 +283,6 @@ impl VmThread {
         }
     }
 
-    pub(crate) fn run_on_key(
-        &mut self,
-        timeout: Duration,
-        slot: &str,
-        input: OnKeyInput<'_>,
-        session_id: Option<&str>,
-    ) -> Result<bool, CallError> {
-        self.run_on_key_result(timeout, slot, input, session_id)
-            .map(|result| matches!(result, TuiHandlerResult::Handled(true)))
-    }
-
     pub(crate) fn run_on_key_result(
         &mut self,
         timeout: Duration,
