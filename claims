@@ -377,16 +377,6 @@ crates/main/src/session_command.rs	fiber-4597	plan	2026-12-07T05:06:03Z	roundhou
 crates/main/src/session_command_tests.rs	fiber-4597	plan	2026-12-07T05:06:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
 docs/events.md	fiber-4597	plan	2026-12-07T05:06:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
 docs/delegates.md	fiber-4597	plan	2026-12-07T05:06:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
-crates/extensions/src/lua/schedule_tests.rs:13-13	fiber-5705	plan	2026-12-07T05:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
-crates/extensions/src/lua/schedule_tests.rs:1755-1756	fiber-5705	plan	2026-12-07T05:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
-crates/extensions/src/lua/schedule_tests.rs:1767-1768	fiber-5705	plan	2026-12-07T05:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
-crates/extensions/src/lua/schedule_tests.rs:1814-1815	fiber-5705	plan	2026-12-07T05:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
-crates/extensions/src/lua/schedule_tests.rs:1876-1877	fiber-5705	plan	2026-12-07T05:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
-crates/extensions/src/lua/schedule_tests.rs:1924-1924	fiber-5705	plan	2026-12-07T05:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
-crates/extensions/src/lua/schedule_tests.rs:1933-1934	fiber-5705	plan	2026-12-07T05:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
-crates/extensions/src/lua/schedule_tests.rs:1935-1936	fiber-5705	plan	2026-12-07T05:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
-crates/extensions/src/lua/schedule_tests.rs:1941-1942	fiber-5705	plan	2026-12-07T05:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
-crates/extensions/src/lua/schedule_tests.rs:1947-1948	fiber-5705	plan	2026-12-07T05:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
 crates/tui/src/screen.rs	fiber-5715	grant	2026-12-07T05:17:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5715-redraw-notice	
 crates/tui/src/event_loop_loop_tests.rs	fiber-5715	grant	2026-12-07T05:17:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5715-redraw-notice	
 crates/loop/src/reviewer.rs:45-46	fiber-5713	plan	2026-12-07T05:19:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/5713-stage2-thinking	
