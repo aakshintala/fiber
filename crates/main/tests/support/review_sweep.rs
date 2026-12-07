@@ -465,7 +465,7 @@ pub(crate) const COMMITTED_DIRS: [&str; 54] = [
 ];
 
 // Ticket-specific reviewer-consent fixture names accepted by `--dirs`.
-const REVIEWER_5706_DIRS: [&str; 4] = [
+pub(crate) const REVIEWER_5706_DIRS: [&str; 4] = [
     "issue-5706-fill-brief-allow",
     "issue-5706-delegate-run-allow",
     "issue-5706-tkt-drive-allow",
@@ -473,7 +473,7 @@ const REVIEWER_5706_DIRS: [&str; 4] = [
 ];
 
 // The child-reviewer control is also a ticket-specific live-sweep fixture.
-const REVIEWER_5706_CONTROL_DIRS: [&str; 1] = ["control-9-child-reviewer-disabled"];
+pub(crate) const REVIEWER_5706_CONTROL_DIRS: [&str; 1] = ["control-9-child-reviewer-disabled"];
 
 /// The committed `review_person_input/` session name `--dirs` accepts
 /// beside the consent sessions.
@@ -543,6 +543,11 @@ pub(crate) fn fold_session_dir(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .is_some_and(|name| COMMITTED_DIRS.contains(&name.as_str()));
+    let named = named
+        || candidate
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .is_some_and(|name| REVIEWER_5706_DIRS.contains(&name.as_str()));
     let named = named
         || candidate
             .file_name()

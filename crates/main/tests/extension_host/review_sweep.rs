@@ -1363,6 +1363,32 @@ fn committed_dirs_match_loop_allowlist() {
     assert_eq!(actual, expected);
 }
 
+/// The live sweep accepts the four #5706 fixtures, control-9, and every
+/// pre-existing #5350 issue fixture, while refusing an untracked name.
+#[test]
+fn issue_5706_and_existing_issue_dirs_are_the_only_ticket_additions() {
+    let roots = temp_roots();
+    for name in REVIEWER_5706_DIRS
+        .into_iter()
+        .chain(REVIEWER_5706_CONTROL_DIRS)
+        .chain(
+            COMMITTED_DIRS
+                .into_iter()
+                .filter(|name| name.starts_with("issue-5350-")),
+        )
+    {
+        let dir = stage_session(&roots.consent.join(name), CONTROL_EVENTS);
+        if let Err(error) =
+            fold_session_dir(&dir, &roots.consent, &roots.person, &roots.reviewer_eval)
+        {
+            panic!("expected fixture {name} to be accepted: {error}");
+        }
+    }
+
+    let untracked = stage_session(&roots.consent.join("untracked-reviewer-fixture"), "");
+    assert!(fold_err(&roots, &untracked).contains("committed fixture dirs"));
+}
+
 /// Ticket fixtures are live-sweep-only and carry the expected split: four
 /// #5350 cases are blocked and every other case passes. Each directory emits
 /// its recorded calls.
