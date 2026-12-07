@@ -4255,7 +4255,7 @@ fn compare_grids(
     grid: &ratatui::buffer::Buffer,
     terminal: &vt100::Screen,
     seed: u64,
-    step: usize,
+    step: &str,
 ) -> Result<(), String> {
     let (rows, columns) = terminal.size();
     if (columns, rows) != (grid.area.width, grid.area.height) {
@@ -4330,7 +4330,7 @@ fn compare_captured_frame(
     parser: &mut vt100::Parser,
     replayed: &mut usize,
     seed: u64,
-    step: usize,
+    step: &str,
 ) -> Result<(), String> {
     let bytes = sink.bytes();
     parser.process(&bytes[*replayed..]);
@@ -4367,7 +4367,7 @@ fn seeded_scroll_oracle_matches_a_settled_frame() {
             .expect("the test step draws"),
         None
     );
-    compare_captured_frame(&lp, &sink, &mut parser, &mut replayed, seed, 0)
+    compare_captured_frame(&lp, &sink, &mut parser, &mut replayed, seed, "initial")
         .unwrap_or_else(|error| panic!("{error}"));
 
     let mut broken_grid = lp.screen.backend().grid.buffer().clone();
@@ -4378,7 +4378,7 @@ fn seeded_scroll_oracle_matches_a_settled_frame() {
         "\u{e000}"
     };
     broken_grid[(0, 0)].set_symbol(wrong_symbol);
-    let mismatch = compare_grids(&broken_grid, parser.screen(), seed, 1)
+    let mismatch = compare_grids(&broken_grid, parser.screen(), seed, "broken symbol")
         .expect_err("a deliberately broken grid must fail the differential oracle");
     assert!(
         mismatch.contains("first mismatch at row=0 col=0"),
@@ -4392,10 +4392,360 @@ fn seeded_scroll_oracle_matches_a_settled_frame() {
     } else {
         ratatui::style::Color::Reset
     };
-    let mismatch = compare_grids(&broken_grid, parser.screen(), seed, 2)
+    let mismatch = compare_grids(&broken_grid, parser.screen(), seed, "broken style")
         .expect_err("a deliberately broken style must fail the differential oracle");
     assert!(
         mismatch.contains("style_matches=false"),
         "mismatch reports a style difference: {mismatch}"
     );
+}
+
+/// A deterministic generator whose output does not depend on thread scheduling.
+struct ScrollRng(u64);
+
+impl ScrollRng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut value = self.0;
+        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        value ^ (value >> 31)
+    }
+
+    fn index(&mut self, bound: usize) -> usize {
+        usize::try_from(self.next() % u64::try_from(bound).expect("bound fits u64"))
+            .expect("index fits usize")
+    }
+}
+
+/// One production Loop with its test grid, shared output capture and terminal replay.
+struct ScrollOracle {
+    seed: u64,
+    step: usize,
+    lp: Loop<DifferentialBackend>,
+    sink: Sink,
+    parser: vt100::Parser,
+    replayed: usize,
+    pair: Pair,
+}
+
+impl ScrollOracle {
+    fn new(seed: u64, width: u16, height: u16) -> Self {
+        let pair = open_at(width, height);
+        let sink = Sink::default();
+        let backend = DifferentialBackend {
+            grid: TestBackend::new(width, height),
+            output: crate::screen::backend(sink.clone()),
+        };
+        let tty = pair
+            .slave
+            .try_clone()
+            .unwrap_or_else(|err| panic!("clone pty slave: {err}"));
+        let (mut lp, _) = new_loop_at(backend, Some(tty), width, height);
+        lp.raw_output = Some(Box::new(sink.clone()));
+        Self {
+            seed,
+            step: 0,
+            lp,
+            sink,
+            parser: vt100::Parser::new(height, width, 0),
+            replayed: 0,
+            pair,
+        }
+    }
+
+    fn compare(&mut self, action: &str) {
+        self.step = self.step.saturating_add(1);
+        let step = format!("{} {action}", self.step);
+        compare_captured_frame(
+            &self.lp,
+            &self.sink,
+            &mut self.parser,
+            &mut self.replayed,
+            self.seed,
+            &step,
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    fn settle(&mut self, input: Input, action: &str) {
+        let (_tx, rx) = mpsc::channel();
+        let result = self
+            .lp
+            .step(input, &rx)
+            .unwrap_or_else(|cause| panic!("seed={} step={action}: {cause}", self.seed));
+        assert_eq!(result, None, "seed={} step={action} continues", self.seed);
+        self.compare(action);
+    }
+
+    /// Folds one hub batch as the production Loop does, then checks its settled frame.
+    fn settle_hub_batch(&mut self, lines: Vec<Line>, action: &str) {
+        let (_tx, rx) = mpsc::channel();
+        self.lp.app.begin_batch();
+        for line in lines {
+            let result = self
+                .lp
+                .handle(Input::Hub(line))
+                .unwrap_or_else(|cause| panic!("seed={} step={action}: {cause}", self.seed));
+            assert_eq!(result, None, "seed={} step={action} continues", self.seed);
+        }
+        self.lp.app.end_batch();
+        let result = self
+            .lp
+            .frame(&rx)
+            .unwrap_or_else(|cause| panic!("seed={} step={action}: {cause}", self.seed));
+        assert_eq!(result, None, "seed={} step={action} continues", self.seed);
+        self.compare(action);
+    }
+
+    fn resize(&mut self, width: u16, height: u16) {
+        rustix::termios::tcsetwinsize(
+            &self.pair.slave,
+            rustix::termios::Winsize {
+                ws_col: width,
+                ws_row: height,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            },
+        )
+        .unwrap_or_else(|err| panic!("seed={} resize pty: {err}", self.seed));
+        self.lp.screen.backend_mut().grid = TestBackend::new(width, height);
+        self.parser.screen_mut().set_size(height, width);
+        self.settle(Input::Resize, &format!("resize {width}x{height}"));
+    }
+}
+
+fn scroll_line(
+    session: &str,
+    sequence: &mut u64,
+    kind: &str,
+    action: Option<&str>,
+    payload: serde_json::Value,
+) -> Line {
+    let mut envelope = crate::app::testkit::envelope(session, kind, payload);
+    envelope.ts = *sequence;
+    envelope.seq = Some(contract::Seq(*sequence));
+    envelope.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+    *sequence = sequence.saturating_add(1);
+    Line::Session(envelope)
+}
+
+fn append_scroll_transcript(
+    oracle: &mut ScrollOracle,
+    count: usize,
+    rng: &mut ScrollRng,
+    sequence: &mut u64,
+) {
+    const FRAGMENTS: [&str; 6] = [
+        "café e\u{301}",
+        "漢字かなカナ",
+        "Ελληνικά",
+        "العَرَبِيَّة",
+        "नमस्ते",
+        "👩‍💻 ☀️",
+    ];
+    let session = "s_aaaaaaaaaaaaaaaa";
+    let mut lines = Vec::with_capacity(count.saturating_mul(5));
+    for index in 0..count {
+        let action = format!("a_m{index}");
+        let prompt = format!(
+            "Question {index}: {} {}",
+            FRAGMENTS[rng.index(FRAGMENTS.len())],
+            FRAGMENTS[rng.index(FRAGMENTS.len())]
+        );
+        let reply = format!(
+            "Answer {index}: {} — {} {}",
+            FRAGMENTS[rng.index(FRAGMENTS.len())],
+            FRAGMENTS[rng.index(FRAGMENTS.len())],
+            FRAGMENTS[rng.index(FRAGMENTS.len())]
+        );
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "turn_started",
+            None,
+            serde_json::json!({"input": [{"type":"message", "source":"driver",
+                "content":[{"type":"text", "text":prompt}]}]}),
+        ));
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "assistant_message_started",
+            Some(&action),
+            serde_json::json!({}),
+        ));
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "assistant_message_delta",
+            Some(&action),
+            serde_json::json!({"text":reply}),
+        ));
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "assistant_message_completed",
+            Some(&action),
+            serde_json::json!({"outcome":"completed"}),
+        ));
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "turn_completed",
+            None,
+            serde_json::json!({"outcome":"completed"}),
+        ));
+    }
+    oracle
+        .lp
+        .app
+        .attach(contract::SessionId(session.to_owned()));
+    oracle.settle_hub_batch(lines, &format!("{count}-message transcript"));
+}
+
+fn scroll_seed_count() -> usize {
+    match std::env::var("FIBER_SCROLL_SEEDS") {
+        Ok(value) => value
+            .parse::<usize>()
+            .unwrap_or_else(|err| panic!("FIBER_SCROLL_SEEDS must be a count: {err}")),
+        Err(std::env::VarError::NotPresent) => 0,
+        Err(err) => panic!("FIBER_SCROLL_SEEDS: {err}"),
+    }
+}
+
+fn run_scroll_seed(seed: u64) {
+    let mut rng = ScrollRng(seed);
+    let count = 40 + rng.index(161);
+    assert!(
+        (40..=200).contains(&count),
+        "seed={seed} message count={count}"
+    );
+    let mut oracle = ScrollOracle::new(seed, 60, 12);
+    let mut sequence = 0;
+    append_scroll_transcript(&mut oracle, count, &mut rng, &mut sequence);
+    assert!(
+        oracle.lp.app.scroll().1 > usize::from(oracle.lp.screen.area().height),
+        "seed={seed} transcript grows past the viewport"
+    );
+
+    for page in 0..8 {
+        oracle.settle(
+            Input::Bytes(b"\x1b[5~".to_vec()),
+            &format!("page-up {page}"),
+        );
+    }
+    assert!(
+        oracle.lp.app.top().is_some(),
+        "seed={seed} page-up scrolls above bottom"
+    );
+
+    let resize_count = 1 + rng.index(2);
+    let mut sizes = [(48, 10), (72, 14)];
+    if rng.index(2) == 1 {
+        sizes.swap(0, 1);
+    }
+    for &(width, height) in sizes.iter().take(resize_count) {
+        oracle.resize(width, height);
+    }
+
+    for page in 0..8 {
+        oracle.settle(
+            Input::Bytes(b"\x1b[6~".to_vec()),
+            &format!("page-down {page}"),
+        );
+    }
+    oracle.settle(Input::Bytes(b"\x1b[6~".to_vec()), "page-down past bottom");
+    assert!(
+        oracle.lp.app.top().is_none(),
+        "seed={seed} page-down follows bottom"
+    );
+    oracle.settle(
+        Input::Bytes(b"\x1b[5~".to_vec()),
+        "page-up before streamed reply",
+    );
+    assert!(
+        oracle.lp.app.top().is_some(),
+        "seed={seed} remains scrolled up for the streamed reply"
+    );
+
+    let session = "s_aaaaaaaaaaaaaaaa";
+    let action = "a_stream";
+    oracle.settle(
+        Input::Hub(scroll_line(
+            session,
+            &mut sequence,
+            "turn_started",
+            None,
+            serde_json::json!({"input":[{"type":"message", "source":"driver",
+                "content":[{"type":"text", "text":"streaming café 漢字"}]}]}),
+        )),
+        "streamed reply turn starts",
+    );
+    oracle.settle(
+        Input::Hub(scroll_line(
+            session,
+            &mut sequence,
+            "assistant_message_started",
+            Some(action),
+            serde_json::json!({}),
+        )),
+        "streamed reply starts",
+    );
+    for (index, chunk) in ["Hello ", "漢字 👩‍💻 ", "e\u{301} done."]
+        .into_iter()
+        .enumerate()
+    {
+        oracle.settle(
+            Input::Hub(scroll_line(
+                session,
+                &mut sequence,
+                "assistant_message_delta",
+                Some(action),
+                serde_json::json!({"text":chunk}),
+            )),
+            &format!("streamed reply delta {index}"),
+        );
+    }
+    oracle.settle(
+        Input::Hub(scroll_line(
+            session,
+            &mut sequence,
+            "assistant_message_completed",
+            Some(action),
+            serde_json::json!({"outcome":"completed"}),
+        )),
+        "streamed reply message completes",
+    );
+    oracle.settle(
+        Input::Hub(scroll_line(
+            session,
+            &mut sequence,
+            "turn_completed",
+            None,
+            serde_json::json!({"outcome":"completed"}),
+        )),
+        "streamed reply completes",
+    );
+    for page in 0..8 {
+        oracle.settle(
+            Input::Bytes(b"\x1b[6~".to_vec()),
+            &format!("return to bottom {page}"),
+        );
+    }
+    assert!(
+        oracle.lp.app.top().is_none(),
+        "seed={seed} follows the streamed reply"
+    );
+}
+
+#[test]
+fn seeded_scroll_transcripts_match_terminal_output_after_each_step() {
+    // This fixed corpus always runs in CI; FIBER_SCROLL_SEEDS adds seeds 0..n locally.
+    const CI_SEEDS: [u64; 5] = [4058, 1, 17, 42, 9999];
+    for seed in CI_SEEDS {
+        run_scroll_seed(seed);
+    }
+    for seed in 0..scroll_seed_count() {
+        run_scroll_seed(u64::try_from(seed).expect("seed fits u64"));
+    }
 }
