@@ -147,7 +147,7 @@ fn a_unique_prefix_exports_the_complete_lines_and_the_artifact() {
     let target = run(
         &setup.home(),
         &setup.workspace(),
-        "s_aa",
+        "s_aaaaaaaaaaaaaaa",
         None,
         &mut out,
     )
