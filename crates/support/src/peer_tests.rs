@@ -698,11 +698,11 @@ fn stat_classifies_exit_flags_and_zombie_states() {
 
     assert_eq!(
         super::parse_exit_state(&stat("Z", 0), Pid(123)).unwrap(),
-        ExitState::Zombie
+        ExitState::Dead
     );
     assert_eq!(
         super::parse_exit_state(&stat("X", 0), Pid(123)).unwrap(),
-        ExitState::Zombie
+        ExitState::Dead
     );
     assert_eq!(
         super::parse_exit_state(&stat("R", 3), Pid(123)).unwrap(),

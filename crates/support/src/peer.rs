@@ -36,7 +36,7 @@ pub enum ExitState {
     /// The process has set `PF_EXITING` but is not yet a zombie.
     Exiting,
     /// The process is in the kernel's `Z` or `X` state.
-    Zombie,
+    Dead,
 }
 
 impl std::fmt::Display for Pid {
@@ -639,7 +639,7 @@ fn parse_exit_state(bytes: &[u8], pid: Pid) -> Result<ExitState, ReadError> {
         .and_then(|field| field.parse::<u64>().ok())
         .ok_or_else(invalid)?;
     if matches!(state, "Z" | "X") {
-        Ok(ExitState::Zombie)
+        Ok(ExitState::Dead)
     } else if flags & 0x4 != 0 {
         Ok(ExitState::Exiting)
     } else {
