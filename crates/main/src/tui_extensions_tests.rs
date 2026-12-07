@@ -1057,6 +1057,9 @@ fn dropping_vm_thread_does_not_wait_for_worker_owned_vm_drop() {
 fn hanging_renderer_misses_its_deadline() {
     const CALLBACK: std::time::Duration = std::time::Duration::from_millis(50);
     const WAIT: std::time::Duration = std::time::Duration::from_millis(100);
+    // Pins prompt abandon once the fake advance passes the worker's
+    // deadline: any full wall-budget burn fails here.
+    const TIGHT: std::time::Duration = std::time::Duration::from_millis(25);
 
     let dir = fakes::TempDir::new("fiber-tui-hanging-renderer");
     let sources = config::Sources {
@@ -1082,6 +1085,7 @@ fn hanging_renderer_misses_its_deadline() {
         )),
     );
     let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
     let (result_tx, result_rx) = std::sync::mpsc::channel();
     let call = std::thread::Builder::new()
         .name("tui-hanging-renderer-test".to_owned())
@@ -1090,6 +1094,11 @@ fn hanging_renderer_misses_its_deadline() {
             assert!(notices.is_empty(), "load notices: {notices:?}");
             let builtin = move |_: &Input<'_>, _width| {
                 let _started = started_tx.send(());
+                // Holds the loader here until the test has advanced past
+                // the worker's deadline, so the budget read below sees the
+                // advance on every run instead of racing it. The test owns
+                // the sender: its panic drops it and releases this wait.
+                let _released = release_rx.recv();
                 Vec::new()
             };
             let input = Input::Notice(tui::ext::Notice {
@@ -1116,11 +1125,15 @@ fn hanging_renderer_misses_its_deadline() {
         reason = "the test advances its fake clock only after the renderer requested builtin"
     )]
     clock.advance(CALLBACK);
+    // Releases the loader only after the advance: its budget read lands
+    // past the worker's deadline on every run, so the first render
+    // abandons promptly instead of burning its wall budget.
+    let _released = release_tx.send(());
     #[allow(
         clippy::disallowed_methods,
-        reason = "the test bounds a potentially wedged renderer at twice its declared callback deadline"
+        reason = "the test bounds the answer below the full wall budget the losing interleave burns"
     )]
-    let result = result_rx.recv_timeout(CALLBACK + CALLBACK);
+    let result = result_rx.recv_timeout(TIGHT);
     let Ok((decision, notices, second, second_notices)) = result else {
         drop(call);
         panic!("hanging renderer did not answer inside two declared deadlines: {result:?}");
