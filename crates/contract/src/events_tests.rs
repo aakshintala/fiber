@@ -1078,6 +1078,12 @@ fn samples() -> Vec<(&'static str, Value)> {
         ),
         (
             "compaction_completed",
+            json!({"outcome": "completed", "note": ["a"],
+            "tail": {"covered_through": 8, "starts_at": 4, "carried_inputs": []},
+            "tokens_before": 9}),
+        ),
+        (
+            "compaction_completed",
             json!({"outcome": "completed", "note_text": "n", "extension": "e",
             "tokens_before": 9}),
         ),
