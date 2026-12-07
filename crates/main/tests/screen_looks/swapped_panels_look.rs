@@ -547,7 +547,7 @@ fn the_settings_view_matches_the_doc() {
     let setup = tools_setup(json!({}));
     let mut run = turned(&setup);
     run.write(b"/settings\r");
-    let keys = "←→ tab · / search · Enter change · Tab layer · Delete reset";
+    let keys = "←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close";
     // The wait checks every property the asserts below read, so a partial
     // redraw cannot satisfy it.
     let mut grid = run.wait_screen("the settings tabs", |grid| {
@@ -567,6 +567,8 @@ fn the_settings_view_matches_the_doc() {
             && is_bold(grid, footer, "Enter")
             && col_at_or(grid, footer, "change").is_some()
             && !is_bold(grid, footer, "change")
+            && is_bold(grid, footer, "Esc")
+            && is_dim(grid, footer, "close")
     });
     // Under the name row: the dim note, then the tab bar with the open
     // tab bold.
@@ -583,6 +585,8 @@ fn the_settings_view_matches_the_doc() {
     assert_eq!(grid.rows[usize::from(footer)].trim(), keys);
     assert!(is_bold(&grid, footer, "Enter"));
     assert!(!is_bold(&grid, footer, "change"));
+    assert!(is_bold(&grid, footer, "Esc"));
+    assert!(is_dim(&grid, footer, "close"));
     // Notifications: wait for the slider, then move to Bell before using
     // Right to leave the tab.
     run.write(b"\x1b[C");
@@ -693,7 +697,7 @@ fn dark_settings_body_sits_on_the_panel_tint() {
     let setup = tools_setup(json!({}));
     let mut run = turned(&setup);
     run.write(b"/settings\r");
-    let keys = "←→ tab · / search · Enter change · Tab layer · Delete reset";
+    let keys = "←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close";
     // debt: two "the settings tabs" predicates stay (this one and
     // the_settings_view_matches_the_doc's); the grid-read ratchet caps
     // per-file unmarked reads (look.rs 163, this file 50;
@@ -720,6 +724,8 @@ fn dark_settings_body_sits_on_the_panel_tint() {
             && is_bold(grid, footer, "Enter")
             && col_at_or(grid, footer, "change").is_some()
             && !is_bold(grid, footer, "change")
+            && is_bold(grid, footer, "Esc")
+            && is_dim(grid, footer, "close")
     });
     // settled: "the settings tabs" checked the bar row and the note.
     let note = row_with(&grid, "Changes save automatically");

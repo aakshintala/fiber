@@ -75,7 +75,7 @@ impl Setup {
     /// As [`Setup::run`], with `env` added to the child's environment.
     fn run_with_env(&self, args: &[&str], env: &[(&str, &str)]) -> StdoutRun {
         let home = self.home();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.workspace())

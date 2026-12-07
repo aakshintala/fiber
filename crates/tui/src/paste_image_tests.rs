@@ -611,16 +611,9 @@ fn parked_again(
     );
 }
 
-/// A clock that forwards to a [`FakeClock`] and, once armed, holds the
-/// caller just after its next `wait_until` returns: the worker has left
-/// its park and not parked again. The hold lasts until the clock moves.
-struct HoldingClock {
-    inner: Arc<FakeClock>,
-    armed: std::sync::atomic::AtomicBool,
-    left: std::sync::Mutex<mpsc::Sender<()>>,
-    moved: std::sync::Mutex<mpsc::Receiver<()>>,
-}
-
+/// A fake-clock hook that, once armed, holds the caller just after its
+/// next `wait_until` returns: the worker has left its park and not parked
+/// again. The hold lasts until the clock moves.
 struct Moved(std::sync::Mutex<mpsc::Sender<()>>);
 
 impl contract::clock::Wake for Moved {
@@ -631,53 +624,34 @@ impl contract::clock::Wake for Moved {
     }
 }
 
-impl HoldingClock {
-    fn new(inner: Arc<FakeClock>) -> (Arc<Self>, mpsc::Receiver<()>) {
-        let (left_tx, left) = mpsc::channel();
-        let (moved_tx, moved_rx) = mpsc::channel();
-        let waker: Arc<dyn contract::clock::Wake> =
-            Arc::new(Moved(std::sync::Mutex::new(moved_tx)));
-        inner.subscribe(Arc::downgrade(&waker));
-        // The subscription is weak: the clock keeps the waker alive for
-        // the test's length.
-        std::mem::forget(waker);
-        let clock = Arc::new(Self {
-            inner,
-            armed: std::sync::atomic::AtomicBool::new(false),
-            left: std::sync::Mutex::new(left_tx),
-            moved: std::sync::Mutex::new(moved_rx),
-        });
-        (clock, left)
-    }
-}
+fn holding_clock(
+    inner: &Arc<FakeClock>,
+) -> (
+    Arc<fakes::Overridden>,
+    Arc<std::sync::atomic::AtomicBool>,
+    mpsc::Receiver<()>,
+) {
+    let (left_tx, left) = mpsc::channel();
+    let (moved_tx, moved_rx) = mpsc::channel();
+    let waker: Arc<dyn contract::clock::Wake> = Arc::new(Moved(std::sync::Mutex::new(moved_tx)));
+    inner.subscribe(Arc::downgrade(&waker));
+    // The subscription is weak: the clock keeps the waker alive for
+    // the test's length.
+    std::mem::forget(waker);
 
-impl Clock for HoldingClock {
-    fn now(&self) -> std::time::Instant {
-        self.inner.now()
-    }
-    fn wall(&self) -> std::time::SystemTime {
-        self.inner.wall()
-    }
-    fn sleep(&self, d: Duration) {
-        self.inner.sleep(d);
-    }
-    #[track_caller]
-    fn wait_until(
-        &self,
-        until: Option<std::time::Instant>,
-        wait: &mut dyn FnMut(Option<Duration>),
-    ) {
-        self.inner.wait_until(until, wait);
-        if self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
-            self.left.lock().unwrap().send(()).unwrap();
+    let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let clock = Arc::new(fakes::Overridden::wrap(inner));
+    let hook_armed = Arc::clone(&armed);
+    *::support::lock(&clock.on_wait_until) = Some(Box::new(move |until, wait, delegate| {
+        delegate(until, wait);
+        if hook_armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            left_tx.send(()).unwrap();
             Deadline::after(DEADLINE)
-                .recv(&self.moved.lock().unwrap())
+                .recv(&moved_rx)
                 .expect("the held worker was never released: the clock did not move");
         }
-    }
-    fn subscribe(&self, waker: std::sync::Weak<dyn contract::clock::Wake>) {
-        self.inner.subscribe(waker);
-    }
+    }));
+    (clock, armed, left)
 }
 
 /// Runs `script` (which blocks on the `go` FIFO before its event) under a
@@ -694,7 +668,7 @@ fn event_wakes_the_worker_before_the_advance(
     fakes::fifo(&go);
     let fake = FakeClock::new();
     let end = fake.now() + LIMIT;
-    let (held, left) = HoldingClock::new(Arc::clone(&fake));
+    let (held, armed, left) = holding_clock(&fake);
     let reader = test.reader(
         &script.replace("GO", &go.display().to_string()),
         Decode::Raw,
@@ -710,7 +684,7 @@ fn event_wakes_the_worker_before_the_advance(
         fake.await_parked(end, fakes::Deadline::after(DEADLINE)),
         "{what}: never parked"
     );
-    held.armed.store(true, std::sync::atomic::Ordering::SeqCst);
+    armed.store(true, std::sync::atomic::Ordering::SeqCst);
     std::thread::spawn(move || std::fs::write(go, "go\n").unwrap());
     match Deadline::after(DEADLINE).recv(&left) {
         Ok(()) => {}

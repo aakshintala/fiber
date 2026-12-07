@@ -269,7 +269,6 @@ prints each such notice.
 | `mcp list` | Lists every declared server, the layer that declares it, and whether a repository's server is approved. |
 | `mcp login <server>` | Logs in to a server that needs OAuth. |
 | `mcp logout <server>` | Deletes a server's stored token. |
-| `mcp serve` | The stdio MCP server a delegate on another harness uses to send session messages (`docs/delegates.md`). Not built yet: see #600. |
 
 **Configuration.** `fiber config` reads and writes configuration
 (`docs/configuration.md`, "When Fiber writes").
@@ -873,21 +872,19 @@ rationale and the rejected layouts are
 - **Every session is one process**, running a command that hosts a session in
   that process: the internal `session` command, in-process `ask`, or the case
   runner's `extension-case` child. The hub starts one for a client; a parent
-  starts one for each Fiber delegate. Each session starts its own MCP servers
+  starts one for each delegate. Each session starts its own MCP servers
   and process extensions, so nothing is shared between sessions
   (`docs/mcp.md`, `docs/extensions.md`).
 - **No session has a pipe driver.** Every driver is a client over the
   session's socket. `fiber ask`'s stdout is a watcher.
-- **A Fiber delegate is a child process of its parent's keeper.** The parent
+- **A delegate is a child process of its parent's keeper.** The parent
   is an ordinary client over the delegate's socket. The keeper creates a Unix
   socketpair for the delegate's stdin lifeline. It sends no delegate input on
   that socketpair, but answers the delegate's fixed peer query from the live
   session-control connection; a valid reply is still checked against the
   delegate's current parent pid. End of file or a read error means the keeper
   is gone, and the delegate shuts down ("Shutdown"). A dropped socket
-  connection is only a client leaving; the parent reconnects. Delegates on
-  other harnesses are child processes of the keeper too (`docs/delegates.md`;
-  `docs/tools.md`, "The keeper").
+  connection is only a client leaving; the parent reconnects.
 - **An image child is a short-lived process, one per image or PDF.** The session
   starts it by running `fiber` again with an internal command, not a door,
   so the child always matches its parent's version. The session process
@@ -1056,13 +1053,10 @@ every job's real result. Fiber never signals a process by a recorded process
 group or start time, because neither can prove the process is still the one
 recorded: it reaches its jobs only through the keeper.
 
-A Fiber delegate whose parent died carries on and finishes its task, and its
+A delegate whose parent died carries on and finishes its task, and its
 own log is complete. The resumed parent reads that delegate's log, writes its
 `delegate_finished` if the keeper wrote its end, and writes any
 `usage_recorded` lines it is missing (`docs/loop.md`, "Spending budget").
-
-A delegate on another harness is kept the same way, and its end reaches the
-log by the rule in `docs/tools.md`, "The keeper".
 
 If the keeper itself dies, a command whose output goes to a pipe the keeper
 held dies at its next write, and anything else keeps running unwatched

@@ -1095,7 +1095,7 @@ impl Running {
         stdin: Stdio,
         workspace: &Path,
     ) -> (Self, Option<std::process::ChildStdin>) {
-        fakes::warm_up(Path::new(env!("CARGO_BIN_EXE_fiber")), &["--bogus"], 2);
+        fakes::warm_up(&crate::support::fiber_release_binary(), &["--bogus"], 2);
         let mut command = setup.fiber(args);
         command.stdin(stdin).current_dir(workspace);
         let mut child = command.spawn().unwrap();

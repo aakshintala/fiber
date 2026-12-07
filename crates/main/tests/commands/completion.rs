@@ -772,7 +772,8 @@ fn the_zsh_script_is_printed_without_reading_home_or_stdin() {
     let text = script(&setup, "zsh");
     assert!(text.starts_with("#compdef fiber\n"), "{text}");
     assert!(text.contains("FIBER_COMPLETE=\"zsh\""), "{text}");
-    assert!(text.contains(env!("CARGO_BIN_EXE_fiber")), "{text}");
+    let fiber = crate::support::fiber_release_binary();
+    assert!(text.contains(fiber.to_string_lossy().as_ref()), "{text}");
 }
 
 #[test]
@@ -780,7 +781,8 @@ fn the_bash_script_is_printed_without_reading_home_or_stdin() {
     let setup = Setup::new();
     let text = script(&setup, "bash");
     assert!(text.contains("FIBER_COMPLETE=\"bash\""), "{text}");
-    assert!(text.contains(env!("CARGO_BIN_EXE_fiber")), "{text}");
+    let fiber = crate::support::fiber_release_binary();
+    assert!(text.contains(fiber.to_string_lossy().as_ref()), "{text}");
     assert!(text.contains("complete -o nospace -o nosort -F _clap_complete_fiber"));
     assert!(!text.contains("bashdefault"), "{text}");
 }
@@ -790,7 +792,8 @@ fn the_fish_script_is_printed_without_reading_home_or_stdin() {
     let setup = Setup::new();
     let text = script(&setup, "fish");
     assert!(text.contains("FIBER_COMPLETE=fish"), "{text}");
-    assert!(text.contains(env!("CARGO_BIN_EXE_fiber")), "{text}");
+    let fiber = crate::support::fiber_release_binary();
+    assert!(text.contains(fiber.to_string_lossy().as_ref()), "{text}");
 }
 
 #[test]

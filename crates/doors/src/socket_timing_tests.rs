@@ -14,11 +14,11 @@ use std::fs;
 use std::io;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak, mpsc};
+use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::SystemTime;
 
-use contract::clock::{Clock, Wake};
+use contract::clock::Clock;
 use contract::diag::Timing;
 use contract::events::{ToolInfo, ToolSource, ToolState};
 use contract::{ErrorCode, SessionId};
@@ -383,41 +383,25 @@ fn open_replaces_a_stale_socket_file() {
 
 /// A clock that records any monotonic read: the untimed opening takes
 /// none, while the later close may use it for its grace wait.
-struct WatchClock {
-    read: AtomicBool,
-    clock: Arc<FakeClock>,
-}
-
-impl WatchClock {
-    fn new() -> Self {
-        Self {
-            read: AtomicBool::new(false),
-            clock: FakeClock::new(),
-        }
-    }
-}
-
-impl Clock for WatchClock {
-    fn now(&self) -> Instant {
-        self.read.store(true, Ordering::SeqCst);
-        self.clock.now()
-    }
-
-    fn wall(&self) -> SystemTime {
-        SystemTime::UNIX_EPOCH
-    }
-
-    fn sleep(&self, _for: Duration) {}
-
-    fn wait_until(&self, _until: Option<Instant>, _wait: &mut dyn FnMut(Option<Duration>)) {}
-
-    fn subscribe(&self, _wake: Weak<dyn Wake>) {}
+fn watch_clock(read: Arc<AtomicBool>) -> fakes::Overridden {
+    let inner = FakeClock::new();
+    let clock = fakes::Overridden::wrap(&inner);
+    *::support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        read.store(true, Ordering::SeqCst);
+        now()
+    }));
+    *::support::lock(&clock.on_wall) = Some(Box::new(|_| SystemTime::UNIX_EPOCH));
+    *::support::lock(&clock.on_sleep) = Some(Box::new(|_, _| {}));
+    *::support::lock(&clock.on_wait_until) = Some(Box::new(|_, _, _| {}));
+    *::support::lock(&clock.on_subscribe) = Some(Box::new(|_, _| {}));
+    clock
 }
 
 #[test]
 fn untimed_openings_read_no_clock_and_write_no_line() {
     let temp = Temp::new();
-    let watched = Arc::new(WatchClock::new());
+    let read = Arc::new(AtomicBool::new(false));
+    let watched = Arc::new(watch_clock(Arc::clone(&read)));
     let clock: Arc<dyn Clock> = Arc::clone(&watched) as Arc<dyn Clock>;
     let session = open_within(
         &temp,
@@ -429,7 +413,7 @@ fn untimed_openings_read_no_clock_and_write_no_line() {
     .expect("the socket binds");
     UnixStream::connect(temp.socket()).expect("the bound socket accepts");
     assert!(
-        !watched.read.load(Ordering::SeqCst),
+        !read.load(Ordering::SeqCst),
         "the untimed opening reads no clock"
     );
     close_within(session, Arc::clone(&temp.log));

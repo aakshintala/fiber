@@ -78,7 +78,7 @@ pub(crate) fn frame(
         gutter_mark: ratatui::style::Style::default(),
         below: Vec::new(),
         field: None,
-        footer: "↑↓ scroll · PgUp/PgDn page · Esc close".to_owned(),
+        footer: "↑↓/PgUp/PgDn scroll · Esc close".to_owned(),
     };
     let visible = rows_height(&frame, height);
     let last = frame.rows.len();

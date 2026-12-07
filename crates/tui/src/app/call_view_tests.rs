@@ -304,12 +304,24 @@ fn the_frame_names_the_kind_and_target_with_a_copy_footer() {
     let id = shell_cut(&mut app, ACTION);
     open_inline(&mut app, id);
     let request = page_request(app.open_call_view(id));
+    let Some(frame) = app.call_view().map(|view| view.frame()) else {
+        panic!("no call view open");
+    };
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn scroll · Ctrl+F search · y copy call · Esc close"
+    );
     let shown = screen(&app, 80, 24);
     let top = shown.lines().next().unwrap_or_default().to_owned();
     assert!(top.contains("Shell"), "{top:?}");
     assert!(top.contains(COMMAND), "{top:?}");
-    assert!(top.contains("Esc returns"), "{top:?}");
-    assert!(shown.contains("y copies the whole call"), "{shown:?}");
+    assert!(!top.contains("Esc returns"), "{top:?}");
+    assert!(
+        shown
+            .lines()
+            .any(|line| { line.contains("y copy call") && line.contains("Esc close") }),
+        "{shown:?}"
+    );
     // The whole call draws with no 20-line cap: the shell's command
     // row and its closing draw around the pages.
     let rows = frame_text(&app);
@@ -1959,8 +1971,7 @@ fn only_the_current_match_draws_brightest() {
 }
 
 #[test]
-fn clicking_close_shuts_while_a_body_row_only_selects() {
-    use crate::swapped::Spot;
+fn clicking_the_footer_esc_shuts_while_a_body_row_only_selects() {
     let mut app = attached(80, 24);
     turn_started(&mut app);
     let id = shell_cut(&mut app, ACTION);
@@ -1969,8 +1980,32 @@ fn clicking_close_shuts_while_a_body_row_only_selects() {
     assert!(app.call_view_open());
     app.session_view_click(Spot::Row(0));
     assert!(app.call_view_open(), "a body row keeps the view open");
-    app.session_view_click(Spot::Close);
-    assert!(!app.call_view_open(), "the top row closes the view");
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buffer = Buffer::empty(area);
+    let targets = crate::view::render(&app, area, &mut buffer, None);
+    let target = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .expect("the close target");
+    assert_eq!(
+        target.rect.width,
+        u16::try_from("Esc close".len()).expect("the footer label fits")
+    );
+    let shown = crate::view::text(&buffer);
+    let footer = shown
+        .lines()
+        .nth(target.rect.y as usize)
+        .expect("footer row");
+    let label_at = footer.find("Esc close").expect("drawn close label");
+    assert_eq!(
+        target.rect.x as usize,
+        crate::format::width(&footer[..label_at])
+    );
+    app.on_click(TargetId::View(Spot::Esc));
+    assert!(
+        !app.call_view_open(),
+        "the footer Esc action closes the view"
+    );
 }
 
 #[test]

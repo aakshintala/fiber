@@ -3930,7 +3930,7 @@ fn synopses_come_from_command_tables_only() {
 fn doc_synopses_are_the_commands_section() {
     let synopses = doc_synopses();
     // One synopsis per row of `docs/invocation.md`, "Commands and flags".
-    assert_eq!(synopses.len(), 48);
+    assert_eq!(synopses.len(), 47);
     assert_eq!(
         synopses[0],
         "fiber [--hub <name>] [--model <model>] [-c <key>=<value>]..."
@@ -4520,8 +4520,7 @@ fn every_built_command_synopsis_in_the_doc_matches_the_menu() {
         missing.is_empty(),
         "these doc synopses are not in the menu: {missing:?}"
     );
-    unbuilt.sort();
-    assert_eq!(unbuilt, ["mcp serve"]);
+    assert!(unbuilt.is_empty(), "unbuilt doc synopses: {unbuilt:?}");
 }
 
 /// The session-host list beside the enum names exactly the variants that

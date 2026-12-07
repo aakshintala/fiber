@@ -246,7 +246,7 @@ impl Setup {
     /// Approves everything the workspace declares, as `fiber approve`
     /// does in the repository.
     fn approve(&self, workspace: &Path) {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(["approve", "--yes"])
             .current_dir(workspace)
@@ -280,7 +280,7 @@ impl Setup {
     #[track_caller]
     fn run_in(&self, dir: &Path, args: &[&str]) -> Run {
         let home = self.home();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(dir)
@@ -698,7 +698,7 @@ fn spawn_session(setup: &Setup, id: &str, extra: &[&str]) -> (HubProc, mpsc::Rec
     args.push(workspace.to_str().unwrap());
     args.extend(extra);
     let home = setup.home();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+    let mut command = Command::new(crate::support::fiber_release_binary());
     command
         .args(&args)
         .current_dir(&workspace)

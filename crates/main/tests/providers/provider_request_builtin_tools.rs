@@ -67,7 +67,7 @@ impl Setup {
     /// started is left in the group (`docs/testing.md`, "Running tests").
     #[track_caller]
     fn ask_model(&self, model: &str) -> Run {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(["ask", "--model", model, "hi"])
             .current_dir(self.root.path().join("w"))

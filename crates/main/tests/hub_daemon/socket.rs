@@ -197,7 +197,7 @@ fn start(setup: &Setup) -> Running {
 /// failure.
 #[track_caller]
 fn start_with(setup: &Setup, args: &[&str]) -> Running {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+    let mut command = Command::new(crate::support::fiber_release_binary());
     command
         .args(args)
         .current_dir(setup.workspace())

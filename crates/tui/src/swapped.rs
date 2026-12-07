@@ -1,7 +1,7 @@
 //! The frame every configuration view draws in (`docs/tui.md`, "Swapped
-//! views"): a top row with the view's name, its command and `Esc
-//! returns`, the rows with one selected, the lines below them, an edit
-//! field when one is open, and a footer naming the view's keys.
+//! views"): a title row with the view's name and command, the rows with
+//! one selected, the lines below them, an edit field when one is open,
+//! and a footer naming the view's keys and Esc action.
 //! Attached, a view takes the conversation area; on home it takes the
 //! whole screen.
 
@@ -29,7 +29,9 @@ const SELECTED: Style = Style::new().add_modifier(Modifier::REVERSED);
 /// A click target in a view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Spot {
-    /// The top row: closes the view.
+    /// The footer's Esc action, routed by the app through the key path.
+    Esc,
+    /// An explicit close action, distinct from Esc.
     Close,
     /// A row, by its index: selects it, or chooses it in a choice list.
     Row(usize),
@@ -465,8 +467,8 @@ pub(crate) struct Frame {
     /// The header's title.
     pub(crate) title: String,
     /// The slash command that opened the view, or what did for a view
-    /// with no slash command: always non-empty, drawn dim on the top
-    /// row after the title (`docs/tui.md`, "Swapped views").
+    /// with no slash command: always non-empty, drawn dim on the title
+    /// row after the name (`docs/tui.md`, "Swapped views").
     pub(crate) command: String,
     /// The rows, each in cells drawn left to right, some with a click
     /// target of their own, each with how it draws.
@@ -489,7 +491,8 @@ pub(crate) struct Frame {
     pub(crate) field: Option<(String, usize)>,
     /// The view's keys.
     pub(crate) footer: String,
-    /// Esc closes or backs through the footer rather than the legacy title row.
+    /// The existing footer owns the Esc action when true; otherwise the
+    /// shared renderer supplies close, or the title's Esc action.
     pub(crate) footer_action: bool,
     /// Fixed rows above the scrolling body, a field drawn in a row, and a
     /// footer with styled keys. `None` for every view that has none of
@@ -510,6 +513,59 @@ fn footer_parts(text: &str) -> Vec<(String, Style)> {
             parts.push((format!(" {description}"), Ink::Muted.style()));
         }
     }
+    parts
+}
+
+/// The verb already at the end of an Esc label, if any.
+fn footer_esc_verb(text: &str) -> Option<&'static str> {
+    [
+        ("Esc close", "close"),
+        ("Esc back", "back"),
+        ("Esc cancel", "cancel"),
+    ]
+    .into_iter()
+    .find_map(|(suffix, verb)| text.ends_with(suffix).then_some(verb))
+}
+
+/// A title that carries the old back label, without that label.
+fn title_without_esc(title: &str) -> (&str, Option<&'static str>) {
+    [
+        ("Esc close", "close"),
+        ("Esc back", "back"),
+        ("Esc cancel", "cancel"),
+    ]
+    .into_iter()
+    .find_map(|(suffix, verb)| {
+        title
+            .strip_suffix(suffix)
+            .map(|prefix| (prefix.trim_end(), Some(verb)))
+    })
+    .unwrap_or((title, None))
+}
+
+/// Adds the shared Esc suffix when a footer does not already name it.
+fn footer_with_esc(text: &str, verb: &str) -> String {
+    if footer_esc_verb(text).is_some() {
+        text.to_owned()
+    } else if text.is_empty() {
+        format!("Esc {verb}")
+    } else {
+        format!("{text} · Esc {verb}")
+    }
+}
+
+/// Keeps a styled footer and adds the shared Esc suffix when it lacks one.
+fn styled_footer_with_esc(spans: &[Span], verb: &str) -> Vec<Span> {
+    let text: String = spans.iter().map(|(text, _)| text.as_str()).collect();
+    if footer_esc_verb(&text).is_some() {
+        return spans.to_vec();
+    }
+    let mut parts = spans.to_vec();
+    if !text.is_empty() {
+        parts.push((" · ".to_owned(), Ink::Muted.style()));
+    }
+    parts.push(("Esc".to_owned(), Style::new().add_modifier(Modifier::BOLD)));
+    parts.push((format!(" {verb}"), Ink::Muted.style()));
     parts
 }
 
@@ -578,57 +634,7 @@ pub(crate) fn tinted(style: Style) -> Style {
     }
 }
 
-/// The top row: `" " + name` bold, `"  " + command` dim and `Esc
-/// returns` dim right-aligned, all on the `surface` tint across the
-/// full width (`docs/tui.md`, "Swapped views"). The whole row is one
-/// click target closing the view, pushed before any row's own target,
-/// so a row's target still wins on its cells. With no colour the row
-/// is plain: bold and dim stay, with no tint and no box.
-pub(crate) fn draw_top_row(
-    buf: &mut Buffer,
-    area: Rect,
-    name: &str,
-    command: &str,
-    close: TargetId,
-    targets: &mut Vec<Target>,
-) {
-    targets.push(Target {
-        id: close,
-        rect: Rect::new(area.x, area.y, area.width, 1),
-    });
-    // The tint runs the whole row, padding included; each part paints
-    // its own cells over it.
-    let paint = tinted;
-    buf.set_style(
-        Rect::new(area.x, area.y, area.width, 1),
-        paint(Style::new()),
-    );
-    let layout = crate::offer::title_layout(name, command, usize::from(area.width));
-    let bold = Style::new().add_modifier(Modifier::BOLD);
-    let dim = Style::new().add_modifier(Modifier::DIM);
-    let mut parts = vec![(layout.name, bold)];
-    if let Some(command) = layout.command {
-        parts.push((command, dim));
-    }
-    parts.push((" ".repeat(layout.pad), Style::new()));
-    if layout.esc {
-        parts.push(("Esc returns".to_owned(), dim));
-    }
-    let mut x = area.x;
-    for (text, style) in parts {
-        let (end, _) = buf.set_stringn(
-            x,
-            area.y,
-            text.as_str(),
-            usize::from(area.right().saturating_sub(x)),
-            paint(style),
-        );
-        x = end;
-    }
-}
-
-/// The top row with only its name and command: no Esc label, target or
-/// width reserved for the legacy `Esc returns` label.
+/// The title row with its name and command, without an Esc label or target.
 pub(crate) fn draw_top_row_title_only(buf: &mut Buffer, area: Rect, name: &str, command: &str) {
     if area.is_empty() {
         return;
@@ -657,6 +663,58 @@ pub(crate) fn draw_top_row_title_only(buf: &mut Buffer, area: Rect, name: &str, 
     }
 }
 
+/// Targets the model picker's existing Esc footer without making the
+/// overlay's title row clickable. A footer that gives way on a short
+/// screen draws no target.
+fn target_model_picker_esc(
+    view: &crate::model_picker::PickerView,
+    slab: Rect,
+    buf: &Buffer,
+    targets: &mut Vec<Target>,
+) {
+    const SUFFIX: &str = "Esc close";
+    if slab.is_empty() {
+        return;
+    }
+    let footer = overlay::legend(&view.footer);
+    let rows = overlay::footer::rows(&footer, overlay::inner(slab.width));
+    let Some(last) = rows.last() else {
+        return;
+    };
+    let text: String = last
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect();
+    let Some(prefix) = text.strip_suffix(SUFFIX) else {
+        return;
+    };
+    let (text_x, inner) = overlay::inner_width(slab);
+    let row = slab.bottom().saturating_sub(3);
+    if row < slab.y || row >= buf.area.bottom() {
+        return;
+    }
+    let visible: String = (text_x..text_x.saturating_add(inner).min(buf.area.right()))
+        .map(|x| buf[(x, row)].symbol())
+        .collect();
+    if !visible.trim_end().ends_with(SUFFIX) {
+        return;
+    }
+    let start = text_x.saturating_add(crate::text::to_u16(format::width(prefix)));
+    let end = start
+        .saturating_add(crate::text::to_u16(format::width(SUFFIX)))
+        .min(text_x.saturating_add(inner));
+    let rect = Rect::new(start, row, end.saturating_sub(start), 1)
+        .intersection(slab)
+        .intersection(buf.area);
+    if !rect.is_empty() {
+        targets.push(Target {
+            id: TargetId::View(Spot::Esc),
+            rect,
+        });
+    }
+}
+
 /// Draws the open swapped view into `area`, pushing its click targets:
 /// the model picker while it is open, else the open configuration view.
 /// The picker keeps the view's top row with its title and command, and
@@ -673,14 +731,7 @@ pub(crate) fn draw(
         return None;
     }
     if let Some(view) = app.model_picker_view() {
-        draw_top_row(
-            buf,
-            area,
-            "Models",
-            "/model",
-            TargetId::View(Spot::Close),
-            targets,
-        );
+        draw_top_row_title_only(buf, area, "Models", "/model");
         let below = Rect::new(
             area.x,
             area.y.saturating_add(1),
@@ -692,6 +743,7 @@ pub(crate) fn draw(
         } else {
             super::view::model_picker::draw(&view, below, buf, targets)
         };
+        target_model_picker_esc(&view, slab, buf, targets);
         if !slab.is_empty() {
             app.note_surface(crate::app::NotedSurface {
                 surface: crate::app::SurfaceId::Swapped,
@@ -911,8 +963,8 @@ fn focused_span(frame: &Frame, at: usize) -> bool {
 }
 
 /// Draws `parts` on the final row of `area`. When the joined text ends
-/// in `Esc close` or `Esc back`, only the visible cells of that label
-/// become `action`'s target.
+/// in an Esc label, only the visible cells of that label become `action`'s
+/// target.
 pub(crate) fn draw_footer<'a>(
     buf: &mut Buffer,
     area: Rect,
@@ -928,7 +980,7 @@ pub(crate) fn draw_footer<'a>(
     for (part, _) in &parts {
         text.push_str(part);
     }
-    let suffix = ["Esc close", "Esc back"]
+    let suffix = ["Esc close", "Esc back", "Esc cancel"]
         .into_iter()
         .find(|suffix| text.ends_with(suffix));
     let prefix_width = suffix.map_or(0, |suffix| {
@@ -985,7 +1037,6 @@ pub(crate) fn render_with_view(
     if area.is_empty() {
         return;
     }
-    let width = usize::from(area.width);
     let body_inset = if frame.list.has_surface_selection() {
         2
     } else {
@@ -994,18 +1045,8 @@ pub(crate) fn render_with_view(
     let body_x = area.x.saturating_add(body_inset).min(area.right());
     let body_right = area.right().saturating_sub(body_inset).max(body_x);
     let body_width = body_right.saturating_sub(body_x);
-    if frame.footer_action {
-        draw_top_row_title_only(buf, area, &frame.title, &frame.command);
-    } else {
-        draw_top_row(
-            buf,
-            area,
-            &frame.title,
-            &frame.command,
-            TargetId::View(Spot::Close),
-            targets,
-        );
-    }
+    let (title, title_esc) = title_without_esc(&frame.title);
+    draw_top_row_title_only(buf, area, title, &frame.command);
     let shown = rows_height(frame, usize::from(area.height));
     let footer = area.bottom().saturating_sub(1);
     let mut y = area.y.saturating_add(1);
@@ -1155,28 +1196,30 @@ pub(crate) fn render_with_view(
             .as_ref()
             .map(|chrome| chrome.footer.as_slice())
             .filter(|spans| !spans.is_empty());
-        if frame.footer_action {
-            let parts = footer_parts(&frame.footer);
+        let verb = if frame.footer_action {
+            "close"
+        } else {
+            title_esc.unwrap_or("close")
+        };
+        if let Some(spans) = styled {
+            let parts = styled_footer_with_esc(spans, verb);
             draw_footer(
                 buf,
                 area,
                 parts.iter().map(|(text, style)| (text.as_str(), *style)),
-                TargetId::View(Spot::Close),
+                TargetId::View(Spot::Esc),
                 targets,
             );
-        } else if let Some(spans) = styled {
-            let mut x = area.x;
-            for (text, style) in spans {
-                (x, _) = buf.set_stringn(
-                    x,
-                    footer,
-                    text,
-                    usize::from(area.right().saturating_sub(x)),
-                    *style,
-                );
-            }
-        } else if !frame.footer.is_empty() {
-            buf.set_stringn(area.x, footer, &frame.footer, width, Ink::Muted.style());
+        } else {
+            let text = footer_with_esc(&frame.footer, verb);
+            let parts = footer_parts(&text);
+            draw_footer(
+                buf,
+                area,
+                parts.iter().map(|(text, style)| (text.as_str(), *style)),
+                TargetId::View(Spot::Esc),
+                targets,
+            );
         }
     }
 }
