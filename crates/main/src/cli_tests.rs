@@ -4520,8 +4520,7 @@ fn every_built_command_synopsis_in_the_doc_matches_the_menu() {
         missing.is_empty(),
         "these doc synopses are not in the menu: {missing:?}"
     );
-    unbuilt.sort();
-    assert_eq!(unbuilt, ["mcp serve"]);
+    assert!(unbuilt.is_empty(), "unbuilt doc synopses: {unbuilt:?}");
 }
 
 /// The session-host list beside the enum names exactly the variants that
