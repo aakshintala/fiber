@@ -29,9 +29,9 @@ impl Loader {
     }
 }
 
-/// Moves one loaded extension's key bindings into the composite: each
-/// malformed registration becomes one `extension_failed` notice and is
-/// skipped, while a person-owned binding stays dormant with its notice.
+/// Moves one loaded extension's key bindings into the composite and reports
+/// skipped key callbacks as `extension_failed` notices. A person-owned
+/// binding stays dormant with its notice.
 fn register_keys(
     composite: &mut Composite,
     candidate: &Candidate,

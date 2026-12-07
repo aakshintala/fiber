@@ -118,6 +118,24 @@ fn frame(rules: &Rules, width: usize) -> super::Frame {
     rules.frame(width, None, &HashMap::new())
 }
 
+/// One row of `buf` as text, `width` columns wide.
+fn buf_row(buf: &Buffer, y: u16, width: u16) -> String {
+    (0..width)
+        .map(|x| buf[(x, y)].symbol().to_owned())
+        .collect::<String>()
+}
+
+/// The rendered title and footer for `/rules` at 80 by 24.
+fn rendered_title_and_footer(rules: &Rules) -> (String, String) {
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    render(&frame(rules, 80), area, &mut buf, &mut Vec::new());
+    (
+        buf_row(&buf, 0, 80).trim_end().to_owned(),
+        buf_row(&buf, 23, 80).trim_end().to_owned(),
+    )
+}
+
 /// `rules` drawn at `width` x `height`, one string per row.
 fn drawn(rules: &Rules, width: u16, height: u16) -> String {
     let area = Rect::new(0, 0, width, height);
@@ -243,8 +261,44 @@ fn the_headings_are_bold_and_the_x_is_in_error() {
             Ink::Role(Role::Error)
         )
     );
-    assert_eq!(frame.footer, "Ctrl+G opens the rules file");
+    assert_eq!(
+        frame.footer,
+        "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
+    );
     assert!(frame.list.is_gutter());
+}
+
+#[test]
+fn rows_name_esc_close_only_in_the_footer() {
+    let fake = fake(vec![full()], Ok(Vec::new()));
+    let rules = open(&fake);
+    let (title, footer) = rendered_title_and_footer(&rules);
+    assert_eq!(title, " Rules  /rules");
+    assert_eq!(
+        footer,
+        "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
+    );
+}
+
+#[test]
+fn clicking_the_rows_footer_closes_rules() {
+    let fake = fake(vec![full()], Ok(Vec::new()));
+    let mut rules = open(&fake);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&frame(&rules, 80), area, &mut buf, &mut targets);
+    let close = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Close))
+        .expect("the footer draws Esc close");
+    assert_eq!(close.rect.y, 23);
+    assert_eq!(close.rect.width, 9);
+    assert_eq!(
+        hit(&targets, close.rect.x, close.rect.y),
+        Some(TargetId::View(Spot::Close))
+    );
+    assert!(matches!(rules.click(Spot::Close, &ctx(&fake)), Act::Close));
 }
 
 #[test]
