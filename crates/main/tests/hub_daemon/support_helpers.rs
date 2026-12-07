@@ -2637,6 +2637,254 @@ mod fiber_binary_tests {
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
+    // Compile test sources into this binary so the guard never reads the
+    // repository at run time. Support helpers are checked separately, and
+    // feature-gated timing tests stay out. Keep paths literal for scripts/check.
+    const TEST_SOURCES: &[&str] = &[
+        include_str!("../commands/archive.rs"),
+        include_str!("../commands/change_workspace.rs"),
+        include_str!("../commands/changed_files_editor.rs"),
+        include_str!("../commands/clear.rs"),
+        include_str!("../commands/completion.rs"),
+        include_str!("../commands/config.rs"),
+        include_str!("../commands/delete.rs"),
+        include_str!("../commands/diagnostics.rs"),
+        include_str!("../commands/doctor.rs"),
+        include_str!("../commands/doctor_command.rs"),
+        include_str!("../commands/exit_alias.rs"),
+        include_str!("../commands/feedback.rs"),
+        include_str!("../commands/import.rs"),
+        include_str!("../commands/install_script.rs"),
+        include_str!("../commands/main.rs"),
+        include_str!("../commands/name_session.rs"),
+        include_str!("../commands/prune.rs"),
+        include_str!("../commands/pwd.rs"),
+        include_str!("../commands/release_install.rs"),
+        include_str!("../commands/release_notes.rs"),
+        include_str!("../commands/release_pack.rs"),
+        include_str!("../commands/resume.rs"),
+        include_str!("../commands/setup.rs"),
+        include_str!("../commands/slash_aliases.rs"),
+        include_str!("../commands/startup_log.rs"),
+        include_str!("../commands/stdout_errors.rs"),
+        include_str!("../commands/tui_silent_exit.rs"),
+        include_str!("../commands/tui_startup_failure.rs"),
+        include_str!("../commands/update.rs"),
+        include_str!("../delegation/ask.rs"),
+        include_str!("../delegation/ask_worktree.rs"),
+        include_str!("../delegation/delegate_final_message.rs"),
+        include_str!("../delegation/delegate_provider_message.rs"),
+        include_str!("../delegation/delegates.rs"),
+        include_str!("../delegation/main.rs"),
+        include_str!("../delegation/supervised.rs"),
+        include_str!("../extension_harness/mod.rs"),
+        include_str!("../extension_host/damaged_extension.rs"),
+        include_str!("../extension_host/extension_ask.rs"),
+        include_str!("../extension_host/extension_callback_shutdown.rs"),
+        include_str!("../extension_host/extension_case.rs"),
+        include_str!("../extension_host/extension_case_reviewer.rs"),
+        include_str!("../extension_host/extension_codemode.rs"),
+        include_str!("../extension_host/extension_commands.rs"),
+        include_str!("../extension_host/extension_diagnostics.rs"),
+        include_str!("../extension_host/extension_export.rs"),
+        include_str!("../extension_host/extension_lazy_commands.rs"),
+        include_str!("../extension_host/extension_project.rs"),
+        include_str!("../extension_host/extension_remove_missing.rs"),
+        include_str!("../extension_host/extension_state_resume.rs"),
+        include_str!("../extension_host/extension_step.rs"),
+        include_str!("../extension_host/extension_test.rs"),
+        include_str!("../extension_host/extension_tool_keep.rs"),
+        include_str!("../extension_host/extension_tools.rs"),
+        include_str!("../extension_host/extension_update_all.rs"),
+        include_str!("../extension_host/hooks.rs"),
+        include_str!("../extension_host/hooks_entries.rs"),
+        include_str!("../extension_host/hooks_offer.rs"),
+        include_str!("../extension_host/import_offer.rs"),
+        include_str!("../extension_host/main.rs"),
+        include_str!("../extension_host/memory.rs"),
+        include_str!("../extension_host/opening.rs"),
+        include_str!("../extension_host/process_extensions.rs"),
+        include_str!("../extension_host/propose_notes.rs"),
+        include_str!("../extension_host/repository_hooks.rs"),
+        include_str!("../extension_host/repository_load.rs"),
+        include_str!("../extension_host/repository_offer.rs"),
+        include_str!("../extension_host/repository_servers.rs"),
+        include_str!("../extension_host/review_sweep.rs"),
+        include_str!("../extension_host/reviewer_evidence.rs"),
+        include_str!("../extension_host/reviewer_notes.rs"),
+        include_str!("../extension_host/reviewer_setup.rs"),
+        include_str!("../extension_host/skill.rs"),
+        include_str!("../extension_host/tui_extensions.rs"),
+        include_str!("changed_files_remote.rs"),
+        include_str!("deadline.rs"),
+        include_str!("feed.rs"),
+        include_str!("hub.rs"),
+        include_str!("hub_delegate_resume.rs"),
+        include_str!("hub_environment.rs"),
+        include_str!("hub_exit_window.rs"),
+        include_str!("hub_list.rs"),
+        include_str!("hub_login.rs"),
+        include_str!("hub_pairing.rs"),
+        include_str!("hub_prune.rs"),
+        include_str!("hub_remote_config.rs"),
+        include_str!("hub_remote_terminal.rs"),
+        include_str!("hub_restart_feed.rs"),
+        include_str!("hub_resume.rs"),
+        include_str!("hub_resume_ack.rs"),
+        include_str!("hub_start_overrides.rs"),
+        include_str!("hub_start_worktree.rs"),
+        include_str!("hub_status.rs"),
+        include_str!("hub_stream_closed.rs"),
+        include_str!("hub_version.rs"),
+        include_str!("keeper.rs"),
+        include_str!("keeper_version.rs"),
+        include_str!("main.rs"),
+        include_str!("shutdown.rs"),
+        include_str!("socket.rs"),
+        include_str!("stop_cross_version.rs"),
+        include_str!("stream_closed_notice.rs"),
+        include_str!("subscribe_read_error.rs"),
+        include_str!("tmp_home_reuse.rs"),
+        include_str!("../hub_service.rs"),
+        include_str!("../leak_probe.rs"),
+        include_str!("../look_diff.rs"),
+        include_str!("../loop_job_cancel.rs"),
+        include_str!("../main_journeys/delegate_steering.rs"),
+        include_str!("../main_journeys.rs"),
+        include_str!("../providers/bedrock.rs"),
+        include_str!("../providers/cache_countdown.rs"),
+        include_str!("../providers/codex.rs"),
+        include_str!("../providers/credential_signals.rs"),
+        include_str!("../providers/credential_timeout.rs"),
+        include_str!("../providers/databricks.rs"),
+        include_str!("../providers/live_codex.rs"),
+        include_str!("../providers/live_databricks.rs"),
+        include_str!("../providers/live_opencode.rs"),
+        include_str!("../providers/live_openrouter.rs"),
+        include_str!("../providers/login.rs"),
+        include_str!("../providers/main.rs"),
+        include_str!("../providers/model_picker_keys.rs"),
+        include_str!("../providers/model_picker_name.rs"),
+        include_str!("../providers/model_switch.rs"),
+        include_str!("../providers/models.rs"),
+        include_str!("../providers/models_hub_env.rs"),
+        include_str!("../providers/opencode.rs"),
+        include_str!("../providers/opencode_go_store_false.rs"),
+        include_str!("../providers/placeholders.rs"),
+        include_str!("../providers/provider_diagnostics.rs"),
+        include_str!("../providers/provider_request_builtin_tools.rs"),
+        include_str!("../providers/quota.rs"),
+        include_str!("../providers/quota_fetch_session.rs"),
+        include_str!("../providers/scripted.rs"),
+        include_str!("../providers/vertex.rs"),
+        include_str!("../providers/web_search.rs"),
+        include_str!("../screen_looks/approval_look.rs"),
+        include_str!("../screen_looks/ask_user_form_look.rs"),
+        include_str!("../screen_looks/compaction_look.rs"),
+        include_str!("../screen_looks/group_look.rs"),
+        include_str!("../screen_looks/hover_look.rs"),
+        include_str!("../screen_looks/item_views_look.rs"),
+        include_str!("../screen_looks/light_no_color_look.rs"),
+        include_str!("../screen_looks/link_look.rs"),
+        include_str!("../screen_looks/look.rs"),
+        include_str!("../screen_looks/look_markdown.rs"),
+        include_str!("../screen_looks/main.rs"),
+        include_str!("../screen_looks/opened_call_look.rs"),
+        include_str!("../screen_looks/panel_look.rs"),
+        include_str!("../screen_looks/rail_look.rs"),
+        include_str!("../screen_looks/search_look.rs"),
+        include_str!("../screen_looks/shell_look.rs"),
+        include_str!("../screen_looks/swapped_panels_look.rs"),
+        include_str!("../screen_looks/working_line_look.rs"),
+        include_str!("../screens/ask_user_form.rs"),
+        include_str!("../screens/at_path_search.rs"),
+        include_str!("../screens/attach_first_frame.rs"),
+        include_str!("../screens/call_view.rs"),
+        include_str!("../screens/exit_window.rs"),
+        include_str!("../screens/home_drop.rs"),
+        include_str!("../screens/home_rail.rs"),
+        include_str!("../screens/image_png.rs"),
+        include_str!("../screens/inline_images.rs"),
+        include_str!("../screens/journeys.rs"),
+        include_str!("../screens/line_start_end.rs"),
+        include_str!("../screens/main.rs"),
+        include_str!("../screens/overlay_scroll.rs"),
+        include_str!("../screens/pinned_call_row.rs"),
+        include_str!("../screens/placeholders_picker.rs"),
+        include_str!("../screens/pty_sync_output.rs"),
+        include_str!("../screens/rail_focus.rs"),
+        include_str!("../screens/rail_shown.rs"),
+        include_str!("../screens/rail_state_tints.rs"),
+        include_str!("../screens/steer_drawn.rs"),
+        include_str!("../screens/terminal.rs"),
+        include_str!("../screens/terminal_overrides.rs"),
+        include_str!("../screens/tui_click_extension.rs"),
+        include_str!("../screens/tui_command_extension.rs"),
+        include_str!("../screens/tui_context_after_cd.rs"),
+        include_str!("../screens/tui_key_whole_screen.rs"),
+        include_str!("../screens/wheel_garble.rs"),
+        include_str!("../screens/wheel_scroll.rs"),
+        include_str!("../screens/workspace_picker.rs"),
+        include_str!("../session_turns/compaction_kept.rs"),
+        include_str!("../session_turns/continue_session.rs"),
+        include_str!("../session_turns/from_session.rs"),
+        include_str!("../session_turns/history_page_failed.rs"),
+        include_str!("../session_turns/main.rs"),
+        include_str!("../session_turns/quit_after_completed.rs"),
+        include_str!("../session_turns/reload.rs"),
+        include_str!("../session_turns/resume.rs"),
+        include_str!("../session_turns/retry.rs"),
+        include_str!("../session_turns/rewind.rs"),
+        include_str!("../session_turns/session_command.rs"),
+        include_str!("../session_turns/session_list.rs"),
+        include_str!("../session_turns/session_message.rs"),
+        include_str!("../session_turns/session_search.rs"),
+        include_str!("../session_turns/sessions.rs"),
+        include_str!("../session_turns/sessions_search.rs"),
+        include_str!("../session_turns/stop.rs"),
+        include_str!("../support/hold.rs"),
+        include_str!("../support/hub_start.rs"),
+        include_str!("../support/journey.rs"),
+        include_str!("../support/lived_home.rs"),
+        include_str!("../support/package.rs"),
+        include_str!("../support/pty.rs"),
+        include_str!("../support/repo_provider.rs"),
+        include_str!("../support/review_sweep.rs"),
+        include_str!("../support/row_text.rs"),
+        include_str!("../timings/hub_timing.rs"),
+        include_str!("../timings/jobs_timing.rs"),
+        include_str!("../timings/log_search_timing.rs"),
+        include_str!("../timings/loop_timing.rs"),
+        include_str!("../timings/main.rs"),
+        include_str!("../timings/mcp_timing.rs"),
+        include_str!("../timings/picture_timing.rs"),
+        include_str!("../timings/startup_timing.rs"),
+        include_str!("../timings/tool_timing.rs"),
+        include_str!("../timings/tui_timing_tests.rs"),
+        include_str!("../timings/worktree_timing.rs"),
+        include_str!("../tool_calls/approve.rs"),
+        include_str!("../tool_calls/driver_shell_no_timeout.rs"),
+        include_str!("../tool_calls/driver_shell_sent.rs"),
+        include_str!("../tool_calls/driver_shell_spill.rs"),
+        include_str!("../tool_calls/failed_tool_result_text.rs"),
+        include_str!("../tool_calls/jobs_wait_output_tail.rs"),
+        include_str!("../tool_calls/main.rs"),
+        include_str!("../tool_calls/mcp.rs"),
+        include_str!("../tool_calls/mcp_commands.rs"),
+        include_str!("../tool_calls/mcp_elicit.rs"),
+        include_str!("../tool_calls/mcp_login.rs"),
+        include_str!("../tool_calls/mcp_remote.rs"),
+        include_str!("../tool_calls/mcp_view.rs"),
+        include_str!("../tool_calls/replay_arguments.rs"),
+        include_str!("../tool_calls/result_caps.rs"),
+        include_str!("../tool_calls/sandbox.rs"),
+        include_str!("../tool_calls/search.rs"),
+        include_str!("../tool_calls/tool_search.rs"),
+        include_str!("../tool_calls/tools.rs"),
+        include_str!("../tool_calls/tools_tokens.rs"),
+        include_str!("../tool_calls/watchers.rs"),
+    ];
+
     #[test]
     fn release_binary_override_requires_an_executable_file() {
         let root = TempDir::new("fiber-binary-selector");
@@ -2653,5 +2901,63 @@ mod fiber_binary_tests {
         assert_eq!(fiber_binary_for(Some(root.path().as_os_str())), fallback);
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(fiber_binary_for(Some(executable.as_os_str())), fallback);
+    }
+
+    #[test]
+    fn fiber_test_sources_select_the_release_binary_except_debug_only_cases() {
+        let binary_selector = ["env!(\"", "CARGO_BIN_EXE_fiber", "\")"].concat();
+        let keeper_bound = [".env(\"", "FIBER_KEEPER_BOUND_MS", "\""].concat();
+        let fallback = "let fallback = PathBuf::from(env!(\"CARGO_BIN_EXE_fiber\"));";
+        let debug_build = "self.fiber_at(Path::new(env!(\"CARGO_BIN_EXE_fiber\")), args)";
+
+        let support = include_str!("../support/mod.rs");
+        let support_selectors: Vec<_> = support
+            .lines()
+            .filter(|line| line.contains(&binary_selector))
+            .map(str::trim)
+            .collect();
+        assert_eq!(support_selectors, [fallback, debug_build]);
+
+        let selector_tests = include_str!("support_helpers.rs");
+        let selector_test_lines: Vec<_> = selector_tests
+            .lines()
+            .filter(|line| line.contains(&binary_selector))
+            .map(str::trim)
+            .collect();
+        assert_eq!(selector_test_lines, [fallback]);
+
+        for (index, source) in TEST_SOURCES.iter().enumerate() {
+            let selectors: Vec<_> = source
+                .lines()
+                .filter(|line| line.contains(&binary_selector))
+                .map(str::trim)
+                .collect();
+            assert!(
+                selectors.is_empty(),
+                "integration-test source {index} bypasses the release selector: {selectors:?}"
+            );
+        }
+
+        for source in TEST_SOURCES
+            .iter()
+            .copied()
+            .chain([support, selector_tests])
+        {
+            let mut function = String::new();
+            for line in source.lines() {
+                let declaration = line.trim_start();
+                if declaration.starts_with("fn ") || declaration.starts_with("async fn ") {
+                    function.clear();
+                }
+                if line.contains(&keeper_bound) {
+                    assert!(
+                        function.contains(".fiber_debug_build("),
+                        "FIBER_KEEPER_BOUND_MS is set without selecting the debug binary"
+                    );
+                }
+                function.push_str(line);
+                function.push('\n');
+            }
+        }
     }
 }
