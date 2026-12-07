@@ -680,3 +680,5 @@ docs/tui.md:2859-2860	fiber-5688	plan	2026-12-07T14:30:13Z	roundhouse-7010-plus-
 docs/tui.md:2869-2873	fiber-5688	plan	2026-12-07T14:30:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
 docs/tui.md:2909-2909	fiber-5688	plan	2026-12-07T14:30:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
 docs/tui.md:2917-2917	fiber-5688	plan	2026-12-07T14:30:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
+crates/main/tests/support/pty.rs	fiber-3504	grant	2026-12-07T15:10:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3504-inline-images-flake	
+crates/main/tests/screens/inline_images.rs	fiber-3504	grant	2026-12-07T15:10:30Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/3504-inline-images-flake	
