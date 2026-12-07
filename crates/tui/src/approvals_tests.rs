@@ -2469,15 +2469,33 @@ fn slot_approval_wrapped_choice_targets_stay_on_visible_label_cells() {
             .all(|target| target.rect.right() <= area.right()),
         "no target extends past the visible panel: {session_targets:?}"
     );
+    let panel = app.panel_at(area.width).expect("approval panel");
+    let spot = panel
+        .approval_spots
+        .iter()
+        .find(|spot| spot.choice == crate::approvals::Choice::Session)
+        .expect("session target span");
+    let source_line = &panel.lines[spot.line];
+    let raw_line = ratatui::text::Line::raw(source_line.as_str());
+    let expected_cells = crate::cells::place(&raw_line, crate::surface::inset(area.width))
+        .into_iter()
+        .filter(|cell| cell.bytes.start >= spot.bytes.start && cell.bytes.end <= spot.bytes.end)
+        .collect::<Vec<_>>();
+    let expected_text = expected_cells
+        .iter()
+        .map(|cell| source_line.get(cell.bytes.clone()).unwrap_or_default())
+        .collect::<String>();
+    let expected_rows = expected_cells
+        .iter()
+        .map(|cell| cell.row)
+        .collect::<std::collections::BTreeSet<_>>();
     let target_texts = session_targets
         .iter()
         .map(|target| target_text(&buffer, target))
         .collect::<Vec<_>>()
         .concat();
-    assert!(
-        target_texts.contains("Allow for this session"),
-        "the wrapped targets cover the choice label: {target_texts:?}"
-    );
+    assert_eq!(target_texts, expected_text);
+    assert_eq!(session_targets.len(), expected_rows.len());
     let clicked = click_approval_target(&mut app, &targets, session_targets[0]);
     let mut enter = approval_app_with_prefix(&prefix, 40, 100);
     let now = fakes::clock::FakeClock::new().now();
