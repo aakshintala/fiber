@@ -31,10 +31,12 @@ pub struct EffectiveUid(pub u32);
 /// Whether kernel process state says that a process is exiting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExitState {
-    /// The process has begun exiting but is not yet fully reaped.
-    Exiting,
     /// The process is not in an exiting state.
     Alive,
+    /// The process has set `PF_EXITING` but is not yet a zombie.
+    Exiting,
+    /// The process is in the kernel's `Z` or `X` state.
+    Zombie,
 }
 
 impl std::fmt::Display for Pid {

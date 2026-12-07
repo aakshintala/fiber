@@ -283,8 +283,11 @@ fn scripted_exit_states_return_first_then_repeat_the_later_value() {
     let sequenced_pid = Pid(43);
     let missing_pid = Pid(44);
     let unreadable_pid = Pid(45);
+    let zombie_pid = Pid(46);
     let reader = ProcessReadScript::scripted(ScriptedReads {
-        exit_states: [(PID, ExitState::Exiting)].into_iter().collect(),
+        exit_states: [(PID, ExitState::Exiting), (zombie_pid, ExitState::Zombie)]
+            .into_iter()
+            .collect(),
         exit_state_after: [(sequenced_pid, (ExitState::Alive, ExitState::Exiting))]
             .into_iter()
             .collect(),
@@ -293,6 +296,7 @@ fn scripted_exit_states_return_first_then_repeat_the_later_value() {
     });
 
     assert_eq!(reader.exit_state(PID), Ok(ExitState::Exiting));
+    assert_eq!(reader.exit_state(zombie_pid), Ok(ExitState::Zombie));
     assert_eq!(reader.exit_state(sequenced_pid), Ok(ExitState::Alive));
     assert_eq!(reader.exit_state(sequenced_pid), Ok(ExitState::Exiting));
     assert_eq!(reader.exit_state(sequenced_pid), Ok(ExitState::Exiting));
