@@ -2892,7 +2892,11 @@ mod fiber_binary_tests {
         let executable = root.path().join("release-fiber");
         std::fs::write(&executable, "artifact").unwrap();
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(fiber_binary_for(Some(executable.as_os_str())), executable);
+        let canonical_executable = std::fs::canonicalize(&executable).unwrap();
+        assert_eq!(
+            fiber_binary_for(Some(executable.as_os_str())),
+            canonical_executable
+        );
 
         let missing = root.path().join("missing");
         assert_eq!(fiber_binary_for(None), fallback);
