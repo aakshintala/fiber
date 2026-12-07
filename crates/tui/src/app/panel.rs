@@ -1126,15 +1126,11 @@ impl App {
         &self.panel_state
     }
 
-    /// The open Fiber delegate's session, while its view is open: the
-    /// Session figures follow it. A job's view, another harness's
-    /// delegate, or no view reads the parent's (`docs/tui.md`, "Swapped
-    /// views").
+    /// The open delegate's session, while its view is open: the Session
+    /// figures follow it. A job's view or no view reads the parent's
+    /// parent's (`docs/tui.md`, "Swapped views").
     pub(crate) fn delegate_session(&self) -> Option<SessionId> {
         let view = self.item_view()?;
-        if view.harness != "fiber" {
-            return None;
-        }
         view.session_label.map(SessionId)
     }
 

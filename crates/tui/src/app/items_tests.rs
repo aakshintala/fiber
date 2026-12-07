@@ -1214,25 +1214,6 @@ fn enter_in_a_job_view_keeps_the_draft_with_its_notice() {
 }
 
 #[test]
-fn enter_in_an_other_harness_delegate_view_keeps_the_draft_with_its_notice() {
-    let clock = fakes::clock::FakeClock::new();
-    let mut app = home();
-    opened(&mut app);
-    start_job(&mut app, "j_1");
-    app.on_line(session_line(
-        "delegate_started",
-        json!({"job_id": "j_1",
-            "delegate_session_id": DELEGATE_A,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
-    ));
-    let _ = open(&mut app, "j_1");
-    app.draft.set("steer this");
-    assert_eq!(app.on_key(Key::Enter, clock.now()), Effect::None);
-    assert_eq!(app.draft(), "steer this");
-    assert_eq!(app.notice(), Some("This delegate takes no steering here."));
-}
-
-#[test]
 fn a_resumed_job_opens_from_its_row_again() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = home();
@@ -1785,38 +1766,6 @@ fn open_serial_of(app: &mut App, serial: u64) -> Vec<Value> {
 }
 
 #[test]
-fn another_harness_delegate_opens_without_a_subscribe() {
-    use crate::app::panel::Spot as PanelSpot;
-    let clock = fakes::clock::FakeClock::new();
-    let mut app = home();
-    opened(&mut app);
-    app.on_line(session_line(
-        "job_started",
-        json!({"job_id": "j_1", "description": "task j_1", "output_path": "/tmp/other.out"}),
-    ));
-    app.on_line(session_line(
-        "delegate_started",
-        json!({"job_id": "j_1",
-            "delegate_session_id": DELEGATE_A,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
-    ));
-    let serial = app
-        .serial_of_job(&JobId("j_1".to_owned()))
-        .unwrap_or_else(|| panic!("a serial"));
-    assert_eq!(
-        app.on_click(crate::mouse::TargetId::Panel(PanelSpot::Delegate(serial))),
-        Effect::None
-    );
-    let view = app.item_view().unwrap_or_else(|| panic!("a view"));
-    assert!(!view.has_transcript);
-    assert_eq!(view.output_path, "/tmp/other.out");
-    // Steering goes nowhere: Enter keeps the draft with the notice.
-    app.draft.set("hello?");
-    assert_eq!(app.on_key(Key::Enter, clock.now()), Effect::None);
-    assert_eq!(app.draft(), "hello?");
-}
-
-#[test]
 fn reopening_the_same_item_keeps_its_replayed_transcript() {
     let mut app = home();
     opened(&mut app);
@@ -1880,7 +1829,7 @@ fn open_serial_with_no_job_opens_nothing() {
 }
 
 #[test]
-fn paging_stays_on_the_parent_without_a_fiber_transcript() {
+fn paging_follows_delegate_when_opened_from_the_panel() {
     let mut app = home();
     opened(&mut app);
     app.on_line(session_line(
@@ -1891,14 +1840,18 @@ fn paging_stays_on_the_parent_without_a_fiber_transcript() {
         "delegate_started",
         json!({"job_id": "j_1",
             "delegate_session_id": DELEGATE_A,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
+            "harness": "fiber", "model": "test/model", "workspace": "/w"}),
     ));
     let serial = app
         .serial_of_job(&JobId("j_1".to_owned()))
         .unwrap_or_else(|| panic!("a serial"));
-    use crate::app::panel::Spot as PanelSpot;
-    app.on_click(crate::mouse::TargetId::Panel(PanelSpot::Delegate(serial)));
-    assert_eq!(app.paging_session(), Some(&SessionId(SESSION.to_owned())));
+    app.on_click(crate::mouse::TargetId::Panel(
+        crate::app::panel::Spot::Delegate(serial),
+    ));
+    assert_eq!(
+        app.paging_session(),
+        Some(&SessionId(DELEGATE_A.to_owned()))
+    );
 }
 
 #[test]
@@ -2149,40 +2102,6 @@ fn wheel_over_a_finished_job_item_moves_nothing() {
         app.screen.top(),
         before,
         "the wheel left the job's rows and the parent"
-    );
-}
-
-/// The wheel over another harness's delegate item is swallowed: neither
-/// the item's rows nor the parent move (`docs/tui.md`, "Swapped views";
-/// see #3578).
-#[test]
-fn wheel_over_a_foreign_delegate_item_moves_nothing() {
-    let mut app = home();
-    opened(&mut app);
-    app.on_line(session_line(
-        "job_started",
-        json!({"job_id": "j_1", "description": "task j_1", "output_path": "/tmp/other.out"}),
-    ));
-    app.on_line(session_line(
-        "delegate_started",
-        json!({"job_id": "j_1",
-            "delegate_session_id": DELEGATE_A,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
-    ));
-    let _ = open(&mut app, "j_1");
-    assert!(app.item_open());
-    assert!(
-        !app.item_transcript(),
-        "another harness swaps no transcript"
-    );
-    app.jump(1);
-    let before = app.screen.top();
-    assert!(before.is_some(), "the view starts scrolled");
-    app.on_wheel(&wheel(20, 4, true));
-    assert_eq!(
-        app.screen.top(),
-        before,
-        "the wheel left the item's rows and the parent"
     );
 }
 

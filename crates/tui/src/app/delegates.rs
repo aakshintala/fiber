@@ -65,8 +65,8 @@ impl App {
     }
 
     /// Each attached-session line after the fold: on the attached
-    /// session's `session_status`, one `summary` subscribe per running
-    /// Fiber delegate (`docs/invocation.md`, "What each command does"); on a delegate job's `job_completed`, that
+    /// session's `session_status`, a `summary` subscribe per running
+    /// delegate (`docs/invocation.md`, "What each command does"); on a delegate job's `job_completed`, that
     /// delegate's stored row goes, so a later run never shows a stale
     /// status (`docs/tui.md`, "The panel").
     pub(super) fn delegate_line(&mut self, envelope: &Envelope) -> Vec<String> {
@@ -105,19 +105,14 @@ impl App {
         if !self.outbox.is_up() {
             return Vec::new();
         }
-        let running: Vec<(SessionId, String)> = self
+        let running: Vec<SessionId> = self
             .panel_state
             .running_delegates()
             .into_iter()
-            .map(|(started, _)| (started.delegate_session_id.clone(), started.harness.clone()))
+            .map(|(started, _)| started.delegate_session_id.clone())
             .collect();
         let mut send = Vec::new();
-        for (session, harness) in running {
-            // Only a Fiber delegate streams over the hub's relay
-            // (`docs/invocation.md`, "What each command does").
-            if harness != "fiber" {
-                continue;
-            }
+        for session in running {
             // A held or in-flight subscription is never sent again
             // (`docs/invocation.md`, `subscribe`).
             if self.subscribed_level(&session).is_some() {
