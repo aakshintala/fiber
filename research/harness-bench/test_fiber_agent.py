@@ -98,19 +98,19 @@ class FakeEnvironment:
                 continue
             return current
 
+    def _ensure_parent(self, key):
+        if key.startswith("~/"):
+            parent_rel = str(Path(key[2:]).parent)
+            if parent_rel != ".":
+                self._mkdir("~/" + parent_rel)
+        else:
+            self._mkdir(str(Path(key).parent))
+
     def seed_container_file(self, container_path, mode=0o600):
         key = self._resolve(container_path)
         if key is None:
             raise AssertionError(f"unexpected container path: {container_path!r}")
-        if key.startswith("~/"):
-            rel = key[2:]
-            parent = str(Path(rel).parent)
-            if parent != ".":
-                self._mkdir("~/" + parent)
-        else:
-            parent = str(Path(key).parent)
-            if parent.startswith("/tmp"):
-                self._mkdir(parent)
+        self._ensure_parent(key)
         self._nodes[key] = {"kind": "file", "mode": mode}
 
     def seed_container_dir(self, container_path):
@@ -134,16 +134,7 @@ class FakeEnvironment:
         key = self._resolve(target_path)
         if key is None:
             raise AssertionError(f"unexpected upload target: {target_path!r}")
-        parent = str(Path(key).parent) if key.startswith("~/") else str(
-            Path(key).parent
-        )
-        if key.startswith("~/"):
-            rel = key[2:]
-            parent_rel = str(Path(rel).parent)
-            if parent_rel != ".":
-                self._mkdir("~/" + parent_rel)
-        else:
-            self._mkdir(parent)
+        self._ensure_parent(key)
         # Harbor copies as root; the adapter must chown/chmod after.
         # Create wider so the test proves the adapter hardens to 0600.
         self._nodes[key] = {"kind": "file", "mode": 0o644}
@@ -203,6 +194,38 @@ class FakeEnvironment:
 
 def _is_octal(text):
     return len(text) == 3 and all(char in "01234567" for char in text)
+
+
+class FakeEnsureParentTest(unittest.TestCase):
+    def test_ensure_parent_creates_only_the_expected_parents(self):
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        environment._ensure_parent("/tmp/fiber-secrets/codex/default")
+        for ancestor in (
+            "/tmp",
+            "/tmp/fiber-secrets",
+            "/tmp/fiber-secrets/codex",
+        ):
+            self.assertEqual(environment.container_mode(ancestor), 0o755)
+        self.assertIsNone(
+            environment.container_mode("~/mp/fiber-secrets/codex")
+        )
+
+        nested_home = FakeEnvironment()
+        self.addCleanup(nested_home.cleanup)
+        nested_home._ensure_parent("~/.fiber/credentials/codex/default")
+        for ancestor in (
+            "~/.fiber",
+            "~/.fiber/credentials",
+            "~/.fiber/credentials/codex",
+        ):
+            self.assertEqual(nested_home.container_mode(ancestor), 0o755)
+
+        top_level = FakeEnvironment()
+        self.addCleanup(top_level.cleanup)
+        top_level._ensure_parent("~/single")
+        self.assertEqual(top_level._nodes, {})
+        self.assertIsNone(top_level.container_mode("~/."))
 
 
 class FiberAgentBehaviorTest(unittest.TestCase):
