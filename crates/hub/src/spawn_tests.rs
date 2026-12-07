@@ -950,6 +950,38 @@ fn rewind_runs_with_the_published_environment_and_the_flag() {
 }
 
 #[test]
+fn fork_runs_with_the_published_environment_and_the_point_flags() {
+    let root = fakes::TempDir::new("hforkenv");
+    let workspace = workspace(&root);
+    let starter = starter_with(recorder_fixture(), VariablesSource::LoginShell, &root);
+    let started = Starter::fork(
+        &starter,
+        &SessionId("s1".to_owned()),
+        &workspace,
+        &SessionId("s0".to_owned()),
+        41,
+    )
+    .unwrap();
+    assert_eq!(exit_of(started).message, "recorded");
+    let (args, env) = reported(&root);
+    assert!(args.contains(&"--id=s1".to_owned()), "{args:?}");
+    assert!(args.contains(&"--login-shell".to_owned()), "{args:?}");
+    assert!(args.contains(&"--forked-from=s0".to_owned()), "{args:?}");
+    assert!(args.contains(&"--forked-seq=41".to_owned()), "{args:?}");
+    for forbidden in ["--parent", "--delegate-id", "--prompt", "--model"] {
+        assert!(
+            !args.iter().any(|arg| arg.starts_with(forbidden)),
+            "{args:?}"
+        );
+    }
+    assert_eq!(
+        args.iter().find_map(|arg| arg.strip_prefix("--workspace=")),
+        Some(workspace.to_str().unwrap())
+    );
+    assert_eq!(env, "start /h unset");
+}
+
+#[test]
 fn an_inherited_environment_runs_without_the_flag() {
     let root = fakes::TempDir::new("hstartinh");
     let workspace = workspace(&root);

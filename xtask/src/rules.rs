@@ -1257,6 +1257,12 @@ const HOME_ALLOWANCES: &[SourceAllowance] = &[
         "join:run",
         "#4897"
     ),
+    source_allowance!(
+        "crates/hub/src/start.rs",
+        "fn run_fork|root:hub.home",
+        "join:run",
+        "#4597"
+    ),
     source_allowance!("crates/diag/src/diag.rs", "fn new|root:home", "join:logs", "#1720"),
     source_allowance!("crates/log/src/lib.rs", "fn session_dir|root:home", "join:projects", "#1720"),
     source_allowance!("crates/log/src/lib.rs", "fn sessions_dir|root:home", "join:projects", "#1720"),

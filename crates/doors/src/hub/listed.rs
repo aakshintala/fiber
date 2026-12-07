@@ -194,6 +194,7 @@ pub(crate) fn authenticate(
     stream.set_write_timeout(Some(idle)).map_err(hello_error)?;
     let command = serde_json::to_vec(&contract::commands::hub::HubCommandLine {
         id: contract::CommandId("c_authenticate".into()),
+        session_id: None,
         command: contract::commands::hub::HubCommand::Authenticate(
             contract::commands::hub::Authenticate {
                 token: token.clone(),

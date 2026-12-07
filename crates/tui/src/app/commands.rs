@@ -1324,6 +1324,13 @@ impl App {
     /// or `steer`, never as a built-in or a `!` command. An unknown slash
     /// command is refused before any of that, keeping the draft.
     pub(super) fn on_enter(&mut self) -> Effect {
+        if self.unwritable().is_some() {
+            return if self.draft.expand().trim().is_empty() {
+                self.home_click(crate::home::Spot::Workspace)
+            } else {
+                Effect::None
+            };
+        }
         if self.refuse_unknown_slash() {
             return Effect::None;
         }

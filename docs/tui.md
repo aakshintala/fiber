@@ -333,6 +333,22 @@ delegates that shut down with it, and waits for the same exit evidence, then
 archives that one session and goes home. It asks nothing. A stop the hub
 refuses archives nothing, with `/delete`'s notices. A row whose status this terminal cannot read says CANNOT ATTACH and why: "Cannot attach: this session runs Fiber <v>" when the hub runs another Fiber version or commit than this terminal, since a session runs the binary of the hub that started it, with `<v>` as `fiber --version` writes it; otherwise "Cannot attach: its status did not parse". Opening the row shows the same text as a `session_held` notice.
 
+From a read-only session, the bar adds the right-aligned secondary action
+"Fork to continue ›". Click it or press Enter to open the workspace picker;
+this adds no key or slash command. Esc or a click outside cancels and returns
+to the same read-only view. ⌥0 still goes home. Enter does nothing while the
+hub link is down.
+
+The fork picker reuses the workspace chip's recents and behavior, with the
+title "Fork to continue". Its typed path starts at the nearest ancestor of
+the missing workspace that exists on the hub, with a trailing `/`. The walk
+stops before `/`; if `/` is the only existing ancestor, or the missing path
+is `/`, it starts at `~/`. A failed directory listing gives no completions
+and no error. The hub resolves the selected workspace. If it refuses to start
+the child, the terminal shows the refusal's code and message, closes the
+picker and keeps the read-only view. The source stays archived or exited; it
+gets no `moved` line.
+
 The mouse wheel over the list's rows scrolls the list by three rows,
 leaving the focus where it is.
 

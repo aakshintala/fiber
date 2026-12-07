@@ -1813,6 +1813,91 @@ fn fork_accept_and_refusal_survive_opening_another_view() {
 }
 
 #[test]
+fn read_only_fork_picker_sends_hub_fork_for_the_selected_workspace() {
+    let mut app = attached();
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    assert_eq!(
+        app.read_only_picker_screen().map(|screen| screen.recents),
+        Some(vec!["/w".to_owned()]),
+        "the read-only picker offers the launch workspace",
+    );
+    let lines = sent(app.home_click(crate::home::Spot::Pick(0)));
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["command"], "fork");
+    assert_eq!(lines[0]["session_id"], SESSION);
+    assert_eq!(lines[0]["args"], json!({"workspace": "/w"}));
+}
+
+#[test]
+fn read_only_fork_accept_attaches_to_the_child() {
+    let mut app = attached();
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    let lines = sent(app.home_click(crate::home::Spot::Pick(0)));
+    let answered = app.on_line(hub_line(
+        "command_accepted",
+        json!({"command_id": lines[0]["id"], "result": {"new_session_id": NEW}}),
+    ));
+    let answered: Vec<Value> = answered
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert!(answered.iter().any(|line| line["command"] == "subscribe"
+        && line["session_id"] == NEW
+        && line["args"] == json!({"level": "full"})));
+    assert!(
+        answered
+            .iter()
+            .any(|line| line["command"] == "commands" && line["session_id"] == NEW)
+    );
+    assert_eq!(app.session().map(|session| session.0.as_str()), Some(NEW));
+}
+
+#[test]
+fn read_only_fork_refusal_keeps_the_source_and_shows_code_and_message() {
+    let mut app = attached();
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    let lines = sent(app.home_click(crate::home::Spot::Pick(0)));
+    assert!(
+        app.on_line(hub_line(
+            "command_rejected",
+            json!({"command_id": lines[0]["id"], "code": "busy", "message": "start failed"}),
+        ))
+        .is_empty()
+    );
+    assert!(matches!(
+        app.notices().first(),
+        Some(crate::app::NoticeLine::Notice {
+            code: ErrorCode::Busy,
+            text,
+            ..
+        }) if text == "start failed"
+    ));
+    assert_eq!(
+        app.session().map(|session| session.0.as_str()),
+        Some(SESSION)
+    );
+    assert_eq!(app.unwritable(), Some("/gone"));
+    assert!(!app.fork_picker_open());
+}
+
+#[test]
+fn read_only_enter_while_disconnected_does_not_send_or_leave_the_picker() {
+    let mut app = attached();
+    app.set_unwritable(contract::SessionId(SESSION.to_owned()), "/gone".to_owned());
+    let _listing = app.home_click(crate::home::Spot::Workspace);
+    app.outbox.link = crate::app::Link::Down;
+    assert_eq!(app.on_enter(), Effect::None);
+    assert!(app.home_picker_open());
+    assert_eq!(
+        app.session().map(|session| session.0.as_str()),
+        Some(SESSION)
+    );
+}
+
+#[test]
 fn fork_hub_refusal_shows_the_ruled_notice_or_the_start_code() {
     let mut app = attached();
     let lines = sent(enter(&mut app, "/fork"));
