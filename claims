@@ -404,3 +404,5 @@ crates/tools/src/shell/detached.rs	fiber-5456	plan	2026-12-07T06:30:38Z	roundhou
 crates/tools/src/shell/detached_tests.rs	fiber-5456	plan	2026-12-07T06:30:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/tools/src/shell/hosted_tests.rs	fiber-5456	plan	2026-12-07T06:30:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/tools/src/shell/sandbox/protected/baseline.rs	fiber-5456	plan	2026-12-07T06:30:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/tui/src/screen.rs	fiber-4058	plan	2026-12-07T07:02:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4058-scroll-glyph-diff	
+screen.rs	fiber-4058	plan	2026-12-07T07:02:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4058-scroll-glyph-diff	
