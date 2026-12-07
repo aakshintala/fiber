@@ -594,3 +594,16 @@ research/harness-bench/test_fiber_agent.py:62-66	fiber-4695	plan	2026-12-07T19:2
 research/harness-bench/test_fiber_agent.py:68-98	fiber-4695	plan	2026-12-07T19:29:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/research/4695-fiber-codex-credential	
 research/harness-bench/test_fiber_agent.py:100-106	fiber-4695	plan	2026-12-07T19:29:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/research/4695-fiber-codex-credential	
 research/harness-bench/test_fiber_agent.py:110-110	fiber-4695	plan	2026-12-07T19:29:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/research/4695-fiber-codex-credential	
+crates/loop/src/reviewer.rs	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+reviewer.rs::stage_conversation	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+reviewer.rs::review_conversation	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+reviewer.rs::build_stage1	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+reviewer.rs::under_item	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+reviewer.rs::review_request	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+crates/loop/src/calls.rs	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+reviewer.rs::fanout_stage1	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+crates/loop/src/reviewer/shown.rs	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+docs/permissions.md	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+crates/loop/src/reviewer_tests.rs	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+crates/loop/src/wire_tests.rs	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+docs/prompt-cache.md	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
