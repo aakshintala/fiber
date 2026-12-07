@@ -3,7 +3,7 @@
 //! the tools its caller supplies.
 
 use std::collections::BTreeMap;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
@@ -13,6 +13,7 @@ use contract::tool::{Cancel, Tool};
 use serde_json::{Map, Value, json};
 use support::cancel::Token;
 
+use crate::pipes::MAX_LINE;
 use crate::rpc;
 use crate::server::PROTOCOL_VERSION;
 const SERVER_NOT_INITIALIZED: i64 = -32002;
@@ -33,6 +34,9 @@ pub enum ServeError {
     /// Writing a response line failed.
     #[error("could not write MCP response: {0}")]
     Write(#[source] io::Error),
+    /// One request line exceeded the stdio input limit.
+    #[error("MCP request exceeded the input limit")]
+    RequestTooLong,
     /// A tool worker could not write its response.
     #[error("could not write MCP tool response: {0}")]
     WorkerWrite(String),
@@ -93,7 +97,7 @@ where
 }
 
 fn read_requests<R, W>(
-    reader: R,
+    mut reader: R,
     server: &mut Server,
     dispatch: &mut Dispatch<W>,
 ) -> Result<(), ServeError>
@@ -101,11 +105,29 @@ where
     R: BufRead,
     W: Write + Send + 'static,
 {
-    for line in reader.lines() {
-        let line = line.map_err(ServeError::Read)?;
+    while let Some(line) = read_request_line(&mut reader)? {
         server.handle_line(&line, dispatch)?;
     }
     Ok(())
+}
+
+fn read_request_line<R: BufRead>(reader: &mut R) -> Result<Option<String>, ServeError> {
+    let mut line = Vec::new();
+    let bytes = reader
+        .by_ref()
+        .take(MAX_LINE as u64 + 1)
+        .read_until(b'\n', &mut line)
+        .map_err(ServeError::Read)?;
+    if bytes == 0 {
+        return Ok(None);
+    }
+    if line.last() == Some(&b'\n') {
+        line.pop();
+    }
+    if line.len() > MAX_LINE {
+        return Err(ServeError::RequestTooLong);
+    }
+    Ok(Some(String::from_utf8_lossy(&line).into_owned()))
 }
 
 struct Dispatch<W> {

@@ -1079,6 +1079,7 @@ MCP servers:
   mcp list                                                                                       List declared servers, their layers and approvals
   mcp login <server>                                                                             Log in to a server that needs OAuth
   mcp logout <server>                                                                            Delete a server's stored token
+  mcp serve                                                                                    Serve delegate session tools over stdio
 
 Configuration:
   config get <key>                              Print the effective value and the layer it came from

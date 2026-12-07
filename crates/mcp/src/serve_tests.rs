@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 use support::cancel::{Cancel, Token};
 
-use super::{ActiveCalls, Server, State, id_key, lock, serve_io};
+use super::{ActiveCalls, MAX_LINE, ServeError, Server, State, id_key, lock, serve_io};
 
 #[derive(Clone)]
 struct Capture(Arc<Mutex<Vec<u8>>>);
@@ -79,6 +79,24 @@ fn malformed_json_and_uninitialized_tool_requests_return_json_rpc_errors() {
     assert_eq!(responses[0]["id"], Value::Null);
     assert_eq!(responses[1]["error"]["code"], -32002);
     assert_eq!(responses[2]["error"]["code"], -32600);
+}
+
+#[test]
+fn a_request_line_at_the_input_limit_is_accepted() {
+    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}).to_string();
+    let input = format!("{request}{}\n", " ".repeat(MAX_LINE - request.len()));
+    let responses = run(&input);
+    assert_eq!(responses[0]["result"], json!({}));
+}
+
+#[test]
+fn an_oversized_request_line_is_rejected_before_parsing() {
+    let bytes = Arc::new(Mutex::new(Vec::new()));
+    let writer = Capture(Arc::clone(&bytes));
+    let input = vec![b'x'; MAX_LINE + 1];
+    let error = serve_io(Vec::new(), "test", Cursor::new(input), writer).unwrap_err();
+    assert!(matches!(error, ServeError::RequestTooLong));
+    assert!(lock(&bytes).is_empty(), "oversized input has no response");
 }
 
 #[test]
