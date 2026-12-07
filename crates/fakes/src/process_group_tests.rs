@@ -875,9 +875,7 @@ fn the_matching_watchdog_script_bounds_its_lookup() {
     // environment keeps the real `pgrep`.
     let fake = dir.path().join("pgrep");
     std::fs::write(&fake, format!("#!/bin/sh\necho {group}\nexec sleep 30\n")).unwrap();
-    let mut permissions = std::fs::metadata(&fake).unwrap().permissions();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o755);
-    std::fs::set_permissions(&fake, permissions).unwrap();
+    crate::set_mode(&fake, 0o755);
     let path = format!(
         "{}:{}",
         dir.path().to_string_lossy(),
