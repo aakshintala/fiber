@@ -328,3 +328,5 @@ crates/tui/src/app.rs	fiber-5132	plan	2026-12-07T02:31:42Z	roundhouse-7010-plus-
 crates/tui/src/app.rs::App::conversation_area_height	fiber-5132	plan	2026-12-07T02:31:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/measure/5132-5133-perf-baseline	
 scripts/bug-red	fiber-5132	plan	2026-12-07T02:31:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/measure/5132-5133-perf-baseline	
 docs/workflow.md	fiber-5132	plan	2026-12-07T02:31:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/measure/5132-5133-perf-baseline	
+crates/tui/src/event_loop.rs	fiber-4058	grant	2026-12-07T02:33:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4058-scroll-glyph-diff	
+crates/tui/src/event_loop_tests.rs	fiber-4058	grant	2026-12-07T02:33:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4058-scroll-glyph-diff	
