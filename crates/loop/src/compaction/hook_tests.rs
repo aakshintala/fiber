@@ -146,10 +146,10 @@ fn a_compaction_hook_supersedes_a_ready_background_note() {
         text: "covered context".into(),
         images: Vec::new(),
     }];
-    looped
-        .compaction
-        .carry
-        .set_measurement(100, looped.conversation.len());
+    looped.compaction.measured = Some(super::Measured {
+        tokens: 100,
+        at: looped.conversation.len(),
+    });
     let turn = TurnId("t_hook_background".into());
     let coverage = BackgroundCoverage::new(
         Seq(log.count().saturating_sub(1)),

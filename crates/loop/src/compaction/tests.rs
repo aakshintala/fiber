@@ -184,6 +184,10 @@ fn an_early_note_request_reuses_the_session_request() {
     looped.compaction.settings = early_settings;
     looped.compaction.trigger_at = Some(100);
     looped.conversation = vec![user(&"x".repeat(320))];
+    looped.compaction.measured = Some(super::Measured {
+        tokens: 80,
+        at: looped.conversation.len(),
+    });
     let initial = looped.request_for(looped.conversation.clone()).unwrap();
 
     looped
@@ -248,10 +252,10 @@ fn a_completed_background_note_is_used_and_charged_to_spend_once() {
     looped.compaction.settings = settings(true, 100, 1.0);
     looped.compaction.trigger_at = Some(100);
     looped.conversation = vec![user(&"x".repeat(320))];
-    looped
-        .compaction
-        .carry
-        .set_measurement(100, looped.conversation.len());
+    looped.compaction.measured = Some(super::Measured {
+        tokens: 100,
+        at: looped.conversation.len(),
+    });
     let coverage = BackgroundCoverage::new(
         Seq(log.count().saturating_sub(1)),
         &log.dir().display().to_string(),
@@ -386,10 +390,10 @@ fn an_uncovered_context_boundary_rejects_the_background_note() {
     })
     .unwrap();
     looped.conversation = vec![user(&"uncovered context ".repeat(20))];
-    looped
-        .compaction
-        .carry
-        .set_measurement(100, looped.conversation.len());
+    looped.compaction.measured = Some(super::Measured {
+        tokens: 100,
+        at: looped.conversation.len(),
+    });
 
     looped.check_context(&turn).unwrap();
 
@@ -512,15 +516,21 @@ fn a_pending_background_note_is_cancelled_for_the_synchronous_fallback() {
         tiers: Vec::new(),
     });
     looped.conversation = vec![user(&"x".repeat(320))];
+    looped.compaction.measured = Some(super::Measured {
+        tokens: 80,
+        at: looped.conversation.len(),
+    });
     let turn = TurnId("t_background_fallback".into());
+    assert_eq!(looped.context_size(), Some(80));
+    assert!(looped.budget_failure().is_none());
     looped.check_context(&turn).unwrap();
     fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
         .recv_or_fail(&entered_rx, "the background note call reaches its gate");
 
-    looped
-        .compaction
-        .carry
-        .set_measurement(100, looped.conversation.len());
+    looped.compaction.measured = Some(super::Measured {
+        tokens: 100,
+        at: looped.conversation.len(),
+    });
     looped.check_context(&turn).unwrap();
 
     assert_eq!(cancelled.load(Ordering::SeqCst), 1);

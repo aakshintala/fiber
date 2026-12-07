@@ -290,6 +290,7 @@ impl Loop {
         let completed = done.outcome == Outcome::Completed;
         if completed {
             self.sent = None;
+            self.compaction.measured = None;
         }
         let outcome = done.outcome;
         let tokens_before = done.tokens_before;

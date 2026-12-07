@@ -11,7 +11,7 @@ fn a_model_switch_invalidates_a_background_note_and_keeps_its_original_pricing()
     use contract::provider::{
         CallError, Cost, Delta, ModelCall, ModelRequest, Provider, ToolDefinition,
     };
-    use contract::shapes::Failure;
+    use contract::shapes::{Failure, Tokens};
     use contract::{ErrorCode, TurnId};
     use serde_json::{Map, Value};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -97,6 +97,12 @@ fn a_model_switch_invalidates_a_background_note_and_keeps_its_original_pricing()
         text: "x".repeat(320),
         images: Vec::new(),
     }];
+    looped.measure(&Tokens {
+        input: 80,
+        cache_read: 0,
+        cache_write: Default::default(),
+        output: 0,
+    });
     let turn = TurnId("t_model_switch_background".into());
     looped.check_context(&turn).unwrap();
     fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)

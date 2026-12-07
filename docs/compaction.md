@@ -42,6 +42,10 @@ request after the compaction misses the prompt cache.
 At most one compaction runs per step. If the context is still over the trigger
 after a compaction, Fiber does not compact again in that step.
 
+A background note starts at 80% of the automatic trigger, rounded up, but only
+after a reply has measured the current context. Until then, the synchronous
+trigger still uses the rendered-context estimate.
+
 Automatic compaction can be turned off in configuration. With it off, a turn that
 reaches the model's limit fails with `context_overflow`, and the overflow rule
 below does not apply. A person and a tool can still start a compaction.

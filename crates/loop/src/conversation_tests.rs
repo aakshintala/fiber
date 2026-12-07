@@ -12,13 +12,12 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, mpsc};
 
 use contract::events::{
-    AssistantMessageCompleted, ContextAdded, DelegateFinished, Empty, Environment, Event,
-    EventKind, FiberStarted, InputItem, InstructionFile, InstructionReason, InstructionSent,
-    JobCompleted, MessageOutcome, OpeningMessage, Outcome, ReviewerKept, SkillListed, SkillSource,
-    SkillsChanged, TextCompleted, ToolCallRequested, TurnStarted, UsageRecorded,
+    ContextAdded, DelegateFinished, Environment, Event, EventKind, FiberStarted, InputItem,
+    InstructionFile, InstructionReason, InstructionSent, JobCompleted, OpeningMessage, Outcome,
+    ReviewerKept, SkillListed, SkillSource, SkillsChanged, ToolCallRequested, TurnStarted,
 };
 use contract::provider::Input;
-use contract::shapes::{ContentPart, Origin, Sender, Tokens};
+use contract::shapes::{ContentPart, Origin, Sender};
 use contract::{ActionId, Envelope, JobId, Seq, SessionId};
 use serde_json::json;
 
@@ -37,73 +36,6 @@ fn line(kind: &str, event: &Event, action: Option<&str>) -> Envelope {
         seq: Some(Seq(1)),
         payload: event.payload().unwrap(),
     }
-}
-
-#[test]
-fn rebuilding_restores_the_latest_successful_reply_measurement() {
-    let message = "a_reply";
-    let lines = vec![
-        line(
-            "assistant_message_started",
-            &Event::AssistantMessageStarted(Empty {}),
-            Some(message),
-        ),
-        line(
-            "text_completed",
-            &Event::TextCompleted(TextCompleted {
-                text: "reply text".into(),
-                provider_item: None,
-            }),
-            Some(message),
-        ),
-        line(
-            "usage_recorded",
-            &Event::UsageRecorded(UsageRecorded {
-                generation_id: contract::GenerationId("g_reply".into()),
-                model: "fake/model-1".into(),
-                tokens: Tokens {
-                    input: 1200,
-                    cache_read: 300,
-                    cache_write: BTreeMap::from([("5m".into(), 100)]),
-                    output: 50,
-                },
-                input_bytes: 100,
-                input_media: None,
-                web_searches: None,
-                cost: Some(0.0),
-                subscription: None,
-                extension: None,
-                origin_session_id: None,
-                warming: None,
-                reviewer: None,
-            }),
-            Some(message),
-        ),
-        line(
-            "assistant_message_completed",
-            &Event::AssistantMessageCompleted(AssistantMessageCompleted {
-                outcome: MessageOutcome::Completed,
-                error: None,
-            }),
-            Some(message),
-        ),
-    ];
-
-    let (_, _, _, carry) = super::rebuild_and_sent(
-        &lines,
-        "fake/model-1",
-        &Default::default(),
-        crate::compaction::Carry::default(),
-    )
-    .unwrap();
-
-    assert_eq!(
-        carry.measurement(),
-        Some(crate::compaction::Measured {
-            tokens: 1650,
-            at: 1,
-        })
-    );
 }
 
 fn file(
