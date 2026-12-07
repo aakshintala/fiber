@@ -71,9 +71,8 @@ pub(crate) enum FileAction {
     Next,
 }
 
-/// One drawn row before wrapping, with its click targets as column
-/// ranges. A row that carries targets is clipped at the view's width and
-/// never wraps, so a target never covers cells it does not draw.
+/// One drawn row before wrapping, with click targets as column ranges in
+/// its source text. The draw maps each range only to cells it shows.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Row {
     pub(crate) line: Line<'static>,
@@ -661,7 +660,15 @@ fn layout(held: &Held, width: u16) -> (Vec<Row>, Vec<usize>) {
     }
     rows.push(dim_row(TUI_FILES));
     rows.push(Row::text(Line::raw("")));
-    rows.push(dim_row(HINT));
+    let mut hint = dim_row(HINT);
+    let close_label = "Esc puts it aside";
+    let close_start = HINT
+        .find(close_label)
+        .expect("offer hint names its close action");
+    let close_from = to_u16(crate::format::width(&HINT[..close_start]));
+    let close_to = close_from.saturating_add(to_u16(crate::format::width(close_label)));
+    hint.spots.push((close_from, close_to, Spot::Close));
+    rows.push(hint);
     cursor_rows.push(rows.len());
     let tally = |wanted: OfferDecision| {
         held.decisions
