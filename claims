@@ -588,3 +588,4 @@ docs/tui.md:2859-2860	fiber-5688	plan	2026-12-07T13:43:31Z	roundhouse-7010-plus-
 docs/tui.md:2869-2873	fiber-5688	plan	2026-12-07T13:43:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
 docs/tui.md:2909-2909	fiber-5688	plan	2026-12-07T13:43:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
 docs/tui.md:2917-2917	fiber-5688	plan	2026-12-07T13:43:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
+crates/main/tests/hub_daemon/stop_cross_version.rs	fiber-5674	grant	2026-12-07T13:44:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5674-stop-cross-version-flake	
