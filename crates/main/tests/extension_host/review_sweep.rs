@@ -397,22 +397,13 @@ fn check_call_cap_refuses_forty_three_entries_one_run() {
     assert!(error.contains("170"), "{error}");
 }
 
-/// The example `cargo test` built beside this test binary, so the test
-/// starts no cargo and waits on no build lock.
-fn example_path() -> fakes::WarmedJig {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop();
-    path.pop();
-    fakes::WarmedJig::warm(path.join("examples").join("review_sweep"), &["--bogus"], 2)
-}
-
 /// Runs the built `review_sweep` binary with `args`, reaping it on every
 /// path: the refusals below exit fast, so ten seconds covers the exchange
 /// with the nextest timeout the outermost case (`docs/testing.md`, "Waits
 /// and timeouts"), and a hang fails naming the wait.
 fn run_sweep(args: &[&str]) -> std::process::Output {
     use std::os::unix::process::CommandExt;
-    let warmed = example_path();
+    let warmed = fakes::example_path("review_sweep", &["--bogus"], 2);
     let child = std::process::Command::new(warmed.path())
         .args(args)
         .stdin(std::process::Stdio::null())
