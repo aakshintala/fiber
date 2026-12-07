@@ -880,9 +880,6 @@ crates/tui/src/view/status_rows_tests.rs:2011-2024	fiber-5734	plan	2026-12-07T17
 crates/tui/src/view/status_rows_tests.rs:2085-2085	fiber-5734	plan	2026-12-07T17:17:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/tui/src/view/status_rows_tests.rs:2249-2249	fiber-5734	plan	2026-12-07T17:17:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
 crates/tui/src/view/status_rows_tests.rs:2285-2285	fiber-5734	plan	2026-12-07T17:17:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
-crates/loop/src/reviewer.rs	fiber-5773	grant	2026-12-07T17:41:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits	
-crates/provider/src/openai_responses.rs	fiber-5773	grant	2026-12-07T17:41:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits	
-crates/loop/src/wire_tests.rs	fiber-5773	grant	2026-12-07T17:41:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits	
 crates/bench/examples/bench/pty.rs	fiber-5133	plan	2026-12-07T17:43:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5133-streaming-cpu	
 crates/bench	fiber-5133	plan	2026-12-07T17:43:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5133-streaming-cpu	
 docs/performance.md	fiber-5133	plan	2026-12-07T17:43:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5133-streaming-cpu	
