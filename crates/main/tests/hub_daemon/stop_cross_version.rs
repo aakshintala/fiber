@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::Child;
 use std::sync::mpsc;
 use std::thread;
+use std::time::{Duration, Instant};
 
 fn older_binary(value: Option<&OsStr>) -> Result<PathBuf, String> {
     let invalid = |reason| {
@@ -140,6 +141,59 @@ fn reap(mut child: Child, deadline: Deadline) -> std::process::ExitStatus {
         .unwrap()
 }
 
+/// A caught panic's message: a wait panics with a formatted string, so
+/// either string shape reads.
+fn keeper_wait_message(payload: &Box<dyn std::any::Any + Send>) -> String {
+    if let Some(text) = payload.downcast_ref::<String>() {
+        text.clone()
+    } else if let Some(text) = payload.downcast_ref::<&str>() {
+        (*text).to_owned()
+    } else {
+        "the older keeper socket wait failed".to_owned()
+    }
+}
+
+/// Timeout context for the older-keeper socket wait, gathered once after the
+/// wait expired: whether a keeper for `crash_id` is alive or gone (a keeper
+/// the test did not spawn has no exit status to report), the socket path it
+/// was given and whether that path exists, and the time from the crash
+/// session's spawn and from the wait's start. The single `matching` lookup
+/// is the only process started here, bounded by the test deadline's
+/// remainder; the liveness probes start none.
+fn keeper_socket_diagnostics(
+    crash_id: &str,
+    keeper_socket: &Path,
+    crash_spawned: Instant,
+    keeper_wait_started: Instant,
+    lookup_bound: Duration,
+) -> String {
+    let keeper = match fakes::matching(&format!("keeper --id {crash_id}"), lookup_bound) {
+        Ok(pids) if !pids.is_empty() => pids
+            .iter()
+            .map(|pid| {
+                if fakes::pid_alive(*pid) {
+                    format!("alive pid={pid}")
+                } else {
+                    format!("gone pid={pid}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", "),
+        Ok(_) => {
+            "gone (no matching keeper process; exit status unavailable: not a child of the test)"
+                .to_owned()
+        }
+        Err(error) => format!("keeper lookup failed: {error}"),
+    };
+    format!(
+        "keeper {keeper}; socket path={} exists={}; elapsed since crash spawn={:?}; elapsed waiting for keeper socket={:?}",
+        keeper_socket.display(),
+        keeper_socket.exists(),
+        crash_spawned.elapsed(),
+        keeper_wait_started.elapsed(),
+    )
+}
+
 #[test]
 fn current_stop_stops_a_part_one_session_and_keeper() {
     let value = std::env::var_os("FIBER_OLDER_BIN");
@@ -233,6 +287,10 @@ fn current_stop_stops_a_part_one_session_and_keeper() {
         move || UnixStream::connect(&accepting).is_ok(),
     );
 
+    // The keeper's spawn instant is approximated: the keeper starts inside
+    // the older session's startup, so the timeout counts from the crash
+    // session's spawn.
+    let crash_spawned = Instant::now();
     let mut crash = setup.fiber_at(
         &older,
         &[
@@ -269,11 +327,31 @@ fn current_stop_stops_a_part_one_session_and_keeper() {
     crash_watchdog.stand_down(setup.deadline.cleanup_phase());
     let keeper_socket = setup.session_socket(&crash_id);
     let accepting = keeper_socket.clone();
-    fakes::wait_until(
-        "older keeper socket accepting",
-        setup.deadline.start_wait(),
-        move || UnixStream::connect(&accepting).is_ok(),
-    );
+    let keeper_wait = setup.deadline.start_wait();
+    let keeper_wait_started = Instant::now();
+    let waited = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        fakes::wait_until("older keeper socket accepting", keeper_wait, move || {
+            UnixStream::connect(&accepting).is_ok()
+        });
+    }));
+    if let Err(payload) = waited {
+        // Once, after expiry only: the poll itself starts no process. The
+        // single lookup below is bounded by the test deadline's remainder,
+        // never a fresh wait, and a snapshot panic cannot hide the timeout.
+        let original = keeper_wait_message(&payload);
+        let lookup_bound = setup.deadline.left();
+        let diagnostics = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            keeper_socket_diagnostics(
+                &crash_id,
+                &keeper_socket,
+                crash_spawned,
+                keeper_wait_started,
+                lookup_bound,
+            )
+        }))
+        .unwrap_or_else(|_| "timeout diagnostics unavailable (snapshot panicked)".to_owned());
+        panic!("{original}\nkeeper diagnostics: {diagnostics}");
+    }
     assert!(
         live_socket.exists(),
         "the live session socket existed before stop"
