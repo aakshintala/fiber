@@ -1497,7 +1497,7 @@ jobs:
             --sharding round-robin
           )
           if [ -s "$RUNNER_TEMP/new-breaks/mutants-nextest.toml" ]; then
-            mutant_args+=(--test-tool-args "--tool-config-file fiber-mutants:$RUNNER_TEMP/new-breaks/mutants-nextest.toml")
+            mutant_args+=(--cargo-test-arg=--tool-config-file "--cargo-test-arg=fiber-mutants:$RUNNER_TEMP/new-breaks/mutants-nextest.toml")
           fi
           # 12 GiB is ample above a normal nextest run and leaves 4 GiB of the 16 GiB runner for the host.
           # OOMPolicy=kill fails the whole scope instead of letting nextest count a killed test as caught.
