@@ -943,11 +943,16 @@ fn the_bar_hides_while_the_results_are_open() {
         }),
         "the results top row draws without the bar over it or an Esc affordance: {text:?}"
     );
+    app.set_size(80, 12);
+    let (footer_buf, _) = draw(&app, 80, 12);
+    let footer_text = super::super::text(&footer_buf);
     assert!(
-        text.lines()
-            .any(|row| { row.contains("Enter jumps to the match") && row.ends_with("Esc close") }),
-        "the results footer ends with its Esc close affordance: {text:?}"
+        footer_text.lines().any(|row| {
+            row == "↑↓/j/k, PageUp/PageDown move · Enter jump · Ctrl+F close · Esc close"
+        }),
+        "the results footer draws the approved navigation and close labels: {footer_text:?}"
     );
+    app.set_size(40, 12);
     assert!(
         targets
             .iter()
