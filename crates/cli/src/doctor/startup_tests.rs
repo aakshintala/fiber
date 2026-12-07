@@ -609,10 +609,7 @@ fn an_unreadable_configured_key_file_reads_as_io() {
     let key = setup.home().join("keys").join("fake");
     fs::create_dir_all(key.parent().unwrap()).unwrap();
     fs::write(&key, "k").unwrap();
-    let mut permissions = fs::metadata(&key).unwrap().permissions();
-    use std::os::unix::fs::PermissionsExt;
-    permissions.set_mode(0o0);
-    fs::set_permissions(&key, permissions).unwrap();
+    fakes::set_mode(&key, 0o0);
     setup.write_config(&json!({
         "model": "fake/m",
         "providers": {"fake": {"credentials": {"default": {"file": key.to_str().unwrap()}}}},
@@ -680,10 +677,8 @@ fn an_unselected_unreadable_file_shows_its_origin_only() {
     let key = setup.home().join("keys").join("other");
     fs::create_dir_all(key.parent().unwrap()).unwrap();
     fs::write(&key, "k").unwrap();
-    let mut permissions = fs::metadata(&key).unwrap().permissions();
-    use std::os::unix::fs::PermissionsExt;
-    permissions.set_mode(0o0);
-    fs::set_permissions(&key, permissions).unwrap();
+    fakes::set_mode(&key, 0o0);
+
     setup.write_config(&json!({
         "model": "fake/m",
         "providers": {"fake": {"credentials": {"other": {"file": key.to_str().unwrap()}}}},
@@ -898,10 +893,8 @@ fn an_unreadable_configuration_names_reading() {
     setup.fake();
     let path = setup.home().join("config.json");
     fs::write(&path, "{}").unwrap();
-    let mut permissions = fs::metadata(&path).unwrap().permissions();
-    use std::os::unix::fs::PermissionsExt;
-    permissions.set_mode(0o0);
-    fs::set_permissions(&path, permissions).unwrap();
+    fakes::set_mode(&path, 0o0);
+
     let checked = setup.check(&[], &env_of(&[]));
     let blocker = checked.blocker.unwrap();
     assert!(
@@ -1115,10 +1108,7 @@ fn a_scripted_directory_or_unreadable_script_blocks_as_io() {
         } else {
             let path = setup.workspace().join(name);
             fs::write(&path, "return {}").unwrap();
-            let mut permissions = fs::metadata(&path).unwrap().permissions();
-            use std::os::unix::fs::PermissionsExt;
-            permissions.set_mode(0o0);
-            fs::set_permissions(&path, permissions).unwrap();
+            fakes::set_mode(&path, 0o0);
         }
         setup.write_config(&json!({"model": format!("scripted/{name}")}));
         let checked = setup.check(&[], &env_of(&[]));
