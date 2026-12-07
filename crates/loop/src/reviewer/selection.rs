@@ -9,8 +9,8 @@ use contract::provider::{CallError, Input};
 use contract::shapes::True;
 use contract::{ErrorCode, TurnId};
 
+use super::ReviewEndpoint;
 use super::shown::Shown;
-use super::{ReviewEndpoint, sections};
 use crate::{Error, Loop};
 
 /// The listed numbers (1-based) a selection reply keeps, ascending and
@@ -148,9 +148,11 @@ impl Loop {
                 None,
             )?;
             self.reviewer_sent = None;
+            self.reviewer_first_chain = None;
+            self.reviewer_second_chain = None;
             return Ok(());
         }
-        let prompt = sections();
+        let prompt = self.reviewer_sections();
         let mut listing = prompt.compaction.clone();
         for (n, (_, text, _)) in persons.iter().enumerate() {
             listing.push_str(&format!("\n{}. {text}", n + 1));
@@ -258,6 +260,8 @@ impl Loop {
             None,
         )?;
         self.reviewer_sent = None;
+        self.reviewer_first_chain = None;
+        self.reviewer_second_chain = None;
         Ok(())
     }
 
@@ -335,6 +339,8 @@ impl Loop {
             None,
         )?;
         self.reviewer_sent = None;
+        self.reviewer_first_chain = None;
+        self.reviewer_second_chain = None;
         Ok(())
     }
 }

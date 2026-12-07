@@ -161,6 +161,8 @@ impl crate::Loop {
             Event::CompactionCompleted(done) if done.outcome == Outcome::Completed
         ) {
             self.reviewer_sent = None;
+            self.reviewer_first_chain = None;
+            self.reviewer_second_chain = None;
         }
         Ok(())
     }

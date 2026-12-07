@@ -301,6 +301,8 @@ impl Loop {
         self.reviewer = prepared.reviewer;
         self.reviewer_observe = prepared.reviewer_observe;
         self.reviewer_sent = None;
+        self.reviewer_first_chain = None;
+        self.reviewer_second_chain = None;
         crate::switch::deny_also(&mut self.credential_files, prepared.credential_files);
         (self.tools, self.replaced) = crate::calls::register(prepared.tools);
         self.hooks = prepared.hooks;

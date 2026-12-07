@@ -27,7 +27,7 @@ use super::completion::{completed, denied, resolved};
 use super::permission::Verdict;
 use super::reviewer::{
     First, ReviewEndpoint, Sections, Stage1Worker, StagedSecond, StagedStage1, UnderReview,
-    fanout_stage1, read_first, read_second, reviewer_retry, sections, under_item,
+    fanout_stage1, read_first, read_second, reviewer_retry, under_item,
 };
 use crate::asking::Release;
 use crate::inner_calls::{InnerRunning, InnerSlot};
@@ -390,7 +390,10 @@ impl Loop {
             .iter()
             .filter(|(_, _, already)| already.is_none())
             .count();
-        let endpoint = if undecided > 1 && self.budget.is_none() {
+        let endpoint = if undecided > 1
+            && self.budget.is_none()
+            && matches!(self.reviewer_shape, crate::ReviewerShape::Fresh)
+        {
             self.review_endpoint()
         } else {
             None
@@ -834,7 +837,7 @@ impl Loop {
         // Requests are prebuilt in request order over the fixed `reviewed`
         // vec, so their bytes match the serial path's; only the provider
         // round trips overlap.
-        let prompt = sections();
+        let prompt = self.reviewer_sections();
         let worker = Stage1Worker {
             provider: Arc::clone(&endpoint.provider),
             observe: self.reviewer_observe.clone(),

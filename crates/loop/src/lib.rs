@@ -126,8 +126,9 @@ pub use reload::{
 pub use resume::{Resumed, resumed};
 pub use retry::{Decision, Retry};
 pub use reviewer::{
-    BlockLimits, NO_MODEL_MESSAGE, PendingAsks, Reviewed, Reviewer, Shown, render_reviewed,
-    summary_skips,
+    BlockLimits, NO_MODEL_MESSAGE, PendingAsks, REVIEWER_FIRST_STAGE_OUTPUT_TOKENS, Reviewed,
+    Reviewer, ReviewerShape, Sections, Shown, render_reviewed, reviewer_lowest,
+    reviewer_second_stage, sections, summary_skips, under_item as reviewer_under_item,
 };
 pub use rewind::{
     Continuation, Rewound, fork_task, fork_workspace, latest_name, rewind_note,
@@ -309,6 +310,13 @@ pub struct Loop {
     /// config file changing on disk (`docs/permissions.md`, "What the
     /// person tells it").
     reviewer_notes: String,
+    /// The request shape used by reviewer stages.
+    pub reviewer_shape: ReviewerShape,
+    /// A policy override used by reviewer stages and compaction selection.
+    reviewer_policy: Option<reviewer::Sections>,
+    /// Each check stage has its own request chain in Chain shape.
+    reviewer_first_chain: Option<reviewer::ReviewerChain>,
+    reviewer_second_chain: Option<reviewer::ReviewerChain>,
     /// When a reviewer block hands the call to a person.
     limits: BlockLimits,
     /// What the reviewer is shown, rendered from the same events as
@@ -802,6 +810,10 @@ impl Loop {
             reviewer: Err(no_model()),
             limits: BlockLimits::default(),
             reviewer_notes: String::new(),
+            reviewer_shape: ReviewerShape::Fresh,
+            reviewer_policy: None,
+            reviewer_first_chain: None,
+            reviewer_second_chain: None,
             reviewed,
             pending_asks: carry.pending_asks.clone(),
             reviewer_sent: None,
@@ -904,6 +916,20 @@ impl Loop {
     pub fn reviewer(mut self, reviewer: Result<Reviewer, Failure>, limits: BlockLimits) -> Self {
         self.reviewer = reviewer;
         self.limits = limits;
+        self
+    }
+
+    /// Sets the request shape used by this loop's reviewer.
+    /// `Fresh` is the default and preserves today's request contents.
+    pub fn reviewer_shape(mut self, shape: ReviewerShape) -> Self {
+        self.reviewer_shape = shape;
+        self
+    }
+
+    /// Replaces the built-in reviewer sections for every stage and
+    /// compaction selection.
+    pub fn reviewer_policy(mut self, sections: Sections) -> Self {
+        self.reviewer_policy = Some(sections);
         self
     }
 

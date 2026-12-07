@@ -1149,6 +1149,163 @@ fn a_transient_reviewer_failure_retries_once() {
     }
 }
 
+#[test]
+fn chain_shape_extends_stage_chains_and_keeps_only_parsed_verdict_words() {
+    let (mut looped, _home) = unrun_loop();
+    let provider = Arc::new(fakes::ScriptedProvider::new(vec![
+        fakes::Scripted::text("allow"),
+        fakes::Scripted::text("check"),
+        fakes::Scripted::text("Looks fine.\nallow"),
+        fakes::Scripted::text("allow"),
+    ]));
+    let mut looped = looped
+        .reviewer(
+            Ok(crate::Reviewer {
+                provider: Arc::clone(&provider) as Arc<dyn Provider>,
+                model: crate::Model {
+                    reference: "fake/reviewer".into(),
+                    cost: None,
+                    subscription: false,
+                },
+                thinking_levels: Vec::new(),
+                cache_lifetime: CacheLifetime::OneHour,
+                context_window: 1_000_000,
+            }),
+            crate::BlockLimits::default(),
+        )
+        .reviewer_shape(crate::ReviewerShape::Chain { verdicts: true });
+    let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
+    let turn = TurnId("t_chain".into());
+    for index in 0..3 {
+        let id = ActionId(format!("a_chain_{index}"));
+        looped.reviewed.push(super::Reviewed {
+            shown: Shown::Call(id.clone()),
+            input: Input::User {
+                text: format!("reviewed call {index}"),
+                images: Vec::new(),
+            },
+        });
+        let call = call("shell");
+        let prepared = crate::before_tool::Prepared {
+            tool: Arc::clone(&tool),
+            arguments: call.arguments.as_object().unwrap().clone(),
+            effects: tool.effects(call.arguments.as_object().unwrap()).unwrap(),
+            rewritten: None,
+        };
+        looped
+            .review(&call, &id, &turn, prepared)
+            .expect("the scripted review completes");
+    }
+
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 4);
+    let stage1 = [&requests[0], &requests[1], &requests[3]];
+    for (index, (previous, current, verdict)) in [
+        (&stage1[0], &stage1[1], "allow"),
+        (&stage1[1], &stage1[2], "check"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut expected_prefix = previous.conversation.to_vec();
+        expected_prefix.push(Input::Assistant {
+            model: "fake/reviewer".into(),
+            text: verdict.into(),
+            provider_item: None,
+        });
+        assert_eq!(
+            &current.conversation[..expected_prefix.len()],
+            expected_prefix,
+            "stage-1 request {} extends the previous conversation and parsed verdict",
+            index + 2
+        );
+        assert_eq!(current.previous_end, Some(expected_prefix.len()));
+    }
+    assert!(requests[0].system_prompt.contains("first-pass"));
+    assert!(!requests[0].system_prompt.contains("second-pass"));
+    assert!(requests[2].system_prompt.contains("second-pass"));
+    assert!(!requests[2].system_prompt.contains("first-pass"));
+    assert!(matches!(
+        requests[1].conversation.last(),
+        Some(Input::User { text, .. }) if text == "Quick check of the call above: reply with one word, check or allow."
+    ));
+    assert!(requests[1].conversation.iter().any(|item| matches!(
+        item,
+        Input::Assistant { text, .. } if text == "allow"
+    )));
+    assert!(
+        !requests[1].conversation.iter().any(
+            |item| matches!(item, Input::Assistant { text, .. } if text.contains("Looks fine"))
+        )
+    );
+}
+
+#[test]
+fn chain_shape_without_verdicts_never_adds_assistant_inputs() {
+    let (mut looped, _home) = unrun_loop();
+    let provider = Arc::new(fakes::ScriptedProvider::new(vec![
+        fakes::Scripted::text("allow"),
+        fakes::Scripted::text("check"),
+        fakes::Scripted::text("Looks fine.\nallow"),
+        fakes::Scripted::text("allow"),
+    ]));
+    let mut looped = looped
+        .reviewer(
+            Ok(crate::Reviewer {
+                provider: Arc::clone(&provider) as Arc<dyn Provider>,
+                model: crate::Model {
+                    reference: "fake/reviewer".into(),
+                    cost: None,
+                    subscription: false,
+                },
+                thinking_levels: Vec::new(),
+                cache_lifetime: CacheLifetime::OneHour,
+                context_window: 1_000_000,
+            }),
+            crate::BlockLimits::default(),
+        )
+        .reviewer_shape(crate::ReviewerShape::Chain { verdicts: false });
+    let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
+    let turn = TurnId("t_chain_no_verdicts".into());
+    for index in 0..3 {
+        let id = ActionId(format!("a_chain_no_verdicts_{index}"));
+        looped.reviewed.push(super::Reviewed {
+            shown: Shown::Call(id.clone()),
+            input: Input::User {
+                text: format!("reviewed call {index}"),
+                images: Vec::new(),
+            },
+        });
+        let call = call("shell");
+        let prepared = crate::before_tool::Prepared {
+            tool: Arc::clone(&tool),
+            arguments: call.arguments.as_object().unwrap().clone(),
+            effects: tool.effects(call.arguments.as_object().unwrap()).unwrap(),
+            rewritten: None,
+        };
+        looped
+            .review(&call, &id, &turn, prepared)
+            .expect("the scripted review completes");
+    }
+
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 4);
+    assert!(requests.iter().all(|request| {
+        request
+            .conversation
+            .iter()
+            .all(|item| !matches!(item, Input::Assistant { .. }))
+    }));
+    let stage1 = [&requests[0], &requests[1], &requests[3]];
+    for (previous, current) in [(&stage1[0], &stage1[1]), (&stage1[1], &stage1[2])] {
+        assert_eq!(
+            &current.conversation[..previous.conversation.len()],
+            &previous.conversation[..]
+        );
+        assert_eq!(current.previous_end, Some(previous.conversation.len()));
+    }
+}
+
 /// A reviewed tool: its effects declare one execution, and it never runs.
 /// A set note is the tool's per-call review note.
 struct ReviewTool {

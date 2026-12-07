@@ -283,6 +283,8 @@ impl Loop {
             self.compaction.settings = prepared.compaction;
             self.reviewer = prepared.reviewer;
             self.reviewer_sent = None;
+            self.reviewer_first_chain = None;
+            self.reviewer_second_chain = None;
             match prepared.web_search {
                 Hosted::Keep => {}
                 Hosted::Declare(tool) => {

@@ -72,7 +72,8 @@ impl Default for BlockLimits {
 }
 
 /// The reviewer's instructions (`docs/system-prompt.md`, "The texts").
-pub(crate) struct Sections {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sections {
     /// What every reviewer request carries as its system prompt.
     pub shared: String,
     /// The first stage's instruction.
@@ -86,16 +87,64 @@ pub(crate) struct Sections {
     pub compaction_reask: String,
 }
 
-/// The reviewer's instructions, split per `docs/system-prompt.md`'s rule.
-pub(crate) fn sections() -> Sections {
-    let md = include_str!("../prompt/reviewer.md");
-    Sections {
-        shared: crate::prompt::section(md, "shared"),
-        first: crate::prompt::section(md, "first-pass"),
-        second: crate::prompt::section(md, "second-pass"),
-        compaction: crate::prompt::section(md, "compaction"),
-        compaction_reask: crate::prompt::section(md, "compaction-reask"),
+impl Sections {
+    /// Splits reviewer policy Markdown into the sections Fiber uses.
+    pub fn from_markdown(markdown: &str) -> Self {
+        Self {
+            shared: crate::prompt::section(markdown, "shared"),
+            first: crate::prompt::section(markdown, "first-pass"),
+            second: crate::prompt::section(markdown, "second-pass"),
+            compaction: crate::prompt::section(markdown, "compaction"),
+            compaction_reask: crate::prompt::section(markdown, "compaction-reask"),
+        }
     }
+}
+
+/// The reviewer's instructions, split per `docs/system-prompt.md`'s rule.
+pub fn sections() -> Sections {
+    Sections::from_markdown(include_str!("../prompt/reviewer.md"))
+}
+
+/// How reviewer requests carry context from earlier reviewed calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ReviewerShape {
+    /// Send today's independent request for every check.
+    #[default]
+    Fresh,
+    /// Extend one request chain per check stage.
+    Chain {
+        /// Whether parsed verdict words enter the chain.
+        verdicts: bool,
+    },
+}
+
+/// The stage one's output-token ceiling (`docs/permissions.md`, "How it runs").
+pub const REVIEWER_FIRST_STAGE_OUTPUT_TOKENS: u64 = request::FIRST_STAGE_OUTPUT_TOKENS;
+
+/// The lowest thinking level declared by a reviewer model.
+pub fn reviewer_lowest(levels: &[contract::ThinkingLevel]) -> Option<contract::ThinkingLevel> {
+    request::lowest(levels)
+}
+
+/// The second-stage thinking level selected for a reviewer model.
+pub fn reviewer_second_stage(
+    levels: &[contract::ThinkingLevel],
+) -> Option<contract::ThinkingLevel> {
+    request::second_stage(levels)
+}
+
+/// One stage in the reviewer's independent request chains.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReviewStage {
+    First,
+    Second,
+}
+
+/// One chain's previous request and the reviewed-history cursor it covered.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ReviewerChain {
+    conversation: Vec<Input>,
+    reviewed_cut: usize,
 }
 
 /// A reviewer request's system prompt (`docs/permissions.md`, "What the
@@ -191,6 +240,19 @@ pub(crate) fn read_second(text: &str) -> Result<Second, String> {
         Ok(Second::Allow {
             reason: (!reason.is_empty()).then_some(reason),
         })
+    }
+}
+
+fn parsed_verdict(stage: ReviewStage, text: &str) -> Option<&'static str> {
+    match stage {
+        ReviewStage::First => match read_first(text).ok()? {
+            First::Allow => Some("allow"),
+            First::Check => Some("check"),
+        },
+        ReviewStage::Second => match read_second(text).ok()? {
+            Second::Allow { .. } => Some("allow"),
+            Second::Block { .. } => Some("block"),
+        },
     }
 }
 
@@ -320,6 +382,26 @@ impl Loop {
     /// batch fans out: everything its first-stage sends need, while the
     /// reviewed prefix stays fixed for the batch. `None` when the reviewer
     /// could not be set up, and the batch falls back to the serial path.
+    pub(crate) fn reviewer_sections(&self) -> Sections {
+        self.reviewer_policy.clone().unwrap_or_else(sections)
+    }
+
+    /// System prompt for one stage or a section-less reviewer request.
+    fn request_system_prompt(&self, shared: &str, stage: Option<&str>) -> String {
+        match (self.reviewer_shape, stage) {
+            (ReviewerShape::Chain { .. }, Some(stage)) => {
+                if self.reviewer_notes.trim().is_empty() {
+                    format!("{shared}\n\n{stage}")
+                } else {
+                    format!("{shared}\n\n{stage}\n\n{}", self.reviewer_notes)
+                }
+            }
+            (ReviewerShape::Fresh, _) | (ReviewerShape::Chain { .. }, None) => {
+                system_prompt(shared, &self.reviewer_notes)
+            }
+        }
+    }
+
     pub(crate) fn review_endpoint(&self) -> Option<ReviewEndpoint> {
         match &self.reviewer {
             Ok(reviewer) => Some(ReviewEndpoint {
@@ -346,7 +428,7 @@ impl Loop {
         turn: &TurnId,
         prepared: Prepared,
     ) -> Result<Decided, Error> {
-        let prompt = sections();
+        let prompt = self.reviewer_sections();
         if self.review_over_budget() {
             return self.budget_deny(id, turn);
         }
@@ -373,6 +455,7 @@ impl Loop {
             }
         };
         match self.ask_stage(
+            ReviewStage::First,
             &under,
             &endpoint,
             &prompt.shared,
@@ -384,6 +467,7 @@ impl Loop {
         )? {
             StageReply::Read(First::Allow) => self.second_allow(&under, &endpoint, 1, None),
             StageReply::Read(First::Check) => match self.ask_stage(
+                ReviewStage::Second,
                 &under,
                 &endpoint,
                 &prompt.shared,
@@ -421,6 +505,71 @@ impl Loop {
         }
     }
 
+    /// Judges a call directly at stage 2, as though stage 1 had returned
+    /// `check`. Used by offline reviewer sweeps for a selected cohort.
+    pub fn review_stage2_only(
+        &mut self,
+        call: &ToolCallRequested,
+        id: &ActionId,
+        turn: &TurnId,
+        prepared: Prepared,
+    ) -> Result<Decided, Error> {
+        let prompt = self.reviewer_sections();
+        if self.review_over_budget() {
+            return self.budget_deny(id, turn);
+        }
+        let under = UnderReview {
+            call,
+            id,
+            turn,
+            prepared: &prepared,
+        };
+        let endpoint = match &self.reviewer {
+            Ok(reviewer) => ReviewEndpoint {
+                provider: Arc::clone(&reviewer.provider),
+                reference: reviewer.model.reference.clone(),
+                cost: reviewer.model.cost.clone(),
+                subscription: reviewer.model.subscription,
+                cache_lifetime: reviewer.cache_lifetime,
+                thinking: request::lowest(&reviewer.thinking_levels),
+                second_thinking: request::second_stage(&reviewer.thinking_levels),
+            },
+            Err(failure) => {
+                let failure = failure.clone();
+                self.no_model_notice(turn, &failure)?;
+                return self.review_failure(&under, failure, None);
+            }
+        };
+        match self.ask_stage(
+            ReviewStage::Second,
+            &under,
+            &endpoint,
+            &prompt.shared,
+            &prompt.second,
+            endpoint.second_thinking,
+            |id| ReviewerUse::Stage2 { action_id: id },
+            None,
+            read_second,
+        )? {
+            StageReply::Read(Second::Allow { reason }) => {
+                self.second_allow(&under, &endpoint, 2, reason)
+            }
+            StageReply::Read(Second::Block { reason }) => {
+                self.second_block(&under, &endpoint, reason)
+            }
+            StageReply::Fail(failure) => self.review_failure(
+                &under,
+                failure,
+                Some(ReviewerRef {
+                    model: endpoint.reference.clone(),
+                    stage: 2,
+                }),
+            ),
+            StageReply::Cancelled => self.review_cancelled(id, turn),
+            StageReply::Budget => self.budget_deny(id, turn),
+        }
+    }
+
     /// Asks one stage, once more when its verdict does not read and once
     /// more when a transient failure interrupts it, in whatever order the
     /// two arise. `parse` reads a verdict, or says what was wrong.
@@ -430,6 +579,7 @@ impl Loop {
     )]
     fn ask_stage<T>(
         &mut self,
+        stage_kind: ReviewStage,
         under: &UnderReview<'_>,
         endpoint: &ReviewEndpoint,
         shared: &str,
@@ -471,20 +621,40 @@ impl Loop {
             if self.review_over_budget() {
                 return Ok(StageReply::Budget);
             }
-            let (conversation, previous) = self.review_conversation(under, stage, note.as_deref());
+            let (conversation, previous, chain, cut) = match self.reviewer_shape {
+                ReviewerShape::Fresh => {
+                    let (conversation, previous) =
+                        self.review_conversation(under, stage, note.as_deref());
+                    (conversation, previous, None, None)
+                }
+                ReviewerShape::Chain { .. } => {
+                    let (conversation, base, previous, cut) =
+                        self.chain_conversation(under, stage_kind, note.as_deref());
+                    (conversation, previous, Some(base), Some(cut))
+                }
+            };
             match self.send_review_with_thinking(
                 under.turn,
                 endpoint,
                 thinking,
                 reviewer.clone(),
                 shared,
+                Some(stage),
                 conversation,
                 previous,
                 max_output_tokens,
             )? {
                 Ok(reply) => {
                     let text = reply.text();
-                    match parse(&text) {
+                    let parsed = parse(&text);
+                    if let (Some(chain), Some(cut)) = (chain, cut) {
+                        let word = parsed
+                            .as_ref()
+                            .ok()
+                            .and_then(|_| parsed_verdict(stage_kind, &text));
+                        self.remember_reviewer_chain(stage_kind, chain, cut, endpoint, word);
+                    }
+                    match parsed {
                         Ok(reading) => return Ok(StageReply::Read(reading)),
                         Err(unread) => {
                             why = unread;
@@ -688,6 +858,82 @@ impl Loop {
         )
     }
 
+    fn chain_conversation(
+        &self,
+        under: &UnderReview<'_>,
+        stage_kind: ReviewStage,
+        note: Option<&str>,
+    ) -> (Vec<Input>, Vec<Input>, Option<usize>, usize) {
+        let cut = cut_for(&self.reviewed, under.id);
+        let prior = match stage_kind {
+            ReviewStage::First => self.reviewer_first_chain.as_ref(),
+            ReviewStage::Second => self.reviewer_second_chain.as_ref(),
+        };
+        let previous_end = prior.map(|chain| chain.conversation.len());
+        let previous_cut = prior.map_or(0, |chain| chain.reviewed_cut).min(cut);
+        let mut base = prior.map_or_else(Vec::new, |chain| chain.conversation.clone());
+        base.extend(
+            self.reviewed
+                .iter()
+                .skip(previous_cut)
+                .take(cut.saturating_sub(previous_cut))
+                .map(|item| item.input.clone()),
+        );
+        base.push(under_item(
+            under.prepared,
+            &under.call.name,
+            &self.workspace_label,
+            self.changes.added(),
+        ));
+        base.push(Input::User {
+            text: match stage_kind {
+                ReviewStage::First => {
+                    "Quick check of the call above: reply with one word, check or allow."
+                }
+                ReviewStage::Second => {
+                    "Careful check of the call above: one-sentence reason, then allow or block on the last line."
+                }
+            }
+            .to_owned(),
+            images: Vec::new(),
+        });
+        let mut conversation = base.clone();
+        if let Some(note) = note {
+            conversation.push(Input::User {
+                text: note.to_owned(),
+                images: Vec::new(),
+            });
+        }
+        (conversation, base, previous_end, cut)
+    }
+
+    fn remember_reviewer_chain(
+        &mut self,
+        stage: ReviewStage,
+        mut conversation: Vec<Input>,
+        cut: usize,
+        endpoint: &ReviewEndpoint,
+        word: Option<&'static str>,
+    ) {
+        if matches!(self.reviewer_shape, ReviewerShape::Chain { verdicts: true })
+            && let Some(word) = word
+        {
+            conversation.push(Input::Assistant {
+                model: endpoint.reference.clone(),
+                text: word.to_owned(),
+                provider_item: None,
+            });
+        }
+        let chain = Some(ReviewerChain {
+            conversation,
+            reviewed_cut: cut,
+        });
+        match stage {
+            ReviewStage::First => self.reviewer_first_chain = chain,
+            ReviewStage::Second => self.reviewer_second_chain = chain,
+        }
+    }
+
     /// Builds one first-stage request without moving the shared cursor:
     /// `sent` is the cursor the build chains from, and `cut` is the value
     /// the shared cursor holds after it. The batch builds every call's in
@@ -717,7 +963,7 @@ impl Loop {
         let request = self.review_request(
             endpoint,
             endpoint.thinking,
-            shared,
+            self.request_system_prompt(shared, Some(stage)),
             conversation,
             sent,
             Some(request::FIRST_STAGE_OUTPUT_TOKENS),
@@ -754,6 +1000,7 @@ impl Loop {
             endpoint.thinking,
             reviewer,
             shared,
+            None,
             conversation,
             previous_end,
             max_output_tokens,
@@ -771,6 +1018,7 @@ impl Loop {
         thinking: Option<contract::ThinkingLevel>,
         reviewer: ReviewerUse,
         shared: &str,
+        stage_section: Option<&str>,
         conversation: Vec<Input>,
         previous_end: Option<usize>,
         max_output_tokens: Option<u64>,
@@ -778,7 +1026,7 @@ impl Loop {
         let request = self.review_request(
             endpoint,
             thinking,
-            shared,
+            self.request_system_prompt(shared, stage_section),
             conversation,
             previous_end,
             max_output_tokens,
@@ -809,13 +1057,13 @@ impl Loop {
         &self,
         endpoint: &ReviewEndpoint,
         thinking: Option<contract::ThinkingLevel>,
-        shared: &str,
+        system_prompt: String,
         conversation: Vec<Input>,
         previous_end: Option<usize>,
         max_output_tokens: Option<u64>,
     ) -> ModelRequest {
         ModelRequest {
-            system_prompt: system_prompt(shared, &self.reviewer_notes),
+            system_prompt,
             tools: Vec::new(),
             thinking,
             tool_choice: "auto".to_owned(),
@@ -966,7 +1214,7 @@ impl Loop {
         let request = self.review_request(
             endpoint,
             endpoint.thinking,
-            &prompt.shared,
+            self.request_system_prompt(&prompt.shared, Some(&prompt.first)),
             conversation,
             Some(cut),
             Some(request::FIRST_STAGE_OUTPUT_TOKENS),
@@ -1040,7 +1288,7 @@ impl Loop {
         let request = self.review_request(
             endpoint,
             endpoint.second_thinking,
-            &prompt.shared,
+            self.request_system_prompt(&prompt.shared, Some(&prompt.second)),
             conversation,
             Some(cut),
             None,
@@ -1297,12 +1545,8 @@ fn cut_for(reviewed: &[Reviewed], id: &ActionId) -> usize {
         .map_or(reviewed.len(), |at| at + 1)
 }
 
-/// The "Call under review" item for a call: its declared effects, or its
-/// rewrite, with the workspace root. Both stages share it, so they match up
-/// to the stage item. A rewritten call is judged as the call that will run:
-/// its effects item names the rewritten call's declared effects and the
-/// arguments it runs with.
-pub(crate) fn under_item(
+/// The "Call under review" item sent with the call's declared effects.
+pub fn under_item(
     prepared: &Prepared,
     name: &str,
     workspace: &str,
