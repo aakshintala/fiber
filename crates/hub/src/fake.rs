@@ -45,6 +45,9 @@ enum Closing {
     Every,
 }
 
+/// One hub fork recorded by the fake starter.
+pub(crate) type ForkCall = (SessionId, PathBuf, SessionId, u64);
+
 /// A fake session starter: it binds the session's socket itself instead of
 /// spawning a process.
 #[derive(Debug, Clone)]
@@ -73,7 +76,7 @@ pub(crate) struct FakeStarter {
     /// Each `rewind` call's new session, workspace and old session, in order.
     rewound: Arc<Mutex<Vec<(SessionId, PathBuf, SessionId)>>>,
     /// Each hub fork's child, workspace, source and durable sequence.
-    forked: Arc<Mutex<Vec<(SessionId, PathBuf, SessionId, u64)>>>,
+    forked: Arc<Mutex<Vec<ForkCall>>>,
     started_worktrees: Arc<Mutex<Vec<bool>>>,
     /// Each `start` call's supervised flag, in order, beside
     /// [`FakeStarter::started_worktrees`].
@@ -377,7 +380,7 @@ impl FakeStarter {
     }
 
     /// Each hub fork's child, workspace, source and durable sequence.
-    pub(crate) fn forked(&self) -> Vec<(SessionId, PathBuf, SessionId, u64)> {
+    pub(crate) fn forked(&self) -> Vec<ForkCall> {
         lock(&self.forked).clone()
     }
 
