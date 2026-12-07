@@ -206,6 +206,11 @@ impl ProcessRead for KernelProcessRead {
         parent_of(pid)
     }
 
+    #[cfg(target_os = "linux")]
+    fn exit_state(&self, pid: Pid) -> Result<ExitState, ReadError> {
+        parse_exit_state(&read_proc(pid, "stat")?, pid)
+    }
+
     fn argv(&self, pid: Pid) -> Result<Vec<Vec<u8>>, ReadError> {
         argv_of(pid)
     }
@@ -257,53 +262,109 @@ fn ancestors_until(
     if boundary == Some(pid) {
         return Ok((Vec::new(), true));
     }
-    let mut ancestors = Vec::new();
-    // The child at each ancestor depth, used when a re-read itself fails.
-    let mut children = Vec::new();
-    let mut seen = HashSet::new();
-    seen.insert(pid);
-    let mut child = pid;
+    collect_ancestors(pid, pid, None, read, boundary, AncestorReads::new(pid))
+}
+
+fn ancestors_after_reparent(
+    root: Pid,
+    child: Pid,
+    parent: Pid,
+    read: &dyn ProcessRead,
+    boundary: Option<Pid>,
+    retained: Vec<ProcessInfo>,
+) -> Result<(Vec<ProcessInfo>, bool), IncompleteWalk> {
+    collect_ancestors(
+        root,
+        child,
+        Some(parent),
+        read,
+        boundary,
+        AncestorReads::with_prefix(root, retained),
+    )
+}
+
+struct AncestorReads {
+    ancestors: Vec<ProcessInfo>,
+    children: Vec<Pid>,
+    seen: HashSet<Pid>,
+}
+
+impl AncestorReads {
+    fn new(root: Pid) -> Self {
+        let mut seen = HashSet::new();
+        seen.insert(root);
+        Self {
+            ancestors: Vec::new(),
+            children: Vec::new(),
+            seen,
+        }
+    }
+
+    fn with_prefix(root: Pid, ancestors: Vec<ProcessInfo>) -> Self {
+        let mut state = Self::new(root);
+        let mut child = root;
+        for ancestor in &ancestors {
+            state.children.push(child);
+            child = ancestor.pid;
+            state.seen.insert(ancestor.pid);
+        }
+        state.ancestors = ancestors;
+        state
+    }
+}
+
+fn collect_ancestors(
+    root: Pid,
+    mut child: Pid,
+    mut first_parent: Option<Pid>,
+    read: &dyn ProcessRead,
+    boundary: Option<Pid>,
+    mut state: AncestorReads,
+) -> Result<(Vec<ProcessInfo>, bool), IncompleteWalk> {
     loop {
-        let mut parent = match read.parent(child) {
-            Ok(parent) => parent,
-            Err(error) => {
-                // A parent listed on the preceding read may have exited.
-                // Drop it and re-read its child's parent once, continuing
-                // only from a changed parent, which proves reparenting.
-                let depth = ancestors.len();
-                if depth == 0 {
-                    return Err(IncompleteWalk::from_read_error(error, 0, pid));
-                }
-                let Some(previous) = children.last().copied() else {
-                    return Err(IncompleteWalk::from_read_error(error, depth, pid));
-                };
-                ancestors.pop();
-                children.pop();
-                let reread = match read.parent(previous) {
-                    Ok(parent) => parent,
-                    Err(error) => {
-                        let child = children.last().copied().unwrap_or(pid);
-                        return Err(IncompleteWalk::from_read_error(
-                            error,
-                            ancestors.len(),
-                            child,
-                        ));
+        let mut parent = match first_parent.take() {
+            Some(parent) => parent,
+            None => match read.parent(child) {
+                Ok(parent) => parent,
+                Err(error) => {
+                    // A parent listed on the preceding read may have exited.
+                    // Drop it and re-read its child's parent once, continuing
+                    // only from a changed parent, which proves reparenting.
+                    let depth = state.ancestors.len();
+                    if depth == 0 {
+                        return Err(IncompleteWalk::from_read_error(error, 0, root));
                     }
-                };
-                if reread == child {
-                    return Err(IncompleteWalk::from_read_error(error, depth, previous));
+                    let Some(previous) = state.children.last().copied() else {
+                        return Err(IncompleteWalk::from_read_error(error, depth, root));
+                    };
+                    state.ancestors.pop();
+                    state.children.pop();
+                    let reread = match read.parent(previous) {
+                        Ok(parent) => parent,
+                        Err(error) => {
+                            let child = state.children.last().copied().unwrap_or(root);
+                            return Err(IncompleteWalk::from_read_error(
+                                error,
+                                state.ancestors.len(),
+                                child,
+                            ));
+                        }
+                    };
+                    if reread == child {
+                        return Err(IncompleteWalk::from_read_error(error, depth, previous));
+                    }
+                    // The re-read observes `previous`'s current parent, so the
+                    // walk continues from there instead of reading an exited pid.
+                    child = previous;
+                    reread
                 }
-                // The re-read observes `previous`'s current parent, so the
-                // walk continues from there instead of reading an exited pid.
-                child = previous;
-                reread
-            }
+            },
         };
         if parent == Pid(0) {
-            return Ok((ancestors, false));
+            return Ok((state.ancestors, false));
         }
-        let depth = ancestors.len() + 1;
-        if !seen.insert(parent) {
+        let depth = state.ancestors.len() + 1;
+        if !state.seen.insert(parent) {
             return Err(IncompleteWalk::invalid(parent, "parent", depth, child));
         }
         let euid = match read.euid(parent) {
@@ -315,10 +376,10 @@ fn ancestors_until(
                 let reread = match read.parent(child) {
                     Ok(parent) => parent,
                     Err(error) => {
-                        let child = children.last().copied().unwrap_or(pid);
+                        let child = state.children.last().copied().unwrap_or(root);
                         return Err(IncompleteWalk::from_read_error(
                             error,
-                            ancestors.len(),
+                            state.ancestors.len(),
                             child,
                         ));
                     }
@@ -328,10 +389,10 @@ fn ancestors_until(
                 }
                 parent = reread;
                 if parent == Pid(0) {
-                    return Ok((ancestors, false));
+                    return Ok((state.ancestors, false));
                 }
-                let depth = ancestors.len() + 1;
-                if !seen.insert(parent) {
+                let depth = state.ancestors.len() + 1;
+                if !state.seen.insert(parent) {
                     return Err(IncompleteWalk::invalid(parent, "parent", depth, child));
                 }
                 match read.euid(parent) {
@@ -344,17 +405,17 @@ fn ancestors_until(
             }
         };
         if boundary == Some(parent) {
-            return Ok((ancestors, true));
+            return Ok((state.ancestors, true));
         }
         if parent == Pid(1) {
-            ancestors.push(ProcessInfo { pid: parent, euid });
-            return Ok((ancestors, false));
+            state.ancestors.push(ProcessInfo { pid: parent, euid });
+            return Ok((state.ancestors, false));
         }
-        if ancestors.len() >= 4096 {
+        if state.ancestors.len() >= 4096 {
             return Err(IncompleteWalk::invalid(parent, "parent", depth, child));
         }
-        ancestors.push(ProcessInfo { pid: parent, euid });
-        children.push(child);
+        state.ancestors.push(ProcessInfo { pid: parent, euid });
+        state.children.push(child);
         child = parent;
     }
 }
@@ -559,6 +620,31 @@ fn parse_stat_parent(bytes: &[u8], pid: Pid) -> Result<Pid, ReadError> {
         .and_then(|field| field.parse::<u32>().ok())
         .map(Pid)
         .ok_or_else(|| ReadError::invalid(pid, "stat", std::io::ErrorKind::InvalidData))
+}
+
+/// The exit state and `flags` field of `/proc/<pid>/stat`: the command name
+/// can contain parentheses, so fields are read after its last `)`.
+#[cfg(target_os = "linux")]
+fn parse_exit_state(bytes: &[u8], pid: Pid) -> Result<ExitState, ReadError> {
+    let invalid = || ReadError::invalid(pid, "stat", std::io::ErrorKind::InvalidData);
+    let text = std::str::from_utf8(bytes).map_err(|_| invalid())?;
+    let after = text
+        .rsplit_once(')')
+        .map(|(_, tail)| tail)
+        .ok_or_else(invalid)?;
+    let mut fields = after.split_whitespace();
+    let state = fields.next().ok_or_else(invalid)?;
+    let flags = fields
+        .nth(5)
+        .and_then(|field| field.parse::<u64>().ok())
+        .ok_or_else(invalid)?;
+    if matches!(state, "Z" | "X") {
+        Ok(ExitState::Zombie)
+    } else if flags & 0x4 != 0 {
+        Ok(ExitState::Exiting)
+    } else {
+        Ok(ExitState::Alive)
+    }
 }
 
 /// The NUL-separated words of `/proc/<pid>/cmdline`: one trailing NUL ends

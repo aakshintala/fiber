@@ -18,8 +18,8 @@ use std::sync::mpsc;
 use std::thread;
 
 use super::{
-    EffectiveUid, IncompleteWalk, KernelProcessRead, Pid, ProcessInfo, ProcessRead, ReadError,
-    within_dir,
+    EffectiveUid, ExitState, IncompleteWalk, KernelProcessRead, Pid, ProcessInfo, ProcessRead,
+    ReadError, within_dir,
 };
 use crate::deadline::Deadline;
 use rustix::process::Signal;
@@ -687,6 +687,39 @@ fn status_without_a_uid_line_is_unreadable() {
 fn stat_reads_the_parent_past_a_tricky_command_name() {
     let bytes = b"123 (my ) proc) R 567 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0";
     assert_eq!(super::parse_stat_parent(bytes, Pid(123)).unwrap(), Pid(567));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn stat_classifies_exit_flags_and_zombie_states() {
+    let stat = |state: &str, flags: u32| {
+        format!("123 (name ) with ) parens) {state} 567 0 0 0 0 0 {flags}").into_bytes()
+    };
+
+    assert_eq!(
+        super::parse_exit_state(&stat("Z", 0), Pid(123)).unwrap(),
+        ExitState::Zombie
+    );
+    assert_eq!(
+        super::parse_exit_state(&stat("X", 0), Pid(123)).unwrap(),
+        ExitState::Zombie
+    );
+    assert_eq!(
+        super::parse_exit_state(&stat("R", 3), Pid(123)).unwrap(),
+        ExitState::Alive
+    );
+    assert_eq!(
+        super::parse_exit_state(&stat("R", 4), Pid(123)).unwrap(),
+        ExitState::Exiting
+    );
+    assert_eq!(
+        super::parse_exit_state(&stat("R", 5), Pid(123)).unwrap(),
+        ExitState::Exiting
+    );
+    assert_eq!(
+        super::parse_exit_state(b"123 (short) R 1 2 3 4 5 6", Pid(123)).unwrap_err(),
+        expected_read_error(Pid(123), "stat", std::io::ErrorKind::InvalidData, None,)
+    );
 }
 
 #[cfg(target_os = "linux")]
