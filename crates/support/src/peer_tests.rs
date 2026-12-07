@@ -17,12 +17,11 @@ use std::sync::mpsc;
 #[cfg(target_os = "macos")]
 use std::thread;
 
-#[cfg(target_os = "linux")]
-use super::ExitState;
 use super::{
-    EffectiveUid, IncompleteWalk, KernelProcessRead, Pid, ProcessInfo, ProcessRead, ReadError,
-    within_dir,
+    EffectiveUid, ExitState, IncompleteWalk, KernelProcessRead, Pid, ProcessInfo, ProcessRead,
+    ReadError, within_dir,
 };
+use crate::clock::{Clock, Manual};
 use crate::deadline::Deadline;
 use rustix::process::Signal;
 
@@ -58,6 +57,11 @@ struct Script {
     unreadable_parent: Vec<Pid>,
     unreadable_euid: Vec<Pid>,
     unreadable_argv: Vec<Pid>,
+    invalid_argv: Vec<Pid>,
+    exit_states: HashMap<Pid, ExitState>,
+    /// A process exit can change its child's parent immediately before the
+    /// walk re-reads that parent.
+    reparent_on_exit: HashMap<Pid, (Pid, Pid)>,
     unreadable_current: bool,
     argv_reads: std::cell::RefCell<Vec<Pid>>,
     /// Staged mid-walk exits, each fired once by the read it targets, in
@@ -160,6 +164,17 @@ impl ProcessRead for Script {
             .ok_or_else(|| scripted_read_error(pid, "euid"))
     }
 
+    fn exit_state(&self, pid: Pid) -> Result<ExitState, ReadError> {
+        if let Some((child, parent)) = self.reparent_on_exit.get(&pid) {
+            self.reparented.borrow_mut().insert(*child, Some(*parent));
+        }
+        Ok(self
+            .exit_states
+            .get(&pid)
+            .copied()
+            .unwrap_or(ExitState::Alive))
+    }
+
     fn parent(&self, pid: Pid) -> Result<Pid, ReadError> {
         if self.fire_flip(pid, true) {
             return Err(scripted_read_error(pid, "parent"));
@@ -184,6 +199,14 @@ impl ProcessRead for Script {
         self.argv_reads.borrow_mut().push(pid);
         if self.unreadable_argv.contains(&pid) {
             return Err(scripted_read_error(pid, "argv"));
+        }
+        if self.invalid_argv.contains(&pid) {
+            return Err(ReadError::Unreadable {
+                pid,
+                what: "cmdline",
+                error_kind: std::io::ErrorKind::InvalidData,
+                raw_os_error: None,
+            });
         }
         self.argvs
             .get(&pid)
@@ -527,6 +550,128 @@ fn chain(start: u32, depth: usize) -> Script {
         euids,
         ..Script::default()
     }
+}
+
+fn empty_argv_tree() -> Script {
+    Script {
+        parents: [
+            (Pid(100), Pid(50)),
+            (Pid(50), Pid(1)),
+            (Pid(60), Pid(70)),
+            (Pid(70), Pid(1)),
+            (Pid(1), Pid(0)),
+        ]
+        .into_iter()
+        .collect(),
+        euids: [
+            (Pid(50), EffectiveUid(1000)),
+            (Pid(60), EffectiveUid(1000)),
+            (Pid(70), EffectiveUid(1000)),
+            (Pid(1), EffectiveUid(0)),
+        ]
+        .into_iter()
+        .collect(),
+        argvs: [(Pid(60), Vec::new())].into_iter().collect(),
+        invalid_argv: vec![Pid(50)],
+        ..Script::default()
+    }
+}
+
+#[test]
+fn walk_rehomes_an_empty_cmdline_exiting_ancestor_to_the_boundary() {
+    let mut read = empty_argv_tree();
+    read.exit_states.insert(Pid(50), ExitState::Dead);
+    read.reparent_on_exit.insert(Pid(50), (Pid(100), Pid(60)));
+    let clock = Manual::new();
+
+    let bounded = super::walk_ancestors_until(
+        Pid(100),
+        Pid(70),
+        &read,
+        clock.as_ref(),
+        |_| false,
+        |_| false,
+    )
+    .expect("the walk follows the new parent to its boundary");
+
+    assert!(bounded.reached_boundary);
+    assert_eq!(bounded.walk.parent_pid, Some(Pid(60)));
+    assert_eq!(bounded.walk.grandparent_pid, Some(Pid(70)));
+}
+
+#[test]
+fn walk_reports_an_alive_empty_cmdline_at_its_ancestor_depth() {
+    let read = empty_argv_tree();
+    let clock = Manual::new();
+
+    assert_incomplete_walk(
+        super::walk_ancestors(Pid(100), &read, clock.as_ref(), |_| false, |_| false).unwrap_err(),
+        Pid(50),
+        "cmdline",
+        std::io::ErrorKind::InvalidData,
+        None,
+        1,
+        Pid(100),
+    );
+}
+
+#[test]
+fn walk_does_not_rehome_an_empty_cmdline_when_the_parent_is_unchanged() {
+    let mut read = empty_argv_tree();
+    read.exit_states.insert(Pid(50), ExitState::Dead);
+    let clock = Manual::new();
+
+    assert_incomplete_walk(
+        super::walk_ancestors(Pid(100), &read, clock.as_ref(), |_| false, |_| false).unwrap_err(),
+        Pid(50),
+        "cmdline",
+        std::io::ErrorKind::InvalidData,
+        None,
+        1,
+        Pid(100),
+    );
+}
+
+#[test]
+fn walk_does_not_resolve_a_non_invalid_empty_cmdline_error() {
+    let mut read = empty_argv_tree();
+    read.invalid_argv.clear();
+    read.unreadable_argv.push(Pid(50));
+    read.exit_states.insert(Pid(50), ExitState::Dead);
+    read.reparent_on_exit.insert(Pid(50), (Pid(100), Pid(60)));
+    let clock = Manual::new();
+
+    assert_incomplete_walk(
+        super::walk_ancestors(Pid(100), &read, clock.as_ref(), |_| false, |_| false).unwrap_err(),
+        Pid(50),
+        "argv",
+        std::io::ErrorKind::NotFound,
+        Some(2),
+        1,
+        Pid(100),
+    );
+}
+
+#[test]
+fn walk_waits_until_the_empty_cmdline_exit_deadline() {
+    let mut read = empty_argv_tree();
+    read.exit_states.insert(Pid(50), ExitState::Exiting);
+    let clock = Manual::new();
+    let start = clock.now();
+
+    assert_incomplete_walk(
+        super::walk_ancestors(Pid(100), &read, clock.as_ref(), |_| false, |_| false).unwrap_err(),
+        Pid(50),
+        "cmdline_exiting",
+        std::io::ErrorKind::InvalidData,
+        None,
+        1,
+        Pid(100),
+    );
+    assert_eq!(
+        clock.now().duration_since(start),
+        std::time::Duration::from_millis(100)
+    );
 }
 
 #[test]
