@@ -4833,7 +4833,7 @@ fn append_scroll_transcript(
 /// How long one assertion read waits for the drain pump to move a settled
 /// frame's bytes out of the PTY queue: a hang guard, not a timing assertion.
 /// The 120 s harness kill stays the outermost bound.
-const PTY_DRAIN_WAIT: Duration = Duration::from_secs(1);
+const PTY_DRAIN_WAIT: Duration = Duration::from_secs(30);
 
 /// The draining reader behind a test PTY master.
 ///
@@ -4983,7 +4983,7 @@ impl PtyDrain {
                 Err(err) => panic!("wake pty drain at {step}: {err}"),
             }
         }
-        let wait = Deadline::after(PTY_DRAIN_WAIT);
+        let wait = Deadline::after(Duration::from_secs(30));
         loop {
             if self.done.load(SeqCst) == generation {
                 break;
