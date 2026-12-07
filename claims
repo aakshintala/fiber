@@ -529,3 +529,14 @@ crates/tui/src/status_view_tests.rs	fiber-5683	grant	2026-12-07T12:09:11Z	roundh
 crates/tui/src/snapshots/tui__status_view__tests__status_80x16.snap	fiber-5683	grant	2026-12-07T12:09:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5683-status-footer	
 docs/tui.md	fiber-5683	grant	2026-12-07T12:09:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5683-status-footer	
 crates/tui/src/event_loop_tests.rs:4136-4137	fiber-4058	plan	2026-12-07T12:23:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4058-scroll-glyph-diff	
+crates/jobs/src/registry/runs_tests.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
+crates/tui/src/app.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
+crates/tui/src/view/item.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
+crates/tui/src/app/delegates_tests.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
+crates/tui/src/app/interrupt_tests.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
+crates/tui/src/app/panel_tests.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
+crates/tui/src/app/delegate_steering_tests.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
+crates/tui/src/view/item_tests.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
+crates/tui/src/view/snapshots/tui__view__item__tests__another_harness_body.snap	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
+crates/tui/src/view/status_rows_tests.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
+crates/cli/src/model_lists_tests.rs	fiber-5734	plan	2026-12-07T12:30:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5734-remove-harness-delegates	
