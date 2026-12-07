@@ -13,7 +13,7 @@ use crate::configure::LogoutRow;
 use crate::format;
 use crate::keys::Key;
 use crate::login_logout_view::{
-    Group, Item, area_from_size, blank_row, build, list_footer as shared_list_footer,
+    Group, Item, area_from_size, blank_row, build, list_footer_for_view as shared_list_footer,
     shown_body_rows as shared_shown_body_rows, text_row,
 };
 use crate::mouse::{Target, TargetId};
@@ -119,7 +119,7 @@ impl Logout {
             return Act::Stay;
         }
         let area = area_from_size(ctx.height, ctx.width);
-        let footer = shared_list_footer(false);
+        let footer = shared_list_footer(false, area.width);
         let shown = shared_shown_body_rows(area, "Log out", &footer);
         // With no body row shown both selections stay put.
         if shown == 0 {
@@ -176,7 +176,7 @@ impl Logout {
             return Act::Stay;
         }
         let area = area_from_size(ctx.height, ctx.width);
-        let footer = shared_list_footer(false);
+        let footer = shared_list_footer(false, area.width);
         let shown = shared_shown_body_rows(area, "Log out", &footer);
         let targets = self.target_rows();
         (self.selected, self.top) = crate::swapped::wheel_targets_window(
@@ -351,11 +351,11 @@ impl Logout {
             .position(|(at, _, _)| *at == self.selected)
             .unwrap_or(0);
         let mut choices = overlay::choices(&listed, focused, u16::MAX);
-        // Only a deletable target row takes clicks over its whole row;
-        // headings, the gap, the note and dim rows carry none. Dim rows
+        // Only a deletable target's drawn text takes clicks; headings,
+        // the gap, the note, the gutter and dim rows carry none. Dim rows
         // draw dim, focused or not.
         let dim = Style::new().add_modifier(Modifier::DIM);
-        for (row, (at, _, dimmed)) in choices.iter_mut().zip(cut.iter()) {
+        for (row, (at, name, dimmed)) in choices.iter_mut().zip(cut.iter()) {
             if *dimmed {
                 row.targets.clear();
                 row.spans = row
@@ -364,8 +364,11 @@ impl Logout {
                     .map(|span| Span::styled(span.content.clone().into_owned(), dim))
                     .collect();
             } else {
-                row.targets
-                    .push((0, u16::MAX, TargetId::View(Spot::Row(*at))));
+                row.targets.push((
+                    2,
+                    2u16.saturating_add(u16::try_from(format::width(name)).unwrap_or(u16::MAX)),
+                    TargetId::View(Spot::Row(*at)),
+                ));
             }
         }
         let mut choices = choices.into_iter();
@@ -411,7 +414,7 @@ impl Logout {
             })
             .max()
             .unwrap_or(0);
-        let mut footer = shared_list_footer(false);
+        let mut footer = shared_list_footer(false, area.width);
         let have: usize = footer
             .spans
             .iter()
