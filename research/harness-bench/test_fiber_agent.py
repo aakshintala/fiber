@@ -529,10 +529,14 @@ class CredentialContractTest(FakeFiberHomeTest):
 class CredentialSetupTest(FakeFiberHomeTest):
     def test_setup_commands_declare_the_transfer(self):
         copy = ADAPTER.codex_credential_copy(label="default")
+        pre_upload, post_upload = ADAPTER.credential_setup_commands(copy)
         self.assertEqual(
-            ADAPTER.credential_setup_commands(copy),
+            pre_upload,
+            ("mkdir -p /tmp/fiber-secrets/codex ~/.fiber/credentials/codex",),
+        )
+        self.assertEqual(
+            post_upload,
             (
-                "mkdir -p /tmp/fiber-secrets/codex ~/.fiber/credentials/codex",
                 "chmod 700 ~/.fiber ~/.fiber/credentials "
                 "~/.fiber/credentials/codex "
                 "/tmp/fiber-secrets /tmp/fiber-secrets/codex",
@@ -545,6 +549,17 @@ class CredentialSetupTest(FakeFiberHomeTest):
                 "test -f ~/.fiber/credentials/codex/default",
             ),
         )
+
+    def test_setup_commands_carry_the_phase(self):
+        credential = ADAPTER.codex_credential_copy(label="default")
+        credential_pre, credential_post = ADAPTER.credential_setup_commands(
+            credential
+        )
+        self.assertEqual(
+            credential_pre,
+            ("mkdir -p /tmp/fiber-secrets/codex ~/.fiber/credentials/codex",),
+        )
+        self.assertEqual(len(credential_post), 6)
 
     def test_setup_hardens_permissions_before_fiber_ask(self):
         host_entry, binary = self._prepare_trial()
@@ -838,6 +853,31 @@ class BinarySetupTest(FakeFiberHomeTest):
         self.assertIn("mkdir -p /tmp/fiber-bin /tmp/fiber-events", environment.commands)
         self.assertIn("chmod 755 /tmp/fiber-bin/fiber", environment.commands)
         self.assertIn("test -f /tmp/fiber-bin/fiber", environment.commands)
+
+    def test_binary_setup_commands_carry_the_phase(self):
+        self._prepare_trial(label="work")
+        copy = ADAPTER.fiber_binary_copy()
+        pre_upload, post_upload = ADAPTER.binary_setup_commands(copy)
+        self.assertEqual(
+            pre_upload, ("mkdir -p /tmp/fiber-bin /tmp/fiber-events",)
+        )
+        self.assertEqual(
+            post_upload,
+            (
+                "chmod 755 /tmp/fiber-bin/fiber",
+                "test -f /tmp/fiber-bin/fiber",
+            ),
+        )
+
+    def test_both_copies_share_one_transfer_shape(self):
+        self._prepare_trial(label="work")
+        credential = ADAPTER.codex_credential_copy(label="work")
+        binary = ADAPTER.fiber_binary_copy()
+        self.assertIs(type(credential), type(binary))
+        for copy in (credential, binary):
+            self.assertIsInstance(copy.source, Path)
+            self.assertIsInstance(copy.destination, str)
+            self.assertIsInstance(copy.mode, int)
 
     def test_setup_refuses_an_unset_binary(self):
         self._write_fake_host_credential("work")

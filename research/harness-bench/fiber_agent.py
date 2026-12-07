@@ -95,31 +95,18 @@ CONFIG_KEY = 'providers."codex".credential'
 
 
 @dataclass(frozen=True)
-class CodexCredentialCopy:
-    """The declared per-trial transfer of the stored codex entry.
+class DeclaredTransfer:
+    """One declared per-trial host-to-container file transfer.
 
-    ``source`` is the host path in the active Fiber home;
-    ``destination`` is the container path where the task's ``fiber ask``
-    reads it; ``mode`` is the exact permission bits of the container copy.
+    ``source`` is the host path; ``destination`` is the container path;
+    ``mode`` is the exact permission bits of the container copy. The
+    stored codex entry and the branch-built fiber binary each travel as
+    one of these, so both factories build this one shape.
     """
 
     source: Path
     destination: str
-    mode: int = CREDENTIAL_MODE
-
-
-@dataclass(frozen=True)
-class FiberBinaryCopy:
-    """The declared per-trial transfer of the branch-built fiber binary.
-
-    ``source`` is the host path named by ``FIBER_BINARY``;
-    ``destination`` is the container path the trial's ``fiber ask`` runs
-    as; ``mode`` is the exact permission bits of the container copy.
-    """
-
-    source: Path
-    destination: str
-    mode: int = BINARY_MODE
+    mode: int
 
 
 def fiber_home(home: str | os.PathLike[str] | None = None) -> Path:
@@ -188,9 +175,9 @@ def codex_credential_copy(
     home: str | os.PathLike[str] | None = None,
     *,
     label: str,
-) -> CodexCredentialCopy:
+) -> DeclaredTransfer:
     """The declared per-trial transfer of the stored codex entry."""
-    return CodexCredentialCopy(
+    return DeclaredTransfer(
         source=codex_credential_source(home, label=label),
         destination=container_credential_destination(label),
         mode=CREDENTIAL_MODE,
@@ -247,27 +234,31 @@ def fiber_binary_source() -> Path:
     return Path(raw)
 
 
-def fiber_binary_copy() -> FiberBinaryCopy:
+def fiber_binary_copy() -> DeclaredTransfer:
     """The declared per-trial transfer of the branch-built fiber binary."""
-    return FiberBinaryCopy(
+    return DeclaredTransfer(
         source=fiber_binary_source(),
         destination=CONTAINER_BINARY_PATH,
         mode=BINARY_MODE,
     )
 
 
-def binary_setup_commands(copy: FiberBinaryCopy) -> tuple[str, ...]:
+def binary_setup_commands(
+    copy: DeclaredTransfer,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Runtime container commands that prepare and verify the binary copy.
 
-    The first command runs before ``upload_file`` so the upload target has
-    parents; the rest run after. Mode 0755 leaves the copy executable by
-    the agent user with no ownership change.
+    Returns ``(pre_upload, post_upload)``: ``pre_upload`` runs before
+    ``upload_file`` so the upload target has parents; ``post_upload``
+    runs after. Mode 0755 leaves the copy executable by the agent user
+    with no ownership change.
     """
-    return (
-        f"mkdir -p {CONTAINER_BINARY_DIR} {EVENTS_CONTAINER_DIR}",
+    pre_upload = (f"mkdir -p {CONTAINER_BINARY_DIR} {EVENTS_CONTAINER_DIR}",)
+    post_upload = (
         f"chmod {copy.mode:o} {copy.destination}",
         f"test -f {copy.destination}",
     )
+    return pre_upload, post_upload
 
 
 def probe_commands() -> tuple[str, ...]:
@@ -298,20 +289,23 @@ def probe_control_command() -> str:
     )
 
 
-def credential_setup_commands(copy: CodexCredentialCopy) -> tuple[str, ...]:
+def credential_setup_commands(
+    copy: DeclaredTransfer,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Runtime container commands that prepare and verify the copy.
 
     Every command names paths only; credential bytes never appear in one.
-    The first command creates the staging and final directories and runs
-    before ``upload_file`` so the upload target has parents; the rest run
-    after the upload. ``chown`` takes the agent uid:gid from the owner of
-    the agent-owned ``~/.fiber`` dir, following the codex pattern of
-    chowning the uploaded secret to the agent user.
+    Returns ``(pre_upload, post_upload)``: ``pre_upload`` creates the
+    staging and final directories and runs before ``upload_file`` so the
+    upload target has parents; ``post_upload`` runs after the upload.
+    ``chown`` takes the agent uid:gid from the owner of the agent-owned
+    ``~/.fiber`` dir, following the codex pattern of chowning the
+    uploaded secret to the agent user.
     """
     dest_dir = _container_credential_dir()
     staging = container_staging_destination(_check_label(copy.source.name))
-    return (
-        f"mkdir -p {STAGING_DIR} {dest_dir}",
+    pre_upload = (f"mkdir -p {STAGING_DIR} {dest_dir}",)
+    post_upload = (
         f"chmod {CREDENTIAL_DIR_MODE:o} ~/.fiber ~/.fiber/credentials {dest_dir} {STAGING_PARENT_DIR} {STAGING_DIR}",
         f"chown $(stat -c %u:%g ~/.fiber) {staging}",
         f"chmod {copy.mode:o} {staging}",
@@ -319,6 +313,7 @@ def credential_setup_commands(copy: CodexCredentialCopy) -> tuple[str, ...]:
         f"chmod {copy.mode:o} {copy.destination}",
         f"test -f {copy.destination}",
     )
+    return pre_upload, post_upload
 
 
 class FiberOptions(InstalledAgentOptions):
@@ -365,7 +360,7 @@ class FiberAgent(BaseAgent):
         return None
 
     @staticmethod
-    def _ensure_host_credential(copy: CodexCredentialCopy) -> None:
+    def _ensure_host_credential(copy: DeclaredTransfer) -> None:
         source = copy.source
         if source.is_symlink() or not source.is_file():
             raise RuntimeError(
@@ -374,7 +369,7 @@ class FiberAgent(BaseAgent):
             )
 
     @staticmethod
-    def _ensure_host_binary(copy: FiberBinaryCopy) -> None:
+    def _ensure_host_binary(copy: DeclaredTransfer) -> None:
         source = copy.source
         if source.is_symlink() or not source.is_file():
             raise RuntimeError(
@@ -395,18 +390,10 @@ class FiberAgent(BaseAgent):
         self._ensure_host_credential(credential)
         binary = fiber_binary_copy()
         self._ensure_host_binary(binary)
-        credential_commands = credential_setup_commands(credential)
-        binary_commands = binary_setup_commands(binary)
-        pre_upload = tuple(
-            command
-            for command in credential_commands + binary_commands
-            if command.startswith("mkdir ")
-        )
-        post_upload = tuple(
-            command
-            for command in credential_commands + binary_commands
-            if not command.startswith("mkdir ")
-        )
+        credential_pre, credential_post = credential_setup_commands(credential)
+        binary_pre, binary_post = binary_setup_commands(binary)
+        pre_upload = credential_pre + binary_pre
+        post_upload = credential_post + binary_post
         for command in pre_upload:
             result = await environment.exec(command=command)
             if result.return_code != 0:
