@@ -217,6 +217,139 @@ fn rig(roles: serde_json::Value) -> (extensions::Providers, config::Config) {
     rig_with(roles, true)
 }
 
+struct CatalogHarness {
+    program: String,
+    models: Vec<contract::harness::HarnessModel>,
+}
+
+impl contract::harness::Harness for CatalogHarness {
+    fn program(&self) -> &str {
+        &self.program
+    }
+
+    fn auto_flags(&self) -> &[String] {
+        &[]
+    }
+
+    fn takes_messages(&self) -> bool {
+        false
+    }
+
+    fn sigterm(&self) -> bool {
+        false
+    }
+
+    fn models(&self) -> Result<Vec<contract::harness::HarnessModel>, contract::shapes::Failure> {
+        Ok(self.models.clone())
+    }
+}
+
+fn harness_model(reference: &str, auto: bool) -> contract::harness::HarnessModel {
+    contract::harness::HarnessModel {
+        reference: reference.to_owned(),
+        auto,
+        price: None,
+    }
+}
+
+#[test]
+fn harness_catalogue_lists_only_installed_auto_eligible_models() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let directory = fakes::TempDir::new("fiber-delegate-harness-catalogue");
+    let executable = directory.path().join("fake-agent");
+    std::fs::write(&executable, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let disabled = directory.path().join("not-executable");
+    std::fs::write(&disabled, "not run by this test").unwrap();
+    std::fs::set_permissions(&disabled, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let non_file = directory.path().join("directory");
+    std::fs::create_dir(&non_file).unwrap();
+
+    let (providers, config) = rig(json!({}));
+    let harnesses: Vec<(String, Arc<dyn contract::harness::Harness>)> = vec![
+        (
+            "claude".into(),
+            Arc::new(CatalogHarness {
+                program: executable.display().to_string(),
+                models: vec![
+                    harness_model("sonnet:high", true),
+                    harness_model("opus:high", false),
+                ],
+            }),
+        ),
+        (
+            "empty".into(),
+            Arc::new(CatalogHarness {
+                program: String::new(),
+                models: vec![harness_model("model-x", true)],
+            }),
+        ),
+        (
+            "path".into(),
+            Arc::new(CatalogHarness {
+                program: "sh".into(),
+                models: vec![harness_model("model-x", true)],
+            }),
+        ),
+        (
+            "disabled".into(),
+            Arc::new(CatalogHarness {
+                program: disabled.display().to_string(),
+                models: vec![harness_model("model-x", true)],
+            }),
+        ),
+        (
+            "directory".into(),
+            Arc::new(CatalogHarness {
+                program: non_file.display().to_string(),
+                models: vec![harness_model("model-x", true)],
+            }),
+        ),
+        (
+            "missing".into(),
+            Arc::new(CatalogHarness {
+                program: directory.path().join("missing").display().to_string(),
+                models: vec![harness_model("model-x", true)],
+            }),
+        ),
+    ];
+    let base = resolver(&providers, &config, "fake/m");
+    let resolve = super::resolver_with_harnesses(&providers, &config, "fake/m", &harnesses);
+    let catalogue = resolve.catalogue.as_ref();
+    assert!(catalogue.contains("claude:sonnet:high"), "{catalogue}");
+    assert!(!catalogue.contains("claude:opus:high"), "{catalogue}");
+    assert!(!catalogue.contains("empty:model-x"), "{catalogue}");
+    assert!(catalogue.contains("path:model-x"), "{catalogue}");
+    assert!(!catalogue.contains("disabled:model-x"), "{catalogue}");
+    assert!(!catalogue.contains("directory:model-x"), "{catalogue}");
+    assert!(!catalogue.contains("missing:model-x"), "{catalogue}");
+    assert_eq!(
+        catalogue.split("\nHarnesses:").next().unwrap(),
+        base.catalogue.as_ref()
+    );
+    assert_eq!(
+        (resolve.lookup)("claude:sonnet:high").unwrap(),
+        "claude:sonnet:high"
+    );
+    assert!((resolve.lookup)("claude:opus:high").is_err());
+
+    let (role_root, role_providers, _) =
+        stored_rig(json!({"claude:sonnet:high": "fiber:fake/m"}), &["work"]);
+    let role_config = load(
+        &role_root.path().join("home"),
+        &role_root.path().join("workspace"),
+        "test",
+        vec!["providers.fake.credential=work".to_owned()],
+    );
+    let role_resolve =
+        super::resolver_with_harnesses(&role_providers, &role_config, "fake/m", &harnesses);
+    assert_eq!(
+        (role_resolve.lookup)("claude:sonnet:high").unwrap(),
+        "fake/m"
+    );
+}
+
 #[test]
 fn a_full_reference_resolves_to_its_provider_model_and_level() {
     let (root, providers, _) = stored_rig(json!({}), &["work"]);

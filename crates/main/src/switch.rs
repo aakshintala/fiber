@@ -372,10 +372,11 @@ impl Switching {
             return;
         };
         let now = self.reloadable();
-        delegates.set_resolve(crate::delegates::resolver(
+        delegates.set_resolve(crate::delegates::resolver_with_harnesses(
             &self.registry,
             &now.config,
             reference,
+            &now.loader.extensions.harnesses(),
         ));
     }
 

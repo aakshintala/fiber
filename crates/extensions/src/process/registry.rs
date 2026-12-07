@@ -81,16 +81,8 @@ pub(crate) struct HarnessEntry {
     /// The timeout every harness function runs under.
     pub(crate) timeout: Duration,
     /// The harness's data, carried for the delegate runner.
-    #[allow(
-        dead_code,
-        reason = "registry tests inspect harness data without a production consumer"
-    )]
     pub(crate) data: BTreeMap<String, Value>,
     /// Each function's `run` behind the runtime, by function name.
-    #[allow(
-        dead_code,
-        reason = "registry tests inspect harness callbacks without a production consumer"
-    )]
     pub(crate) runs: BTreeMap<String, FunctionRef>,
 }
 

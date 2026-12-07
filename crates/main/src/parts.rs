@@ -914,6 +914,12 @@ fn parts_inner(
         None => settle(mcp_servers::specs(&config), &extensions, &launch)?,
     };
     mcp.notices.splice(0..0, startup_notices);
+    let resolve = crate::delegates::resolver_with_harnesses(
+        &providers,
+        &config,
+        &model.reference(),
+        &extensions.harnesses(),
+    );
     Ok(Parts {
         sources: Sources {
             home: home.clone(),
@@ -962,7 +968,7 @@ fn parts_inner(
         switchable: r#loop::Switchable {
             chosen: model.thinking,
         },
-        resolve: crate::delegates::resolver(&providers, &config, &model.reference()),
+        resolve,
         web_search: model.model.web_search.clone(),
         seen_files: BTreeMap::new(),
     })

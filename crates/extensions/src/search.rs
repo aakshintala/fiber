@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use contract::ErrorCode;
 use contract::events::Notice;
+use contract::harness::{Harness, HarnessModel};
 use contract::search::{Domains, SearchBackend, SearchResult};
 use contract::shapes::Failure;
 use contract::tool::Cancel;
@@ -14,6 +15,7 @@ use serde_json::{Map, Value};
 
 use crate::Error;
 use crate::lua::LuaExtension;
+use crate::process::HarnessEntry;
 use crate::runtime::{FunctionRef, Runtime};
 
 /// One installed search backend, running in its extension's VM.
@@ -35,10 +37,126 @@ pub(crate) struct ProcessSearch {
     run: FunctionRef,
 }
 
+/// One registered process harness, running its model callback through the
+/// session runtime.
+pub(crate) struct ProcessHarness {
+    /// The session's runtime, holding the harness callbacks.
+    runtime: Runtime,
+    /// The harness's registering extension.
+    owner: String,
+    /// The harness's name.
+    name: String,
+    /// The validated registration, including its callback timeout.
+    entry: HarnessEntry,
+    /// The executable declared by the harness.
+    program: String,
+    /// The harness's automatic-mode flags.
+    auto_flags: Vec<String>,
+    /// Whether the process accepts messages while running.
+    takes_messages: bool,
+    /// Whether SIGTERM stops the process cleanly.
+    sigterm: bool,
+}
+
 impl LuaSearch {
     /// The backend `name` of `extension`.
     pub(crate) fn new(extension: Arc<LuaExtension>, name: String) -> Self {
         Self { extension, name }
+    }
+}
+
+impl ProcessHarness {
+    /// The registered harness `name` from `owner`, behind `runtime`.
+    pub(crate) fn new(runtime: Runtime, owner: String, name: String, entry: HarnessEntry) -> Self {
+        let program = entry
+            .data
+            .get("program")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let auto_flags = entry
+            .data
+            .get("auto_flags")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        let takes_messages = entry
+            .data
+            .get("takes_messages")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let sigterm = entry
+            .data
+            .get("sigterm")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        Self {
+            runtime,
+            owner,
+            name,
+            entry,
+            program,
+            auto_flags,
+            takes_messages,
+            sigterm,
+        }
+    }
+}
+
+impl Harness for ProcessHarness {
+    fn program(&self) -> &str {
+        &self.program
+    }
+
+    fn auto_flags(&self) -> &[String] {
+        &self.auto_flags
+    }
+
+    fn takes_messages(&self) -> bool {
+        self.takes_messages
+    }
+
+    fn sigterm(&self) -> bool {
+        self.sigterm
+    }
+
+    fn models(&self) -> Result<Vec<HarnessModel>, Failure> {
+        let Some(callback) = self.entry.runs.get("models") else {
+            return Err(failure(
+                ErrorCode::ToolError,
+                format!(
+                    "harness `{}` of `{}` has no models callback",
+                    self.name, self.owner
+                ),
+            ));
+        };
+        let cancel = support::cancel::Token::new();
+        let returned = self.runtime.harness_run(callback, Value::Null, &cancel);
+        match returned {
+            Ok(None) => Ok(Vec::new()),
+            Ok(Some(value)) => serde_json::from_value(value).map_err(|error| {
+                failure(
+                    ErrorCode::ToolError,
+                    format!(
+                        "harness `{}` of `{}` returned invalid models: {error}",
+                        self.name, self.owner
+                    ),
+                )
+            }),
+            Err(error @ Error::Timeout { .. }) => {
+                Err(failure(ErrorCode::Timeout, error.to_string()))
+            }
+            Err(error) => Err(failure(
+                ErrorCode::ToolError,
+                format!(
+                    "harness `{}` of `{}` failed to list models: {error}",
+                    self.name, self.owner
+                ),
+            )),
+        }
     }
 }
 

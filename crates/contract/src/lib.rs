@@ -40,6 +40,7 @@ pub mod events;
 pub mod extension;
 pub mod feedback;
 pub mod files;
+pub mod harness;
 pub mod hook;
 mod hub_event_kind;
 mod ids;

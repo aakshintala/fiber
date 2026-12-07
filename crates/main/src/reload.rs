@@ -635,10 +635,11 @@ impl State {
         notices.extend(composition.placeholder_notices);
         crate::scripted::prepare(&mut providers, config, Some(route.model.as_str()));
         (
-            Some(crate::delegates::resolver(
+            Some(crate::delegates::resolver_with_harnesses(
                 &providers,
                 config,
                 route.model.as_str(),
+                &extensions.harnesses(),
             )),
             notices,
             discovery_failures,

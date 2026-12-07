@@ -610,8 +610,163 @@ fn harness_registers_functions_and_data() {
     );
 }
 
+#[test]
+fn registered_process_harness_is_exposed_by_session_extensions() {
+    let home = Home::new();
+    let peer_plan = json!([
+        {"read": {}},
+        {
+            "send": {
+                "id": "c-harness",
+                "command": "call",
+                "args": {
+                    "call": "fiber.harness",
+                    "args": [
+                        "runner",
+                        {
+                            "timeout": 5000,
+                            "program": "fake-agent",
+                            "auto_flags": ["--accept-all"],
+                            "takes_messages": true,
+                            "sigterm": true,
+                            "command": true,
+                            "line": true,
+                            "models": true
+                        }
+                    ]
+                }
+            }
+        },
+        {"read": {}},
+        {"send": {"id": "r-ready", "command": "ready"}},
+        {"loop": [{"read": {}}]}
+    ]);
+    let (program, args) = fakes::ProcessFixture::command("peer", Some(&peer_plan));
+    install_case(
+        &home,
+        "harness",
+        None,
+        &[],
+        &json!({
+            "process": {
+                "program": program.display().to_string(),
+                "args": args,
+                "exit_timeout_ms": 1000
+            }
+        }),
+    );
+
+    let home_path = home.home();
+    let workspace = home_path.parent().unwrap().join("workspace");
+    let project = config::ProjectKey::new("p").unwrap();
+    let config = config::Config::load(config::Sources {
+        home: home_path.clone(),
+        workspace: workspace.clone(),
+        project: project.clone(),
+        overrides: Vec::new(),
+    })
+    .unwrap();
+    let locks: std::sync::Arc<dyn contract::files::PathLock> =
+        std::sync::Arc::new(fakes::FakeLock::new());
+    let session = crate::SessionExtensions::load_session(
+        &home_path,
+        &config,
+        fakes::clock::FakeClock::new(),
+        locks,
+        None,
+        contract::hook::StateSeed::new(),
+        crate::RepositorySet::default(),
+        crate::StartContext {
+            session_id: contract::SessionId("session-harness-contract-test".to_owned()),
+            reason: contract::events::ExtensionReason::New,
+            workspace,
+            data_dirs: crate::DataDirBases {
+                home: home_path.clone(),
+                project,
+            },
+            drive: None,
+            event_cursor: 0,
+        },
+        Default::default(),
+    );
+
+    let harnesses = session.harnesses();
+    assert_eq!(harnesses.len(), 1);
+    assert_eq!(harnesses[0].0, "runner");
+    assert_eq!(harnesses[0].1.program(), "fake-agent");
+    assert_eq!(harnesses[0].1.auto_flags(), ["--accept-all"]);
+    assert!(harnesses[0].1.takes_messages());
+    assert!(harnesses[0].1.sigterm());
+    session.finish_processes(&fakes::CancelToken::new());
+}
+
 /// A call made while answering another registers nothing: its sentence
 /// names the call, as in Lua.
+#[test]
+fn harness_registration_crosses_the_runtime_bridge_and_reads_models() {
+    use crate::runtime::ProcessInvoke;
+    use crate::search::ProcessHarness;
+    use contract::harness::Harness;
+
+    let dir = package_dir(json!({}));
+    let manifest = config::read_manifest(dir.path()).unwrap();
+    let runtime = Runtime::new(fakes::clock::FakeClock::new());
+    let mut registry = Registry::new("fiber.test/proc".to_owned(), runtime.clone(), &manifest);
+    let spec = json!(["runner", {
+        "timeout": 5000,
+        "command": true,
+        "line": true,
+        "models": true,
+        "program": "fake-agent",
+        "auto_flags": ["--accept-all"],
+        "takes_messages": true,
+        "sigterm": true
+    }]);
+    assert!(matches!(
+        register(&mut registry, "c-models", "fiber.harness", spec),
+        RegisterOutcome::Accepted
+    ));
+    let entry = registry.harness().get("runner").unwrap().clone();
+    let calls = std::sync::Arc::new(std::sync::Mutex::new(0));
+    let called = std::sync::Arc::clone(&calls);
+    let callback: ProcessInvoke =
+        std::sync::Arc::new(move |args, scope, cancel, inner, state_call| {
+            assert_eq!(args, Value::Null);
+            assert!(scope.is_none());
+            assert!(inner.is_none());
+            assert!(state_call.is_none());
+            assert!(!cancel.is_cancelled());
+            *called.lock().unwrap() += 1;
+            Ok((
+                Some(json!([{
+                    "reference": "model-x",
+                    "auto": true,
+                    "price": {"input": 2.5, "output": 10.0}
+                }])),
+                None,
+            ))
+        });
+    runtime.install_process_handler(
+        "fiber.test/proc",
+        CommandId("c-models".into()),
+        "models",
+        callback,
+    );
+
+    let harness = ProcessHarness::new(runtime, "fiber.test/proc".into(), "runner".into(), entry);
+    assert_eq!(harness.program(), "fake-agent");
+    assert_eq!(harness.auto_flags(), ["--accept-all"]);
+    assert!(harness.takes_messages());
+    assert!(harness.sigterm());
+    let models = harness.models().unwrap();
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].reference, "model-x");
+    assert!(models[0].auto);
+    assert_eq!(models[0].price.as_ref().unwrap().input, 2.5);
+    assert_eq!(models[0].price.as_ref().unwrap().output, 10.0);
+    assert_eq!(*calls.lock().unwrap(), 1);
+}
+
 #[test]
 fn registrations_in_a_callback_are_rejected() {
     let (_dir, mut registry) = test_registry(json!({}));

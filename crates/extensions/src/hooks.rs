@@ -26,6 +26,7 @@ use contract::hook::{
 use contract::inbox::Delivery;
 use serde_json::{Map, Value};
 
+use contract::harness::Harness;
 use contract::search::SearchBackend;
 use contract::tool::Tool;
 
@@ -34,7 +35,7 @@ use crate::extension_tools::ProcessTool;
 use crate::lua::{DeclaredHooks, LuaExtension};
 use crate::package::Package;
 use crate::runtime::{FunctionRef, FunctionTarget, LuaBinding, LuaKind, Runtime};
-use crate::search::{ProcessSearchBackend, SearchBackendKind, SearchSource};
+use crate::search::{ProcessHarness, ProcessSearchBackend, SearchBackendKind, SearchSource};
 use crate::{API, Error, LuaProvider, LuaTool};
 
 mod before;
@@ -100,9 +101,9 @@ pub struct SessionExtensions {
     lua: Vec<Arc<LuaExtension>>,
     /// The session's backend-neutral callback owner: Lua extensions
     /// register their VMs here, process extensions their generations, and
-    /// every hook, watcher, tool, search and command dispatch resolves
-    /// through it. Provider and harness calls stay on `LuaExtension`
-    /// directly.
+    /// every hook, watcher, tool, search, harness and command dispatch resolves
+    /// through it. Provider calls stay on `LuaExtension`; process harness
+    /// callbacks run through this runtime.
     runtime: Runtime,
     /// Every watcher the loaded extensions registered, in extension-name
     /// order then registration order: what [`SessionExtensions::deliver`]
@@ -173,6 +174,8 @@ pub struct SessionExtensions {
     /// from what is installed and `web_search.backend`.
     search_backend: Option<Arc<dyn SearchBackend>>,
     search_backend_names: Vec<String>,
+    /// Registered process harnesses, in extension load order and then name.
+    harnesses: Vec<(String, Arc<dyn Harness>)>,
 }
 
 impl Default for SessionExtensions {
@@ -223,6 +226,7 @@ impl Default for SessionExtensions {
             tools: Default::default(),
             search_backend: Default::default(),
             search_backend_names: Vec::new(),
+            harnesses: Vec::new(),
         }
     }
 }
@@ -314,6 +318,28 @@ impl Started {
                     owner: self.name.clone(),
                     run: run.clone(),
                 }),
+            })
+            .collect()
+    }
+
+    /// The process harnesses registered by this extension, in name order.
+    fn process_harnesses(&self, runtime: &Runtime) -> Vec<(String, Arc<dyn Harness>)> {
+        let Some(registry) = self.package.as_ref().and_then(|package| package.registry()) else {
+            return Vec::new();
+        };
+        registry
+            .harness()
+            .iter()
+            .map(|(name, entry)| {
+                (
+                    name.clone(),
+                    Arc::new(ProcessHarness::new(
+                        runtime.clone(),
+                        self.name.clone(),
+                        name.clone(),
+                        entry.clone(),
+                    )) as Arc<dyn Harness>,
+                )
             })
             .collect()
     }
@@ -1160,6 +1186,10 @@ impl SessionExtensions {
             crate::search::choose(backend_choices, setting.as_deref());
         session.notices.append(&mut search_notices);
         session.search_backend = search_backend;
+        session.harnesses = started
+            .iter()
+            .flat_map(|extension| extension.process_harnesses(&session.runtime))
+            .collect();
         for s in started {
             if let Err(e) = start::provider_handles(
                 &mut session,
@@ -1718,6 +1748,12 @@ impl SessionExtensions {
     /// The same `Arc` for the whole session.
     pub fn search_backend(&self) -> Option<Arc<dyn SearchBackend>> {
         self.search_backend.clone()
+    }
+
+    /// Registered harnesses in extension load order, then registration-name
+    /// order. The same trait objects are retained for the whole session.
+    pub fn harnesses(&self) -> Vec<(String, Arc<dyn Harness>)> {
+        self.harnesses.clone()
     }
 
     /// Offers a delegate end to the extension that binds its job: the

@@ -398,6 +398,23 @@ impl Runtime {
         }
     }
 
+    /// Runs a registered process harness callback. Harnesses have no Lua
+    /// registration kind, so a Lua target is an unknown callback.
+    pub(crate) fn harness_run(
+        &self,
+        func: &FunctionRef,
+        args: Value,
+        cancel: &dyn Cancel,
+    ) -> Result<Option<Value>, Error> {
+        let resolved = self.resolve(func)?;
+        match resolved.target {
+            FunctionTarget::Process(invoke) => {
+                invoke(args, None, cancel, None, None).map(|(value, _)| value)
+            }
+            FunctionTarget::Lua(_) => Err(unknown(func, Some(resolved.owner.as_str()))),
+        }
+    }
+
     /// Queues the command behind `func` with `text` as a held call: it
     /// never starts until the waiter's release. A process command runs its
     /// handler on release and the wait sees its answer.

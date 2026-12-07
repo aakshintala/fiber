@@ -14,6 +14,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use contract::clock::{Clock, utc_time};
 use contract::events::{EventKind, VariablesSource};
+use contract::harness::{Harness, HarnessModel};
 use contract::shapes::{Failure, Point};
 use contract::{ActionId, ErrorCode, Seq, SessionId};
 use extensions::{Quota, QuotaEntry, Window, WindowUse};
@@ -483,12 +484,31 @@ impl Delegates {
 /// "Choosing a model"). `session_model` is the session's own
 /// `provider/model` reference, printed after the `fiber:` prefix on the
 /// catalogue's `Session model:` first line, never re-resolved.
+#[cfg(test)]
 pub(crate) fn resolver(
     providers: &extensions::Providers,
     config: &config::Config,
     session_model: &str,
 ) -> jobs::Resolve {
-    let catalogue = catalogue(providers, config, session_model);
+    resolver_with_harnesses(providers, config, session_model, &[])
+}
+
+/// Builds the model resolver and catalogue from the provider snapshot and
+/// the session's registered harnesses. A harness contributes only when its
+/// program is installed and its model declares automatic-mode support.
+pub(crate) fn resolver_with_harnesses(
+    providers: &extensions::Providers,
+    config: &config::Config,
+    session_model: &str,
+    harnesses: &[(String, Arc<dyn Harness>)],
+) -> jobs::Resolve {
+    let harness_models = harness_models(harnesses);
+    let mut catalogue = catalogue(providers, config, session_model);
+    let harness_text = harness_catalogue(&harness_models);
+    if !harness_text.is_empty() {
+        catalogue.push_str("\nHarnesses:");
+        catalogue.push_str(&harness_text);
+    }
     let providers = providers.clone();
     let config = config.clone();
     let roles_config = config.clone();
@@ -496,8 +516,9 @@ pub(crate) fn resolver(
     let closest_config = config.clone();
     let credential_providers = providers.clone();
     let credential_config = config.clone();
+    let lookup_harnesses = harness_models;
     jobs::Resolve {
-        lookup: Arc::new(move |argument| lookup(&providers, &config, argument)),
+        lookup: Arc::new(move |argument| lookup(&providers, &config, argument, &lookup_harnesses)),
         catalogue: Arc::from(catalogue),
         roles: Arc::from(extensions::roles_line(&roles_config)),
         closest: Arc::new(move |typed| {
@@ -516,9 +537,23 @@ fn lookup(
     providers: &extensions::Providers,
     config: &config::Config,
     argument: &str,
+    harness_models: &[(String, HarnessModel)],
 ) -> Result<String, String> {
     if let Some(target) = role_target(config, argument) {
         let reference = role_reference(&target);
+        if let Some((_, model)) = harness_models
+            .iter()
+            .find(|(candidate, _)| candidate == &reference)
+        {
+            return if model.auto {
+                Ok(reference)
+            } else {
+                Err(format!(
+                    "Role {argument:?} maps to {target:?}: {}",
+                    unknown_model(&target)
+                ))
+            };
+        }
         return resolve_reference(providers, config, &reference).map_err(|reason| {
             let reason = if reason == unknown_model(&reference) {
                 unknown_model(&target)
@@ -527,6 +562,16 @@ fn lookup(
             };
             format!("Role {argument:?} maps to {target:?}: {reason}")
         });
+    }
+    if let Some((_, model)) = harness_models
+        .iter()
+        .find(|(reference, _)| reference == argument)
+    {
+        return if model.auto {
+            Ok(argument.to_owned())
+        } else {
+            Err(unknown_model(argument))
+        };
     }
     if argument.starts_with("fiber:") {
         return resolve_reference(providers, config, argument);
@@ -542,6 +587,50 @@ fn lookup(
         });
     }
     Err(unknown_model(argument))
+}
+
+/// Installed harness models in extension/model order. Missing programs and
+/// model callback failures contribute nothing to the catalogue.
+fn harness_models(harnesses: &[(String, Arc<dyn Harness>)]) -> Vec<(String, HarnessModel)> {
+    harnesses
+        .iter()
+        .filter(|(_, harness)| program_installed(harness.program()))
+        .flat_map(|(name, harness)| {
+            harness
+                .models()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|model| (format!("{name}:{}", model.reference), model))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The harness catalogue suffix, showing only models allowed in auto mode.
+fn harness_catalogue(models: &[(String, HarnessModel)]) -> String {
+    models
+        .iter()
+        .filter(|(_, model)| model.auto)
+        .map(|(reference, _)| format!("\n{reference}"))
+        .collect()
+}
+
+/// Whether `program` names an executable file directly or through PATH.
+fn program_installed(program: &str) -> bool {
+    let candidate = Path::new(program);
+    if candidate.components().count() > 1 {
+        return is_executable(candidate);
+    }
+    std::env::var_os("PATH")
+        .into_iter()
+        .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
+        .any(|directory| is_executable(&directory.join(program)))
+}
+
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::metadata(path)
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }
 
 /// Resolves a role target as a full reference, adding `fiber:` to a bare
