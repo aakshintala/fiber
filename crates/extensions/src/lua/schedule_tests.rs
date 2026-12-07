@@ -2010,13 +2010,12 @@ fn an_abandoned_watch_cancels_its_bound_delegates() {
         let mut shared = hub.lock();
         trace.record("acquired hub lock: judge the watched hook past grace");
         let probe = shared.push(target.clone(), serde_json::Value::Null, at);
-        let unsent = match shared.judge("ext", probe, &target, at, at) {
+        match shared.judge("ext", probe, &target, at, at) {
             (Next::Return(Err(Error::Abandoned { .. })), unsent) => unsent,
             _ => panic!("the armed watch past its grace abandons the VM"),
-        };
-        trace.record("releasing hub lock: judge the watched hook past grace");
-        unsent
+        }
     };
+    trace.record("released hub lock: judge the watched hook past grace");
     drop(unsent);
     assert_cancelled_free(&fake, &["j_1", "j_2"]);
 }
