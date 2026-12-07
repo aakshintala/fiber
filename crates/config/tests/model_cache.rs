@@ -53,14 +53,9 @@ fn models_dev_streaming_opener_returns_only_regular_files() {
         std::fs::remove_dir(models_dev_cache_file(&home).unwrap()).unwrap();
         fakes::write_models_dev(&home, b"{}").unwrap();
         let path = models_dev_cache_file(&home).unwrap();
-        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
-        use std::os::unix::fs::PermissionsExt;
-        permissions.set_mode(0o0);
-        std::fs::set_permissions(&path, permissions).unwrap();
+        fakes::set_mode(&path, 0o0);
         assert!(open_models_dev(&home).unwrap().is_none());
-        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
-        permissions.set_mode(0o600);
-        std::fs::set_permissions(path, permissions).unwrap();
+        fakes::set_mode(&path, 0o600);
     }
 }
 

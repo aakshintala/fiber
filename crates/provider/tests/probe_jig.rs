@@ -27,23 +27,12 @@ use serde_json::{Value, json};
 /// of the value itself reads back in uppercase.
 const KEY: &str = "[REDACTED]";
 
-/// The example `cargo test` built beside this test binary
-/// (`target/<profile>/examples/probe`), so the test starts no cargo and
-/// waits on no build lock. Warming before returning means every exec site
-/// holds only a warmed path.
-fn example_path() -> fakes::WarmedJig {
-    let mut path = std::env::current_exe().unwrap();
-    path.pop();
-    path.pop();
-    fakes::WarmedJig::warm(path.join("examples").join("probe"), &[], 2)
-}
-
 /// Runs the built `probe` binary with `args` and waits for it. The child
 /// is in its own process group under a watchdog, so a stall fails naming
 /// the wait and leaves no process behind.
 #[track_caller]
 fn run_jig(args: &[&str]) -> Output {
-    let warmed = example_path();
+    let warmed = fakes::example_path("probe", &[], 2);
     let child = Command::new(warmed.path())
         .args(args)
         .env("NO_PROXY", "*")

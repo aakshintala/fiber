@@ -35,12 +35,6 @@ fn kernel_path_uses_bytes_through_the_first_nul() {
     );
 }
 
-fn set_mode(path: &Path, mode: u32) {
-    let mut perms = fs::metadata(path).unwrap().permissions();
-    perms.set_mode(mode);
-    fs::set_permissions(path, perms).unwrap();
-}
-
 fn name_is(path: &Path, prefix: &str) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
@@ -200,11 +194,11 @@ fn a_read_only_tree_is_removed_on_drop() {
     let path = dir.path().to_path_buf();
     let locked = path.join("locked");
     fs::create_dir(&locked).unwrap();
-    set_mode(&locked, 0o000);
+    crate::set_mode(&locked, 0o000);
     let readonly = path.join("readonly");
     fs::create_dir(&readonly).unwrap();
     fs::write(readonly.join("file"), "x").unwrap();
-    set_mode(&readonly, 0o555);
+    crate::set_mode(&readonly, 0o555);
     drop(dir);
     assert!(!path.exists());
 }
@@ -218,7 +212,7 @@ fn a_symlink_is_not_followed_when_modes_are_restored() {
     std::os::unix::fs::symlink(outside.path(), dir.path().join("link")).unwrap();
     let locked = dir.path().join("locked");
     fs::create_dir(&locked).unwrap();
-    set_mode(&locked, 0o000);
+    crate::set_mode(&locked, 0o000);
     let path = dir.path().to_path_buf();
     drop(dir);
     assert!(!path.exists());
@@ -248,7 +242,7 @@ fn child_leaves_a_read_only_directory() {
     let dir = TempDir::new(&prefix);
     let locked = dir.path().join("locked");
     fs::create_dir(&locked).unwrap();
-    set_mode(&locked, 0o000);
+    crate::set_mode(&locked, 0o000);
     println!("{}", dir.path().display());
     std::io::Write::flush(&mut std::io::stdout()).unwrap();
     let mut rest = String::new();
@@ -468,12 +462,12 @@ fn a_marker_survives_when_its_directory_cannot_be_removed() {
     let marker = owner_marker_path(&path);
     let parent_mode = fs::metadata(parent.path()).unwrap().permissions().mode();
 
-    set_mode(parent.path(), parent_mode & !0o222);
+    crate::set_mode(parent.path(), parent_mode & !0o222);
     assert!(!super::remove_owned(&path));
     assert!(path.is_dir());
     assert!(marker.exists(), "the marker is kept with the directory");
 
-    set_mode(parent.path(), parent_mode);
+    crate::set_mode(parent.path(), parent_mode);
     assert!(super::remove_owned(&path));
     assert!(!path.exists());
     assert!(!marker.exists());

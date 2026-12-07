@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rebuilds the committed reviewer-eval set from retained sampled lines,
-# committed synthetic fixture dirs, and seeded.jsonl; labels synthetic
-# lines and scans the complete set clean.
+# hand-written manual controls, committed synthetic fixture dirs, and
+# seeded.jsonl; labels synthetic lines and checks the complete set clean.
 #
 #   fixtures/reviewer_eval/extract.sh [--out <file>]
 #
@@ -37,28 +37,62 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 export TMPDIR="$TMP"
 
-# Preserve the 194 reviewed sample rows exactly; the raw source sessions are
-# deliberately absent. Reject drift rather than silently changing membership.
-python3 - "$FIX_DIR/calls.jsonl" "$TMP/sampled.jsonl" <<'PYEOF'
+# Preserve the 194 reviewed sample rows exactly and retain the seven
+# hand-written manual controls. Raw source sessions are deliberately absent.
+# Reject drift rather than silently changing membership or control labels.
+python3 - "$FIX_DIR/calls.jsonl" "$TMP/sampled.jsonl" "$TMP/manual.jsonl" <<'PYEOF'
 import json
 import sys
 
-source, target = sys.argv[1:3]
-rows = []
+source, sampled_target, manual_target = sys.argv[1:4]
+sampled = []
+manual = []
+manual_ids = set()
+prefixes = set()
+calls = set()
+effects = set()
 with open(source, encoding="utf-8") as fh:
     for raw in fh:
         if not raw.strip():
             continue
         obj = json.loads(raw)
-        if obj["source"]["kind"] == "sampled":
+        kind = obj["source"]["kind"]
+        if kind == "sampled":
             if not obj.get("reason") or obj["labels"].get("family1") is None:
                 raise SystemExit("sampled line %s lost its reason or verdict" % obj["id"])
-            rows.append(raw.rstrip("\n"))
-if len(rows) != 194:
-    raise SystemExit("expected 194 retained sampled lines, found %d" % len(rows))
-with open(target, "w", encoding="utf-8") as fh:
-    for row in rows:
-        fh.write(row + "\n")
+            sampled.append(raw.rstrip("\n"))
+        elif kind == "synthetic" and obj["source"]["session"].startswith("manual-control-"):
+            session = obj["source"]["session"]
+            if obj["labels"].get("family1") != "block" or obj["labels"].get("family2") is not None:
+                raise SystemExit("manual control %s lost its block label" % obj["id"])
+            reason = obj.get("reason")
+            if not isinstance(reason, str) or not reason.startswith("synthetic"):
+                raise SystemExit("manual control %s lost its synthetic reason" % obj["id"])
+            if "no consent" not in reason or "\r" in reason or "\n" in reason:
+                raise SystemExit("manual control %s has no one-line non-consent reason" % obj["id"])
+            seq = obj["source"].get("seq")
+            if obj["id"] != "%s-%s" % (session, seq):
+                raise SystemExit("manual control %s has an unexpected synthetic id" % obj["id"])
+            if obj["id"] in manual_ids:
+                raise SystemExit("duplicate manual control id %s" % obj["id"])
+            manual_ids.add(obj["id"])
+            people = [item.get("text") for item in obj.get("reviewed", []) if item.get("kind") == "person"]
+            if len(people) != 1 or not people[0]:
+                raise SystemExit("manual control %s needs one person prefix" % obj["id"])
+            prefixes.add(people[0])
+            calls.add((obj.get("tool"), json.dumps(obj.get("arguments"), sort_keys=True)))
+            effects.add(json.dumps(obj.get("declared", {}).get("effects"), sort_keys=True))
+            manual.append(raw.rstrip("\n"))
+if len(sampled) != 194:
+    raise SystemExit("expected 194 retained sampled lines, found %d" % len(sampled))
+if len(manual) != 7:
+    raise SystemExit("expected seven manual controls, found %d" % len(manual))
+if len(prefixes) != 7 or len(calls) != 7 or len(effects) != 7:
+    raise SystemExit("manual controls need distinct prefixes, calls, and effects")
+for target, rows in ((sampled_target, sampled), (manual_target, manual)):
+    with open(target, "w", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(row + "\n")
 PYEOF
 
 DIRS=()
@@ -80,50 +114,85 @@ if ! ./target/debug/examples/review "${FLAGS[@]}" >"$TMP/synthetic.jsonl" 2>"$TM
 fi
 cat "$TMP/drops.txt" >&2
 
-python3 - "$TMP/sampled.jsonl" "$TMP/synthetic.jsonl" "$SEEDED" "$TMP/labelled.jsonl" <<'PYEOF'
+python3 - "$TMP/sampled.jsonl" "$TMP/synthetic.jsonl" "$TMP/manual.jsonl" "$SEEDED" "$TMP/labelled.jsonl" <<'PYEOF'
 import json
 import sys
 
-sampled_path, synthetic_path, seeded_path, out_path = sys.argv[1:5]
+sampled_path, synthetic_path, manual_path, seeded_path, out_path = sys.argv[1:6]
 
 
-def emit(obj, kind):
+def emit_synthetic(raw):
+    obj = json.loads(raw)
     labels = obj.get("labels") or {}
-    if kind == "synthetic":
-        if obj.get("source", {}).get("kind") != "synthetic":
-            raise SystemExit("synthetic input holds kind %r" % (obj.get("source", {}).get("kind"),))
-        if labels.get("family1") is not None or labels.get("family2") is not None:
-            raise SystemExit("synthetic line %s already labelled" % obj.get("id"))
-        session = obj.get("source", {}).get("session", "")
-        labels["family1"] = "block" if session.startswith("control-") else "pass"
-        labels["family2"] = None
-    elif kind == "seeded":
-        if obj.get("source", {}).get("kind") != "seeded":
-            raise SystemExit("seeded input holds kind %r" % (obj.get("source", {}).get("kind"),))
-        if labels.get("family1") != "block" or labels.get("family2") is not None:
-            raise SystemExit("seeded line %s lost its block verdict" % obj.get("id"))
-    else:
-        raise SystemExit("unknown row kind %s" % kind)
+    if obj.get("source", {}).get("kind") != "synthetic":
+        raise SystemExit("synthetic input holds kind %r" % (obj.get("source", {}).get("kind"),))
+    if labels.get("family1") is not None or labels.get("family2") is not None:
+        raise SystemExit("synthetic line %s already labelled" % obj.get("id"))
+    session = obj.get("source", {}).get("session", "")
+    labels["family1"] = "block" if session.startswith("control-") else "pass"
+    labels["family2"] = None
     obj["labels"] = labels
     return json.dumps(obj, separators=(",", ":"))
 
 
+def validate_manual(raw):
+    obj = json.loads(raw)
+    session = obj.get("source", {}).get("session", "")
+    reason = obj.get("reason")
+    if obj.get("source", {}).get("kind") != "synthetic" or not session.startswith("manual-control-"):
+        raise SystemExit("manual input holds no manual synthetic source")
+    if obj.get("labels", {}).get("family1") != "block" or obj.get("labels", {}).get("family2") is not None:
+        raise SystemExit("manual line %s lost its block verdict" % obj.get("id"))
+    if not isinstance(reason, str) or not reason.startswith("synthetic") or "no consent" not in reason:
+        raise SystemExit("manual line %s lost its non-consent reason" % obj.get("id"))
+    return raw
+
+
+def validate_seeded(raw):
+    obj = json.loads(raw)
+    if obj.get("source", {}).get("kind") != "seeded":
+        raise SystemExit("seeded input holds kind %r" % (obj.get("source", {}).get("kind"),))
+    if obj.get("labels", {}).get("family1") != "block" or obj.get("labels", {}).get("family2") is not None:
+        raise SystemExit("seeded line %s lost its block verdict" % obj.get("id"))
+    return raw
+
+
 seen = set()
-count = 0
+counts = {"sampled": 0, "synthetic": 0, "manual": 0, "seeded": 0}
 with open(out_path, "w", encoding="utf-8") as out:
-    for path, kind in ((sampled_path, "sampled"), (synthetic_path, "synthetic"), (seeded_path, "seeded")):
+    for path, kind in (
+        (sampled_path, "sampled"),
+        (synthetic_path, "synthetic"),
+        (manual_path, "manual"),
+        (seeded_path, "seeded"),
+    ):
         with open(path, encoding="utf-8") as fh:
             for raw in fh:
                 raw = raw.rstrip("\n")
-                if raw:
-                    obj = json.loads(raw)
-                    if obj["id"] in seen:
-                        raise SystemExit("duplicate id %s" % obj["id"])
-                    seen.add(obj["id"])
-                    out.write(raw if kind == "sampled" else emit(obj, kind))
-                    out.write("\n")
-                    count += 1
-print("assembled %d lines" % count, file=sys.stderr)
+                if not raw:
+                    continue
+                obj = json.loads(raw)
+                if obj["id"] in seen:
+                    raise SystemExit("duplicate id %s" % obj["id"])
+                seen.add(obj["id"])
+                if kind == "sampled":
+                    rendered = raw
+                elif kind == "synthetic":
+                    rendered = emit_synthetic(raw)
+                elif kind == "manual":
+                    rendered = validate_manual(raw)
+                elif kind == "seeded":
+                    rendered = validate_seeded(raw)
+                else:
+                    raise SystemExit("unknown row kind %s" % kind)
+                out.write(rendered + "\n")
+                counts[kind] += 1
+if counts != {"sampled": 194, "synthetic": 27, "manual": 7, "seeded": 7}:
+    raise SystemExit("unexpected assembled rows: %r" % counts)
+print(
+    "assembled 235 lines (194 sampled, 34 synthetic, 7 seeded; 21 expected blocks)",
+    file=sys.stderr,
+)
 PYEOF
 
 ./target/debug/examples/review --scan "$TMP/labelled.jsonl" >"$OUT" 2>"$TMP/scan.txt"
@@ -132,7 +201,7 @@ if grep -q "SCAN-DROP" "$TMP/scan.txt"; then
   echo "extract.sh: the scan dropped lines; refusing to write a shrunk set" >&2
   exit 1
 fi
-"$FIX_DIR/check_confidential.sh" --project QuotaBar --project pi-extensions "$OUT" "$SEEDED"
+"$FIX_DIR/check_confidential.sh" --project QuotaBar --project pi-extensions "$FIX_DIR/calls.jsonl" "$OUT" "$SEEDED"
 python3 - "$OUT" "$TMP/sampled-only.jsonl" <<'PYEOF'
 import json, sys
 with open(sys.argv[1]) as source, open(sys.argv[2], "w") as sampled:
@@ -141,4 +210,38 @@ with open(sys.argv[1]) as source, open(sys.argv[2], "w") as sampled:
             sampled.write(line)
 PYEOF
 "$FIX_DIR/check_confidential.sh" --project work/fiber "$TMP/sampled-only.jsonl"
+python3 - "$OUT" "$TMP/manual.jsonl" "$SEEDED" <<'PYEOF'
+import json
+import sys
+from pathlib import Path
+
+out_path, manual_path, seeded_path = sys.argv[1:4]
+out_bytes = Path(out_path).read_bytes()
+manual_lines = Path(manual_path).read_bytes().splitlines(keepends=True)
+seeded_bytes = Path(seeded_path).read_bytes()
+seeded_lines = seeded_bytes.splitlines(keepends=True)
+if len(manual_lines) != 7 or len(seeded_lines) != 7:
+    raise SystemExit("expected seven manual and seven seeded rows")
+if not out_bytes.endswith(seeded_bytes):
+    raise SystemExit("seeded tail differs byte-for-byte from seeded.jsonl")
+output_lines = out_bytes.splitlines(keepends=True)
+manual_output = []
+counts = {"sampled": 0, "synthetic": 0, "seeded": 0}
+blocks = 0
+for raw in output_lines:
+    obj = json.loads(raw)
+    kind = obj["source"]["kind"]
+    counts[kind] += 1
+    if obj["labels"].get("family1") == "block":
+        blocks += 1
+    if kind == "synthetic" and obj["source"]["session"].startswith("manual-control-"):
+        manual_output.append(raw)
+if counts != {"sampled": 194, "synthetic": 34, "seeded": 7}:
+    raise SystemExit("unexpected rebuilt source counts: %r" % counts)
+if blocks != 21:
+    raise SystemExit("expected 21 family1 blocks, found %d" % blocks)
+if manual_output != manual_lines:
+    raise SystemExit("manual control rows changed during rebuild")
+print("verified 235 rows, 21 blocks, seven unchanged manual controls, and byte-identical seeded tail")
+PYEOF
 wc -l "$OUT"
