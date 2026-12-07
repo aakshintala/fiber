@@ -235,7 +235,9 @@ impl App {
                 }
             }
             // The picker draws no switches, rule rows or item rows.
-            Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => super::Effect::None,
+            Spot::Esc | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => {
+                super::Effect::None
+            }
         }
     }
 

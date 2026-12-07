@@ -2,7 +2,7 @@
 source: crates/tui/src/view/offer_tests.rs
 expression: "draw(&source_app(80, 24, Some(Err(\"That path is not in the pending offer.\"))),\n80, 24).0"
 ---
-  Offer  repository code                                             Esc returns
+  Offer  repository code
  Hook db · tools/db.sh · 1/2
 
  That path is not in the pending offer.

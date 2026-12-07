@@ -2,7 +2,7 @@
 source: crates/tui/src/app/config_views_tests.rs
 expression: painted_text(&open)
 ---
-  Settings › tui.theme  /settings                                    Esc returns
+  Settings › tui.theme  /settings
    auto
  › dark  (current)
    light

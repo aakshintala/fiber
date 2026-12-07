@@ -625,7 +625,7 @@ impl App {
     /// ([`Surface`]): the first that handles it wins, and a key none of
     /// them takes reaches the input box. Home's own screen keys, Ctrl+C
     /// and the rail's keys sit between the surfaces they always have.
-    fn route_key(&mut self, key: Key, now: Instant) -> Effect {
+    fn route_key(&mut self, key: Key, now: Option<Instant>) -> Effect {
         self.copied = false;
         let order = self.top_surfaces();
         // The import report owns its keys while it is on top, ahead of
@@ -664,6 +664,11 @@ impl App {
         {
             return effect;
         }
+        // `/keys` takes Escape before the input route, matching the path
+        // used by its physical stroke and by a footer click.
+        if key == Key::Esc && self.top_surface() == Surface::KeysScreen {
+            return self.keys_screen_esc();
+        }
         // Ctrl+L opens the picker ahead of the views and home.
         if key == Key::CtrlL {
             return self.open_model_picker(crate::model_picker::Mode::Choose);
@@ -683,7 +688,7 @@ impl App {
             return effect;
         }
         if key == Key::CtrlC {
-            return self.on_ctrl_c(now);
+            return now.map_or(Effect::None, |now| self.on_ctrl_c(now));
         }
         self.armed_at = None;
         if let Some(effect) = self.rail_key(&key) {

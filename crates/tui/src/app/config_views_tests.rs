@@ -217,6 +217,17 @@ fn frame_text(app: &App) -> Vec<String> {
     rows.chain(frame.below.iter().cloned()).collect()
 }
 
+/// The rendered swapped-view Esc target.
+fn footer_esc_target(app: &App) -> TargetId {
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    crate::view::render(app, area, &mut buf, None)
+        .into_iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .map(|target| target.id)
+        .expect("footer Esc target")
+}
+
 #[test]
 fn folder_browser_lists_only_sorted_directories_and_picks_a_folder() {
     let tree = fakes::TempDir::new("settings-folder-browser");
@@ -541,14 +552,15 @@ fn notices_show_above_the_open_view_on_home_and_attached() {
 }
 
 #[test]
-fn esc_and_the_x_close_it_and_send_nothing() {
+fn esc_and_its_footer_click_close_settings_without_writes() {
     let seam = fake();
     let mut app = attached(Arc::clone(&seam));
     slash_settings(&mut app);
     assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
     assert!(!app.config_view_open());
     slash_settings(&mut app);
-    assert_eq!(app.on_click(TargetId::View(Spot::Close)), Effect::None);
+    let target = footer_esc_target(&app);
+    assert_eq!(app.on_click(target), Effect::None);
     assert!(!app.config_view_open());
     assert!(seam.writes().is_empty());
 }
@@ -1928,20 +1940,26 @@ fn slash_theme_opens_the_picker_with_live_preview_and_esc_restore() {
     );
     insta::assert_snapshot!("theme_picker_esc_restored", painted_text(&restored));
 
-    // The picker's `x` cancels like Esc: the non-default capture is queued,
-    // then closed. Queuing `Follow` here would be the default, not the capture.
+    // Clicking the footer's Esc action cancels like the key: the
+    // non-default capture is queued, then closed. Queuing `Follow` here
+    // would be the default, not the capture.
     app.on_key(Key::Esc, now());
     assert_eq!(slash_theme(&mut app), Effect::None);
     app.on_key(Key::Down, now());
     assert_eq!(app.take_theme_choice(), Some(crate::ThemeSetting::Light));
-    assert_eq!(app.on_click(TargetId::View(Spot::Close)), Effect::None);
-    assert!(!app.config_view_open());
+    let target = footer_esc_target(&app);
+    assert_eq!(app.on_click(target), Effect::None);
+    assert_eq!(
+        app.config_view_screen().expect("settings stays open").title,
+        "Settings"
+    );
     assert_eq!(app.take_theme_choice(), Some(crate::ThemeSetting::Dark));
     assert!(seam.writes().is_empty());
 
     // A theme file changing between preview and Esc does not leak into
     // the restore: the queued setting equals the capture (dark), not the
-    // re-read (light).
+    // re-read (light). Use a fresh top-level theme picker after the footer
+    // click returned the previous app to Settings.
     let mut other = theme_fake();
     other.rows = std::sync::Mutex::new(Ok(vec![row(
         "tui.theme",
@@ -1949,6 +1967,7 @@ fn slash_theme_opens_the_picker_with_live_preview_and_esc_restore() {
         "global",
         WriteScope::Any { repo: false },
     )]));
+    app = attached(Arc::clone(&seam));
     assert_eq!(slash_theme(&mut app), Effect::None);
     app.on_key(Key::Down, now());
     app.set_configure(Arc::new(other) as Arc<dyn Configure>);
@@ -3884,6 +3903,48 @@ fn panel_cards_checklist_esc_returns_with_the_key_row_focused() {
     app.on_key(Key::Enter, now());
     let frame = app.config_view_screen().expect("checklist open");
     assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move");
+}
+
+#[test]
+fn panel_cards_footer_esc_click_goes_back_to_settings() {
+    let mut app = connected(panel_cards_fake(r#"["session"]"#));
+    open_panel_cards(&mut app);
+    let target = footer_esc_target(&app);
+    assert_eq!(target, TargetId::View(Spot::Esc));
+    assert_eq!(app.on_click(target), Effect::None);
+    assert_eq!(
+        app.config_view_screen().expect("settings stays open").title,
+        "Settings"
+    );
+    // The settings key row remains focused after the back-step.
+    app.on_key(Key::Enter, now());
+    assert_eq!(
+        app.config_view_screen().expect("checklist reopens").footer,
+        "Enter/Space tick · ⌥↑⌥↓ move"
+    );
+}
+
+#[test]
+fn settings_footer_esc_click_closes_the_top_level_view() {
+    let mut app = connected(panel_cards_fake(r#"["session"]"#));
+    app.open_config_view(ConfigView::Settings);
+    let target = footer_esc_target(&app);
+    assert_eq!(target, TargetId::View(Spot::Esc));
+    assert_eq!(app.on_click(target), Effect::None);
+    assert!(app.config_view_screen().is_none());
+}
+
+#[test]
+fn settings_footer_esc_click_uses_the_same_route_as_the_key() {
+    let mut clicked = connected(panel_cards_fake(r#"["session"]"#));
+    let mut keyed = connected(panel_cards_fake(r#"["session"]"#));
+    open_panel_cards(&mut clicked);
+    open_panel_cards(&mut keyed);
+    let target = footer_esc_target(&clicked);
+    let click_effect = clicked.on_click(target);
+    let key_effect = keyed.on_key(Key::Esc, now());
+    assert_eq!(click_effect, key_effect);
+    assert_eq!(screen(&clicked), screen(&keyed));
 }
 
 #[test]
