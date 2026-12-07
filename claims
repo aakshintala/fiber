@@ -444,3 +444,4 @@ crates/tui/src/app/reconnect.rs:53-54	fiber-5132	plan	2026-12-07T05:29:26Z	round
 crates/tui/src/app/reconnect.rs:103-104	fiber-5132	plan	2026-12-07T05:29:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/measure/5132-5133-perf-baseline	
 crates/tui/src/view.rs:12-13	fiber-5132	plan	2026-12-07T05:29:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/measure/5132-5133-perf-baseline	
 crates/tui/src/view.rs:127-128	fiber-5132	plan	2026-12-07T05:29:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/measure/5132-5133-perf-baseline	
+crates/hub/src/relay_tests.rs	fiber-4483	grant	2026-12-07T05:30:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline-r2	
