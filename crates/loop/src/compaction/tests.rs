@@ -3,10 +3,11 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, mpsc};
 
+use crate::reviewer::{Reviewed, Shown};
 use contract::ActionId;
 use contract::events::{
-    CompactionCompleted, ContextNudged, Control, Note, Outcome, SkillLoad, ToolCallRequested,
-    TurnOutcome,
+    CompactionCompleted, ContextNudged, Control, KeptMessage, Note, Outcome, SkillLoad,
+    ToolCallRequested, TurnOutcome,
 };
 use contract::provider::Input;
 use contract::shapes::{Question, Tokens};
@@ -28,6 +29,180 @@ fn settings(enabled: bool, tokens: u64, window_fraction: f64) -> CompactionSetti
         window_fraction,
         nudge: true,
     }
+}
+
+fn attach_background(
+    looped: &mut crate::Loop,
+    covered: Vec<Input>,
+    turn: &contract::TurnId,
+) -> mpsc::Sender<super::BackgroundOutput> {
+    use super::note::{BackgroundPending, BackgroundUsage};
+
+    let log = Arc::clone(&looped.log);
+    let coverage = BackgroundCoverage::new(
+        contract::Seq(log.count().saturating_sub(1)),
+        &log.dir().display().to_string(),
+        &looped.model.reference,
+        &looped.cache_key,
+        covered,
+    );
+    let usage = BackgroundUsage {
+        turn: turn.clone(),
+        model: looped.model.reference.clone(),
+        prices: looped.model.cost.clone(),
+        subscription: looped.model.subscription,
+        lookup: looped.provider.cost_lookup(),
+    };
+    let (send, receive) = mpsc::channel();
+    looped.compaction.background = Some(BackgroundPending::from_receiver(coverage, receive, usage));
+    send
+}
+
+fn loop_with_ready_background(
+    note: &str,
+    finish: contract::provider::Finish,
+    fallback: &str,
+) -> (crate::Loop, contract::TurnId) {
+    use super::note::BackgroundOutput;
+
+    let started = crate::test_world::Builder::new(vec![fakes::Scripted::text(fallback)]).build();
+    let mut looped = started.looped;
+    looped.ensure_preamble().unwrap();
+    looped.compaction.settings = settings(true, 100, 1.0);
+    looped.compaction.trigger_at = Some(100);
+    looped.conversation = vec![user("current context")];
+    looped.compaction.measured = Some(super::Measured {
+        tokens: 100,
+        at: looped.conversation.len(),
+    });
+    let turn = contract::TurnId("t_background_finish".into());
+    let covered = looped.conversation.clone();
+    let send = attach_background(&mut looped, covered, &turn);
+    let mut reply = fakes::reply(note);
+    reply.finish = finish;
+    send.send(BackgroundOutput { reply: Ok(reply) }).unwrap();
+    (looped, turn)
+}
+
+#[test]
+fn background_compaction_keeps_only_carried_inputs_inside_the_tail() {
+    use super::note::BackgroundOutput;
+
+    let started = crate::test_world::Builder::new(Vec::new()).build();
+    let log = Arc::clone(&started.log);
+    let mut looped = started.looped;
+    looped.ensure_preamble().unwrap();
+    looped.compaction.settings = settings(true, 100, 1.0);
+    looped.compaction.trigger_at = Some(100);
+    looped.conversation = vec![
+        user("covered one"),
+        user("covered two"),
+        user("tail zero"),
+        user("tail one"),
+        user("tail two"),
+    ];
+    looped.compaction.measured = Some(super::Measured {
+        tokens: 100,
+        at: looped.conversation.len(),
+    });
+    // Offsets 0 and 2 are in the tail. 3 is its exact boundary, 4 is past
+    // it, and position 0 is before coverage.
+    looped.compaction.carry.input_positions = vec![0, 2, 4, 5, 6];
+    let turn = contract::TurnId("t_background_tail_boundary".into());
+    let covered = looped.conversation[..2].to_vec();
+    let send = attach_background(&mut looped, covered, &turn);
+    send.send(BackgroundOutput {
+        reply: Ok(fakes::reply("prepared background note")),
+    })
+    .unwrap();
+
+    looped.check_context(&turn).unwrap();
+
+    let completed = log::read(log.dir())
+        .unwrap()
+        .into_iter()
+        .find(|line| line.kind() == contract::events::EventKind::CompactionCompleted)
+        .unwrap_or_else(|| panic!("the background compaction was recorded"));
+    assert_eq!(completed.payload["tail"]["starts_at"], 2);
+    assert_eq!(completed.payload["tail"]["carried_inputs"], json!([0, 2]));
+}
+
+#[test]
+fn output_limited_background_note_uses_the_synchronous_fallback() {
+    let (mut looped, turn) = loop_with_ready_background(
+        "incomplete background note",
+        contract::provider::Finish::OutputLimit,
+        "synchronous fallback note",
+    );
+
+    looped.check_context(&turn).unwrap();
+
+    assert!(looped.conversation.iter().any(
+        |input| matches!(input, Input::User { text, .. } if text == "synchronous fallback note")
+    ));
+    assert!(looped.conversation.iter().all(
+        |input| !matches!(input, Input::User { text, .. } if text == "incomplete background note")
+    ));
+}
+
+#[test]
+fn empty_background_note_uses_the_synchronous_fallback() {
+    let (mut looped, turn) = loop_with_ready_background(
+        "",
+        contract::provider::Finish::Completed,
+        "synchronous fallback note",
+    );
+
+    looped.check_context(&turn).unwrap();
+
+    assert!(looped.conversation.iter().any(
+        |input| matches!(input, Input::User { text, .. } if text == "synchronous fallback note")
+    ));
+}
+
+#[test]
+fn kept_messages_shift_positions_before_at_and_after_the_insertion() {
+    let key = KeptMessage {
+        seq: contract::Seq(7),
+        item: 0,
+    };
+    let mut carry = Carry {
+        input_positions: vec![0, 2, 4],
+        input_at: Some(2),
+        reviewed: vec![Reviewed {
+            shown: Shown::Person(key),
+            input: user("earlier message"),
+        }],
+        turn_from: 1,
+        ..Carry::default()
+    };
+    let mut conversation = vec![
+        user("first"),
+        user("second"),
+        user("third"),
+        user("fourth"),
+        user("fifth"),
+    ];
+
+    carry.keep(&[key], &mut conversation);
+
+    assert_eq!(conversation.len(), 6);
+    assert_eq!(carry.input_positions, vec![0, 3, 5]);
+}
+
+#[test]
+fn closing_a_window_drops_the_input_at_its_exact_end() {
+    let mut carry = Carry {
+        window: Some(3),
+        input_positions: vec![1, 3, 4],
+        ..Carry::default()
+    };
+    let mut conversation = vec![user("kept"), user("kept"), user("kept"), user("end")];
+
+    carry.close_window(&mut conversation);
+
+    assert_eq!(conversation.len(), 3);
+    assert_eq!(carry.input_positions, vec![1]);
 }
 
 #[test]

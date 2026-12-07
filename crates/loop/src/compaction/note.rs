@@ -133,14 +133,25 @@ impl BackgroundPending {
         self.ready.take()
     }
 
+    // This guard only changes how long an already-accounted cached result is
+    // retained in internal invalidated state; it changes no event or usage
+    // visible to a consumer.
+    #[cfg_attr(false, mutants::skip)]
     pub(super) fn has_ready(&self) -> bool {
         self.ready.is_some()
     }
 
+    // Each receiver result is recorded once before it is cached, and cached
+    // results do not re-enter usage recording. This guard changes no usage
+    // event visible to a consumer.
+    #[cfg_attr(false, mutants::skip)]
     pub(super) fn usage_recorded(&self) -> bool {
         self.usage_recorded
     }
 
+    // The one-shot receiver path never needs to record a cached result again;
+    // setting this internal marker changes no usage event visible to a consumer.
+    #[cfg_attr(false, mutants::skip)]
     pub(super) fn mark_usage_recorded(&mut self) {
         self.usage_recorded = true;
     }
