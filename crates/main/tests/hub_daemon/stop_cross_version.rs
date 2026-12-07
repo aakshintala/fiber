@@ -44,7 +44,7 @@ fn older_binary(value: Option<&OsStr>) -> Result<PathBuf, String> {
     if metadata.permissions().mode() & 0o111 == 0 {
         return Err(invalid("must be executable"));
     }
-    let current = Path::new(env!("CARGO_BIN_EXE_fiber"))
+    let current = crate::support::fiber_release_binary()
         .canonicalize()
         .unwrap();
     if canonical == current {
@@ -78,13 +78,13 @@ fn older_binary_rejects_invalid_paths_and_current_binary_aliases() {
         fs::set_permissions(&fixture, fs::Permissions::from_mode(mode)).unwrap();
         assert_eq!(older_binary(Some(fixture.as_os_str())).unwrap(), fixture);
     }
-    let current = Path::new(env!("CARGO_BIN_EXE_fiber"));
+    let current = crate::support::fiber_release_binary();
     reject(Some(current.as_os_str()), "resolve");
     let alias = setup.workspace().join("alias");
-    std::os::unix::fs::symlink(current, &alias).unwrap();
+    std::os::unix::fs::symlink(&current, &alias).unwrap();
     reject(Some(alias.as_os_str()), "resolve");
     let hard_link = setup.workspace().join("hard-link");
-    fs::hard_link(current, &hard_link).unwrap();
+    fs::hard_link(&current, &hard_link).unwrap();
     reject(Some(hard_link.as_os_str()), "hard link");
 }
 

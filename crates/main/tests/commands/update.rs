@@ -225,7 +225,7 @@ impl Setup {
 #[track_caller]
 fn copy_binary(setup: &Setup) -> PathBuf {
     let copy = setup.root.path().join("fiber-copy");
-    fs::copy(env!("CARGO_BIN_EXE_fiber"), &copy).unwrap();
+    fs::copy(crate::support::fiber_release_binary(), &copy).unwrap();
     copy
 }
 
@@ -375,7 +375,7 @@ fn copy_binary_other_filesystem() -> PathBuf {
     ));
     fs::create_dir_all(&dir).unwrap();
     let copy = dir.join("fiber");
-    fs::copy(env!("CARGO_BIN_EXE_fiber"), &copy).unwrap();
+    fs::copy(crate::support::fiber_release_binary(), &copy).unwrap();
     dir
 }
 

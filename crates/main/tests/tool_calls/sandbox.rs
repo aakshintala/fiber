@@ -41,7 +41,7 @@ impl Setup {
     }
 
     fn fiber_run(&self, args: &[&str]) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.root.path().join("w"))
@@ -918,7 +918,7 @@ fn a_killed_call_leaves_a_stale_baseline_the_next_session_recovers() {
 
     // Spawn the session by hand: the turn never ends on its own, so the
     // test reads for the confined start, then kills the session dead.
-    let mut spawned = Command::new(env!("CARGO_BIN_EXE_fiber"));
+    let mut spawned = Command::new(crate::support::fiber_release_binary());
     spawned
         .args(["ask", "take a nap"])
         .current_dir(&workspace)

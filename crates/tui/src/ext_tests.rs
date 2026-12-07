@@ -866,6 +866,15 @@ pub(crate) fn raw(text: &str) -> RawSpan {
     }
 }
 
+/// A test span that claims one click id.
+pub(crate) fn click_span(text: &str, id: &str) -> RawSpan {
+    RawSpan {
+        text: text.to_owned(),
+        click: Some(id.to_owned()),
+        ..RawSpan::default()
+    }
+}
+
 /// A test renderer for named slots: what it fills, what it saw, and
 /// what it answers. It records only owned strings, never the input.
 #[derive(Debug, Default)]

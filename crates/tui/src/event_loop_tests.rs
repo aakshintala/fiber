@@ -4134,3 +4134,994 @@ fn consuming_model_error_starts_queued_read() {
         .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the queued read's answer: {err}"));
     assert!(matches!(queued_answer, Input::Models(Ok(_))));
 }
+
+/// Screen frames and synchronous Loop writes share a PTY slave. The test drains
+/// its master into `Sink` before comparing each settled frame, so cell, cursor,
+/// clear, synchronized-output and raw Loop bytes enter one captured stream.
+/// `app::links::raw_links` computes click targets but emits no OSC 8, and this
+/// TUI has no scroll-region writer. The fixture enters the Loop directly, so
+/// terminal setup, restore and exit-resume writes are outside the stream.
+/// Clipboard and editor handover use separate routes. The asynchronous Kitty
+/// image writer uses a cloned tty; neither route runs in this scroll fixture.
+struct DifferentialBackend<W: Write = Sink> {
+    grid: TestBackend,
+    output: crate::screen::FrameBackend<W>,
+}
+
+fn infallible<T>(result: Result<T, std::convert::Infallible>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(never) => match never {},
+    }
+}
+
+impl<W: Write> Backend for DifferentialBackend<W> {
+    type Error = io::Error;
+
+    fn draw<'a, I>(&mut self, content: I) -> Result<(), Self::Error>
+    where
+        I: Iterator<Item = (u16, u16, &'a ratatui::buffer::Cell)>,
+    {
+        let cells: Vec<_> = content.map(|(x, y, cell)| (x, y, cell.clone())).collect();
+        infallible(
+            self.grid
+                .draw(cells.iter().map(|(x, y, cell)| (*x, *y, cell))),
+        );
+        self.output
+            .draw(cells.iter().map(|(x, y, cell)| (*x, *y, cell)))
+    }
+
+    fn hide_cursor(&mut self) -> Result<(), Self::Error> {
+        infallible(self.grid.hide_cursor());
+        self.output.hide_cursor()
+    }
+
+    fn show_cursor(&mut self) -> Result<(), Self::Error> {
+        infallible(self.grid.show_cursor());
+        self.output.show_cursor()
+    }
+
+    fn get_cursor_position(&mut self) -> Result<ratatui::layout::Position, Self::Error> {
+        Ok(infallible(self.grid.get_cursor_position()))
+    }
+
+    fn set_cursor_position<P: Into<ratatui::layout::Position>>(
+        &mut self,
+        position: P,
+    ) -> Result<(), Self::Error> {
+        let position = position.into();
+        infallible(self.grid.set_cursor_position(position));
+        self.output.set_cursor_position(position)
+    }
+
+    fn clear(&mut self) -> Result<(), Self::Error> {
+        infallible(self.grid.clear());
+        self.output.clear()
+    }
+
+    fn clear_region(&mut self, clear_type: ratatui::backend::ClearType) -> Result<(), Self::Error> {
+        infallible(self.grid.clear_region(clear_type));
+        self.output.clear_region(clear_type)
+    }
+
+    fn size(&self) -> Result<ratatui::layout::Size, Self::Error> {
+        Ok(infallible(self.grid.size()))
+    }
+
+    fn window_size(&mut self) -> Result<ratatui::backend::WindowSize, Self::Error> {
+        Ok(infallible(self.grid.window_size()))
+    }
+
+    fn flush(&mut self) -> Result<(), Self::Error> {
+        infallible(self.grid.flush());
+        self.output.flush()
+    }
+}
+
+impl<W: Write> crate::screen::SyncEmit for DifferentialBackend<W> {
+    fn emit(&mut self, begin: bool) -> Result<(), Self::Error> {
+        crate::screen::SyncEmit::emit(&mut self.output, begin)
+    }
+}
+
+fn vt100_color(color: ratatui::style::Color) -> vt100::Color {
+    use ratatui::style::Color;
+    match color {
+        Color::Reset => vt100::Color::Default,
+        Color::Indexed(index) => vt100::Color::Idx(index),
+        Color::Rgb(red, green, blue) => vt100::Color::Rgb(red, green, blue),
+        Color::Black => vt100::Color::Idx(0),
+        Color::Red => vt100::Color::Idx(1),
+        Color::Green => vt100::Color::Idx(2),
+        Color::Yellow => vt100::Color::Idx(3),
+        Color::Blue => vt100::Color::Idx(4),
+        Color::Magenta => vt100::Color::Idx(5),
+        Color::Cyan => vt100::Color::Idx(6),
+        Color::Gray => vt100::Color::Idx(7),
+        Color::DarkGray => vt100::Color::Idx(8),
+        Color::LightRed => vt100::Color::Idx(9),
+        Color::LightGreen => vt100::Color::Idx(10),
+        Color::LightYellow => vt100::Color::Idx(11),
+        Color::LightBlue => vt100::Color::Idx(12),
+        Color::LightMagenta => vt100::Color::Idx(13),
+        Color::LightCyan => vt100::Color::Idx(14),
+        Color::White => vt100::Color::Idx(15),
+    }
+}
+
+fn compare_grids(
+    glyph_grid: &ratatui::buffer::Buffer,
+    style_grid: &ratatui::buffer::Buffer,
+    terminal: &vt100::Screen,
+    seed: u64,
+    step: &str,
+) -> Result<(), String> {
+    let (rows, columns) = terminal.size();
+    if (columns, rows) != (glyph_grid.area.width, glyph_grid.area.height) {
+        return Err(format!(
+            "seed={seed} step={step}: replay geometry ({columns}, {rows}) differs from Fiber grid ({}, {})",
+            glyph_grid.area.width, glyph_grid.area.height
+        ));
+    }
+    if style_grid.area != glyph_grid.area {
+        return Err(format!(
+            "seed={seed} step={step}: style grid area {:?} differs from Fiber glyph grid {:?}",
+            style_grid.area, glyph_grid.area
+        ));
+    }
+
+    for y in 0..rows {
+        let fiber_row = (0..columns)
+            .map(|x| {
+                let symbol = glyph_grid[(x, y)].symbol();
+                if symbol.is_empty() { " " } else { symbol }
+            })
+            .collect::<Vec<_>>()
+            .concat();
+        let terminal_row = (0..columns)
+            .map(|x| {
+                terminal.cell(y, x).map_or(" ", |cell| {
+                    if cell.contents().is_empty() {
+                        " "
+                    } else {
+                        cell.contents()
+                    }
+                })
+            })
+            .collect::<Vec<_>>()
+            .concat();
+        let mut skip_continuations_until = 0;
+        for x in 0..columns {
+            if x < skip_continuations_until {
+                continue;
+            }
+            let expected_glyph = glyph_grid[(x, y)].symbol();
+            let width = u16::try_from(crate::format::width(expected_glyph))
+                .expect("a rendered grapheme fits in a terminal row");
+            if width >= 2 {
+                // The terminal paints a wide symbol's continuation with its lead cell.
+                skip_continuations_until = x.saturating_add(width);
+            }
+            let expected_symbol = if expected_glyph.is_empty() {
+                " "
+            } else {
+                expected_glyph
+            };
+            let actual = terminal
+                .cell(y, x)
+                .unwrap_or_else(|| panic!("vt100 has no cell at ({x}, {y})"));
+            let actual_symbol = if actual.contents().is_empty() {
+                " "
+            } else {
+                actual.contents()
+            };
+            let glyph_matches =
+                expected_glyph.chars().count() > 1 || expected_symbol == actual_symbol;
+            let expected_cell_style = &style_grid[(x, y)];
+            let modifiers = expected_cell_style.modifier;
+            let fiber_style = (
+                vt100_color(expected_cell_style.fg),
+                vt100_color(expected_cell_style.bg),
+                modifiers.contains(ratatui::style::Modifier::BOLD),
+                modifiers.contains(ratatui::style::Modifier::DIM),
+                modifiers.contains(ratatui::style::Modifier::REVERSED),
+            );
+            let terminal_style = (
+                actual.fgcolor(),
+                actual.bgcolor(),
+                actual.bold(),
+                actual.dim(),
+                actual.inverse(),
+            );
+            let style_matches = fiber_style == terminal_style;
+            if !glyph_matches || !style_matches {
+                return Err(format!(
+                    "seed={seed} step={step}: first mismatch at row={y} col={x}: Fiber={expected_symbol:?} terminal={actual_symbol:?} style_matches={style_matches} Fiber style={fiber_style:?} terminal style={terminal_style:?}\n  Fiber row: {fiber_row}\n  vt100 row: {terminal_row}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn differential_comparison_exempts_equal_width_graphemes_and_checks_following_cells() {
+    use ratatui::buffer::CellWidth as _;
+
+    let fiber_width = crate::format::width("स्ते");
+    let symbol_width = usize::from("स्ते".cell_width());
+    assert_eq!(
+        (fiber_width, symbol_width),
+        (2, 2),
+        "Fiber and symbol widths agree at two columns for स्ते"
+    );
+
+    let area = ratatui::layout::Rect::new(0, 0, 16, 1);
+    let mut glyphs = ratatui::buffer::Buffer::empty(area);
+    glyphs[(0, 0)].set_symbol("A");
+    glyphs[(1, 0)].set_symbol("e\u{301}");
+    glyphs[(2, 0)].set_symbol("2");
+    glyphs[(3, 0)].set_symbol("a\u{301}\u{302}");
+    glyphs[(4, 0)].set_symbol("3");
+    glyphs[(5, 0)].set_symbol("👩\u{200d}💻");
+    glyphs[(5, 0)].fg = ratatui::style::Color::Red;
+    glyphs[(7, 0)].set_symbol("漢");
+    glyphs[(7, 0)].fg = ratatui::style::Color::Blue;
+    glyphs[(9, 0)].set_symbol("W");
+    glyphs[(10, 0)].set_symbol("abc");
+    glyphs[(13, 0)].set_symbol("Q");
+    assert_eq!(glyphs[(1, 0)].symbol().chars().count(), 2);
+    assert_eq!(glyphs[(3, 0)].symbol().chars().count(), 3);
+    assert_eq!(glyphs[(5, 0)].symbol().cell_width(), 2);
+    assert_eq!(crate::format::width("👩‍💻"), 2);
+    assert_eq!(crate::format::width("漢"), 2);
+    assert_eq!(crate::format::width("abc"), 3);
+    let styles = glyphs.clone();
+
+    let replay = |changed_marker: Option<u16>| {
+        let mut parser = vt100::Parser::new(1, 16, 0);
+        parser.process(
+            b"\x1b[1;1HA\x1b[1;2Hx\x1b[1;3H2\x1b[1;4Hy\x1b[1;5H3\x1b[1;6H\x1b[31mxy\x1b[0m\x1b[1;8H\x1b[34m\xE6\xBC\xA2\x1b[0m\x1b[1;10HW\x1b[1;11Habc\x1b[1;14HQ",
+        );
+        if let Some(column) = changed_marker {
+            let overwrite = format!("\x1b[1;{}HX", column + 1);
+            parser.process(overwrite.as_bytes());
+        }
+        parser
+    };
+
+    compare_grids(
+        &glyphs,
+        &styles,
+        replay(None).screen(),
+        4058,
+        "grapheme fixture",
+    )
+    .expect("multi-code-point text and wide-symbol continuation styles are exempt");
+    for column in [2, 4, 7, 9, 13] {
+        let mismatch = compare_grids(
+            &glyphs,
+            &styles,
+            replay(Some(column)).screen(),
+            4058,
+            "shifted following marker",
+        )
+        .expect_err("a marker outside the skipped cells must be compared");
+        assert!(
+            mismatch.contains(&format!("row=0 col={column}")),
+            "reports the first following-cell mismatch at column {column}: {mismatch}"
+        );
+    }
+    let mismatch = compare_grids(
+        &glyphs,
+        &styles,
+        replay(Some(7)).screen(),
+        4058,
+        "single-code-point wide lead text",
+    )
+    .expect_err("single-code-point wide lead text remains compared");
+    assert!(
+        mismatch.contains("row=0 col=7"),
+        "reports its lead: {mismatch}"
+    );
+
+    let mut changed_styles = styles.clone();
+    changed_styles[(5, 0)].fg = ratatui::style::Color::Green;
+    let mismatch = compare_grids(
+        &glyphs,
+        &changed_styles,
+        replay(None).screen(),
+        4058,
+        "multi-code-point lead style",
+    )
+    .expect_err("multi-code-point lead style remains compared");
+    assert!(
+        mismatch.contains("row=0 col=5"),
+        "reports its lead: {mismatch}"
+    );
+    assert!(
+        mismatch.contains("Fiber style="),
+        "reports both styles: {mismatch}"
+    );
+
+    let mut changed_styles = styles.clone();
+    changed_styles[(7, 0)].fg = ratatui::style::Color::Red;
+    let mismatch = compare_grids(
+        &glyphs,
+        &changed_styles,
+        replay(None).screen(),
+        4058,
+        "single-code-point wide lead style",
+    )
+    .expect_err("single-code-point wide lead style remains compared");
+    assert!(
+        mismatch.contains("row=0 col=7"),
+        "reports its lead: {mismatch}"
+    );
+    let split_area = ratatui::layout::Rect::new(0, 0, 4, 1);
+    let mut split_glyphs = ratatui::buffer::Buffer::empty(split_area);
+    let split_grapheme = "स\u{94d}त\u{947}";
+    let split_width = u16::try_from(crate::format::width(split_grapheme))
+        .expect("a rendered grapheme fits in a terminal row");
+    split_glyphs[(0, 0)].set_symbol(split_grapheme);
+    split_glyphs[(split_width, 0)].set_symbol("M");
+    let split_styles = split_glyphs.clone();
+    let split_replay = |changed_marker: bool| {
+        let mut parser = vt100::Parser::new(1, 4, 0);
+        let output = format!(
+            "\x1b[1;1H{split_grapheme}\x1b[1;{}H{}",
+            split_width.saturating_add(1),
+            if changed_marker { "X" } else { "M" }
+        );
+        parser.process(output.as_bytes());
+        parser
+    };
+    compare_grids(
+        &split_glyphs,
+        &split_styles,
+        split_replay(false).screen(),
+        4058,
+        "vt100 splits a Fiber grapheme",
+    )
+    .expect("the remaining grapheme text is not a following Fiber cell");
+    let mismatch = compare_grids(
+        &split_glyphs,
+        &split_styles,
+        split_replay(true).screen(),
+        4058,
+        "split grapheme with shifted marker",
+    )
+    .expect_err("the marker after a split grapheme must still be compared");
+    assert!(
+        mismatch.contains(&format!("row=0 col={split_width}")),
+        "reports the marker at Fiber's column: {mismatch}"
+    );
+}
+
+fn capture_pty_output(
+    master: &std::os::fd::OwnedFd,
+    sink: &Sink,
+    step: &str,
+) -> Result<(), String> {
+    let mut bytes = [0u8; 8192];
+    loop {
+        match rustix::io::read(master, &mut bytes) {
+            Ok(0) => return Err(format!("PTY closed while capturing {step}")),
+            Ok(count) => {
+                let mut output = sink.clone();
+                output
+                    .write_all(&bytes[..count])
+                    .map_err(|error| format!("capture PTY output at {step}: {error}"))?;
+            }
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(rustix::io::Errno::AGAIN) => break,
+            Err(error) => return Err(format!("read PTY output at {step}: {error}")),
+        }
+    }
+    Ok(())
+}
+
+fn compare_captured_frame<W: Write>(
+    lp: &Loop<DifferentialBackend<W>>,
+    master: &std::os::fd::OwnedFd,
+    sink: &Sink,
+    parser: &mut vt100::Parser,
+    replayed: &mut usize,
+    seed: u64,
+    step: &str,
+) -> Result<(), String> {
+    capture_pty_output(master, sink, step)?;
+    let bytes = sink.bytes();
+    parser.process(&bytes[*replayed..]);
+    *replayed = bytes.len();
+    let (glyph_grid, _) = lp
+        .screen
+        .last()
+        .expect("a settled screen has a last rendered frame");
+    compare_grids(
+        glyph_grid,
+        lp.screen.backend().grid.buffer(),
+        parser.screen(),
+        seed,
+        step,
+    )
+}
+
+#[test]
+fn seeded_scroll_oracle_matches_a_settled_frame() {
+    let seed = 4058;
+    let pair = rustix_pty(60, 12);
+    let sink = Sink::default();
+    let backend = DifferentialBackend {
+        grid: TestBackend::new(60, 12),
+        output: crate::screen::backend(
+            pair.terminal
+                .try_clone()
+                .unwrap_or_else(|err| panic!("clone pty output: {err}")),
+        ),
+    };
+    let tty = pair
+        .terminal
+        .try_clone()
+        .unwrap_or_else(|err| panic!("clone pty tty: {err}"));
+    let (mut lp, _) = new_loop_at(backend, Some(tty), 60, 12);
+    let (_tx, rx) = mpsc::channel();
+    let mut parser = vt100::Parser::new(12, 60, 0);
+    let mut replayed = 0;
+
+    assert_eq!(
+        lp.step(Input::Bytes(b"hi".to_vec()), &rx)
+            .expect("the test step draws"),
+        None
+    );
+    compare_captured_frame(
+        &lp,
+        &pair.master,
+        &sink,
+        &mut parser,
+        &mut replayed,
+        seed,
+        "initial",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+
+    let mut broken_grid = lp.screen.backend().grid.buffer().clone();
+    let original = broken_grid[(0, 0)].symbol().to_owned();
+    let wrong_symbol = if original == "\u{e000}" {
+        "\u{e001}"
+    } else {
+        "\u{e000}"
+    };
+    broken_grid[(0, 0)].set_symbol(wrong_symbol);
+    let mismatch = compare_grids(
+        &broken_grid,
+        &broken_grid,
+        parser.screen(),
+        seed,
+        "broken symbol",
+    )
+    .expect_err("a deliberately broken grid must fail the differential oracle");
+    assert!(
+        mismatch.contains("first mismatch at row=0 col=0"),
+        "mismatch points at the first cell and frame: {mismatch}"
+    );
+
+    broken_grid[(0, 0)].set_symbol(&original);
+    let original_fg = broken_grid[(0, 0)].fg;
+    broken_grid[(0, 0)].fg = if original_fg == ratatui::style::Color::Reset {
+        ratatui::style::Color::White
+    } else {
+        ratatui::style::Color::Reset
+    };
+    let mismatch = compare_grids(
+        &broken_grid,
+        &broken_grid,
+        parser.screen(),
+        seed,
+        "broken style",
+    )
+    .expect_err("a deliberately broken style must fail the differential oracle");
+    assert!(
+        mismatch.contains("style_matches=false"),
+        "mismatch reports a style difference: {mismatch}"
+    );
+}
+
+/// A deterministic generator whose output does not depend on thread scheduling.
+struct ScrollRng(u64);
+
+impl ScrollRng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut value = self.0;
+        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        value ^ (value >> 31)
+    }
+
+    fn index(&mut self, bound: usize) -> usize {
+        usize::try_from(self.next() % u64::try_from(bound).expect("bound fits u64"))
+            .expect("index fits usize")
+    }
+}
+
+/// One production Loop with its test grid, shared output capture and terminal replay.
+struct ScrollOracle {
+    seed: u64,
+    step: usize,
+    lp: Loop<DifferentialBackend<File>>,
+    sink: Sink,
+    parser: vt100::Parser,
+    replayed: usize,
+    pair: RustixPty,
+}
+
+impl ScrollOracle {
+    fn new(seed: u64, width: u16, height: u16) -> Self {
+        let pair = rustix_pty(width, height);
+        let sink = Sink::default();
+        let backend = DifferentialBackend {
+            grid: TestBackend::new(width, height),
+            output: crate::screen::backend(
+                pair.terminal
+                    .try_clone()
+                    .unwrap_or_else(|err| panic!("clone pty output: {err}")),
+            ),
+        };
+        let tty = pair
+            .terminal
+            .try_clone()
+            .unwrap_or_else(|err| panic!("clone pty tty: {err}"));
+        let (lp, _) = new_loop_at(backend, Some(tty), width, height);
+        Self {
+            seed,
+            step: 0,
+            lp,
+            sink,
+            parser: vt100::Parser::new(height, width, 0),
+            replayed: 0,
+            pair,
+        }
+    }
+
+    fn compare(&mut self, action: &str) {
+        self.step = self.step.saturating_add(1);
+        let step = format!("{} {action}", self.step);
+        compare_captured_frame(
+            &self.lp,
+            &self.pair.master,
+            &self.sink,
+            &mut self.parser,
+            &mut self.replayed,
+            self.seed,
+            &step,
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    fn settle(&mut self, input: Input, action: &str) {
+        let (_tx, rx) = mpsc::channel();
+        let result = self
+            .lp
+            .step(input, &rx)
+            .unwrap_or_else(|cause| panic!("seed={} step={action}: {cause}", self.seed));
+        assert_eq!(result, None, "seed={} step={action} continues", self.seed);
+        self.compare(action);
+    }
+
+    /// Folds one hub batch as the production Loop does, then checks its settled frame.
+    fn settle_hub_batch(&mut self, lines: Vec<Line>, action: &str) {
+        let (_tx, rx) = mpsc::channel();
+        self.lp.app.begin_batch();
+        for line in lines {
+            let result = self
+                .lp
+                .handle(Input::Hub(line))
+                .unwrap_or_else(|cause| panic!("seed={} step={action}: {cause}", self.seed));
+            assert_eq!(result, None, "seed={} step={action} continues", self.seed);
+        }
+        self.lp.app.end_batch();
+        let result = self
+            .lp
+            .frame(&rx)
+            .unwrap_or_else(|cause| panic!("seed={} step={action}: {cause}", self.seed));
+        assert_eq!(result, None, "seed={} step={action} continues", self.seed);
+        self.compare(action);
+    }
+
+    fn resize(&mut self, width: u16, height: u16) {
+        rustix::termios::tcsetwinsize(
+            &self.pair.terminal,
+            rustix::termios::Winsize {
+                ws_col: width,
+                ws_row: height,
+                ws_xpixel: 0,
+                ws_ypixel: 0,
+            },
+        )
+        .unwrap_or_else(|err| panic!("seed={} resize pty: {err}", self.seed));
+        self.lp.screen.backend_mut().grid = TestBackend::new(width, height);
+        self.parser.screen_mut().set_size(height, width);
+        self.settle(Input::Resize, &format!("resize {width}x{height}"));
+    }
+}
+
+fn scroll_line(
+    session: &str,
+    sequence: &mut u64,
+    kind: &str,
+    action: Option<&str>,
+    payload: serde_json::Value,
+) -> Line {
+    let mut envelope = crate::app::testkit::envelope(session, kind, payload);
+    envelope.ts = *sequence;
+    envelope.seq = Some(contract::Seq(*sequence));
+    envelope.action_id = action.map(|id| contract::ActionId(id.to_owned()));
+    *sequence = sequence.saturating_add(1);
+    Line::Session(envelope)
+}
+
+fn scroll_transcript(count: usize, rng: &mut ScrollRng, sequence: &mut u64) -> Vec<Line> {
+    const FRAGMENTS: [&str; 6] = [
+        "café e\u{301}",
+        "漢字かなカナ",
+        "Ελληνικά",
+        "العَرَبِيَّة",
+        "नमस्ते",
+        "👩‍💻 ☀️",
+    ];
+    let session = "s_aaaaaaaaaaaaaaaa";
+    let mut lines = Vec::with_capacity(count.saturating_mul(5));
+    for index in 0..count {
+        let action = format!("a_m{index}");
+        let prompt = format!(
+            "Question {index}: {} {}",
+            FRAGMENTS[rng.index(FRAGMENTS.len())],
+            FRAGMENTS[rng.index(FRAGMENTS.len())]
+        );
+        let reply = format!(
+            "Answer {index}: {} — {} {}",
+            FRAGMENTS[rng.index(FRAGMENTS.len())],
+            FRAGMENTS[rng.index(FRAGMENTS.len())],
+            FRAGMENTS[rng.index(FRAGMENTS.len())]
+        );
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "turn_started",
+            None,
+            serde_json::json!({"input": [{"type":"message", "source":"driver",
+                "content":[{"type":"text", "text":prompt}]}]}),
+        ));
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "assistant_message_started",
+            Some(&action),
+            serde_json::json!({}),
+        ));
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "assistant_message_delta",
+            Some(&action),
+            serde_json::json!({"text":reply}),
+        ));
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "assistant_message_completed",
+            Some(&action),
+            serde_json::json!({"outcome":"completed"}),
+        ));
+        lines.push(scroll_line(
+            session,
+            sequence,
+            "turn_completed",
+            None,
+            serde_json::json!({"outcome":"completed"}),
+        ));
+    }
+    lines
+}
+
+fn append_scroll_transcript(
+    oracle: &mut ScrollOracle,
+    count: usize,
+    rng: &mut ScrollRng,
+    sequence: &mut u64,
+) {
+    let session = "s_aaaaaaaaaaaaaaaa";
+    let lines = scroll_transcript(count, rng, sequence);
+    oracle
+        .lp
+        .app
+        .attach(contract::SessionId(session.to_owned()));
+    oracle.settle_hub_batch(lines, &format!("{count}-message transcript"));
+}
+
+struct RustixPty {
+    master: std::os::fd::OwnedFd,
+    terminal: File,
+}
+
+fn rustix_pty(width: u16, height: u16) -> RustixPty {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let master =
+        rustix::pty::openpt(rustix::pty::OpenptFlags::RDWR | rustix::pty::OpenptFlags::NOCTTY)
+            .unwrap_or_else(|err| panic!("open rustix pty: {err}"));
+    rustix::io::fcntl_setfd(&master, rustix::io::FdFlags::CLOEXEC)
+        .unwrap_or_else(|err| panic!("mark pty master close-on-exec: {err}"));
+    rustix::pty::grantpt(&master).unwrap_or_else(|err| panic!("grant pty: {err}"));
+    rustix::pty::unlockpt(&master).unwrap_or_else(|err| panic!("unlock pty: {err}"));
+    let name = rustix::pty::ptsname(&master, Vec::new())
+        .unwrap_or_else(|err| panic!("name pty slave: {err}"));
+    let path = PathBuf::from(std::ffi::OsStr::from_bytes(name.as_bytes()));
+    let terminal = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .unwrap_or_else(|err| panic!("open pty slave: {err}"));
+    rustix::termios::tcsetwinsize(
+        &terminal,
+        rustix::termios::Winsize {
+            ws_col: width,
+            ws_row: height,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap_or_else(|err| panic!("size pty: {err}"));
+    let mut termios = rustix::termios::tcgetattr(&terminal)
+        .unwrap_or_else(|err| panic!("read pty termios: {err}"));
+    termios.make_raw();
+    rustix::termios::tcsetattr(&terminal, rustix::termios::OptionalActions::Now, &termios)
+        .unwrap_or_else(|err| panic!("set pty raw: {err}"));
+    let flags = rustix::fs::fcntl_getfl(&master)
+        .unwrap_or_else(|err| panic!("read pty master flags: {err}"));
+    rustix::fs::fcntl_setfl(&master, flags | rustix::fs::OFlags::NONBLOCK)
+        .unwrap_or_else(|err| panic!("set pty master nonblocking: {err}"));
+    RustixPty { master, terminal }
+}
+
+fn read_pty_frame(master: &std::os::fd::OwnedFd, parser: &mut vt100::Parser, step: &str) {
+    use rustix::event::{PollFd, PollFlags, Timespec};
+
+    let mut fds = [PollFd::new(master, PollFlags::IN)];
+    let timeout = Timespec {
+        tv_sec: 1,
+        tv_nsec: 0,
+    };
+    loop {
+        match rustix::event::poll(&mut fds, Some(&timeout)) {
+            Ok(0) => panic!("PTY output timed out at {step}"),
+            Ok(_) => break,
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(err) => panic!("poll PTY output at {step}: {err}"),
+        }
+    }
+    let mut bytes = [0u8; 8192];
+    loop {
+        match rustix::io::read(master, &mut bytes) {
+            Ok(0) => panic!("PTY closed while reading {step}"),
+            Ok(count) => parser.process(&bytes[..count]),
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(rustix::io::Errno::AGAIN) => break,
+            Err(err) => panic!("read PTY output at {step}: {err}"),
+        }
+    }
+}
+
+#[test]
+fn pty_replay_of_seed_4058_reaches_the_same_scroll_frame() {
+    const SEED: u64 = 4058;
+    let mut rng = ScrollRng(SEED);
+    let count = 40 + rng.index(161);
+    let mut sequence = 0;
+    let lines = scroll_transcript(count, &mut rng, &mut sequence);
+    let pair = rustix_pty(60, 12);
+    let backend = DifferentialBackend {
+        grid: TestBackend::new(60, 12),
+        output: crate::screen::backend(
+            pair.terminal
+                .try_clone()
+                .unwrap_or_else(|err| panic!("clone pty output: {err}")),
+        ),
+    };
+    let tty = pair
+        .terminal
+        .try_clone()
+        .unwrap_or_else(|err| panic!("clone pty tty: {err}"));
+    let (mut lp, _) = new_loop_at(backend, Some(tty), 60, 12);
+    lp.app
+        .attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    let (_tx, rx) = mpsc::channel();
+    lp.app.begin_batch();
+    for line in lines {
+        assert_eq!(
+            lp.handle(Input::Hub(line))
+                .expect("the transcript input is handled"),
+            None
+        );
+    }
+    lp.app.end_batch();
+    assert_eq!(lp.frame(&rx).expect("the transcript frame draws"), None);
+    let mut parser = vt100::Parser::new(12, 60, 0);
+    read_pty_frame(&pair.master, &mut parser, "transcript");
+
+    for page in 0..2 {
+        assert_eq!(
+            lp.step(Input::Bytes(b"\x1b[5~".to_vec()), &rx)
+                .expect("the page-up step draws"),
+            None
+        );
+        let step = format!("page-up {page}");
+        read_pty_frame(&pair.master, &mut parser, &step);
+    }
+    let (glyph_grid, _) = lp.screen.last().expect("the final frame is settled");
+    let result = compare_grids(
+        glyph_grid,
+        lp.screen.backend().grid.buffer(),
+        parser.screen(),
+        SEED,
+        "3 page-up 1",
+    );
+    result.unwrap_or_else(|error| panic!("seed={SEED} PTY replay differs: {error}"));
+}
+
+/// A deterministic generator whose output does not depend on thread scheduling.
+fn scroll_seed_count() -> usize {
+    match std::env::var("FIBER_SCROLL_SEEDS") {
+        Ok(value) => value
+            .parse::<usize>()
+            .unwrap_or_else(|err| panic!("FIBER_SCROLL_SEEDS must be a count: {err}")),
+        Err(std::env::VarError::NotPresent) => 0,
+        Err(err) => panic!("FIBER_SCROLL_SEEDS: {err}"),
+    }
+}
+
+fn run_scroll_seed(seed: u64) {
+    let mut rng = ScrollRng(seed);
+    let count = 40 + rng.index(161);
+    assert!(
+        (40..=200).contains(&count),
+        "seed={seed} message count={count}"
+    );
+    let mut oracle = ScrollOracle::new(seed, 60, 12);
+    let mut sequence = 0;
+    append_scroll_transcript(&mut oracle, count, &mut rng, &mut sequence);
+    assert!(
+        oracle.lp.app.scroll().1 > usize::from(oracle.lp.screen.area().height),
+        "seed={seed} transcript grows past the viewport"
+    );
+
+    for page in 0..8 {
+        oracle.settle(
+            Input::Bytes(b"\x1b[5~".to_vec()),
+            &format!("page-up {page}"),
+        );
+    }
+    assert!(
+        oracle.lp.app.top().is_some(),
+        "seed={seed} page-up scrolls above bottom"
+    );
+
+    let resize_count = 1 + rng.index(2);
+    let mut sizes = [(48, 10), (72, 14)];
+    if rng.index(2) == 1 {
+        sizes.swap(0, 1);
+    }
+    for &(width, height) in sizes.iter().take(resize_count) {
+        oracle.resize(width, height);
+    }
+
+    let max_page_downs = oracle.lp.app.scroll().1.saturating_add(1);
+    for page in 0..max_page_downs {
+        if oracle.lp.app.top().is_none() {
+            break;
+        }
+        oracle.settle(
+            Input::Bytes(b"\x1b[6~".to_vec()),
+            &format!("page-down {page}"),
+        );
+    }
+    oracle.settle(Input::Bytes(b"\x1b[6~".to_vec()), "page-down past bottom");
+    assert!(
+        oracle.lp.app.top().is_none(),
+        "seed={seed} page-down follows bottom"
+    );
+    oracle.settle(
+        Input::Bytes(b"\x1b[5~".to_vec()),
+        "page-up before streamed reply",
+    );
+    assert!(
+        oracle.lp.app.top().is_some(),
+        "seed={seed} remains scrolled up for the streamed reply"
+    );
+
+    let session = "s_aaaaaaaaaaaaaaaa";
+    let action = "a_stream";
+    oracle.settle(
+        Input::Hub(scroll_line(
+            session,
+            &mut sequence,
+            "turn_started",
+            None,
+            serde_json::json!({"input":[{"type":"message", "source":"driver",
+                "content":[{"type":"text", "text":"streaming café 漢字"}]}]}),
+        )),
+        "streamed reply turn starts",
+    );
+    oracle.settle(
+        Input::Hub(scroll_line(
+            session,
+            &mut sequence,
+            "assistant_message_started",
+            Some(action),
+            serde_json::json!({}),
+        )),
+        "streamed reply starts",
+    );
+    for (index, chunk) in ["Hello ", "漢字 👩‍💻 ", "e\u{301} done."]
+        .into_iter()
+        .enumerate()
+    {
+        oracle.settle(
+            Input::Hub(scroll_line(
+                session,
+                &mut sequence,
+                "assistant_message_delta",
+                Some(action),
+                serde_json::json!({"text":chunk}),
+            )),
+            &format!("streamed reply delta {index}"),
+        );
+    }
+    oracle.settle(
+        Input::Hub(scroll_line(
+            session,
+            &mut sequence,
+            "assistant_message_completed",
+            Some(action),
+            serde_json::json!({"outcome":"completed"}),
+        )),
+        "streamed reply message completes",
+    );
+    oracle.settle(
+        Input::Hub(scroll_line(
+            session,
+            &mut sequence,
+            "turn_completed",
+            None,
+            serde_json::json!({"outcome":"completed"}),
+        )),
+        "streamed reply completes",
+    );
+    let max_return_pages = oracle.lp.app.scroll().1.saturating_add(1);
+    for page in 0..max_return_pages {
+        if oracle.lp.app.top().is_none() {
+            break;
+        }
+        oracle.settle(
+            Input::Bytes(b"\x1b[6~".to_vec()),
+            &format!("return to bottom {page}"),
+        );
+    }
+    assert!(
+        oracle.lp.app.top().is_none(),
+        "seed={seed} follows the streamed reply"
+    );
+}
+
+#[test]
+fn seeded_scroll_transcripts_match_terminal_output_after_each_step() {
+    // This fixed corpus always runs in CI; FIBER_SCROLL_SEEDS adds seeds 0..n locally.
+    const CI_SEEDS: [u64; 5] = [4058, 1, 17, 42, 9999];
+    for seed in CI_SEEDS {
+        run_scroll_seed(seed);
+    }
+    for seed in 0..scroll_seed_count() {
+        run_scroll_seed(u64::try_from(seed).expect("seed fits u64"));
+    }
+}
