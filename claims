@@ -189,7 +189,6 @@ model_picker_tests.rs	fiber-5682	plan	2026-12-07T02:28:09Z	roundhouse-7010-plus-
 crates/tui/src/view/snapshots/tui__view__model_picker__tests__*.snap	fiber-5682	plan	2026-12-07T02:28:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 crates/tui/src/app/top.rs	fiber-5682	grant	2026-12-07T02:28:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 crates/tui/src/event_loop.rs	fiber-4058	grant	2026-12-07T02:33:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4058-scroll-glyph-diff	
-crates/tui/src/event_loop_tests.rs	fiber-4058	grant	2026-12-07T02:33:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4058-scroll-glyph-diff	
 crates/bench/examples/bench/wheel.rs	fiber-5456	plan	2026-12-07T04:01:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/bench/examples/bench/wheel_tests.rs	fiber-5456	plan	2026-12-07T04:01:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/config/tests/rules.rs	fiber-5456	plan	2026-12-07T04:01:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
