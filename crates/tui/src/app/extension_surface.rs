@@ -18,12 +18,12 @@ pub(crate) struct OpenSurface {
 
 impl OpenSurface {
     /// Whether this is an extension-owned swapped view.
-    pub(crate) fn is_view(&self) -> bool {
+    fn is_view(&self) -> bool {
         self.slot.starts_with("view:")
     }
 
     /// Whether this is an extension-owned floating overlay.
-    pub(crate) fn is_overlay(&self) -> bool {
+    fn is_overlay(&self) -> bool {
         self.slot.starts_with("overlay:")
     }
 }
@@ -73,7 +73,7 @@ impl State {
     }
 
     /// Closes an overlay when the session on screen no longer matches.
-    pub(crate) fn close_overlay_on_session_change(&mut self, session: Option<&SessionId>) -> bool {
+    fn close_overlay_on_session_change(&mut self, session: Option<&SessionId>) -> bool {
         let changed = self
             .active
             .as_ref()

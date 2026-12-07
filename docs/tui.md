@@ -693,8 +693,10 @@ no other footer actions still gets `Esc close`, or `Esc back` when Esc steps
 back. The item view also shows only its name and command in the title row; its
 final row ends `Esc close`, and clicking those cells closes it. At a narrow
 width, only drawn Esc cells receive the click target. The mouse wheel over a
-view moves its visible rows 3 a step and never the conversation under it. The
-views are:
+view moves its visible rows 3 a step and never the conversation under it. An
+extension-owned `view:<name>` also takes the conversation area and uses this
+shared frame. The terminal draws its title row and `Esc close` footer; the
+extension renderer supplies the body. The views are:
 
 - **A delegate's or job's view.** Its header is a breadcrumb
   ("main › ◆ review: …"). A delegate's status card gives harness, model,
@@ -3079,6 +3081,11 @@ overlay, the `/feedback` overlay, the Ctrl+R panel, a notice's whole text,
 the import report, the `/` and `@` completion panels, and the model picker
 inside its view.
 
+An extension-owned `overlay:<name>` uses this shared frame. The terminal
+draws its title from the registered `<name>` and adds an `Esc close` footer
+around the extension's lines. The overlay floats over the current content. It
+closes when the session on screen changes.
+
 - **The frame** is a `surface` slab with a ▄ edge above and a ▀ edge below,
   and no border glyphs. Each row that holds text opens with two blank
   columns and ends with two blank columns, with no stripe. One blank
@@ -3522,6 +3529,23 @@ held it when the call folded, absent when it held none. No slot sees the termina
 
 Each slot's input holds exactly what its built-in renderer reads. Every input listed here also carries `flat`, which is true in screen-reader mode when the terminal drops every style. Timestamps come as source values, never as elapsed strings. An open or closed state appears only when the built-in draws it. Selection, search, paging and scrolling stay terminal-owned. An optional key is absent when it does not apply, never `null`. The terminal's internals stay out: no layout, width fit, cache, spinner glyph or motion clock.
 
+A TUI extension can register `view:<name>` and `overlay:<name>` slots with
+`fiber.slot`.
+
+A command, whole-screen key, `on_key` or `on_click` handler opens one by
+returning `{ open = "view:inspector", value = { title = "Run" } }` or
+`{ open = "overlay:prompt", value = { text = "Confirm?" } }`. The same
+extension must register the slot. `value` must be a table, and the terminal
+copies it unchanged.
+
+The renderer receives `{ value, flat }`, plus `session_id` when a session is
+on screen. Width is a separate argument. An animated slot also receives
+`frame` and `now`.
+
+Opening a surface takes focus. Opening the same active slot again replaces its
+value without reopening it or moving focus. The active slot's own `on_key` or
+`on_click` can close it with `{ close = true }`.
+
 **Built-in swapped views**
 
 Each built-in swapped view has a `view:<name>` slot. It receives source values and may call `builtin(input, width)` to decorate the built-in body rows. A replacement must return the same number of lines in the same order as those rows. The frame chrome, below text, footer, whole-row targets and terminal selection stay built in. Search, paging, scrolling and panel scrolling stay terminal-owned. When a renderer calls `builtin`, those rows join its cache key; a replacement-only renderer is cached by its projected input and width. Countdown text can change in Rust without adding a clock to the input.
@@ -3923,8 +3947,10 @@ shown name. Rectangles are unique, at least one cell in each dimension, within
 the screen and non-overlapping. The built-in rail and panel rectangles come
 from `layout::split`; the conversation, working line, steering queue and input
 box come from shared vertical placement. Drawing and hit-testing use the same
-rectangles, and an extension replaces only this region map. The terminal keeps
-its own narrow-layout and shedding decisions: grip and narrow are not regions.
+rectangles, and an extension replaces only this region map. Extension-owned
+views use the conversation region, and overlays float over it; neither adds a
+layout region. The terminal keeps its own narrow-layout and shedding
+decisions: grip and narrow are not regions.
 The grip is column 0 while the rail is wanted but not drawn; narrow means the
 panel is absent. Invalid output falls back atomically to the complete built-in
 map, raises one notice and caches the failure. Numeric coordinates must be
@@ -3964,8 +3990,6 @@ the elapsed text. Optional keys are absent when they do not apply, never `null`.
 | `question` | The optional question text, with `question_import` and `question_scroll` |
 | `placeholder` | Whether the input box shows its placeholder |
 | `flat` | Whether the screen reader drops every style |
-
-**Not built yet (extension-owned views and overlays): see #4833.**
 
 The three draw-only slots decide how an approval, a question form or a
 repository's offer looks, never what it sends. An extension may restyle and
@@ -4091,10 +4115,10 @@ it, every rebuild of the conversation would call Lua for every row. The timings
 do not carry over to Linux; the call counts do.
 
 ### Input and focus
-**Not built yet (focused-slot keys and focus): see #5637.**
 
 One slot has focus at a time: the input box, an open view, or the overlay on
-top. An extension's view or overlay takes focus when it opens.
+top. An extension's view or overlay takes focus when it opens. Reopening the
+same active slot replaces its value without reopening it or moving focus.
 
 - **Keys** reach the focused slot's `on_key` first, as names such as
   `ctrl+o`, `alt+up` or `shift+enter`, and typed text as text. Typed text is
@@ -4102,7 +4126,9 @@ top. An extension's view or overlay takes focus when it opens.
   text before the built-in box collapses it, so a replaced box sees the raw
   text (`docs/extensions.md`, "Commands and screens"). The handler
   returns whether it handled the key. A key it did not handle goes to the key
-  map as if no extension were there.
+  map as if no extension were there. For an extension-owned view or overlay,
+  the terminal currently routes only Esc and closes the surface itself. Other
+  keys keep their existing terminal routes until #5637 adds broader routing.
 - **Whole-screen bindings act before the built-in key map.** An eligible
   `run` binding runs before every built-in early path; an action binding
   runs before them where the Bindings table lists it for the context on
@@ -4125,9 +4151,14 @@ top. An extension's view or overlay takes focus when it opens.
   whether or not the slot handled the earlier one. The second Ctrl+C is the
   only key the terminal keeps from the focused slot.
 - **A click** on a span with a `click` id goes to that slot's click handler,
-  with the id and the session on screen.
-  The wheel, a drag and any click it does not handle go to the terminal, so
-  scrolling and selection keep working.
+  with the id and the session on screen. A click on an extension-owned view or
+  overlay still reaches its `on_click` handler. The wheel, a drag and any click
+  it does not handle go to the terminal, so scrolling and selection keep
+  working. A `{ close = true }` result is accepted only from the active
+  surface's own `on_key` or `on_click`, and cannot close another extension's
+  surface. The terminal handles Esc itself; until #5637 adds broader key
+  routing, clicks are the only extension input callbacks routed from an open
+  surface.
 
 A key that needs the kitty keyboard protocol, such as `shift+enter`, works
 once keyboard detection finishes ("Keys", "Rules"). An extension that binds
@@ -4191,23 +4222,23 @@ and a timeout switches the extension off as a still one does.
 - **An error or a wrong shape** falls back to the built-in for that item. The
   failure is cached against the item's input, so the renderer is not called
   again until that input changes. One notice names the extension, the slot
-  and the Lua error, once for each extension and slot until `/reload`. A key or click handler that errors
-  counts as not having handled the input. An extension's own view or overlay
-  has no built-in, so it closes. A key handler that errors or returns the
-  wrong shape likewise counts as not handled, falling back to the built-in
-  key map with one `hook_failed` notice for each extension and key slot
-  until `/reload`; a TUI command's `run` that errors or returns the wrong
-  shape likewise counts as not handled, with one `hook_failed` notice for
-  each extension and command until `/reload` (`true`, `false` and `nil`
-  returns are ignored); a key or command handler that passes its timeout
-  switches the extension off until `/reload`, with one `extension_failed`
-  notice, as a still renderer does. A focus handler that errors or returns
-  the wrong shape counts as not having handled the input, with one
-  `hook_failed` notice for each extension until `/reload`; a focus handler
-  that passes its timeout switches the extension off until `/reload`, with
-  one `extension_failed` notice.
-
-Not built yet (focused-slot key handlers): see #5637.
+  and the Lua error, once for each extension and slot until `/reload`. A key
+  or click handler that errors counts as not having handled the input. An
+  extension-owned view or overlay has no built-in fallback. A renderer error
+  or wrong shape closes it and produces one notice. The terminal does not
+  redraw the closed surface, so the failed renderer does not produce repeated
+  notices. A key handler that errors or returns the wrong shape likewise
+  counts as not handled, falling back to the built-in key map with one
+  `hook_failed` notice for each extension and key slot until `/reload`; a TUI
+  command's `run` that errors or returns the wrong shape likewise counts as
+  not handled, with one `hook_failed` notice for each extension and command
+  until `/reload` (`true`, `false` and `nil` returns are ignored); a key or
+  command handler that passes its timeout switches the extension off until
+  `/reload`, with one `extension_failed` notice, as a still renderer does. A
+  focus handler that errors or returns the wrong shape counts as not having
+  handled the input, with one `hook_failed` notice for each extension until
+  `/reload`; a focus handler that passes its timeout switches the extension
+  off until `/reload`, with one `extension_failed` notice.
 
 - **The VM's instruction hook reports a timeout:** the terminal switches the
   extension off until `/reload` (the terminal command; the `reload` driver
@@ -4215,7 +4246,8 @@ Not built yet (focused-slot key handlers): see #5637.
   the VM does not answer by the deadline, the terminal draws the built-in,
   disconnects from the VM and shows one `extension_abandoned` notice.
   A callback the hook stops at its deadline can still reach the terminal after it, so at the deadline either notice may show; both switch the extension off.
-  Every slot it replaced goes back to its built-in. An abandoned VM may keep
+  Every replaced built-in slot returns to its built-in. An open view or
+  overlay owned by the disabled extension closes. An abandoned VM may keep
   using CPU until Fiber exits; `/reload` and exit do not wait for its thread.
 
 **Not built yet (replaced input box): see #688.**
