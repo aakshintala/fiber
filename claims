@@ -527,8 +527,6 @@ crates/support/src/peer_tests.rs:1257-1257	fiber-4483	plan	2026-12-07T07:55:40Z	
 docs/permissions.md:934-934	fiber-4483	plan	2026-12-07T07:55:40Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline-r2	
 crates/tui/src/view/conversation.rs	fiber-4058	plan	2026-12-07T09:01:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4058-scroll-glyph-diff	
 docs/tui.md	fiber-4058	plan	2026-12-07T09:01:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4058-scroll-glyph-diff	
-crates/loop/src/status_tests.rs	fiber-5730	grant	2026-12-07T09:11:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
-crates/loop/tests/fixtures/status_git/git	fiber-5730	grant	2026-12-07T09:11:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
 crates/tui/src/app/home/open_at_tests.rs	fiber-4597	grant	2026-12-07T09:13:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
 crates/hub/src/archive_tests.rs	fiber-5456	plan	2026-12-07T09:56:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/hub/src/closed.rs	fiber-5456	plan	2026-12-07T09:56:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
@@ -713,3 +711,10 @@ crates/tui/src/logout_view_tests.rs	fiber-5688	plan	2026-12-07T10:52:00Z	roundho
 crates/tui/src/snapshots/tui__logout_view__tests__*.snap	fiber-5688	plan	2026-12-07T10:52:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
 docs/tui.md	fiber-5688	plan	2026-12-07T10:52:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
 crates/tui/src/event_loop_tests.rs	fiber-4058	grant	2026-12-07T10:56:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4058-scroll-glyph-diff	
+crates/loop/src/status_tests.rs:2122-2123	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
+crates/loop/src/status_tests.rs:2140-2145	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
+crates/loop/src/status_tests.rs:2183-2184	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
+crates/loop/src/status_tests.rs:2185-2186	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
+crates/loop/src/status_tests.rs:2199-2200	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
+crates/loop/tests/fixtures/status_git/git:6-6	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
+crates/loop/tests/fixtures/status_git/git:7-8	fiber-5730	plan	2026-12-07T11:00:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
