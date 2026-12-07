@@ -74,6 +74,11 @@ Do not start any step below until the owner answers card `1207-sur-d8ac`. No log
 5. [Pending owner card `1207-sur-d8ac`] If the Docker seccomp profile blocks Landlock inside the task container, rerun both harnesses with sandboxing disabled and record the reason.
 6. [Pending owner card `1207-sur-d8ac`] Record each trial's pass or fail result, token counts, and wall time. Do not infer results from incomplete runs.
 7. [Pending owner card `1207-sur-d8ac`] Run the wider 30-task evaluation only after the owner confirms Codex quota is available.
+8. [pending the owner's answer on the auth.json copy (yard console, from surveyor) and the owner's Codex logins] The allowlist probe is not yet run. Connectivity is unchecked and the probe waits with the trial. After the owner approves the auth.json copy and completes the logins, run this exact command:
+
+   ```sh
+   cd /srv/lanes/fiber-worktrees/research/4695-trial-runner && env PYTHONPATH=/srv/lanes/tmp/fiber-4695-allowlist-probe.MVE7t2 "$HOME/.local/bin/harbor" run --agent probe:ProbeAgent --task terminal-bench/regex-log --allow-agent-host chatgpt.com --disable-verification --n-samples 1 --jobs-dir /srv/lanes/tmp/fiber-4695-allowlist-probe.MVE7t2/jobs --yes
+   ```
 
 The agent import path syntax is documented by Harbor's `harbor/cli/agents.py:48-53`; trial configuration is read from Harbor's `harbor/cli/trials.py:76-83`. These source references describe the installed Harbor v0.28.0 implementation. No Harbor command or trial was run while preparing this README.
 
