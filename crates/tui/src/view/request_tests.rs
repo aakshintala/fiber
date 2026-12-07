@@ -910,6 +910,31 @@ fn slot_field_keeps_the_builtin_words_line_and_caret() {
         "the caret stays at the built-in words row"
     );
     assert_eq!(renderer.calls.get(), 1);
+
+    use crate::keys::{Button, Mouse, MouseKind};
+    let (field_y, field_line) = shown
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("typed words"))
+        .expect("the built-in words row is visible");
+    let at = field_line.find("typed words").expect("words field text");
+    let x = crate::text::to_u16(crate::format::width(&field_line[..at]));
+    let end = x.saturating_add(crate::text::to_u16("typed words".len()));
+    let y = u16::try_from(field_y).unwrap_or(u16::MAX);
+    let mut pointer = crate::mouse::Pointer::default();
+    let now = fakes::clock::FakeClock::new().now();
+    let mut report = |kind, col, row| {
+        let mut frame = Buffer::empty(screen_area);
+        let targets = crate::view::render(&app, screen_area, &mut frame, None);
+        app.on_mouse(&Mouse { kind, col, row }, &targets, &mut pointer, true, now)
+    };
+    let _ = report(MouseKind::Press(Button::Left), x, y);
+    let _ = report(MouseKind::Drag(Button::Left), end, y);
+    assert_eq!(
+        report(MouseKind::Release, end, y),
+        Effect::Copy("typed words".to_owned()),
+        "the field's copy text also stays built in"
+    );
 }
 
 #[test]

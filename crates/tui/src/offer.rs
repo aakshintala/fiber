@@ -797,7 +797,7 @@ fn spot_label(row: &Row, from: u16, to: u16, width: u16) -> String {
 /// The built-in offer rows as physical, width-fitted slot lines.
 fn visual_raw_lines(row: &Row, width: u16) -> Vec<Vec<crate::ext::RawSpan>> {
     let mut lines = vec![Vec::new(); row.height(width)];
-    if lines.is_empty() || width == 0 {
+    if width == 0 {
         return lines;
     }
     let text = row.line.to_string();

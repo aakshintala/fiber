@@ -363,6 +363,47 @@ fn draw_only_cache_accepts_reordered_choices_and_caches_wrong_shapes() {
 }
 
 #[test]
+fn slot_draw_only_cache_memoizes_a_failure_from_its_renderer() {
+    let choices = [DrawOnlyChoice {
+        id: "once".into(),
+        label: "Allow".into(),
+    }];
+    let input = Input::Approval(ValueInput::new(
+        serde_json::json!({
+            "flat": false,
+            "choices": crate::ext::draw_only_choices_value(&choices),
+        }),
+        false,
+    ));
+    let builtin_rows = vec![vec![raw("Allow")]];
+    let cache = Cache::default();
+    crate::work::take();
+    let calls = Cell::new(0usize);
+    let fail = || {
+        cache.draw_only_lines(
+            page(0),
+            "approval",
+            "test",
+            None,
+            &input,
+            20,
+            &builtin_rows,
+            |_| {
+                calls.set(calls.get().saturating_add(1));
+                Decision::Fail(failed("test", "boom"))
+            },
+        )
+    };
+    assert!(fail().is_none());
+    assert!(fail().is_none());
+    assert_eq!(calls.get(), 1, "the matching extension failure is cached");
+    assert_eq!(crate::work::take().renderer_calls, 1);
+    let failures = cache.take_failures();
+    assert_eq!(failures.len(), 1);
+    assert_eq!(failures[0].1.message, "boom");
+}
+
+#[test]
 fn failed_home_render_is_cached_by_its_projected_input() {
     let cache = Cache::default();
     let calls = Cell::new(0usize);

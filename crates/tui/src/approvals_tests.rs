@@ -2471,6 +2471,25 @@ fn slot_approval_replacement_routes_project_click_to_the_native_choice() {
 }
 
 #[test]
+fn slot_approval_replacement_routes_each_fixed_choice_to_the_terminal() {
+    for (label, down) in [
+        ("Allow once", 0),
+        ("Allow for this session npm test *", 1),
+        ("Always allow in this project npm test *", 2),
+        ("Deny  type to add feedback", 3),
+    ] {
+        let mut app = approval_app();
+        let renderer = ApprovalSlotRenderer::new(false);
+        app.install_renderer(renderer.clone());
+        let (buffer, targets) = approval_frame(&app);
+        let target = extension_target(&buffer, &targets, label);
+        let clicked = click_approval_target(&mut app, &targets, target);
+        assert_eq!(reply_value(clicked), enter_approval_choice(down), "{label}");
+        assert_eq!(renderer.clicks.get(), 0, "native choice bypasses on_click");
+    }
+}
+
+#[test]
 // The height, edges, alert tint and ✕ stay built in (`docs/tui.md`, "The slots").
 fn slot_approval_replacement_keeps_the_alert_panel_edges_and_height() {
     let mut app = approval_app();
@@ -2610,6 +2629,23 @@ fn form_choice_target(app: &App, buffer: &Buffer, targets: &[Target], id: &str) 
         targets,
         choice["label"].as_str().expect("choice label"),
     )
+}
+
+#[test]
+fn slot_form_projects_the_exact_builtin_tab_labels() {
+    let app = form_app();
+    let panel = app.panel().expect("question panel");
+    let choices = panel.draw_slot.expect("question_form slot").input.value["choices"]
+        .as_array()
+        .expect("choice table")
+        .clone();
+    for (id, label) in [("tab:1", " ☐ Build "), ("tab:2", " ☐ Publish ")] {
+        let choice = choices
+            .iter()
+            .find(|choice| choice["id"] == id)
+            .unwrap_or_else(|| panic!("missing form choice {id:?}"));
+        assert_eq!(choice["label"], label, "{id}");
+    }
 }
 
 #[test]
