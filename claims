@@ -732,3 +732,4 @@ docs/mockups/settings.html	fiber-5686	plan	2026-12-07T11:03:05Z	roundhouse-7010-
 crates/tui/src/app/config_views/credential_tests.rs:172-172	fiber-5684	plan	2026-12-07T11:03:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
 crates/tui/src/app/config_views/credential_tests.rs:181-182	fiber-5684	plan	2026-12-07T11:03:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
 crates/tui/src/app/config_views/credential_tests.rs:189-190	fiber-5684	plan	2026-12-07T11:03:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
+crates/tui/src/view/overlay.rs	fiber-5688	plan	2026-12-07T11:12:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
