@@ -1627,8 +1627,10 @@ fn draw_only_choice_error(lines: &[Vec<RawSpan>], input: &Input<'_>) -> Option<S
         }
         *count = (*count).saturating_add(1);
     }
-    choices_by_id.iter().find_map(|(id, (_, count))| {
-        (*count != 1).then(|| format!("draw-only slot must return choice id `{id}` exactly once"))
+    choices.iter().find_map(|choice| {
+        let id = choice.get("id").and_then(serde_json::Value::as_str)?;
+        let count = choices_by_id.get(id).map_or(0, |(_, count)| *count);
+        (count != 1).then(|| format!("draw-only slot must return choice id `{id}` exactly once"))
     })
 }
 
