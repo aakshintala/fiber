@@ -333,6 +333,9 @@ path is `invalid_arguments` and a git failure is `io_failed`.
   that `seq`. Nothing is copied: the parent's log is append-only, so the shared
   part is never written again. This is copy-on-write where the write never
   happens, as with a git branch or a ZFS clone.
+- A hub-started fork is the exception: it carries `forked_from { session_id,
+  seq }` with no `parent`. The hub starts it with `fork` (`docs/invocation.md`,
+  "The hub").
 - A session some fork points at cannot be deleted on its own. Deleting it is
   refused, as `zfs destroy` refuses a snapshot with clones, unless the person
   passes `--cascade`, which deletes its forks too (`docs/invocation.md`,
