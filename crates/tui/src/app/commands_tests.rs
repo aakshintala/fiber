@@ -3209,6 +3209,217 @@ fn an_extension_overlay_closes_when_the_session_on_screen_changes() {
 }
 
 #[test]
+fn focused_extension_input_requires_esc_and_an_extension_surface() {
+    let value = json!({"title": "Inspector"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    app.open_keys();
+
+    assert_eq!(
+        app.offer_focused_input(crate::ext::FocusedInput::Key("esc")),
+        (false, false)
+    );
+    assert_eq!(app.top_surface(), crate::app::Surface::KeysScreen);
+    assert!(app.keys_screen_open());
+    assert_eq!(app.extension_surface().unwrap().value, value);
+    assert!(renderer.focused.borrow().is_empty());
+
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    assert_eq!(
+        app.offer_focused_input(crate::ext::FocusedInput::Key("enter")),
+        (false, false)
+    );
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+    assert!(app.extension_view_open());
+    assert_eq!(app.extension_surface().unwrap().value, value);
+    assert!(renderer.focused.borrow().is_empty());
+}
+
+#[test]
+fn replacing_an_extension_surface_requires_both_identity_parts() {
+    use crate::mouse::TargetId;
+
+    let mut app = attached();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "first"}),
+    ));
+    app.focus = Some(TargetId::Badge);
+    app.keyboard.open_keymap();
+    assert!(app.open_extension_surface(
+        "other".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "other extension"}),
+    ));
+    let active = app.extension_surface().expect("replacement remains open");
+    assert_eq!(active.extension, "other");
+    assert_eq!(active.slot, "view:inspector");
+    assert_eq!(active.value, json!({"title": "other extension"}));
+    assert_eq!(app.focused(), None);
+    assert_eq!(app.keymap(), None);
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+
+    let mut app = attached();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "first"}),
+    ));
+    app.focus = Some(TargetId::Badge);
+    app.keyboard.open_keymap();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:details".to_owned(),
+        json!({"title": "other slot"}),
+    ));
+    let active = app.extension_surface().expect("replacement remains open");
+    assert_eq!(active.extension, "acme");
+    assert_eq!(active.slot, "view:details");
+    assert_eq!(active.value, json!({"title": "other slot"}));
+    assert_eq!(app.focused(), None);
+    assert_eq!(app.keymap(), None);
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+
+    let mut app = attached();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "first"}),
+    ));
+    app.focus = Some(TargetId::Badge);
+    app.keyboard.open_keymap();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "updated"}),
+    ));
+    let active = app.extension_surface().expect("the same view stays open");
+    assert_eq!(active.extension, "acme");
+    assert_eq!(active.slot, "view:inspector");
+    assert_eq!(active.value, json!({"title": "updated"}));
+    assert_eq!(app.focused(), Some(TargetId::Badge));
+    assert!(app.keymap().is_some());
+    assert_eq!(app.top_surface(), crate::app::Surface::Keymap);
+}
+
+#[test]
+fn reopening_a_different_extension_does_not_replace_the_surface_value_in_place() {
+    let mut app = attached();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "first"}),
+    ));
+
+    assert!(app.open_extension_surface(
+        "other".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "other extension"}),
+    ));
+
+    let active = app.extension_surface().expect("the new view stays open");
+    assert_eq!(active.extension, "other");
+    assert_eq!(active.slot, "view:inspector");
+    assert_eq!(active.value, json!({"title": "other extension"}));
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+}
+
+#[test]
+fn reopening_a_different_slot_does_not_replace_the_surface_value_in_place() {
+    let mut app = attached();
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        json!({"title": "first"}),
+    ));
+
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:details".to_owned(),
+        json!({"title": "other slot"}),
+    ));
+
+    let active = app.extension_surface().expect("the new view stays open");
+    assert_eq!(active.extension, "acme");
+    assert_eq!(active.slot, "view:details");
+    assert_eq!(active.value, json!({"title": "other slot"}));
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+}
+
+#[test]
+fn extension_session_change_closes_only_a_changed_overlay() {
+    let mut view = attached();
+    let value = json!({"title": "Persistent view"});
+    assert!(view.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    let next = contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+    assert!(!view.close_extension_overlay_on_session_change(Some(&next)));
+    assert_eq!(view.top_surface(), crate::app::Surface::ExtensionView);
+    assert_eq!(view.extension_surface().unwrap().value, value);
+
+    let mut unchanged_overlay = attached();
+    let value = json!({"message": "Same session"});
+    assert!(unchanged_overlay.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        value.clone(),
+    ));
+    let same = contract::SessionId(SESSION.to_owned());
+    assert!(!unchanged_overlay.close_extension_overlay_on_session_change(Some(&same)));
+    assert_eq!(
+        unchanged_overlay.top_surface(),
+        crate::app::Surface::ExtensionOverlay
+    );
+    assert_eq!(unchanged_overlay.extension_surface().unwrap().value, value);
+
+    let mut changed_overlay = attached();
+    assert!(changed_overlay.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        json!({"message": "Old session"}),
+    ));
+    assert!(changed_overlay.close_extension_overlay_on_session_change(Some(&next)));
+    assert_eq!(changed_overlay.extension_surface(), None);
+    assert_eq!(changed_overlay.top_surface(), crate::app::Surface::Draft);
+}
+
+#[test]
+fn opening_an_extension_view_closes_the_keys_screen() {
+    let mut app = attached();
+    app.open_keys();
+    assert!(app.keys_screen_open());
+
+    let value = json!({"title": "Inspector"});
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+
+    assert!(!app.keys_screen_open());
+    assert_eq!(app.keys_frame(24), None);
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+    assert_eq!(app.extension_surface().unwrap().value, value);
+}
+
+#[test]
 fn reopening_the_same_extension_slot_updates_only_its_value() {
     let mut app = attached();
     let first = json!({"title": "first"});
