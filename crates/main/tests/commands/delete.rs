@@ -17,9 +17,9 @@ use std::fs::{self, File};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 
 use serde_json::{Value, json};
@@ -452,6 +452,39 @@ fn delete_timeout_diagnostics(setup: &Setup, ids: &[&str], feed_lines: &[Value])
     )
 }
 
+fn parent_leave_failure_diagnostics(setup: &Setup, id: &str) -> String {
+    let events = fs::read_to_string(session_dir(setup, id).join("events.jsonl"))
+        .unwrap_or_else(|error| format!("<unavailable: {error}>"));
+    let logs_dir = setup.home().join("logs");
+    let mut logs = match fs::read_dir(logs_dir) {
+        Ok(entries) => {
+            let mut files = entries
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+                .collect::<Vec<_>>();
+            files.sort_by_key(|entry| entry.file_name());
+            files
+                .into_iter()
+                .map(|entry| {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    let contents = fs::read_to_string(entry.path())
+                        .unwrap_or_else(|error| format!("<unavailable: {error}>"));
+                    format!("{name}:\n{contents}")
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+        Err(error) => format!("<unavailable: {error}>"),
+    };
+    if logs.is_empty() {
+        logs.push_str("none available");
+    }
+    format!(
+        "parent events.jsonl:\n{events}\nHub log:\n{}\nFiber-home diagnostic logs:\n{logs}",
+        setup.hub_log()
+    )
+}
+
 /// A standing rule allowing the blocked script's shell call, so the
 /// turn runs instead of waiting on an approval.
 fn allow_shell(setup: &Setup, command: &str) {
@@ -462,20 +495,22 @@ fn allow_shell(setup: &Setup, command: &str) {
 }
 
 /// The terminal on a session blocked in a FIFO shell script, then any
-/// trailing scripted steps: types the first driver message, waits for
-/// the running job, and returns the run, its guard, the session id and
-/// the FIFO handles. The caller holds the handles until the session
-/// stops: dropping the release handle would hand the shell end of file
-/// and end the turn.
+/// trailing scripted steps: subscribes the feed before spawning the
+/// parent, waits for its status and running job, and returns the run,
+/// guard, session id, FIFO handles and watcher. The caller holds the
+/// handles until the session stops: dropping the release handle would
+/// hand the shell end of file and end the turn.
 fn launch_blocked(
     setup: &Setup,
     tail: &[Value],
+    background: bool,
 ) -> (
     support::DetachedTerminal,
     SessionGuard,
     String,
     File,
     fakes::Watchdog,
+    Socket,
 ) {
     let held = setup.workspace().join("held");
     fakes::fifo(&held);
@@ -495,14 +530,33 @@ fn launch_blocked(
     .unwrap();
     let watchdog = fakes::Watchdog::matching(script.to_str().unwrap());
     let command = format!("sh {}", script.display());
-    let mut steps =
-        vec![json!({"tool_calls": [{"name": "shell", "arguments": {"command": command}}]})];
+    let foreground = json!({"tool_calls": [{"name": "shell", "arguments": {"command": command}}]});
+    let mut steps = if background {
+        // Keep the turn active while the immediate job remains listed.
+        vec![
+            json!({"tool_calls": [{"name": "shell", "arguments": {
+                "command": command,
+                "run_in_background": true
+            }}]}),
+            foreground,
+        ]
+    } else {
+        vec![foreground]
+    };
     steps.extend(tail.iter().cloned());
     scripted(setup, Value::Array(steps));
     allow_shell(setup, &command);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    let mut run = support::DetachedTerminal::spawn(setup, COLS, ROWS, &[], &[]);
+    let hub = Arc::new(Mutex::new(None));
+    let (client, _) = support::connect_detached_hub(setup, &hub);
+    let feed_watch = Socket::connect(setup.deadline, &setup.hub_socket());
+    feed(&feed_watch);
+    let mut run = support::DetachedTerminal::new(
+        support::pty::Run::spawn(setup, COLS, ROWS, &[], &[]),
+        hub,
+        client,
+    );
     run.ready();
     run.write(b"run it\r");
     run.wait_screen("the running shell job", |grid| {
@@ -511,7 +565,12 @@ fn launch_blocked(
             .any(|row| row.contains("Jobs") && row.contains("1 running"))
     });
     let a = wait_stored(setup, 1).into_iter().next().unwrap();
-    (run, guard, a, release, watchdog)
+    until(
+        &feed_watch,
+        "the parent's session_status in the Hub feed",
+        |line| line["kind"] == "session_status" && line["session_id"] == a.as_str(),
+    );
+    (run, guard, a, release, watchdog, feed_watch)
 }
 
 /// Quits the terminal from any screen and reaps what remains: Ctrl-C
@@ -735,13 +794,11 @@ fn esc_keeps_the_live_session_for_a_second_prompt() {
 #[test]
 fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
     let setup = Setup::new();
-    let (mut run, guard, a, _release, _watchdog) = launch_blocked(&setup, &[]);
+    let (mut run, guard, a, _release, _watchdog, feed_watch) = launch_blocked(&setup, &[], true);
     let b = "s_00000000000000b1";
     let c = "s_00000000000000c1";
     session(&setup, b, Some(&a));
     session(&setup, c, Some(&a));
-    let feed_watch = Socket::connect(setup.deadline, &setup.hub_socket());
-    feed(&feed_watch);
     assert!(lock_held(&setup, &a), "the parent is live at delete time");
     run.write(b"/delete\r");
     let question = run.wait_screen("the delete question", |grid| {
@@ -753,11 +810,23 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
     assert!(question.contents.contains("It cannot be undone"));
     run.write(b"\r");
     let leaving = a.clone();
-    until(&feed_watch, "the parent to leave", move |line| {
-        line["kind"] == "session_left"
-            && line["payload"]["session_id"] == leaving.as_str()
-            && line["payload"]["how"] == "exited"
-    });
+    if let Err(failure) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        until(&feed_watch, "the parent to leave", move |line| {
+            line["kind"] == "session_left"
+                && line["payload"]["session_id"] == leaving.as_str()
+                && line["payload"]["how"] == "exited"
+        });
+    })) {
+        let message = failure
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| failure.downcast_ref::<&str>().copied())
+            .unwrap_or("parent leave wait failed");
+        panic!(
+            "{message}\n{}",
+            parent_leave_failure_diagnostics(&setup, &a)
+        );
+    }
     let expected = [a.clone(), b.to_owned(), c.to_owned()];
     let mut feed_lines = Vec::new();
     let mut recent_answers = Vec::new();
@@ -836,14 +905,12 @@ fn delete_after_stop_completion_removes_the_parent_and_its_forks() {
 #[test]
 fn held_fork_refusal_keeps_both_sessions() {
     let setup = Setup::new();
-    let (mut run, guard, a, _release, _watchdog) = launch_blocked(&setup, &[]);
+    let (mut run, guard, a, _release, _watchdog, feed_watch) = launch_blocked(&setup, &[], true);
     let b = "s_00000000000000b1";
     let b_dir = session(&setup, b, Some(&a));
     let held = File::open(b_dir.join("session.lock")).unwrap();
     held.try_lock().unwrap();
     assert!(lock_held(&setup, b), "the fork reads held");
-    let feed_watch = Socket::connect(setup.deadline, &setup.hub_socket());
-    feed(&feed_watch);
     assert!(lock_held(&setup, &a), "the parent is live at delete time");
     run.write(b"/delete\r");
     let question = run.wait_screen("the delete question", |grid| {
@@ -1062,13 +1129,11 @@ fn cascading_delete_waits_for_live_parent_exit_not_delegate_feed_row() {
 #[test]
 fn stale_set_refusal_returns_home_with_the_stopped_parent() {
     let setup = Setup::new();
-    let (mut run, guard, a, _release, _watchdog) = launch_blocked(&setup, &[]);
+    let (mut run, guard, a, _release, _watchdog, feed_watch) = launch_blocked(&setup, &[], true);
     let b = "s_00000000000000b1";
     let c = "s_00000000000000c1";
     session(&setup, b, Some(&a));
     session(&setup, c, Some(&a));
-    let feed_watch = Socket::connect(setup.deadline, &setup.hub_socket());
-    feed(&feed_watch);
     assert!(lock_held(&setup, &a), "the parent is live at delete time");
     run.write(b"/delete\r");
     run.wait_screen("the delete question", |grid| {

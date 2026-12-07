@@ -50,6 +50,12 @@ impl Doctor {
         Act::Stay
     }
 
+    /// The captured report lines the doctor body reads, without its
+    /// terminal-owned list position.
+    pub(crate) fn slot_value(&self) -> serde_json::Value {
+        serde_json::json!({"lines": self.lines})
+    }
+
     /// The view's frame: the title and the command that opened it, one
     /// plain row per snapshot line, no lines below or field, and the
     /// list keys and close action in the footer. Each row's target comes

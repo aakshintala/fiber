@@ -104,6 +104,43 @@ fn type_draft(app: &mut App, text: &str) {
 }
 
 #[test]
+fn batch_folding_places_the_fixed_fixture_once_per_batch() {
+    let events = crate::paging_session(2);
+    let envelopes = events
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            serde_json::from_str::<contract::Envelope>(line)
+                .unwrap_or_else(|error| panic!("paging fixture envelope: {error}"))
+        })
+        .collect::<Vec<_>>();
+    let mut app = App::new(None);
+    app.set_size(60, 12);
+    app.attach(
+        envelopes
+            .first()
+            .unwrap_or_else(|| panic!("paging fixture is empty"))
+            .session_id
+            .clone(),
+    );
+    let _ = crate::view::take_placement_calls();
+
+    for batch in envelopes.chunks(crate::event_loop::batch::HUB_BATCH) {
+        app.begin_batch();
+        for envelope in batch {
+            app.on_line(Line::Session(envelope.clone()));
+        }
+        app.end_batch();
+        assert_eq!(
+            crate::view::take_placement_calls(),
+            1,
+            "one layout placement after a batch of {} fixture events",
+            batch.len(),
+        );
+    }
+}
+
+#[test]
 fn the_seeded_home_lays_the_column_out_beside_the_rail_and_panel() {
     let app = attached(160, 40);
     let layout = app.chrome().layout().expect("a layout");

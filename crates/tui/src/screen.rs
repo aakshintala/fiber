@@ -110,10 +110,9 @@ impl<B: Backend> Screen<B> {
     ) -> Result<(), B::Error> {
         let mut cells = themed(self.area);
         self.targets = render(app, self.area, &mut cells, pointer);
-        if app.drawn(&self.targets) {
+        while app.drawn(&self.targets) {
             cells = themed(self.area);
             self.targets = render(app, self.area, &mut cells, pointer);
-            let _ = app.drawn(&self.targets);
         }
         let next = (cells, view::cursor(app, self.area));
         if self.last.as_ref() == Some(&next) {

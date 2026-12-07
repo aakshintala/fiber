@@ -578,13 +578,21 @@ grant instead. When `budget.usd` is set, the
 first-stage requests go out one at a time, as the budget is checked before
 each reviewer request (`docs/loop.md`, "Spending budget"). A call a remembered
 grant decides keeps its already-sent first-stage request's `usage_recorded`:
-a billed request is never hidden from the `usage` fold. The first stage asks for the reviewer model's lowest
-thinking level, or none when the model declares none
-(`docs/model-routing.md`, "Thinking"), and caps its reply at 4,096 tokens:
-a ceiling for a model that does not stop, not the answer's length. The
-second stage and the compaction selection ask for the same level, because a
-change of level misses the reviewer's cache (`docs/prompt-cache.md`,
-"Rules for other areas"). Most reviewed calls cost a few output tokens.
+a billed request is never hidden from the `usage` fold. The first stage asks for the reviewer model's lowest declared thinking level.
+It asks for none when the model declares no levels (`docs/model-routing.md`,
+"Thinking"). It caps its reply at 4,096 tokens. The cap limits a model that does
+not stop, not the answer's length.
+
+The second stage asks for the sweep-selected target when the model declares it.
+Otherwise, it asks the highest declared level below the target and above the
+first stage's level. If no such level exists, it uses the first stage's level.
+When the model declares no levels, both stages ask for none.
+
+The compaction selection keeps the lowest declared level. A different
+second-stage level starts a separate cache prefix. Only the minority of calls
+that need a second stage pay that cost. A correct verdict matters more than
+reusing the first-stage cache (`docs/prompt-cache.md`, "Rules for other
+areas"). Most reviewed calls cost a few output tokens.
 
 The reviewer's model is chosen separately from the session's, because a
 review on every effectful action at the session model's price and latency is a

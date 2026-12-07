@@ -7,7 +7,7 @@ use super::{
     hub::{Connection, LOST},
 };
 use crate::app::App;
-use crate::keys::{Event, Reply};
+use crate::keys::{Event, Key, Reply};
 use crate::link::Line;
 use contract::ErrorCode;
 use contract::clock::Clock;
@@ -1588,6 +1588,52 @@ fn frames_sweep_notices_before_and_after_the_draw() {
     assert!(lp.app.notices().is_empty());
     assert!(!shown(&lp).contains("second probe"), "{}", shown(&lp));
     assert_eq!(lp.app.take_wake(), None);
+}
+
+#[test]
+fn a_notice_discovered_during_the_redraw_reaches_the_screen_without_an_input() {
+    let (mut lp, _theirs, _tx, _rx) = opened();
+    lp.screen
+        .draw(&mut lp.app, None)
+        .unwrap_or_else(|err| panic!("initial draw: {err}"));
+    lp.app
+        .on_key(Key::BackTab, fakes::clock::FakeClock::new().now());
+    assert!(
+        lp.app.focused().is_some(),
+        "the first frame has a focus target"
+    );
+
+    let mut renders = 0;
+    lp.screen
+        .draw_with(&mut lp.app, None, |app, area, buf, pointer| {
+            renders += 1;
+            match renders {
+                1 => Vec::new(),
+                2 => {
+                    app.pages().ext.cache.queue_notice((
+                        "io_failed".to_owned(),
+                        "notice raised during redraw".to_owned(),
+                    ));
+                    crate::view::render(app, area, buf, pointer)
+                }
+                _ => crate::view::render(app, area, buf, pointer),
+            }
+        })
+        .unwrap_or_else(|err| panic!("redraw: {err}"));
+
+    let screen = shown(&lp);
+    assert!(
+        screen.contains("notice raised during redraw"),
+        "the notice reaches the screen in this redraw, without another input: {screen}"
+    );
+    // One pass stacks one notice per code (`docs/tui.md`, "Notices").
+    assert_eq!(lp.app.notices().len(), 1);
+    assert_eq!(lp.app.notice(), Some("notice raised during redraw"));
+    assert!(lp.app.focused().is_none(), "the stale focus was cleared");
+    assert!(
+        !lp.screen.targets().is_empty(),
+        "the redraw keeps its targets"
+    );
 }
 
 /// A clock that ticks one millisecond per `now()`, so the paging jig's
