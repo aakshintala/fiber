@@ -330,6 +330,7 @@ impl<B: Backend> Loop<B> {
             handover_retained: Vec::new(),
             pending_resume: false,
             tty,
+            raw_output: None,
             on_attach: Box::new(|_| {}),
             clock,
             timing: crate::timing::Timing::info(),
@@ -4133,4 +4134,268 @@ fn consuming_model_error_starts_queued_read() {
         .recv(&rx)
         .unwrap_or_else(|err| panic!("waited {DEADLINE:?} for the queued read's answer: {err}"));
     assert!(matches!(queued_answer, Input::Models(Ok(_))));
+}
+
+/// The FrameBackend captures every Screen/Crossterm write, including cell,
+/// cursor, clear and synchronized-output bytes. `Loop::write_tty` adds the
+/// loop's title, pointer, alert, Kitty-keyboard and positioned non-Kitty logo
+/// writes to that same sink. `app::links::raw_links` computes click targets;
+/// it emits no OSC 8, and this TUI has no scroll-region writer. The fixture
+/// enters the Loop directly, so terminal setup/restore, the startup title and
+/// exit resume lines are outside its stream. Clipboard/editor handover writes
+/// are also separate routes, and the asynchronous Kitty image writer writes
+/// to a cloned tty; none of those paths is exercised by this scroll fixture.
+struct DifferentialBackend {
+    grid: TestBackend,
+    output: crate::screen::FrameBackend<Sink>,
+}
+
+fn infallible<T>(result: Result<T, std::convert::Infallible>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(never) => match never {},
+    }
+}
+
+impl Backend for DifferentialBackend {
+    type Error = io::Error;
+
+    fn draw<'a, I>(&mut self, content: I) -> Result<(), Self::Error>
+    where
+        I: Iterator<Item = (u16, u16, &'a ratatui::buffer::Cell)>,
+    {
+        let cells: Vec<_> = content.map(|(x, y, cell)| (x, y, cell.clone())).collect();
+        infallible(
+            self.grid
+                .draw(cells.iter().map(|(x, y, cell)| (*x, *y, cell))),
+        );
+        self.output
+            .draw(cells.iter().map(|(x, y, cell)| (*x, *y, cell)))
+    }
+
+    fn hide_cursor(&mut self) -> Result<(), Self::Error> {
+        infallible(self.grid.hide_cursor());
+        self.output.hide_cursor()
+    }
+
+    fn show_cursor(&mut self) -> Result<(), Self::Error> {
+        infallible(self.grid.show_cursor());
+        self.output.show_cursor()
+    }
+
+    fn get_cursor_position(&mut self) -> Result<ratatui::layout::Position, Self::Error> {
+        Ok(infallible(self.grid.get_cursor_position()))
+    }
+
+    fn set_cursor_position<P: Into<ratatui::layout::Position>>(
+        &mut self,
+        position: P,
+    ) -> Result<(), Self::Error> {
+        let position = position.into();
+        infallible(self.grid.set_cursor_position(position));
+        self.output.set_cursor_position(position)
+    }
+
+    fn clear(&mut self) -> Result<(), Self::Error> {
+        infallible(self.grid.clear());
+        self.output.clear()
+    }
+
+    fn clear_region(&mut self, clear_type: ratatui::backend::ClearType) -> Result<(), Self::Error> {
+        infallible(self.grid.clear_region(clear_type));
+        self.output.clear_region(clear_type)
+    }
+
+    fn size(&self) -> Result<ratatui::layout::Size, Self::Error> {
+        Ok(infallible(self.grid.size()))
+    }
+
+    fn window_size(&mut self) -> Result<ratatui::backend::WindowSize, Self::Error> {
+        Ok(infallible(self.grid.window_size()))
+    }
+
+    fn flush(&mut self) -> Result<(), Self::Error> {
+        infallible(self.grid.flush());
+        self.output.flush()
+    }
+}
+
+impl crate::screen::SyncEmit for DifferentialBackend {
+    fn emit(&mut self, begin: bool) -> Result<(), Self::Error> {
+        crate::screen::SyncEmit::emit(&mut self.output, begin)
+    }
+}
+
+fn vt100_color(color: ratatui::style::Color) -> vt100::Color {
+    use ratatui::style::Color;
+    match color {
+        Color::Reset => vt100::Color::Default,
+        Color::Indexed(index) => vt100::Color::Idx(index),
+        Color::Rgb(red, green, blue) => vt100::Color::Rgb(red, green, blue),
+        Color::Black => vt100::Color::Idx(0),
+        Color::Red => vt100::Color::Idx(1),
+        Color::Green => vt100::Color::Idx(2),
+        Color::Yellow => vt100::Color::Idx(3),
+        Color::Blue => vt100::Color::Idx(4),
+        Color::Magenta => vt100::Color::Idx(5),
+        Color::Cyan => vt100::Color::Idx(6),
+        Color::Gray => vt100::Color::Idx(7),
+        Color::DarkGray => vt100::Color::Idx(8),
+        Color::LightRed => vt100::Color::Idx(9),
+        Color::LightGreen => vt100::Color::Idx(10),
+        Color::LightYellow => vt100::Color::Idx(11),
+        Color::LightBlue => vt100::Color::Idx(12),
+        Color::LightMagenta => vt100::Color::Idx(13),
+        Color::LightCyan => vt100::Color::Idx(14),
+        Color::White => vt100::Color::Idx(15),
+    }
+}
+
+fn compare_grids(
+    grid: &ratatui::buffer::Buffer,
+    terminal: &vt100::Screen,
+    seed: u64,
+    step: usize,
+) -> Result<(), String> {
+    let (rows, columns) = terminal.size();
+    if (columns, rows) != (grid.area.width, grid.area.height) {
+        return Err(format!(
+            "seed={seed} step={step}: replay geometry ({columns}, {rows}) differs from Fiber grid ({}, {})",
+            grid.area.width, grid.area.height
+        ));
+    }
+
+    for y in 0..rows {
+        let fiber_row = (0..columns)
+            .map(|x| {
+                let symbol = grid[(x, y)].symbol();
+                if symbol.is_empty() { " " } else { symbol }
+            })
+            .collect::<Vec<_>>()
+            .concat();
+        let terminal_row = (0..columns)
+            .map(|x| {
+                terminal.cell(y, x).map_or(" ", |cell| {
+                    if cell.contents().is_empty() {
+                        " "
+                    } else {
+                        cell.contents()
+                    }
+                })
+            })
+            .collect::<Vec<_>>()
+            .concat();
+        for x in 0..columns {
+            let expected = &grid[(x, y)];
+            let actual = terminal
+                .cell(y, x)
+                .unwrap_or_else(|| panic!("vt100 has no cell at ({x}, {y})"));
+            let expected_symbol = if expected.symbol().is_empty() {
+                " "
+            } else {
+                expected.symbol()
+            };
+            let actual_symbol = if actual.contents().is_empty() {
+                " "
+            } else {
+                actual.contents()
+            };
+            let modifiers = expected.modifier;
+            let style_matches = (
+                vt100_color(expected.fg),
+                vt100_color(expected.bg),
+                modifiers.contains(ratatui::style::Modifier::BOLD),
+                modifiers.contains(ratatui::style::Modifier::DIM),
+                modifiers.contains(ratatui::style::Modifier::REVERSED),
+            ) == (
+                actual.fgcolor(),
+                actual.bgcolor(),
+                actual.bold(),
+                actual.dim(),
+                actual.inverse(),
+            );
+            if expected_symbol != actual_symbol || !style_matches {
+                return Err(format!(
+                    "seed={seed} step={step}: first mismatch at row={y} col={x}: Fiber={expected_symbol:?} terminal={actual_symbol:?} style_matches={style_matches}\n  Fiber row: {fiber_row}\n  vt100 row: {terminal_row}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn compare_captured_frame(
+    lp: &Loop<DifferentialBackend>,
+    sink: &Sink,
+    parser: &mut vt100::Parser,
+    replayed: &mut usize,
+    seed: u64,
+    step: usize,
+) -> Result<(), String> {
+    let bytes = sink.bytes();
+    parser.process(&bytes[*replayed..]);
+    *replayed = bytes.len();
+    compare_grids(
+        lp.screen.backend().grid.buffer(),
+        parser.screen(),
+        seed,
+        step,
+    )
+}
+
+#[test]
+fn seeded_scroll_oracle_matches_a_settled_frame() {
+    let seed = 4058;
+    let pair = open_at(60, 12);
+    let sink = Sink::default();
+    let backend = DifferentialBackend {
+        grid: TestBackend::new(60, 12),
+        output: crate::screen::backend(sink.clone()),
+    };
+    let tty = pair
+        .slave
+        .try_clone()
+        .unwrap_or_else(|err| panic!("clone pty slave: {err}"));
+    let (mut lp, _) = new_loop_at(backend, Some(tty), 60, 12);
+    lp.raw_output = Some(Box::new(sink.clone()));
+    let (_tx, rx) = mpsc::channel();
+    let mut parser = vt100::Parser::new(12, 60, 0);
+    let mut replayed = 0;
+
+    assert_eq!(
+        lp.step(Input::Bytes(b"hi".to_vec()), &rx)
+            .expect("the test step draws"),
+        None
+    );
+    compare_captured_frame(&lp, &sink, &mut parser, &mut replayed, seed, 0)
+        .unwrap_or_else(|error| panic!("{error}"));
+
+    let mut broken_grid = lp.screen.backend().grid.buffer().clone();
+    let original = broken_grid[(0, 0)].symbol().to_owned();
+    let wrong_symbol = if original == "\u{e000}" {
+        "\u{e001}"
+    } else {
+        "\u{e000}"
+    };
+    broken_grid[(0, 0)].set_symbol(wrong_symbol);
+    let mismatch = compare_grids(&broken_grid, parser.screen(), seed, 1)
+        .expect_err("a deliberately broken grid must fail the differential oracle");
+    assert!(
+        mismatch.contains("first mismatch at row=0 col=0"),
+        "mismatch points at the first cell and frame: {mismatch}"
+    );
+
+    broken_grid[(0, 0)].set_symbol(&original);
+    let original_fg = broken_grid[(0, 0)].fg;
+    broken_grid[(0, 0)].fg = if original_fg == ratatui::style::Color::Reset {
+        ratatui::style::Color::White
+    } else {
+        ratatui::style::Color::Reset
+    };
+    let mismatch = compare_grids(&broken_grid, parser.screen(), seed, 2)
+        .expect_err("a deliberately broken style must fail the differential oracle");
+    assert!(
+        mismatch.contains("style_matches=false"),
+        "mismatch reports a style difference: {mismatch}"
+    );
 }
