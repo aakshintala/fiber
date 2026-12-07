@@ -57,8 +57,6 @@ crates/tui/src/home_tests.rs:1373-1378	fiber-5456	plan	2026-12-06T21:34:09Z	roun
 crates/tui/src/view.rs	fiber-688	plan	2026-12-06T21:37:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
 crates/tui/src/view/offer.rs	fiber-688	plan	2026-12-06T21:37:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
 crates/tui/src/app/offer.rs	fiber-688	plan	2026-12-06T21:37:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/688-7-panel-slots	
-crates/main/tests/commands/delete.rs	fiber-3692	grant	2026-12-06T21:55:17Z	fiber:/srv/lanes/fiber-worktrees/fix/3692-delete-parent-exit	
-docs/invocation.md	fiber-3692	grant	2026-12-06T21:55:17Z	fiber:/srv/lanes/fiber-worktrees/fix/3692-delete-parent-exit	
 crates/main/Cargo.toml	fiber-600	plan	2026-12-06T22:09:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
 crates/cli/src/sessions.rs	fiber-5456	grant	2026-12-06T22:27:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/cli/src/sessions_list.rs	fiber-5456	grant	2026-12-06T22:27:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
