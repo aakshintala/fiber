@@ -3470,6 +3470,8 @@ An extension may change everything the terminal draws. It does this through a
 TUI extension (`docs/extensions.md`, "Commands and screens"): Lua 5.4 scripts
 that run in the terminal's process. Settled by
 [TUI extension seams](https://github.com/aakshintala/fiber/issues/163).
+TUI extensions are a preview in v0.0.1 (`docs/extensions.md`, "Commands and
+screens").
 
 The terminal is built from named slots. Each slot has a built-in renderer in
 Rust, and an extension may replace it or add slots of its own. The machinery
