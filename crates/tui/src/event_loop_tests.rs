@@ -5117,7 +5117,7 @@ fn run_scroll_seed(seed: u64) {
 #[test]
 fn seeded_scroll_transcripts_match_terminal_output_after_each_step() {
     // This fixed corpus always runs in CI; FIBER_SCROLL_SEEDS adds seeds 0..n locally.
-    const CI_SEEDS: [u64; 5] = [4058, 1, 17, 42, 9999];
+    const CI_SEEDS: [u64; 6] = [4058, 1, 17, 42, 9999, 283];
     for seed in CI_SEEDS {
         run_scroll_seed(seed);
     }
