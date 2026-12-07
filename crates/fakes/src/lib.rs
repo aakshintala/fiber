@@ -87,6 +87,20 @@ pub fn example_path(name: &str, args: &[&str], expected_status: i32) -> WarmedJi
     WarmedJig::warm(path.join("examples").join(name), args, expected_status)
 }
 
+/// Sets Unix permission bits on a test path.
+#[cfg(unix)]
+#[allow(clippy::expect_used, reason = "a test helper; a failure is the test's")]
+#[track_caller]
+pub fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mut perms = std::fs::metadata(path)
+        .expect("the test path exists")
+        .permissions();
+    perms.set_mode(mode);
+    std::fs::set_permissions(path, perms).expect("the test path permissions change");
+}
+
 /// Single-quotes a path for use in a shell command.
 pub fn shell_quote(path: &Path) -> String {
     format!("'{}'", path.display().to_string().replace('\'', "'\\''"))

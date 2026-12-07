@@ -11,7 +11,7 @@
 )]
 
 use std::fs;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use contract::ErrorCode;
@@ -55,12 +55,6 @@ impl Temp {
 
 fn code(result: &Result<(String, String), Failure>) -> ErrorCode {
     result.as_ref().unwrap_err().code.clone()
-}
-
-fn set_mode(path: &Path, mode: u32) {
-    let mut perms = fs::metadata(path).unwrap().permissions();
-    perms.set_mode(mode);
-    fs::set_permissions(path, perms).unwrap();
 }
 
 #[test]
@@ -262,7 +256,7 @@ fn an_unsearchable_component_resolves_unreadable_not_as_a_missing_tail() {
     let temp = Temp::new();
     let locked = temp.dir.join("locked");
     fs::create_dir(&locked).unwrap();
-    set_mode(&locked, 0o000);
+    fakes::set_mode(&locked, 0o000);
     // A computed relative path, not a slash literal: the run-time-read
     // scanner (`xtask/src/select/runtime_read.rs`) flags a path-like
     // literal passed directly to `read`.
@@ -270,7 +264,7 @@ fn an_unsearchable_component_resolves_unreadable_not_as_a_missing_tail() {
     let child = child.to_str().unwrap();
     let err = super::resolve(&temp.dir, child).unwrap_err();
     let read = temp.read(child);
-    set_mode(&locked, 0o755);
+    fakes::set_mode(&locked, 0o755);
     assert_eq!(
         err.code,
         ErrorCode::IoFailed,
@@ -292,10 +286,10 @@ fn a_symlink_to_an_unreadable_target_reads_unreadable_not_missing() {
     let outside = temp.dir.parent().unwrap().join("outside-read");
     fs::create_dir_all(&outside).unwrap();
     fs::write(outside.join("secret.txt"), b"secret").unwrap();
-    set_mode(&outside, 0o000);
+    fakes::set_mode(&outside, 0o000);
     symlink(outside.join("secret.txt"), temp.dir.join("link")).unwrap();
     let read = temp.read("link");
-    set_mode(&outside, 0o755);
+    fakes::set_mode(&outside, 0o755);
     assert_eq!(
         code(&read),
         ErrorCode::IoFailed,
@@ -312,11 +306,11 @@ fn an_unsearchable_parent_makes_a_write_unreadable_without_creating() {
     let temp = Temp::new();
     let locked = temp.dir.join("locked");
     fs::create_dir(&locked).unwrap();
-    set_mode(&locked, 0o000);
+    fakes::set_mode(&locked, 0o000);
     // A computed relative path, not a slash literal (see above).
     let fresh = Path::new("locked").join("new.txt");
     let written = temp.write_text(fresh.to_str().unwrap(), "x", "missing");
-    set_mode(&locked, 0o755);
+    fakes::set_mode(&locked, 0o755);
     assert_eq!(
         written.unwrap_err().code,
         ErrorCode::IoFailed,
@@ -344,9 +338,9 @@ fn read_bounded_answers_unreadable_for_a_denied_open() {
     // mutants that answer `Ok(None)` (read-as-missing) instead.
     let temp = Temp::new();
     let path = temp.write("secret.txt", b"secret");
-    set_mode(&path, 0o000);
+    fakes::set_mode(&path, 0o000);
     let err = super::read_bounded(&path, "secret.txt").unwrap_err();
-    set_mode(&path, 0o644);
+    fakes::set_mode(&path, 0o644);
     assert_eq!(
         err.code,
         ErrorCode::IoFailed,
