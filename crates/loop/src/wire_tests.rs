@@ -411,6 +411,45 @@ fn a_cancel_during_the_backoff_invents_no_further_construction() {
     assert_eq!(*world.attempts.lock().unwrap(), vec![1]);
 }
 
+/// Encodes the request's input array up to its closing bracket, so a later
+/// array that appends inputs can still share this byte prefix.
+fn serialized_input_prefix(request: &ModelRequest) -> Vec<u8> {
+    let mut bytes = vec![b'['];
+    for (index, input) in request.conversation.iter().enumerate() {
+        if index > 0 {
+            bytes.push(b',');
+        }
+        bytes.extend(serde_json::to_vec(input).unwrap());
+    }
+    bytes
+}
+
+#[test]
+fn consecutive_stage1_requests_share_the_serialized_input_prefix() {
+    let mut world = build(Build {
+        script: vec![
+            tool_reply("shell", json!({"city": "Paris"})),
+            tool_reply("shell", json!({"city": "Rome"})),
+            Scripted::text("Done."),
+        ],
+        tools: vec![Arc::new(ExecTool)],
+        reviewer_script: Some(vec![Scripted::text("allow"), Scripted::text("allow")]),
+        ..plain_build()
+    });
+    prompt(&world, "go");
+    assert_eq!(turn(&mut world), Some(TurnOutcome::Completed));
+
+    let reviewer = world.reviewer.expect("a reviewer provider");
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2, "two calls were reviewed in this session");
+    let first = serialized_input_prefix(&requests[0]);
+    let second = serialized_input_prefix(&requests[1]);
+    assert!(
+        second.starts_with(&first),
+        "the second stage-one input array starts with the first request's full input"
+    );
+}
+
 #[test]
 fn review_calls_use_the_reviewer_factory_at_the_first_attempt() {
     let (session_gate, session_entered, session_release) = gate();

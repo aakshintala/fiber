@@ -1603,6 +1603,268 @@ fn batch_stage1_build_matches_the_serial_path_byte_for_byte() {
     );
 }
 
+/// Consecutive stage-one requests extend the previous request in both the
+/// serial builder and the batch prebuilder, with `previous_end` at the
+/// previous conversation's full length.
+#[test]
+fn stage1_requests_extend_the_previous_request_in_serial_and_batch_paths() {
+    let (mut looped, _home) = unrun_loop();
+    let ids = [
+        ActionId("a_1".into()),
+        ActionId("a_2".into()),
+        ActionId("a_3".into()),
+    ];
+    for (id, seq) in ids.iter().zip([Seq(1), Seq(2), Seq(3)]) {
+        render_reviewed(
+            &mut looped.reviewed,
+            &Event::ToolCallRequested(call("shell")),
+            Some(id),
+            Some(seq),
+            &mut PendingAsks::default(),
+        );
+    }
+    let turn = TurnId("t_test".into());
+    let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
+    let prepareds = ["Paris", "London", "Rome"]
+        .iter()
+        .map(|city| {
+            let mut arguments = Map::new();
+            arguments.insert("city".into(), Value::String((*city).into()));
+            crate::before_tool::Prepared {
+                tool: Arc::clone(&tool),
+                arguments,
+                effects: contract::tool::Effects {
+                    declared: contract::shapes::DeclaredEffects {
+                        effects: vec![contract::shapes::Effect::Executes],
+                        reversible: true,
+                        paths: None,
+                        confined: false,
+                    },
+                    subject: None,
+                    prefix: None,
+                    always_reviewed: false,
+                    review_when_confined: false,
+                    hosts: None,
+                },
+                rewritten: None,
+            }
+        })
+        .collect::<Vec<_>>();
+    let under_call = call("shell");
+    let endpoint = super::ReviewEndpoint {
+        provider: Arc::new(fakes::ScriptedProvider::new(Vec::new())) as Arc<dyn Provider>,
+        reference: "fake/reviewer".into(),
+        cost: None,
+        subscription: false,
+        cache_lifetime: CacheLifetime::OneHour,
+        thinking: Some(contract::ThinkingLevel::Minimal),
+        second_thinking: Some(contract::ThinkingLevel::Medium),
+    };
+    let unders = ids
+        .iter()
+        .zip(&prepareds)
+        .map(|(id, prepared)| super::UnderReview {
+            call: &under_call,
+            id,
+            turn: &turn,
+            prepared,
+        })
+        .collect::<Vec<_>>();
+    let mut serial = Vec::new();
+    for under in &unders {
+        serial.push(looped.review_conversation(under, "first-pass", None));
+    }
+    assert_eq!(serial[0].1, None);
+    for index in 1..serial.len() {
+        let previous = &serial[index - 1].0;
+        let current = &serial[index].0;
+        assert!(
+            current.starts_with(previous),
+            "serial call {} starts with the previous full stage-one request",
+            index + 1
+        );
+        assert_eq!(
+            serial[index].1,
+            Some(previous.len()),
+            "serial call {} marks the previous full request end",
+            index + 1
+        );
+    }
+
+    // The batch starts from a fresh reviewer cache and carries its local
+    // cursor across the fixed three-call snapshot.
+    looped.reviewer_sent = None;
+    let mut sent = None;
+    let mut batch = Vec::new();
+    for under in &unders {
+        let built = looped.build_stage1(under, &endpoint, "shared", "first-pass", None, sent);
+        sent = Some(built.cut);
+        batch.push(built.request);
+    }
+    assert_eq!(batch.len(), 3);
+    assert_eq!(batch[0].previous_end, None);
+    for index in 1..batch.len() {
+        let previous = &batch[index - 1].conversation;
+        let current = &batch[index].conversation;
+        assert!(
+            current.starts_with(previous),
+            "batch call {} starts with the previous full stage-one request",
+            index + 1
+        );
+        assert_eq!(
+            batch[index].previous_end,
+            Some(previous.len()),
+            "batch call {} marks the previous full request end",
+            index + 1
+        );
+    }
+}
+
+/// The second stage starts with this call's complete first-stage request.
+#[test]
+fn second_stage_extends_its_own_first_stage_request() {
+    let (mut looped, _home) = unrun_loop();
+    let id = ActionId("a_1".into());
+    let turn = TurnId("t_test".into());
+    render_reviewed(
+        &mut looped.reviewed,
+        &Event::ToolCallRequested(call("shell")),
+        Some(&id),
+        Some(Seq(1)),
+        &mut PendingAsks::default(),
+    );
+    let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
+    let prepared = crate::before_tool::Prepared {
+        tool,
+        arguments: Map::new(),
+        effects: contract::tool::Effects {
+            declared: contract::shapes::DeclaredEffects {
+                effects: vec![contract::shapes::Effect::Executes],
+                reversible: true,
+                paths: None,
+                confined: false,
+            },
+            subject: None,
+            prefix: None,
+            always_reviewed: false,
+            review_when_confined: false,
+            hosts: None,
+        },
+        rewritten: None,
+    };
+    let under_call = call("shell");
+    let under = super::UnderReview {
+        call: &under_call,
+        id: &id,
+        turn: &turn,
+        prepared: &prepared,
+    };
+    let (first_stage, _) = looped.review_conversation(&under, "first-pass", None);
+    let provider = Arc::new(fakes::ScriptedProvider::new(vec![fakes::Scripted::text(
+        "reason\\nallow",
+    )]));
+    let endpoint = super::ReviewEndpoint {
+        provider: Arc::clone(&provider) as Arc<dyn Provider>,
+        reference: "fake/reviewer".into(),
+        cost: None,
+        subscription: false,
+        cache_lifetime: CacheLifetime::OneHour,
+        thinking: Some(contract::ThinkingLevel::Minimal),
+        second_thinking: Some(contract::ThinkingLevel::Medium),
+    };
+    let prompt = sections();
+    let item = super::under_item(&prepared, "shell", "/workspace", &[]);
+    looped
+        .send_stage2(&endpoint, &prompt, &item, 1, None)
+        .expect("the second-stage request sends");
+    let second_stage = provider.requests().pop().expect("the second-stage request");
+    assert!(
+        second_stage.conversation.starts_with(&first_stage),
+        "stage two starts with this call's complete stage-one request"
+    );
+    assert_eq!(second_stage.previous_end, Some(first_stage.len()));
+}
+
+/// A completed compaction invalidates the previous stage-one chain.
+#[test]
+fn compaction_restarts_the_reviewer_cache_chain() {
+    let (mut looped, _home) = unrun_loop();
+    let turn = TurnId("t_test".into());
+    let first_id = ActionId("a_1".into());
+    let first_call = call("shell");
+    looped
+        .write(
+            &Event::ToolCallRequested(first_call.clone()),
+            Some(&turn),
+            Some(&first_id),
+        )
+        .unwrap();
+    let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
+    let prepared = crate::before_tool::Prepared {
+        tool,
+        arguments: Map::new(),
+        effects: contract::tool::Effects {
+            declared: contract::shapes::DeclaredEffects {
+                effects: vec![contract::shapes::Effect::Executes],
+                reversible: true,
+                paths: None,
+                confined: false,
+            },
+            subject: None,
+            prefix: None,
+            always_reviewed: false,
+            review_when_confined: false,
+            hosts: None,
+        },
+        rewritten: None,
+    };
+    let under = super::UnderReview {
+        call: &first_call,
+        id: &first_id,
+        turn: &turn,
+        prepared: &prepared,
+    };
+    let (first_stage, previous) = looped.review_conversation(&under, "first-pass", None);
+    assert_eq!(previous, None);
+    looped
+        .write(
+            &Event::CompactionCompleted(contract::events::CompactionCompleted {
+                outcome: contract::events::Outcome::Completed,
+                error: None,
+                note: None,
+                tokens_before: 1000,
+                instructions: None,
+            }),
+            Some(&turn),
+            None,
+        )
+        .unwrap();
+    assert_eq!(looped.reviewer_sent, None);
+
+    let next_id = ActionId("a_2".into());
+    let mut next_call = call("shell");
+    next_call.arguments = json!({"city": "Rome"});
+    looped
+        .write(
+            &Event::ToolCallRequested(next_call.clone()),
+            Some(&turn),
+            Some(&next_id),
+        )
+        .unwrap();
+    let next_under = super::UnderReview {
+        call: &next_call,
+        id: &next_id,
+        turn: &turn,
+        prepared: &prepared,
+    };
+    let (next_stage, previous) = looped.review_conversation(&next_under, "first-pass", None);
+    assert_eq!(previous, None);
+    assert!(
+        !next_stage.starts_with(&first_stage),
+        "the next stage-one request starts a fresh chain after compaction"
+    );
+}
+
 /// A reviewer provider that parks every call at one gate: the test waits for
 /// all three entries, proving three first-stage requests in flight together,
 /// then releases them at once.
