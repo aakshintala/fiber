@@ -129,6 +129,206 @@ impl HeldMcp {
     }
 }
 
+/// The `"method"` value of one fixture `requests.log` line, when the client
+/// sent it as a request or notification. An elicitation answer carries no
+/// method, so it reads as answered rather than received.
+fn method_of(line: &str) -> Option<String> {
+    let key = "\"method\":\"";
+    let at = line.find(key)? + key.len();
+    let end = line[at..].find('"')? + at;
+    Some(line[at..end].to_owned())
+}
+
+/// The one-line verdict for a held server's startup probe: whether the
+/// server never started past its hold, never received the client's first
+/// write, stalled mid-handshake, or received everything the startup asks,
+/// in which case the stall is past its handshake.
+fn mcp_server_verdict(name: &str, started: bool, methods: &[String]) -> String {
+    if !started {
+        return format!("{name} never started past its hold");
+    }
+    if !methods.iter().any(|method| method == "initialize") {
+        return format!("{name} started but never received `initialize`");
+    }
+    if !methods.iter().any(|method| method == "tools/list") {
+        return format!("{name} received `initialize` but no `tools/list`");
+    }
+    format!("{name} received the startup list: the stall is past its handshake")
+}
+
+/// What one held MCP fixture's server received, for a startup stall: the
+/// verdict above with what it is grounded in. The fixture writes `pid.txt`
+/// before reading anything and appends every line it reads to
+/// `requests.log`, so a missing `initialize` means the client's first write
+/// never arrived, not that the server never spawned. Never panics: every
+/// unreadable file reads as itself missing, so the report survives whatever
+/// state the stall left behind.
+fn mcp_server_report(name: &str, directory: &Path) -> String {
+    let started = directory.join("pid.txt").is_file();
+    let log = match fs::read_to_string(directory.join("requests.log")) {
+        Ok(log) => log,
+        Err(error) => {
+            if started {
+                return format!(
+                    "{name} started but logged nothing it read; requests.log unreadable: {error}"
+                );
+            }
+            return format!(
+                "{}; requests.log unreadable: {error}",
+                mcp_server_verdict(name, false, &[])
+            );
+        }
+    };
+    let mut methods = Vec::new();
+    let mut answers = 0;
+    for line in log.lines() {
+        match method_of(line) {
+            Some(method) => methods.push(method),
+            None => answers += 1,
+        }
+    }
+    format!(
+        "{}; started: {started}, received: [{}], answers: {answers}",
+        mcp_server_verdict(name, started, &methods),
+        methods.join(", ")
+    )
+}
+
+/// The tail of the session log for a startup stall: the last lines' kinds,
+/// and every line settling an MCP server, so the report names the stuck
+/// read or start from the session's side. Never panics: no session, or an
+/// unreadable log, reads as itself, so the report survives whatever state
+/// the stall left behind.
+fn session_mcp_tail(setup: &Setup) -> String {
+    let sessions = log::sessions_dir(&setup.home(), &worktree::project(&setup.workspace()));
+    let mut ids: Vec<String> = match fs::read_dir(&sessions) {
+        Ok(entries) => entries
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect(),
+        Err(error) => return format!("no session listing: {error}"),
+    };
+    if ids.len() != 1 {
+        return format!("{} sessions, not one", ids.len());
+    }
+    let id = ids.pop().unwrap_or_default();
+    let text = match fs::read_to_string(support::session_dir(setup, &id).join("events.jsonl")) {
+        Ok(text) => text,
+        Err(error) => return format!("session {id} has no events.jsonl: {error}"),
+    };
+    let lines: Vec<Value> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    if lines.is_empty() {
+        return format!(
+            "session {id} log holds no complete line yet ({} bytes)",
+            text.len()
+        );
+    }
+    let kinds: Vec<String> = lines
+        .iter()
+        .rev()
+        .take(12)
+        .rev()
+        .map(|line| {
+            line.get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .to_owned()
+        })
+        .collect();
+    let settled: Vec<String> = lines
+        .iter()
+        .filter(|line| {
+            line.get("kind")
+                .and_then(Value::as_str)
+                .is_some_and(|kind| kind.contains("mcp"))
+        })
+        .take(5)
+        .map(|line| line.to_string().chars().take(240).collect())
+        .collect();
+    format!(
+        "session {id} last kinds: [{}]; mcp lines: [{}]",
+        kinds.join(", "),
+        settled.join(" | ")
+    )
+}
+
+#[test]
+fn mcp_server_report_names_a_server_that_logged_nothing_it_read() {
+    let dir = fakes::TempDir::under(&std::env::temp_dir(), "fiber-5337-probe");
+    fs::write(dir.path().join("pid.txt"), "1234\n").unwrap();
+    let report = mcp_server_report("beta", dir.path());
+    assert!(
+        report.contains("beta started but logged nothing it read"),
+        "{report}"
+    );
+    assert!(report.contains("requests.log unreadable"), "{report}");
+}
+
+#[test]
+fn mcp_server_report_names_a_server_that_never_started() {
+    let report = mcp_server_report("beta", Path::new("/nonexistent-fiber-5337-probe-dir"));
+    assert!(
+        report.contains("beta never started past its hold"),
+        "{report}"
+    );
+    assert!(report.contains("requests.log unreadable"), "{report}");
+}
+
+#[test]
+fn method_of_reads_requests_and_notifications_but_not_answers() {
+    assert_eq!(
+        method_of("{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{}}"),
+        Some("initialize".to_owned())
+    );
+    assert_eq!(
+        method_of("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}"),
+        Some("notifications/initialized".to_owned())
+    );
+    assert_eq!(
+        method_of("{\"jsonrpc\":\"2.0\",\"id\":\"el-1\",\"result\":{}}"),
+        None
+    );
+    assert_eq!(method_of("not json"), None);
+}
+
+#[test]
+fn mcp_server_verdict_names_which_side_the_stall_is_on() {
+    assert_eq!(
+        mcp_server_verdict("beta", false, &[]),
+        "beta never started past its hold"
+    );
+    assert_eq!(
+        mcp_server_verdict("beta", true, &[]),
+        "beta started but never received `initialize`"
+    );
+    assert_eq!(
+        mcp_server_verdict(
+            "beta",
+            true,
+            &[
+                "initialize".to_owned(),
+                "notifications/initialized".to_owned()
+            ]
+        ),
+        "beta received `initialize` but no `tools/list`"
+    );
+    assert_eq!(
+        mcp_server_verdict(
+            "beta",
+            true,
+            &[
+                "initialize".to_owned(),
+                "notifications/initialized".to_owned(),
+                "tools/list".to_owned()
+            ]
+        ),
+        "beta received the startup list: the stall is past its handshake"
+    );
+}
+
 #[test]
 fn a_session_id_reads_session() {
     assert_eq!(one("ab", &[""]), "ab");
@@ -1051,20 +1251,37 @@ fn the_working_line_shows_mcp_startup_progress() {
     run.wait_screen("the first frame", |screen| shows(screen, "›"));
     run.ready();
     run.write(b"say hi\r");
+    // The report rides only a failure: it owns the fixture directories and
+    // borrows the model fake and the session home, never the run's own grid.
+    let alpha_dir = alpha.directory.clone();
+    let beta_dir = beta.directory.clone();
+    let report = || {
+        let alpha = mcp_server_report("alpha", &alpha_dir);
+        let beta = mcp_server_report("beta", &beta_dir);
+        let model_requests = model.requests().len();
+        let tail = session_mcp_tail(&setup);
+        format!("{alpha}\n{beta}\nmodel requests received: {model_requests}\n{tail}")
+    };
     alpha.wait_held(setup.deadline, "alpha");
     beta.wait_held(setup.deadline, "beta");
-    run.wait_screen("both MCP servers connecting", |screen| {
-        shows(screen, "Connecting 2 MCP servers…")
-    });
+    run.wait_screen_reporting(
+        "both MCP servers connecting",
+        |screen| shows(screen, "Connecting 2 MCP servers…"),
+        &report,
+    );
 
     alpha.release(setup.deadline, "alpha");
-    run.wait_screen("one MCP server connecting", |screen| {
-        shows(screen, "Connecting 1 MCP server…")
-    });
+    run.wait_screen_reporting(
+        "one MCP server connecting",
+        |screen| shows(screen, "Connecting 1 MCP server…"),
+        &report,
+    );
     beta.release(setup.deadline, "beta");
-    run.wait_screen("the model request running", |screen| {
-        working_elapsed(&screen.contents)
-    });
+    run.wait_screen_reporting(
+        "the model request running",
+        |screen| working_elapsed(&screen.contents),
+        &report,
+    );
     assert!(
         model.await_partial(1, setup.deadline),
         "the first model request started"
