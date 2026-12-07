@@ -739,3 +739,5 @@ docs/tui.md:2859-2860	fiber-5688	plan	2026-12-07T15:48:20Z	roundhouse-7010-plus-
 docs/tui.md:2869-2873	fiber-5688	plan	2026-12-07T15:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
 docs/tui.md:2909-2909	fiber-5688	plan	2026-12-07T15:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
 docs/tui.md:2917-2917	fiber-5688	plan	2026-12-07T15:48:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5688-footer	
+crates/tui/src/app/snapshots/tui__app__overlay__tests__stacked__report_over_keys_screen_on_home.snap	fiber-5686	grant	2026-12-07T15:51:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
+crates/main/tests/screen_looks/swapped_panels_look.rs	fiber-5686	grant	2026-12-07T15:51:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5686-footer	
