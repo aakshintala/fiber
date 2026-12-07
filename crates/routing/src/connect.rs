@@ -241,9 +241,11 @@ fn build(
     // A scripted model produces no factory.
     let (provider, observe): (Arc<dyn Provider>, Option<Observe>) = match model.model.protocol {
         Protocol::OpenaiResponses => {
-            let responses = match cache_key_header {
-                Some(name) => Responses::new(endpoint).cache_key_header(name),
-                None => Responses::new(endpoint),
+            let omit_cache_key_header = std::env::var("FIBER_5773_NO_CACHE_HEADER")
+                .is_ok_and(|value| value == "1");
+            let responses = match (cache_key_header, omit_cache_key_header) {
+                (Some(name), false) => Responses::new(endpoint).cache_key_header(name),
+                _ => Responses::new(endpoint),
             }
             .deferred_tools(model.model.deferred_tools);
             let observe = diag.and_then(|diag| {
