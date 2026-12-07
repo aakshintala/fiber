@@ -700,3 +700,4 @@ crates/tui/src/app/call_view_tests.rs	fiber-5685	plan	2026-12-07T10:33:19Z	round
 crates/main/tests/screens/snapshots/screens__call_view__call_view_open.snap	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
 crates/main/tests/screens/snapshots/screens__call_view__call_view_one_end_open.snap	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
 docs/tui.md	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
+crates/loop/src/reload_tests.rs	fiber-5456	plan	2026-12-07T10:49:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
