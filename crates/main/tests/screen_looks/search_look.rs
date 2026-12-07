@@ -565,8 +565,10 @@ fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
     }
     let footer = row_with(grid, "Esc close");
     let esc = col_at(grid, footer, "Esc");
+    // settled: "the view" and "the result rows, labels and inks" waits check Esc's footer ink.
     assert!(grid.cell(esc, footer).bold, "Esc is bold in the footer");
     for dx in 3..9 {
+        // settled: "the view" and "the result rows, labels and inks" waits check the footer's close ink.
         assert!(
             grid.cell(esc + dx, footer).dim,
             "close is dim in the footer"
@@ -581,7 +583,18 @@ fn assert_top_row(grid: &Grid, name: &str, command: &str) -> (u16, u16) {
 /// there, which is what makes this test red before the fix.
 fn open_view(run: &mut Run, command: &str) -> Grid {
     run.write(format!("/{command}\r").as_bytes());
-    run.wait_screen("the view", |grid| !grid.contents.contains(REPLY))
+    run.wait_screen("the view", |grid| {
+        if grid.contents.contains(REPLY) {
+            return false;
+        }
+        let Some(footer) = row_with_or(&grid.rows, "Esc close") else {
+            return false;
+        };
+        let Some(esc) = col_at_or(grid, footer, "Esc") else {
+            return false;
+        };
+        grid.cell(esc, footer).bold && (3..9).all(|dx| grid.cell(esc + dx, footer).dim)
+    })
 }
 
 /// Esc closes the open view: the reply is back on the screen.
@@ -906,10 +919,26 @@ fn search_results_ready(grid: &Grid) -> bool {
     let Some(hint) = row_with_or(&grid.rows, "Enter jumps to the match") else {
         return false;
     };
-    if !(0..23).all(|dx| grid.cell(first + dx, hint).dim)
-        || !grid.rows.iter().any(|row| row.contains("Esc close"))
-        || grid.rows[0].contains("Esc")
-    {
+    // settled: "the result rows, labels and inks" passes this predicate to wait_screen.
+    let Some(footer) = row_with_or(&grid.rows, "Esc close") else {
+        return false;
+    };
+    let Some(esc) = col_at_or(grid, footer, "Esc") else {
+        return false;
+    };
+    if !(0..23).all(|dx| grid.cell(first + dx, hint).dim) {
+        return false;
+    }
+    // settled: "the result rows, labels and inks" checks the footer ink in this predicate.
+    if !grid.cell(esc, footer).bold {
+        return false;
+    }
+    // settled: "the result rows, labels and inks" checks the footer's close ink in this predicate.
+    if !(3..9).all(|dx| grid.cell(esc + dx, footer).dim) {
+        return false;
+    }
+    // settled: "the result rows, labels and inks" checks that the title has no Esc action.
+    if grid.rows[0].contains("Esc") {
         return false;
     }
     if grid.cell((first + last) / 2, hint + 1).symbol != "▄" {
@@ -964,6 +993,7 @@ fn the_search_results_rows_match_the_doc() {
     assert!(search_results_ready(&grid));
     assert_top_row(&grid, "Search", "⌕ lock");
     run.click_where("the search Esc close footer", |grid| {
+        // settled: "the result rows, labels and inks" checked this footer; click_where frame-locks the target.
         let y = row_with_or(&grid.rows, "Esc close")?;
         Some((col_at_or(grid, y, "Esc close")?, y))
     });
