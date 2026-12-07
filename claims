@@ -257,3 +257,5 @@ crates/tui/src/status_view.rs	fiber-5683	grant	2026-12-07T00:16:44Z	roundhouse-7
 crates/tui/src/status_view_tests.rs	fiber-5683	grant	2026-12-07T00:16:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5683-footer	
 crates/tui/src/snapshots/tui__status_view__tests__status_80x16.snap	fiber-5683	grant	2026-12-07T00:16:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5683-footer	
 docs/tui.md	fiber-5683	grant	2026-12-07T00:16:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5683-footer	
+crates/extensions/tests/common/mod.rs	fiber-4972	plan	2026-12-07T00:31:56Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4972-fakes-scaffold	
+crates/fakes/src/lib.rs	fiber-4972	plan	2026-12-07T00:31:56Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4972-fakes-scaffold	
