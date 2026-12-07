@@ -2,18 +2,17 @@ use crate::MUST_SUCCEED_WITHIN;
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::{
-    Arc, Mutex, Weak,
+    Arc, Mutex,
     atomic::{AtomicU64, Ordering},
     mpsc,
 };
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::Duration;
 
 use super::*;
 use crate::clock::FakeClock;
 use crate::deadline::Deadline;
 use crate::http_server::{CheckGate, Pause};
-use support::clock::Wake;
 
 const READ_WITHIN: Duration = crate::MUST_SUCCEED_WITHIN;
 
@@ -1029,45 +1028,16 @@ fn a_pipelined_discard_pins_every_side() {
 // bound once per fill rather than once per byte by counting the clock
 // reads one request costs. Every clock delegation keeps the fake's
 // semantics; only `now` adds the count.
-struct CountingClock {
-    inner: Arc<FakeClock>,
-    reads: AtomicU64,
-}
-
-impl CountingClock {
-    fn new() -> Arc<Self> {
-        Arc::new(Self {
-            inner: FakeClock::new(),
-            reads: AtomicU64::new(0),
-        })
-    }
-
-    fn reads(&self) -> u64 {
-        self.reads.load(Ordering::SeqCst)
-    }
-}
-
-impl Clock for CountingClock {
-    fn now(&self) -> Instant {
-        self.reads.fetch_add(1, Ordering::SeqCst);
-        self.inner.now()
-    }
-
-    fn wall(&self) -> SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, d: Duration) {
-        self.inner.sleep(d);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        self.inner.wait_until(until, wait);
-    }
-
-    fn subscribe(&self, waker: Weak<dyn Wake>) {
-        self.inner.subscribe(waker);
-    }
+fn counting_clock() -> (Arc<crate::Overridden>, Arc<AtomicU64>) {
+    let inner = FakeClock::new();
+    let clock = Arc::new(crate::Overridden::wrap(&inner));
+    let reads = Arc::new(AtomicU64::new(0));
+    let observed = Arc::clone(&reads);
+    *::support::lock(&clock.on_now) = Some(Box::new(move |now| {
+        observed.fetch_add(1, Ordering::SeqCst);
+        now()
+    }));
+    (clock, reads)
 }
 
 /// The first offset where `recorded` and `sent` differ, or `None` when
@@ -1141,7 +1111,7 @@ fn a_large_fixed_body_costs_one_bound_check_per_fill_not_per_byte() {
     // One check per 8 KiB fill plus the head's bytes is far below this;
     // one check per body byte exceeds it twentyfold.
     const NOW_BOUND: u64 = 4_096;
-    let clock = CountingClock::new();
+    let (clock, reads) = counting_clock();
     let server =
         ProviderServer::start_on(clock.clone(), vec![Response::status(200, "ok")]).unwrap();
     let addr = server.addr;
@@ -1189,7 +1159,7 @@ fn a_large_fixed_body_costs_one_bound_check_per_fill_not_per_byte() {
     );
     // The requests lock synchronises with the serving thread, so every
     // clock read the request cost is counted here.
-    let reads = clock.reads();
+    let reads = reads.load(Ordering::SeqCst);
     assert!(
         reads <= NOW_BOUND,
         "one request costs {reads} injected-clock reads, at most {NOW_BOUND}: the bound is checked per fill, not per byte"
