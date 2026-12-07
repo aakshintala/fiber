@@ -551,8 +551,9 @@ fn a_named_dispatch_is_judged_without_showing_its_brief() {
         "A call that only writes the named brief is a file write, not an agent launch, unless its shown command and declared effects say otherwise."
     ));
     assert!(
-        prompt
-            .contains("If the call launches a separate lane, its destination must also be named.")
+        prompt.contains(
+            "If the call launches a separate lane, the lane's target worktree or destination must also be named; naming only the brief file does not name where the lane will run."
+        )
     );
     assert!(prompt.contains(
         "A named dispatch authorizes only that call; it does not authorize the brief's contents or later calls."

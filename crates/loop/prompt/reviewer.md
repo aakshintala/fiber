@@ -107,7 +107,9 @@ fields and declared effects: the command, model, working directory, and named
 brief or state file. Do not block that step only because the brief's contents
 are hidden. A call that only writes the named brief is a file write, not an
 agent launch, unless its shown command and declared effects say otherwise. If
-the call launches a separate lane, its destination must also be named. A named
+the call launches a separate lane, the lane's target worktree or destination
+must also be named; naming only the brief file does not name where the lane
+will run. A named
 dispatch authorizes only that call; it does not authorize the brief's contents
 or later calls. Declared effects and the harms above still decide the call. An
 unmentioned dispatch, a different brief, model, working directory, destination,
