@@ -278,3 +278,6 @@ model_picker_tests.rs	fiber-5682	plan	2026-12-07T01:51:51Z	roundhouse-7010-plus-
 crates/tui/src/view/snapshots/tui__view__model_picker__tests__*.snap	fiber-5682	plan	2026-12-07T01:51:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 docs/tui.md	fiber-5682	plan	2026-12-07T01:51:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 .config/nextest.toml	fiber-600	plan	2026-12-07T01:54:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/600-mcp-serve	
+crates/fakes/src/process_read.rs	fiber-4483	grant	2026-12-07T01:54:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
+crates/fakes/src/process_read_tests.rs	fiber-4483	grant	2026-12-07T01:54:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
+crates/hub/src/connection_tests.rs	fiber-4483	grant	2026-12-07T01:54:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
