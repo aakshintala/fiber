@@ -375,3 +375,4 @@ research/harness-bench/fiber_agent.py	fiber-4695	grant	2026-12-07T04:48:04Z	roun
 research/harness-bench/read_usage.py	fiber-4695	grant	2026-12-07T04:48:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4695-harness-bench	
 research/harness-bench/sample_usage.jsonl	fiber-4695	grant	2026-12-07T04:48:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4695-harness-bench	
 research/harness-bench/README.md	fiber-4695	grant	2026-12-07T04:48:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4695-harness-bench	
+research/harness-bench/test_fiber_agent.py	fiber-4695	grant	2026-12-07T05:02:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4695-harness-bench	
