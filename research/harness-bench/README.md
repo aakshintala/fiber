@@ -79,7 +79,7 @@ At trial time Harbor's built-in Codex agent copies ~/.codex/auth.json into each 
 3. [pending the owner's answer on the auth.json copy (yard console, from surveyor) and the owner's Codex logins] From the repository root, run `bash research/harness-bench/run_trials.sh` to run both tasks through Fiber and Harbor's built-in Codex agent. The script keeps the task's normal network isolation and allows only `chatgpt.com` during the agent phase.
 4. [pending the owner's answer on the auth.json copy (yard console, from surveyor) and the owner's Codex logins] After each complete trial, record its pass or fail result, token counts, and wall time in the tables below. For Fiber's token counts, run `python3 research/harness-bench/read_usage.py PATH_TO_EVENTS.jsonl`. Do not infer results from incomplete runs.
 
-The probe command is recorded exactly as refused and is not yet run. It records Harbor output for `chatgpt.com` and `example.com`; it does not run a model or use the Codex agent. The trial runner uses Harbor v0.28.0's `harbor run --agent`, `--task`, and `--config` options, as defined in the installed Harbor source.
+The probe command is recorded exactly as refused and is not yet run. It records Harbor output for `chatgpt.com` and `example.com`; it does not run a model or use the Codex agent. The trial runner uses Harbor v0.28.0's `harbor run --agent`, `--task`, and `--allow-agent-host` options, as defined in the installed Harbor source.
 
 The agent import path syntax is documented by Harbor's `harbor/cli/agents.py:48-53`; trial configuration is read from Harbor's `harbor/cli/trials.py:76-83`. These source references describe the installed Harbor v0.28.0 implementation. No Harbor command, probe, or trial was run while preparing this README.
 
