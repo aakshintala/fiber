@@ -357,6 +357,68 @@ fn view_slot_usage_reads_source_fields_and_can_call_builtin() {
 }
 
 #[test]
+fn view_slot_settings_reads_its_documented_fields_and_can_call_builtin() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "view",
+        None,
+        Some(concat!(
+            "fiber.slot('view:settings',{timeout=100,render=function(input,width)\n",
+            " assert(input.flat == false)\n",
+            " assert(input.rows[1].kind == 'setting' and input.rows[1].key == 'tui.theme')\n",
+            " assert(input.rows[1].value.kind == 'value' and input.rows[1].value.value == 'dark')\n",
+            " assert(input.view.kind == 'choices' and input.view.key == 'tui.theme')\n",
+            " assert(input.view.names[1] == 'auto' and input.view.current == 'dark')\n",
+            " assert(input.width == nil and input.search == nil and input.scroll == nil)\n",
+            " local lines = builtin(input,width)\n",
+            " lines[1][1].text = lines[1][1].text .. '|' .. input.rows[1].key\n",
+            " return lines\n",
+            "end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty());
+    let input = Input::View(ValueInput::new(
+        json!({
+            "rows": [{
+                "kind": "setting",
+                "key": "tui.theme",
+                "value": {"kind": "value", "value": "dark"},
+                "layer": "global",
+                "tab": "appearance",
+                "label": "Theme",
+                "description": "Color theme",
+                "control": {"kind": "theme"},
+                "scope": "any_without_repository",
+            }],
+            "view": {
+                "kind": "choices",
+                "key": "tui.theme",
+                "layer": "global",
+                "names": ["auto", "dark", "light"],
+                "current": "dark",
+            },
+            "flat": false,
+        }),
+        false,
+    ));
+    let Decision::Draw { lines, .. } =
+        renderer.render(&ctx(None), "view:settings", &input, 40, &|input, width| {
+            assert_eq!(width, 40);
+            assert!(matches!(input, Input::View(_)));
+            vec![vec![RawSpan {
+                text: "Settings".to_owned(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the settings view slot draws its decorated built-in row")
+    };
+    assert_eq!(lines[0][0].text, "Settings|tui.theme");
+}
+
+#[test]
 fn view_slot_quota_decorates_its_builtin_first_row() {
     let (_dir, loader) = fixture();
     package(
@@ -2572,6 +2634,34 @@ fn malformed_key_registrations_become_extension_failed_load_notices() {
         }
         assert!(renderer.take_pending().is_empty(), "{source}");
     }
+}
+
+#[test]
+fn a_builtin_view_on_key_is_one_named_notice_and_keeps_the_slot() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "a",
+        None,
+        Some(
+            "fiber.slot('view:settings', { timeout = 100, \
+             render = function() return {} end, \
+             on_key = { timeout = 100, run = function() return true end } })",
+        ),
+    );
+
+    let (renderer, notices) = loader.load();
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0].0, "extension_failed", "{notices:?}");
+    assert!(notices[0].1.contains("extension a"), "{notices:?}");
+    assert!(notices[0].1.contains("view:settings"), "{notices:?}");
+    assert!(notices[0].1.contains("on_key"), "{notices:?}");
+    assert_eq!(
+        renderer.fills_for(&ctx(None), "view:settings"),
+        SlotSelection::Draw {
+            extension: "a".into()
+        }
+    );
 }
 
 #[test]

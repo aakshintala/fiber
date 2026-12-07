@@ -223,6 +223,35 @@ impl Rules {
         Act::Stay
     }
 
+    /// The source values read by the rules body. Added timestamps stay in
+    /// epoch milliseconds; no clock-derived age enters the slot input.
+    pub(crate) fn slot_value(&self) -> serde_json::Value {
+        let section = |scope| {
+            self.section(scope).map_or_else(
+                || serde_json::json!({"rows": [], "error": "unavailable"}),
+                |section| match &section.rows {
+                    Ok(rows) => serde_json::json!({
+                        "file": section.file.to_string_lossy(),
+                        "rows": rows.iter().map(|row| serde_json::json!({
+                            "line": row.line,
+                            "text": row.text,
+                            "rule": row.rule,
+                        })).collect::<Vec<_>>(),
+                    }),
+                    Err(message) => serde_json::json!({
+                        "file": section.file.to_string_lossy(),
+                        "rows": [],
+                        "error": message,
+                    }),
+                },
+            )
+        };
+        serde_json::json!({
+            "global": section(RulesScope::Global),
+            "project": section(RulesScope::Project),
+        })
+    }
+
     /// The frame to draw at `width` columns. `wall_ms` is the wall time,
     /// from which a rule's age reads; without it a rule shows the UTC
     /// minute it was added.
@@ -239,7 +268,7 @@ impl Rules {
             self.list.blur()
         };
         Frame {
-            footer_action: false,
+            footer_action: true,
             joins: Vec::new(),
             chrome: None,
             title: "Rules".to_owned(),
@@ -254,7 +283,7 @@ impl Rules {
             gutter_mark: ratatui::style::Style::default(),
             below: self.said.clone(),
             field: None,
-            footer: "Ctrl+G opens the rules file".to_owned(),
+            footer: "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close".to_owned(),
         }
     }
 

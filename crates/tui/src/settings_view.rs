@@ -687,9 +687,26 @@ struct Layout {
     label_col: usize,
 }
 
+#[derive(Debug, Clone, Copy)]
+enum SettingsOpener {
+    Settings,
+    Theme,
+}
+
+impl SettingsOpener {
+    const fn slot(self) -> &'static str {
+        match self {
+            Self::Settings => "view:settings",
+            Self::Theme => "view:theme",
+        }
+    }
+}
+
 /// The `/settings` view's state.
 #[derive(Debug)]
 pub(crate) struct Settings {
+    /// The command whose slot name stays fixed across view modes.
+    opener: SettingsOpener,
     rows: Vec<SettingRow>,
     /// The run's `-c` overrides, in order: every re-read uses them.
     overrides: Vec<String>,
@@ -720,6 +737,7 @@ impl Settings {
     /// `overrides`, on the first tab.
     pub(crate) fn open(ctx: &Ctx<'_>, overrides: Vec<String>) -> Self {
         let mut settings = Self {
+            opener: SettingsOpener::Settings,
             rows: Vec::new(),
             overrides,
             tab: SettingsTab::Appearance,
@@ -756,6 +774,7 @@ impl Settings {
     /// theme row the view opens on its rows, as `open` does.
     pub(crate) fn open_theme(ctx: &Ctx<'_>, overrides: Vec<String>) -> Self {
         let mut settings = Self::open(ctx, overrides);
+        settings.opener = SettingsOpener::Theme;
         if settings.rows.iter().any(|row| row.key == THEME) {
             settings.focus = Some(Focus::Key(THEME.to_owned()));
             settings.tab = settings
@@ -2975,6 +2994,101 @@ fn cards_top_row(label: &str, width: usize) -> String {
 }
 
 impl Settings {
+    pub(crate) fn slot_name(&self) -> &'static str {
+        self.opener.slot()
+    }
+
+    /// The source values read by the settings body, without focus, search
+    /// text, scrolling, terminal width or field drafts.
+    pub(crate) fn slot_value(&self) -> Value {
+        let rows = self
+            .items()
+            .into_iter()
+            .filter_map(|item| match item {
+                Item::Key(at) => self.row(at).map(setting_slot_row),
+                Item::Screen(screen) => screen.row().map(|row| {
+                    let mut value = serde_json::Map::from_iter([
+                        ("kind".to_owned(), serde_json::json!("screen")),
+                        ("label".to_owned(), serde_json::json!(row.metadata.label)),
+                        (
+                            "description".to_owned(),
+                            serde_json::json!(row.metadata.description),
+                        ),
+                        ("command".to_owned(), serde_json::json!(row.command)),
+                    ]);
+                    if let Some(tab) = row.metadata.tab {
+                        value.insert("tab".to_owned(), serde_json::json!(tab.tag()));
+                    }
+                    Value::Object(value)
+                }),
+            })
+            .collect::<Vec<_>>();
+        let view = if let Some(browser) = &self.browser {
+            let children =
+                paths_and_origins::browser_children(&browser.path, browser.root.as_deref())
+                    .iter()
+                    .map(|path| path.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>();
+            let mut view = serde_json::Map::from_iter([
+                ("kind".to_owned(), serde_json::json!("browser")),
+                (
+                    "path".to_owned(),
+                    serde_json::json!(browser.path.to_string_lossy()),
+                ),
+                ("entries".to_owned(), serde_json::json!(children)),
+            ]);
+            if let Some(root) = &browser.root {
+                view.insert("root".to_owned(), serde_json::json!(root.to_string_lossy()));
+            }
+            Value::Object(view)
+        } else if let Some(page) = &self.page {
+            serde_json::json!({
+                "kind": "page",
+                "key": page.key,
+                "label": page.label,
+                "layer": layer_name(page.layer),
+                "objects": page.objects,
+                "origins": page.origins,
+                "entries": page.entries,
+            })
+        } else if let Some(cards) = &self.cards {
+            serde_json::json!({
+                "kind": "cards",
+                "saved": cards.saved,
+                "widgets": cards.widgets,
+            })
+        } else {
+            match &self.mode {
+                Mode::Rows => serde_json::json!({"kind": "rows", "tab": self.tab.tag()}),
+                Mode::Field(field) => serde_json::json!({
+                    "kind": "field",
+                    "key": field.key,
+                    "layer": layer_name(field.layer),
+                    "number": field.number,
+                }),
+                Mode::Choices {
+                    key,
+                    layer,
+                    names,
+                    current,
+                    ..
+                } => {
+                    let mut view = serde_json::Map::from_iter([
+                        ("kind".to_owned(), serde_json::json!("choices")),
+                        ("key".to_owned(), serde_json::json!(key)),
+                        ("layer".to_owned(), serde_json::json!(layer_name(*layer))),
+                        ("names".to_owned(), serde_json::json!(names)),
+                    ]);
+                    if let Some(current) = current {
+                        view.insert("current".to_owned(), serde_json::json!(current));
+                    }
+                    Value::Object(view)
+                }
+            }
+        };
+        serde_json::json!({"rows": rows, "view": view})
+    }
+
     /// The frame to draw at `width` by `height`.
     pub(crate) fn frame(
         &self,
@@ -3918,6 +4032,77 @@ fn editor_default(visual: Option<&str>, editor: Option<&str>) -> String {
         (Some(value), _) => format!("Default ($VISUAL: {value})"),
         (None, Some(value)) => format!("Default ($EDITOR: {value})"),
         (None, None) => "Default (none set)".to_owned(),
+    }
+}
+
+/// The source fields a settings row's body reads, without a rendered
+/// value or terminal-derived selection mark.
+fn setting_slot_row(row: &SettingRow) -> Value {
+    let control = match &row.control {
+        SettingControl::Fixed(values) => serde_json::json!({"kind": "fixed", "values": values}),
+        control @ (SettingControl::Boolean
+        | SettingControl::Number
+        | SettingControl::Text
+        | SettingControl::Model
+        | SettingControl::Theme
+        | SettingControl::StringList
+        | SettingControl::RepositoryExtensions
+        | SettingControl::Json) => serde_json::json!({"kind": control.tag()}),
+    };
+    let mut value = serde_json::Map::from_iter([
+        ("kind".to_owned(), serde_json::json!("setting")),
+        ("key".to_owned(), serde_json::json!(row.key)),
+        (
+            "value".to_owned(),
+            serde_json::json!(shown_slot_value(&row.value)),
+        ),
+        ("layer".to_owned(), serde_json::json!(row.layer)),
+        (
+            "label".to_owned(),
+            serde_json::json!(row.presentation.label),
+        ),
+        (
+            "description".to_owned(),
+            serde_json::json!(row.presentation.description),
+        ),
+        ("control".to_owned(), serde_json::json!(control)),
+        (
+            "scope".to_owned(),
+            serde_json::json!(match row.scope {
+                WriteScope::Any { repo: true } => "any_with_repository",
+                WriteScope::Any { repo: false } => "any_without_repository",
+                WriteScope::GlobalOnly => "global_only",
+                WriteScope::RepoOnly => "repository_only",
+                WriteScope::PersonFiles => "person_files",
+            }),
+        ),
+    ]);
+    if let Some(tab) = row.presentation.tab {
+        value.insert("tab".to_owned(), serde_json::json!(tab.tag()));
+    }
+    Value::Object(value)
+}
+
+/// The effective value without the display text the settings screen derives
+/// from it. Redacted values contain only their already-safe description.
+fn shown_slot_value(value: &Shown) -> Value {
+    match value {
+        Shown::Unset => serde_json::json!({"kind": "unset"}),
+        Shown::Value(text) => serde_json::json!({
+            "kind": "value",
+            "value": serde_json::from_str::<Value>(text)
+                .unwrap_or_else(|_| Value::String(text.clone())),
+        }),
+        Shown::Union { names, own } => serde_json::json!({
+            "kind": "union",
+            "names": names,
+            "own": own.iter().map(|(layer, text)| serde_json::json!({
+                "layer": layer_name(*layer),
+                "value": serde_json::from_str::<Value>(text)
+                    .unwrap_or_else(|_| Value::String(text.clone())),
+            })).collect::<Vec<_>>(),
+        }),
+        Shown::Redacted(label) => serde_json::json!({"kind": "redacted", "label": label}),
     }
 }
 
