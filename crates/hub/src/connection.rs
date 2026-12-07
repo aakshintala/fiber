@@ -1436,7 +1436,7 @@ fn on_fork(
         );
         return;
     };
-    if fork_workspace(args).is_none() {
+    let Some(workspace) = fork_workspace(args) else {
         reject(
             writer,
             hub,
@@ -1445,9 +1445,9 @@ fn on_fork(
             "The arguments do not fit this command.",
         );
         return;
-    }
+    };
     let source = SessionId(source.to_owned());
-    if crate::recent::lookup_logged(&hub.home, &source).is_none() {
+    let Some((_, source_dir)) = crate::recent::lookup_logged(&hub.home, &source) else {
         reject(
             writer,
             hub,
@@ -1456,15 +1456,31 @@ fn on_fork(
             "The source session could not be found.",
         );
         return;
+    };
+    let Some(seq) = log::last_line(&source_dir).and_then(|line| line.seq) else {
+        reject(
+            writer,
+            hub,
+            Some(id),
+            &ErrorCode::LogCorrupt,
+            "The source session has no readable last line.",
+        );
+        return;
+    };
+    match crate::start::run_fork(hub, workspace, &source, seq.0) {
+        crate::start::Outcome::Accepted { session_id, .. } => {
+            let result = CommandResult::Start { session_id };
+            accept_result(
+                writer,
+                hub,
+                id,
+                serde_json::to_value(&result).unwrap_or(Value::Null),
+            );
+        }
+        crate::start::Outcome::Rejected(refused) => {
+            reject(writer, hub, Some(id), &refused.code, &refused.message);
+        }
     }
-
-    reject(
-        writer,
-        hub,
-        Some(id),
-        &ErrorCode::IoFailed,
-        "The new session could not start.",
-    );
 }
 
 /// `fork`'s only argument is an absolute workspace path.

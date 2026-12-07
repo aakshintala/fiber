@@ -128,6 +128,30 @@ impl Starter for SpawnStarter {
         apply_session_id(&mut command, id);
         spawn(id, command)
     }
+
+    fn fork(
+        &self,
+        id: &SessionId,
+        workspace: &Path,
+        from: &SessionId,
+        seq: u64,
+    ) -> std::io::Result<Box<dyn Started>> {
+        let environment = self.environments.get();
+        let mut command = session_command_from(
+            &self.exe,
+            SessionArgv {
+                id: id.clone(),
+                workspace: workspace.to_path_buf(),
+                login_shell: login_shell(&environment),
+                ..SessionArgv::default()
+            },
+        );
+        command.arg(format!("--forked-from={}", from.0));
+        command.arg(format!("--forked-seq={seq}"));
+        apply(&mut command, &environment);
+        apply_session_id(&mut command, id);
+        spawn(id, command)
+    }
 }
 
 /// Marks a hub-spawned session's process: set beside the startup snapshot

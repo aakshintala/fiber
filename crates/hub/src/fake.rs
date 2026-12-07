@@ -72,7 +72,8 @@ pub(crate) struct FakeStarter {
     asked: Arc<Mutex<Vec<Option<String>>>>,
     /// Each `rewind` call's new session, workspace and old session, in order.
     rewound: Arc<Mutex<Vec<(SessionId, PathBuf, SessionId)>>>,
-    /// Each `start` call's worktree flag, in order.
+    /// Each hub fork's child, workspace, source and durable sequence.
+    forked: Arc<Mutex<Vec<(SessionId, PathBuf, SessionId, u64)>>>,
     started_worktrees: Arc<Mutex<Vec<bool>>>,
     /// Each `start` call's supervised flag, in order, beside
     /// [`FakeStarter::started_worktrees`].
@@ -296,6 +297,7 @@ impl FakeStarter {
             resumed: Arc::new(Mutex::new(Vec::new())),
             asked: Arc::new(Mutex::new(Vec::new())),
             rewound: Arc::new(Mutex::new(Vec::new())),
+            forked: Arc::new(Mutex::new(Vec::new())),
             started_worktrees: Arc::new(Mutex::new(Vec::new())),
             started_supervised: Arc::new(Mutex::new(Vec::new())),
             started_continues: Arc::new(Mutex::new(Vec::new())),
@@ -372,6 +374,11 @@ impl FakeStarter {
     /// Each `rewind` call's new session, workspace and old session, in order.
     pub(crate) fn rewound(&self) -> Vec<(SessionId, PathBuf, SessionId)> {
         lock(&self.rewound).clone()
+    }
+
+    /// Each hub fork's child, workspace, source and durable sequence.
+    pub(crate) fn forked(&self) -> Vec<(SessionId, PathBuf, SessionId, u64)> {
+        lock(&self.forked).clone()
     }
 
     /// Each `kill` call's session, in order.
@@ -469,6 +476,17 @@ impl Starter for FakeStarter {
         from: &SessionId,
     ) -> std::io::Result<Box<dyn Started>> {
         lock(&self.rewound).push((id.clone(), workspace.to_path_buf(), from.clone()));
+        self.launch(id)
+    }
+
+    fn fork(
+        &self,
+        id: &SessionId,
+        workspace: &Path,
+        from: &SessionId,
+        seq: u64,
+    ) -> std::io::Result<Box<dyn Started>> {
+        lock(&self.forked).push((id.clone(), workspace.to_path_buf(), from.clone(), seq));
         self.launch(id)
     }
 

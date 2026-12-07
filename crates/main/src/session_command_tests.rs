@@ -14,7 +14,129 @@ use std::time::Duration;
 
 use contract::ErrorCode;
 
-use super::{combine_close_result, report};
+use super::{combine_close_result, report, validate_fork_args};
+
+fn session_args(flags: &[&str]) -> crate::cli::SessionArgs {
+    let delegate = flags.contains(&"--parent");
+    crate::cli::SessionArgs {
+        id: "s_0123456789abcdef".to_owned(),
+        workspace: "/w".into(),
+        model: None,
+        overrides: Vec::new(),
+        prompt: delegate.then(|| "hi".to_owned()),
+        resume: false,
+        credential: None,
+        worktree: false,
+        rewound_from: None,
+        continues: None,
+        forked_from: Some("s_aaaaaaaaaaaaaaaa".to_owned()),
+        forked_seq: Some(41),
+        parent: delegate.then(|| "s_aaaaaaaaaaaaaaaa".to_owned()),
+        delegate_id: delegate.then(|| "j_bbbbbbbbbbbbbbbb".to_owned()),
+        depth: delegate.then_some(1),
+        added: Vec::new(),
+        login_shell: false,
+        supervised: false,
+    }
+}
+
+#[test]
+fn hub_fork_accepts_a_parentless_point() {
+    assert!(validate_fork_args(&session_args(&[])).is_ok());
+}
+
+#[test]
+fn hub_fork_requires_its_sequence() {
+    let mut args = session_args(&[]);
+    args.forked_seq = None;
+    assert!(validate_fork_args(&args).is_err());
+}
+
+#[test]
+fn hub_fork_refuses_a_prompt_without_a_parent() {
+    let mut args = session_args(&[]);
+    args.prompt = Some("not a delegate prompt".to_owned());
+    assert!(validate_fork_args(&args).is_err());
+}
+
+#[test]
+fn hub_fork_refuses_a_delegate_id_without_a_parent() {
+    let mut args = session_args(&[]);
+    args.delegate_id = Some("j_bbbbbbbbbbbbbbbb".to_owned());
+    assert!(validate_fork_args(&args).is_err());
+}
+
+#[test]
+fn hub_fork_refuses_a_model_without_a_parent() {
+    let mut args = session_args(&[]);
+    args.model = Some("test/model".to_owned());
+    assert!(validate_fork_args(&args).is_err());
+}
+
+#[test]
+fn delegate_fork_still_requires_each_of_its_four_fields() {
+    let full = [
+        "--forked-from",
+        "s_aaaaaaaaaaaaaaaa",
+        "--forked-seq",
+        "41",
+        "--parent",
+        "s_aaaaaaaaaaaaaaaa",
+        "--delegate-id",
+        "j_bbbbbbbbbbbbbbbb",
+        "--prompt",
+        "hi",
+    ];
+    let args = session_args(&full);
+    assert!(validate_fork_args(&args).is_ok());
+    for missing in ["--forked-seq", "--parent", "--delegate-id", "--prompt"] {
+        let mut args = session_args(&full);
+        match missing {
+            "--forked-seq" => args.forked_seq = None,
+            "--parent" => args.parent = None,
+            "--delegate-id" => args.delegate_id = None,
+            "--prompt" => args.prompt = None,
+            _ => unreachable!(),
+        }
+        assert!(validate_fork_args(&args).is_err(), "missing {missing}");
+    }
+}
+
+#[test]
+fn hub_fork_source_lookup_preserves_cross_project_history_metadata() {
+    use contract::SessionId;
+    use contract::shapes::Point;
+
+    let root = fakes::TempDir::new("main-hub-fork-project");
+    let home = root.path();
+    let target_sessions = home.join("projects/target/sessions");
+    let source_sessions = home.join("projects/source/sessions");
+    let foreign = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
+    let local = SessionId("s_bbbbbbbbbbbbbbbb".to_owned());
+    for (sessions, id) in [(&source_sessions, &foreign), (&target_sessions, &local)] {
+        let dir = sessions.join(&id.0);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("events.jsonl"), "{}\n").unwrap();
+    }
+
+    let mut foreign_point = Point {
+        session_id: foreign.clone(),
+        seq: contract::Seq(7),
+        project: None,
+    };
+    let foreign_dir = crate::rewind::fork_source_dir(home, &target_sessions, &mut foreign_point);
+    assert_eq!(foreign_dir.path(), source_sessions.join(&foreign.0));
+    assert_eq!(foreign_point.project.as_deref(), Some("source"));
+
+    let mut local_point = Point {
+        session_id: local.clone(),
+        seq: contract::Seq(7),
+        project: None,
+    };
+    let local_dir = crate::rewind::fork_source_dir(home, &target_sessions, &mut local_point);
+    assert_eq!(local_dir.path(), target_sessions.join(&local.0));
+    assert!(local_point.project.is_none());
+}
 
 #[test]
 fn an_empty_handover_uses_the_merged_resume_arm() {

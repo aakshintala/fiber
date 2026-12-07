@@ -2094,15 +2094,6 @@ fn fork_routes_source_and_workspace_refusals_without_mutating_the_source() {
             }),
             "invalid_arguments",
         ),
-        (
-            json!({
-                "id": "c_5",
-                "command": "fork",
-                "session_id": OLD,
-                "args": {"workspace": workspace},
-            }),
-            "io_failed",
-        ),
     ] {
         client.send(&request);
         let (code, echoed, _) = rejected(&client.next("the fork refusal"));
@@ -2115,6 +2106,112 @@ fn fork_routes_source_and_workspace_refusals_without_mutating_the_source() {
     assert!(starter.started_continues().is_empty());
     assert_eq!(fs::read(source_log).unwrap(), original_source);
     assert!(!temp.dir.join("run").join(OLD).exists());
+}
+
+#[test]
+fn fork_starts_a_child_from_the_last_durable_source_line_without_mutating_it() {
+    let temp = Temp::new();
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let probe = starter.clone();
+    let hub = temp.hub(starter);
+    let mut client = Client::connect(&hub);
+    client.hello();
+    let workspace = temp.workspace();
+    crate::testkit::write_log(&temp.dir, OLD, &workspace, None, &[]);
+    let source_dir = temp.dir.join("projects/-w/sessions").join(OLD);
+    let source_log = source_dir.join("events.jsonl");
+    let source = fs::read_to_string(&source_log).unwrap();
+    fs::write(
+        &source_log,
+        format!(
+            "{source}{}\n",
+            json!({
+                "kind": "turn_started",
+                "session_id": OLD,
+                "seq": 1,
+                "ts": 2,
+                "schema_version": 1,
+                "payload": {"input": []},
+            })
+        ),
+    )
+    .unwrap();
+    let before = fs::read(&source_log).unwrap();
+    let seq = log::last_line(&source_dir)
+        .and_then(|line| line.seq)
+        .unwrap()
+        .0;
+
+    client.send(&json!({
+        "id": "c_fork",
+        "command": "fork",
+        "session_id": OLD,
+        "args": {"workspace": workspace},
+    }));
+    let (id, result) = accepted(&client.next("the fork acknowledgement"));
+    assert_eq!(id, "c_fork");
+    let child = result["session_id"].as_str().unwrap();
+    assert_ne!(child, OLD);
+    assert_eq!(
+        probe.forked(),
+        [(
+            SessionId(child.to_owned()),
+            PathBuf::from(&workspace),
+            SessionId(OLD.to_owned()),
+            seq,
+        )]
+    );
+    assert_eq!(fs::read(source_log).unwrap(), before);
+}
+
+#[test]
+fn fork_start_refusal_keeps_the_source_log_and_creates_no_child() {
+    let temp = Temp::new();
+    let starter = FakeStarter::exit_with(
+        &temp.dir,
+        crate::fake::failure(ErrorCode::ExtensionRequiredFailed, "the child refused."),
+    );
+    let probe = starter.clone();
+    let hub = temp.hub(starter);
+    let mut client = Client::connect(&hub);
+    client.hello();
+    let workspace = temp.workspace();
+    crate::testkit::write_log(&temp.dir, OLD, &workspace, None, &[]);
+    let source_dir = temp.dir.join("projects/-w/sessions").join(OLD);
+    let source_log = source_dir.join("events.jsonl");
+    let source = fs::read_to_string(&source_log).unwrap();
+    fs::write(
+        &source_log,
+        format!(
+            "{source}{}\n",
+            json!({
+                "kind": "turn_started",
+                "session_id": OLD,
+                "seq": 1,
+                "ts": 2,
+                "schema_version": 1,
+                "payload": {"input": []},
+            })
+        ),
+    )
+    .unwrap();
+    let before = fs::read(&source_log).unwrap();
+
+    client.send(&json!({
+        "id": "c_fork",
+        "command": "fork",
+        "session_id": OLD,
+        "args": {"workspace": workspace},
+    }));
+    let (code, echoed, message) = rejected(&client.next("the fork refusal"));
+    assert_eq!(code, "extension_required_failed");
+    assert_eq!(echoed.as_deref(), Some("c_fork"));
+    assert_eq!(message, "the child refused.");
+    let (child, _, source, seq) = probe.forked().into_iter().next().unwrap();
+    assert_eq!(source.0, OLD);
+    assert_eq!(seq, 1);
+    assert!(!temp.dir.join("run").join(&child.0).exists());
+    assert_eq!(fs::read(source_log).unwrap(), before);
 }
 
 #[test]
