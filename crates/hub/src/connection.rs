@@ -1,5 +1,5 @@
 //! One client connection: `hub_hello` first, hub-command dispatch for
-//! `start`, `status`, `prompt_history`, `feed`, `dismiss`, `recent`,
+//! `start`, `fork`, `status`, `prompt_history`, `feed`, `dismiss`, `recent`,
 //! `sessions`, `delete`, `directories`, `read_file`, `pairing_code`, `devices`
 //! and `revoke`, the machine's `configure`, `read_config`, `write_config`,
 //! `read_workspace_file`, `write_workspace_file`,
@@ -1090,6 +1090,16 @@ fn on_command(
             return;
         }
     };
+    if line.command == "fork" {
+        on_fork(
+            &line.id,
+            line.session_id.as_deref(),
+            &line.args,
+            hub,
+            writer,
+        );
+        return;
+    }
     if let Some(session) = line.session_id {
         crate::relay::relay_command(
             &line.id,
@@ -1404,6 +1414,66 @@ impl PreSessionForwarder {
             .diag
             .line(severity, None, error.code.name(), &error.message);
     }
+}
+
+/// Routes the hub-started `fork` command. Its `session_id` names the
+/// source, not a session socket; malformed requests and sources without
+/// a readable log are refused before the source or starter can be touched.
+fn on_fork(
+    id: &CommandId,
+    source: Option<&str>,
+    args: &Map<String, Value>,
+    hub: &Arc<Hub>,
+    writer: &Arc<Mutex<UnixStream>>,
+) {
+    let Some(source) = source.filter(|source| crate::relay::valid_session_id(source)) else {
+        reject(
+            writer,
+            hub,
+            Some(id),
+            &ErrorCode::InvalidArguments,
+            "The arguments do not fit this command.",
+        );
+        return;
+    };
+    if fork_workspace(args).is_none() {
+        reject(
+            writer,
+            hub,
+            Some(id),
+            &ErrorCode::InvalidArguments,
+            "The arguments do not fit this command.",
+        );
+        return;
+    }
+    let source = SessionId(source.to_owned());
+    if crate::recent::lookup_logged(&hub.home, &source).is_none() {
+        reject(
+            writer,
+            hub,
+            Some(id),
+            &ErrorCode::SessionNotFound,
+            "The source session could not be found.",
+        );
+        return;
+    }
+
+    reject(
+        writer,
+        hub,
+        Some(id),
+        &ErrorCode::IoFailed,
+        "The new session could not start.",
+    );
+}
+
+/// `fork`'s only argument is an absolute workspace path.
+fn fork_workspace(args: &Map<String, Value>) -> Option<&str> {
+    if args.len() != 1 {
+        return None;
+    }
+    let workspace = args.get("workspace")?.as_str()?;
+    Path::new(workspace).is_absolute().then_some(workspace)
 }
 
 /// Answers `start` (`docs/invocation.md`, "What the hub speaks"). With

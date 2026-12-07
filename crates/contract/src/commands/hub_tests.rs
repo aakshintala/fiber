@@ -44,6 +44,8 @@ fn samples() -> Vec<Value> {
         json!({"id": "c", "command": "start", "args": {"workspace": "/w"}}),
         json!({"id": "c", "command": "start", "args": {"workspace": "/w", "continues": "s_2"}}),
         json!({"id": "c", "command": "start", "args": {"workspace": "/w", "supervised": true}}),
+        json!({"id": "c_fork", "command": "fork", "session_id": "s_0000000000000001",
+            "args": {"workspace": "/work/new"}}),
         json!({"id": "c", "command": "delete", "args": {"session": "s_1"}}),
         json!({"id": "c", "command": "delete",
             "args": {"session": "s_1", "cascade": true, "expect": ["s_2"]}}),
@@ -111,6 +113,38 @@ fn the_hub_samples_cover_every_hub_command_in_the_doc() {
 }
 
 #[test]
+fn fork_reads_and_writes_its_command_and_workspace_arguments() {
+    let wire = json!({
+        "id": "c_fork",
+        "command": "fork",
+        "session_id": "s_0000000000000001",
+        "args": {"workspace": "/work/new"},
+    });
+    let parsed: HubCommandLine = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(
+        parsed.session_id,
+        Some(SessionId("s_0000000000000001".into()))
+    );
+    assert_eq!(
+        parsed.command,
+        HubCommand::Fork(Fork {
+            workspace: "/work/new".into()
+        })
+    );
+    assert_eq!(serde_json::to_value(parsed).unwrap(), wire);
+
+    for invalid in [
+        json!({"id":"c_fork","command":"fork","session_id":"s_0000000000000001","args":{}}),
+        json!({"id":"c_fork","command":"fork","session_id":"s_0000000000000001","args":{"workspace":"/work/new","extra":true}}),
+    ] {
+        assert!(
+            serde_json::from_value::<HubCommandLine>(invalid.clone()).is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
 fn archive_reads_a_session_and_refuses_anything_else() {
     for (args, expected) in [
         (r#"{"session":"s_1"}"#, Ok(())),
@@ -146,6 +180,7 @@ fn archive_reads_a_session_and_refuses_anything_else() {
     }
     let full = HubCommandLine {
         id: CommandId("c".into()),
+        session_id: None,
         command: HubCommand::Archive(Archive {
             session: SessionId("s_1".into()),
         }),
@@ -235,6 +270,7 @@ fn recent_and_sessions_refuse_a_misshaped_archived() {
 fn sessions_without_archived_writes_no_archived() {
     let line = HubCommandLine {
         id: CommandId("c".into()),
+        session_id: None,
         command: HubCommand::Sessions(SessionsArgs {
             project: None,
             active: None,
@@ -247,6 +283,7 @@ fn sessions_without_archived_writes_no_archived() {
     );
     let line = HubCommandLine {
         id: CommandId("c".into()),
+        session_id: None,
         command: HubCommand::Recent(Recent {
             before: None,
             project: None,
@@ -263,6 +300,7 @@ fn sessions_without_archived_writes_no_archived() {
 fn commands_without_args_write_an_empty_args() {
     let line = HubCommandLine {
         id: CommandId("c_status".into()),
+        session_id: None,
         command: HubCommand::Status(NoArgs {}),
     };
     assert_eq!(
@@ -289,6 +327,7 @@ fn a_secret_is_never_in_debug() {
     );
     let line = HubCommandLine {
         id: CommandId("c".into()),
+        session_id: None,
         command: authenticate,
     };
     assert_eq!(
@@ -301,6 +340,7 @@ fn a_secret_is_never_in_debug() {
 fn delete_without_cascade_writes_no_cascade() {
     let line = HubCommandLine {
         id: CommandId("c".into()),
+        session_id: None,
         command: HubCommand::Delete(Delete {
             session: SessionId("s_1".into()),
             cascade: None,
@@ -396,6 +436,7 @@ fn stop_keepers_reads_id_arrays_and_refuses_anything_else() {
     }
     let full = HubCommandLine {
         id: CommandId("c".into()),
+        session_id: None,
         command: HubCommand::StopKeepers(StopKeepers {
             keepers: kept.to_vec(),
         }),
@@ -469,6 +510,7 @@ fn start_reads_supervised_and_refuses_a_misshaped_one() {
 fn start_without_supervised_writes_no_supervised() {
     let line = HubCommandLine {
         id: CommandId("c".into()),
+        session_id: None,
         command: HubCommand::Start(Start {
             workspace: "/w".into(),
             model: None,

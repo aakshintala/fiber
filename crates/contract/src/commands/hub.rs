@@ -20,6 +20,9 @@ pub struct HubCommandLine {
     /// Minted by the client from random bytes. Acknowledgements name the
     /// command by it, as `command_id`.
     pub id: CommandId,
+    /// The source session for a hub `fork`; absent for other commands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<SessionId>,
     /// The command, as `command` and its `args`.
     #[serde(flatten)]
     pub command: HubCommand,
@@ -43,6 +46,8 @@ pub enum HubCommand {
     Sessions(SessionsArgs),
     /// Starts a session in the workspace.
     Start(Start),
+    /// Starts a new session in a workspace, continuing a source session's history.
+    Fork(Fork),
     /// Archives an exited session.
     Archive(Archive),
     /// Copies another harness's configuration into Fiber home, once.
@@ -195,6 +200,14 @@ pub struct Start {
     /// The session's first prompt, sent after the answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<Vec<SentPart>>,
+}
+
+/// The `args` of `fork`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fork {
+    /// The absolute workspace on the hub's machine.
+    pub workspace: String,
 }
 
 /// The `args` of `archive`.

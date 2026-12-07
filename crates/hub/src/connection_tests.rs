@@ -2043,6 +2043,81 @@ fn client_lines_end_at_the_cap_before_any_parse() {
 }
 
 #[test]
+fn fork_routes_source_and_workspace_refusals_without_mutating_the_source() {
+    let temp = Temp::new();
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let hub = temp.hub(starter.clone());
+    let mut client = Client::connect(&hub);
+    client.hello();
+    let workspace = temp.workspace();
+    crate::testkit::write_log(&temp.dir, OLD, &workspace, None, &[]);
+    let source_log = temp
+        .dir
+        .join("projects/-w/sessions")
+        .join(OLD)
+        .join("events.jsonl");
+    let original_source = fs::read(&source_log).unwrap();
+
+    for (request, expected) in [
+        (
+            json!({
+                "id": "c_1",
+                "command": "fork",
+                "args": {"workspace": workspace},
+            }),
+            "invalid_arguments",
+        ),
+        (
+            json!({
+                "id": "c_2",
+                "command": "fork",
+                "session_id": "not-a-session-id",
+                "args": {"workspace": workspace},
+            }),
+            "invalid_arguments",
+        ),
+        (
+            json!({
+                "id": "c_3",
+                "command": "fork",
+                "session_id": "s_bbbbbbbbbbbbbbbb",
+                "args": {"workspace": workspace},
+            }),
+            "session_not_found",
+        ),
+        (
+            json!({
+                "id": "c_4",
+                "command": "fork",
+                "session_id": OLD,
+                "args": {"workspace": "relative"},
+            }),
+            "invalid_arguments",
+        ),
+        (
+            json!({
+                "id": "c_5",
+                "command": "fork",
+                "session_id": OLD,
+                "args": {"workspace": workspace},
+            }),
+            "io_failed",
+        ),
+    ] {
+        client.send(&request);
+        let (code, echoed, _) = rejected(&client.next("the fork refusal"));
+        assert_eq!(echoed.as_deref(), request["id"].as_str());
+        assert_eq!(code, expected);
+    }
+
+    assert!(starter.received().is_empty());
+    assert!(starter.started_worktrees().is_empty());
+    assert!(starter.started_continues().is_empty());
+    assert_eq!(fs::read(source_log).unwrap(), original_source);
+    assert!(!temp.dir.join("run").join(OLD).exists());
+}
+
+#[test]
 fn start_rejects_bad_args_without_starting_a_session() {
     let temp = Temp::new();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
