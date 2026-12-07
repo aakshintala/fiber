@@ -397,3 +397,5 @@ crates/extensions/src/lua/schedule_tests.rs:1933-1934	fiber-5705	plan	2026-12-07
 crates/extensions/src/lua/schedule_tests.rs:1935-1936	fiber-5705	plan	2026-12-07T05:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
 crates/extensions/src/lua/schedule_tests.rs:1941-1942	fiber-5705	plan	2026-12-07T05:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
 crates/extensions/src/lua/schedule_tests.rs:1947-1948	fiber-5705	plan	2026-12-07T05:07:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5705-holder-trace	
+crates/tui/src/screen.rs	fiber-5715	grant	2026-12-07T05:17:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5715-redraw-notice	
+crates/tui/src/event_loop_loop_tests.rs	fiber-5715	grant	2026-12-07T05:17:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/5715-redraw-notice	
