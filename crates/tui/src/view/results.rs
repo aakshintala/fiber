@@ -22,14 +22,7 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
     if area.is_empty() {
         return;
     }
-    crate::swapped::draw_top_row(
-        buf,
-        area,
-        "Search",
-        &format!("⌕ {}", view.query),
-        TargetId::CloseOverlay,
-        targets,
-    );
+    crate::swapped::draw_top_row_title_only(buf, area, "Search", &format!("⌕ {}", view.query));
     let dim = Style::new().add_modifier(Modifier::DIM);
     if area.height > 1 {
         buf.set_stringn(
@@ -90,12 +83,17 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
     }
     // At one row the return target takes precedence over the hint.
     if area.height > 1 {
-        buf.set_stringn(
-            area.x,
-            area.bottom() - 1,
-            "Enter jumps to the match",
-            usize::from(area.width),
-            dim,
+        crate::swapped::draw_footer(
+            buf,
+            area,
+            [
+                ("Enter jumps to the match", dim),
+                (" · ", dim),
+                ("Esc", Style::new().add_modifier(Modifier::BOLD)),
+                (" close", dim),
+            ],
+            TargetId::View(crate::swapped::Spot::Esc),
+            targets,
         );
     }
 }

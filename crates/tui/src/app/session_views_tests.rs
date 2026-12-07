@@ -218,7 +218,7 @@ fn down_and_pages_move_the_list_and_page_down_stops_at_the_last_row() {
 }
 
 #[test]
-fn the_close_target_closes_the_view() {
+fn a_footer_esc_click_closes_the_view() {
     let mut app = attached(80, 24);
     open_usage(&mut app);
     let (shown, targets) = screen(&app, 80, 24);
@@ -226,9 +226,9 @@ fn the_close_target_closes_the_view() {
     assert!(
         targets
             .iter()
-            .any(|target| target.id == TargetId::View(ViewSpot::Close))
+            .any(|target| target.id == TargetId::View(ViewSpot::Esc))
     );
-    assert_eq!(app.on_click(TargetId::View(ViewSpot::Close)), Effect::None);
+    assert_eq!(app.on_click(TargetId::View(ViewSpot::Esc)), Effect::None);
     assert!(!app.session_view_open());
     assert!(!screen(&app, 80, 24).0.contains("Usage"));
 }
@@ -1842,7 +1842,7 @@ fn a_non_row_click_in_a_usage_quota_or_context_view_selects_nothing() {
 }
 
 #[test]
-fn esc_and_the_cross_close_the_lists() {
+fn esc_and_the_footer_action_close_the_lists() {
     for view in [SessionView::Delegates, SessionView::Jobs] {
         let mut app = attached(80, 24);
         start_job(&mut app, "j_1");
@@ -1856,8 +1856,8 @@ fn esc_and_the_cross_close_the_lists() {
         let (shown, targets) = screen(&app, 80, 24);
         let close = targets
             .iter()
-            .find(|target| target.id == TargetId::View(ViewSpot::Close))
-            .expect("footer Close target");
+            .find(|target| target.id == TargetId::View(ViewSpot::Esc))
+            .expect("footer Esc target");
         let footer_row = shown
             .lines()
             .position(|line| line.contains("Esc close"))
@@ -2075,14 +2075,14 @@ fn clicking_a_finished_row_opens_its_replay() {
 }
 
 #[test]
-fn esc_and_the_cross_close_the_all_delegates_list() {
+fn esc_and_the_footer_action_closes_the_all_delegates_list() {
     let mut app = attached(80, 24);
     start_delegate(&mut app, "j_1", "s_dddddddddddddddd");
     open_all_delegates(&mut app);
     assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
     assert!(!app.session_view_open());
     open_all_delegates(&mut app);
-    assert_eq!(app.on_click(TargetId::View(ViewSpot::Close)), Effect::None);
+    assert_eq!(app.on_click(TargetId::View(ViewSpot::Esc)), Effect::None);
     assert!(!app.session_view_open());
 }
 

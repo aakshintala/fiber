@@ -315,7 +315,7 @@ fn jobs_focus_is_drawn_on_an_action_row(app: &App, expected: usize) {
 }
 
 #[test]
-fn jobs_screen_has_a_title_only_header_and_a_clickable_footer_close() {
+fn jobs_screen_has_a_title_only_header_and_a_clickable_footer_esc() {
     let clock = fakes::clock::FakeClock::new();
     let mut app = home();
     opened(&mut app);
@@ -389,24 +389,20 @@ fn jobs_screen_has_a_title_only_header_and_a_clickable_footer_close() {
     assert!(buffer[(0, 1)].modifier.contains(Modifier::BOLD));
     assert!(!buffer[(0, 1)].modifier.contains(Modifier::REVERSED));
 
-    let close_targets: Vec<_> = targets
+    let esc_targets: Vec<_> = targets
         .iter()
-        .filter(|target| target.id == crate::mouse::TargetId::View(Spot::Close))
+        .filter(|target| target.id == crate::mouse::TargetId::View(Spot::Esc))
         .collect();
-    assert_eq!(close_targets.len(), 1, "{close_targets:?}");
-    let close = close_targets.first().expect("footer Esc close target");
-    assert_eq!(close.rect.y, 7);
-    assert_eq!(close.rect.height, 1);
-    let close_text = (close.rect.x..close.rect.right())
-        .map(|x| buffer[(x, close.rect.y)].symbol())
+    assert_eq!(esc_targets.len(), 1, "{esc_targets:?}");
+    let esc = esc_targets.first().expect("footer Esc close target");
+    assert_eq!(esc.rect.y, 7);
+    assert_eq!(esc.rect.height, 1);
+    let esc_text = (esc.rect.x..esc.rect.right())
+        .map(|x| buffer[(x, esc.rect.y)].symbol())
         .collect::<String>();
-    assert_eq!(close_text, "Esc close");
-    assert!(buffer[(close.rect.x, 7)].modifier.contains(Modifier::BOLD));
-    assert!(
-        buffer[(close.rect.x + 4, 7)]
-            .modifier
-            .contains(Modifier::DIM)
-    );
+    assert_eq!(esc_text, "Esc close");
+    assert!(buffer[(esc.rect.x, 7)].modifier.contains(Modifier::BOLD));
+    assert!(buffer[(esc.rect.x + 4, 7)].modifier.contains(Modifier::DIM));
 }
 
 fn text(cells: &[(String, Option<Spot>, Ink)]) -> String {

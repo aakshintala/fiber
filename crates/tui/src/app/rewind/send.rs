@@ -550,7 +550,7 @@ impl App {
                 Some(Vis::Cancel) => self.rewind.send.clear_refusal(),
                 _ => self.rewind.select_at(at),
             },
-            Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => {}
+            Spot::Esc | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_) => {}
         }
         Effect::None
     }

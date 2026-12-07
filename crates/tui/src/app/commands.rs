@@ -784,7 +784,7 @@ impl App {
         ) {
             self.history.cancel();
         }
-        let effect = self.route_key(key, now);
+        let effect = self.route_key(key, Some(now));
         self.edited();
         effect
     }

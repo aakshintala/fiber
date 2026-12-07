@@ -662,11 +662,12 @@ two-column gutter; it never uses an inverted selection bar.
 Every swapped view and overlay keeps the same controls, from the #4280
 design:
 
-- **Esc** appears once. The item view names it in its footer as "Esc
-  close" and shows only its name and command in the top row. Other swapped
-  views keep "Esc returns" or "Esc back" in the top row until their part
-  moves Esc to the footer. An overlay has no top row, so its footer ends
-  "Esc close".
+- Esc appears once, in the footer. Every swapped view's footer ends with
+  "Esc close", "Esc back" or "Esc cancel", matching what Esc does in that
+  state. Edit and capture frames keep "Esc cancel". The visible Esc label is
+  clickable and runs the same action as the Esc key. A view with no other
+  footer actions still gets the Esc label. An overlay has no title row, so its
+  footer keeps the word that describes its Esc action.
 - **The main action** on the focused row is Enter, and Space does the same,
   except in an approval and in the hooks install offer
   (`docs/extensions.md`), where Space does nothing. Each takes the keyboard
@@ -674,9 +675,8 @@ design:
   the call or install the extension. Delete removes or resets the row; Backspace is a synonym only where no
   text field is open.
 - **A footer** names every key the view takes, keys bold and words dim,
-  joined by " · ", on the last row. A view that takes only ↑↓ and Esc has
-  no footer while Esc remains in its title row. A converted view ends its
-  footer with "Esc close" or "Esc back".
+  joined by " · ", on the last row. Every swapped view footer ends with its
+  clickable Esc action.
 - **An empty state** is one sentence in sentence case with a full stop,
   followed by how to add the first entry where the view can add one ("No
   rules yet. Rules appear when you allow a call always."). `/rules` uses that
@@ -685,13 +685,16 @@ design:
 - **Moving past the end wraps.** ↓ on the last row focuses the first, ↑ on
   the first focuses the last, and ←→ across tabs wrap the same way.
 
-A swapped view takes the conversation area. Its top row uses the `surface`
-tint, with its name bold and command dim. Until its part moves Esc to the
-footer, the row also shows "Esc returns" or "Esc back"; clicking it returns.
-The item view now shows only its name and command in the top row. Its final
-row ends "Esc close", and clicking those drawn cells closes it. The mouse
-wheel over a view moves its visible rows 3 a step and never the conversation
-under it. The views are:
+A swapped view takes the conversation area. Its title row uses the `surface`
+tint, with its name bold and command dim. It never shows an Esc label or acts
+as an Esc target. The footer ends with the Esc action for that state, and
+clicking the visible label follows the same route as the Esc key. A view with
+no other footer actions still gets `Esc close`, or `Esc back` when Esc steps
+back. The item view also shows only its name and command in the title row; its
+final row ends `Esc close`, and clicking those cells closes it. At a narrow
+width, only drawn Esc cells receive the click target. The mouse wheel over a
+view moves its visible rows 3 a step and never the conversation under it. The
+views are:
 
 - **A delegate's or job's view.** Its header is a breadcrumb
   ("main › ◆ review: …"). A delegate's status card gives harness, model,
@@ -913,8 +916,8 @@ remote terminal, `/settings` and the other config views are refused with "a
 provider is installing; try again when it finishes" (a local terminal gets
 no such refusal), and on either terminal Esc closes the picker with the
 install still running.
-- The credential picker, `/credential`: the header reads "Credentials" bold,
-  "  /credential" dim and "Esc returns" dim, right-aligned. The provider's
+- The credential picker, `/credential`: the header reads "Credentials" bold
+  and "  /credential" dim. The provider's
   labels follow the header in the answer's order,
   one per row. Only the current label has "  ● current" in `accent` after
   it and starts selected in reverse. With no current label, the first row
@@ -938,8 +941,8 @@ install still running.
   and clicking "Esc close" does the same.
 - **The quota view,** `/quota`: one row per entry of the `quota` answer
   (`docs/events.md`), in its order, with the same name, figure and bar as
-  the panel card. The top row reads "Quota" bold, "  /quota" dim and
-  "Esc returns" dim, right-aligned. Each window's reset time follows its
+  the panel card. The top row reads "Quota" bold and "  /quota" dim. The
+  footer ends with "Esc close". Each window's reset time follows its
   bar, dim ("resets in 3h12m"). An unreachable entry shows its last value
   and "unreachable" in `error`, or "unreachable" alone when it has no
   last value. With no entries, one dim line reads "No provider reports
@@ -948,8 +951,8 @@ install still running.
   The view draws the cached answer at once and redraws on the fetch's
   answer, which also updates the panel card.
 - **The status view,** `/status`: what the terminal already holds about the
-  session on screen, asking nothing. The top row reads "Status" bold, "  /status"
-  dim and "Esc returns" dim, right-aligned. Its body has three groups,
+  session on screen, asking nothing. The top row reads "Status" bold and
+  "  /status" dim. Its footer ends with "Esc close". Its body has three groups,
   "Session", "Model" and "Fiber", with headings bold in `accent` and one
   blank row between groups. Within each group, labels are `muted` and padded
   so their values align; values are `text` unless a row below says otherwise:
@@ -1065,10 +1068,10 @@ install still running.
     still has the fetched version. A hub-side edit in between leaves the
     file unwritten with the changed-file notice, and the view still reads
     the diff and numstat again.
-  - **Footer:** "↑↓ file · Ctrl+G open in editor", with the keys bold.
+  - **Footer:** "↑↓ file · Ctrl+G open in editor · Esc close", with the keys bold.
 
   ```
-  Changed files  /diff                                         Esc returns
+  Changed files  /diff
   4 files · diff against HEAD
 
   delegate/src/session/
@@ -1087,8 +1090,8 @@ install still running.
   nothing and opens with no session on screen. The section is the one
   headed by exactly `## <version>`; a version with no section shows "No
   notes for this version." with the releases page instead. The top row
-  reads "Release notes" bold, "  /release-notes" dim and "Esc returns"
-  dim, right-aligned. A bullet is "• " in `accent`, its wrapped lines
+  reads "Release notes" bold and "  /release-notes" dim. The footer ends
+  with "Esc close". A bullet is "• " in `accent`, its wrapped lines
   hanging two columns in; other long lines wrap at the width.
 - **A call's view,** from an opened call: the whole call, drawn as it is
   inline ("Tool groups and the ledger") with no 20-line cap. The top row is
@@ -1379,11 +1382,11 @@ install still running.
     it was on, in that match's tab; with no match, it goes back
     to the row focused when the search opened. A second Esc returns.
   - **Footer:** "←→ tab · / search · Enter change · Tab layer · Delete
-    reset", with the keys bold. Ctrl+G still opens the file; on a
+    reset · Esc close", with the keys bold. Ctrl+G still opens the file; on a
     remote terminal it opens the hub's file instead ("Swapped views").
 
   ```
-  Settings  /settings                                         Esc returns
+  Settings  /settings
   Changes save automatically
 
    Appearance   Notifications   Models   Permissions   Sessions   Advanced
