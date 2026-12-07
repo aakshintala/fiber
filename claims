@@ -784,3 +784,8 @@ crates/bench/examples/bench/pty_tests.rs:227-228	fiber-5133	plan	2026-12-07T18:5
 crates/bench/examples/bench/streaming.rs	fiber-5133	plan	2026-12-07T18:53:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5133-streaming-cpu	
 crates/bench/examples/bench/streaming_tests.rs	fiber-5133	plan	2026-12-07T18:53:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5133-streaming-cpu	
 crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-477	grant	2026-12-07T18:54:18Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/477-labelled-set	
+crates/loop/src/wire_tests.rs	fiber-5773	grant	2026-12-07T18:54:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+crates/loop/src/reviewer.rs	fiber-5773	grant	2026-12-07T18:54:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+crates/loop/src/lib.rs	fiber-5773	grant	2026-12-07T18:54:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+crates/provider/src/openai_responses.rs	fiber-5773	grant	2026-12-07T18:54:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+crates/provider/src/openai_responses_tests.rs	fiber-5773	grant	2026-12-07T18:54:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
