@@ -797,3 +797,4 @@ crates/tui/src/view/results_tests.rs	fiber-5687	plan	2026-12-07T11:37:53Z	roundh
 crates/tui/src/view/snapshots/tui__view__results__tests__*.snap	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
 crates/main/tests/screen_looks/search_look.rs	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
 docs/tui.md	fiber-5687	plan	2026-12-07T11:37:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5687-footer	
+crates/main/tests/screens/call_view.rs	fiber-5685	grant	2026-12-07T11:41:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
