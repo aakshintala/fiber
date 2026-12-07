@@ -952,6 +952,8 @@ impl App {
     /// Shows `text` as a notice under `code`.
     pub(crate) fn push_notice(&mut self, code: ErrorCode, text: String) {
         self.notices.push(code, text);
+        // A newly visible notice can reserve conversation rows before settle.
+        self.chrome.invalidate_placement();
     }
 
     /// The first live block of the attached session while both layers of
@@ -1010,6 +1012,8 @@ impl App {
     /// before the first arm.
     pub(crate) fn sweep_notices(&mut self, now: Instant) {
         self.notices.sweep(now);
+        // Notice birth or expiry changes the rows available to the conversation.
+        self.chrome.invalidate_placement();
     }
 
     /// The hub could not be reached, or runs a schema this terminal cannot
@@ -1023,6 +1027,8 @@ impl App {
 
     /// Handles the route without settling; the caller owns the layout pass.
     pub(crate) fn connect_failed_inner(&mut self, notice: String) {
+        // Link-down and its notice change the working line and reserved rows.
+        self.chrome.invalidate_placement();
         self.outbox.link = Link::Down;
         if self.notice_due() {
             self.notices.push(ErrorCode::ConnectionFailed, notice);
@@ -1045,6 +1051,8 @@ impl App {
 
     /// Handles the route without settling; the caller owns the layout pass.
     pub(crate) fn disconnected_inner(&mut self) {
+        // Disconnect changes the banner and may add the connection notice.
+        self.chrome.invalidate_placement();
         self.passes.clear();
         // The pass ends here without folding: a `/copy` waiting on it
         // has nothing new to copy.
@@ -1203,6 +1211,8 @@ impl App {
 
     /// Handles the route without settling; the caller owns the layout pass.
     pub(crate) fn set_size_inner(&mut self, width: u16, height: u16) {
+        // Resizing changes the split and every width- and height-bound row.
+        self.chrome.invalidate_placement();
         self.screen.set_size(width, height);
         // A resize while open applies to both screens, so the restored
         // screen keeps the new size.
@@ -1458,7 +1468,7 @@ impl App {
     /// session layout exists, otherwise the screen less its built-in
     /// below-conversation rows.
     pub(crate) fn conversation_area_height(&self) -> usize {
-        if let Some(placement) = crate::view::placement(self) {
+        if let Some(placement) = self.chrome.conversation_placement(self) {
             return usize::from(placement.conversation(self).height);
         }
         let below = self.below_rows();
