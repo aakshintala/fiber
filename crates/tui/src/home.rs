@@ -799,6 +799,8 @@ pub(crate) enum ListLine {
 /// What the open workspace picker draws (`docs/tui.md`, "Home").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PickerScreen {
+    /// Whether the picker chooses a workspace for a fork.
+    pub(crate) forking: bool,
     /// Esc may close the picker because a workspace is already in use.
     pub(crate) escapes: bool,
     /// The recent workspaces, refreshed until a key touches the picker.

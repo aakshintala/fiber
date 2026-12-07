@@ -200,11 +200,11 @@ fn an_isolated_fork_records_its_effective_worktree_instead_of_the_inherited_one(
             from: point(&parent.dir, 2),
             worktree: Some(inherited),
             how: Continuation::Fork {
-                parent: Parent {
+                parent: Some(Parent {
                     session_id: SessionId::parse("s_05c85dd431fb8428")
                         .expect("canonical session ID"),
                     delegate_id: JobId("j_fork".into()),
-                },
+                }),
             },
             factory: None,
         },
@@ -241,7 +241,9 @@ fn fork(
         session,
         FORK,
         from,
-        Continuation::Fork { parent },
+        Continuation::Fork {
+            parent: Some(parent),
+        },
         None,
         tools,
         script,
@@ -318,11 +320,11 @@ fn a_fork_writes_parent_and_forked_from_and_no_rewind_before_its_prompt() {
             FORK,
             from.clone(),
             Continuation::Fork {
-                parent: Parent {
+                parent: Some(Parent {
                     session_id: SessionId::parse("s_05c85dd431fb8428")
                         .expect("canonical session ID"),
                     delegate_id: JobId("j_fork".into()),
-                },
+                }),
             },
             worktree.clone(),
             Vec::new(),
@@ -939,6 +941,35 @@ fn a_fork_after_a_reload_sends_the_reloaded_tools_and_runs_one() {
             .unwrap();
         assert_eq!(completion.payload["status"], "completed");
     }
+}
+
+#[test]
+fn a_hub_fork_starts_with_a_parentless_forked_from_record() {
+    let mut parent = Session::new(vec![Scripted::text("source")], None);
+    parent.inbox.send(delivery("one")).unwrap();
+    assert_eq!(parent.turn(), Some(TurnOutcome::Completed));
+    let from = point(&parent.dir, 0);
+    let (looped, _, _, dir) = start(
+        &parent,
+        FORK,
+        from.clone(),
+        Continuation::Fork { parent: None },
+        None,
+        Vec::new(),
+        Vec::new(),
+    );
+    let started = log::read(&dir)
+        .unwrap()
+        .into_iter()
+        .find(|line| line.kind() == EventKind::SessionStarted)
+        .unwrap();
+    assert_eq!(
+        started.payload["forked_from"],
+        json!({"session_id": from.session_id.0, "seq": from.seq.0})
+    );
+    assert!(started.payload.get("parent").is_none());
+    assert!(started.payload.get("rewind").is_none());
+    drop(looped);
 }
 
 /// The text every rendered input carries, joined: model-visible words

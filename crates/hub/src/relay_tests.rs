@@ -6855,6 +6855,7 @@ mod shell_parent_refusal_tests {
             &contract::SessionId::parse((OWNED.to_owned()).as_str()).expect("canonical session ID"),
             crate::relay::RelayTarget::Live { pid: TARGET },
             script,
+            support::clock::Manual::new().as_ref(),
         )
     }
 

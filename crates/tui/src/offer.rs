@@ -27,8 +27,7 @@ use contract::commands::Command;
 pub(crate) const TUI_FILES: &str = "A package's TUI files are never installed from a repository.";
 
 /// The hint closing every offer.
-pub(crate) const HINT: &str =
-    "↑↓ choose an item · ←→ its answer · Send answers them all · Esc puts it aside";
+pub(crate) const HINT: &str = "↑↓ choose an item · ←→ its answer · Enter/Space open source or send answers · PageUp/PageDown scroll · Esc puts it aside";
 
 /// The decisions in the order ← → step through them.
 const DECISIONS: [OfferDecision; 3] = [
@@ -72,15 +71,23 @@ pub(crate) enum FileAction {
     Next,
 }
 
-/// One drawn row before wrapping, with its click targets as column
-/// ranges. A row that carries targets is clipped at the view's width and
-/// never wraps, so a target never covers cells it does not draw.
+/// One drawn row before wrapping, with click targets as column ranges in
+/// its source text. The draw maps each range only to cells it shows.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Row {
     pub(crate) line: Line<'static>,
     pub(crate) spots: Vec<(u16, u16, Spot)>,
     /// Clipped at the width rather than wrapped.
     pub(crate) clip: bool,
+}
+
+/// The repository offer's projected draw-only input and its built-in rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DrawOnlyFrame {
+    /// The documented values the Lua renderer reads, including its choices.
+    pub(crate) input: crate::ext::ValueInput,
+    /// Built-in visual rows at the current width.
+    pub(crate) builtin: Vec<Vec<crate::ext::RawSpan>>,
 }
 
 impl Row {
@@ -372,6 +379,34 @@ impl Offer {
         true
     }
 
+    /// The terminal-owned offer target for a validated slot id.
+    pub(crate) fn choice_from_id(id: &str) -> Option<Spot> {
+        match id {
+            "send" => Some(Spot::Send),
+            "close" => Some(Spot::Close),
+            _ if id.starts_with("item:") => {
+                let item = id
+                    .strip_prefix("item:")?
+                    .parse::<usize>()
+                    .ok()?
+                    .checked_sub(1)?;
+                Some(Spot::Item(item))
+            }
+            _ => {
+                let rest = id.strip_prefix("choice:")?;
+                let (item, decision) = rest.split_once(':')?;
+                let item = item.parse::<usize>().ok()?.checked_sub(1)?;
+                let decision = match decision {
+                    "approve" => OfferDecision::Approve,
+                    "skip" => OfferDecision::Skip,
+                    "never" => OfferDecision::Never,
+                    _ => return None,
+                };
+                Some(Spot::Choice { item, decision })
+            }
+        }
+    }
+
     /// A click on `spot` while open: a chip sets its item's decision and
     /// moves the cursor there, Send sends, ✕ puts the offer aside.
     pub(crate) fn click(&mut self, spot: Spot) -> OfferKey {
@@ -476,6 +511,99 @@ impl Offer {
             return Some((rows, source.top()));
         }
         Some((layout(held, width).0, held.top))
+    }
+
+    /// The projected renderer input and built-in visual rows for an open
+    /// offer. A source file view remains terminal-owned, and scroll state
+    /// is deliberately absent from the input.
+    pub(crate) fn draw_only(&self, width: u16, flat: bool, rows: &[Row]) -> Option<DrawOnlyFrame> {
+        let held = self
+            .held
+            .as_ref()
+            .filter(|held| held.status == Status::Open && held.source.is_none())?;
+        let mut builtin = Vec::new();
+        let mut choices = Vec::new();
+        for row in rows {
+            builtin.extend(visual_raw_lines(row, width));
+            for (from, to, spot) in &row.spots {
+                // The draw-only slot rejects a repeated choice id, so two
+                // spots for one action project a single choice: the title
+                // and the footer Esc label both put the offer aside.
+                let id = choice_id(*spot);
+                if choices
+                    .iter()
+                    .any(|choice: &crate::ext::DrawOnlyChoice| choice.id == id)
+                {
+                    continue;
+                }
+                choices.push(crate::ext::DrawOnlyChoice {
+                    id,
+                    label: spot_label(row, *from, *to, width),
+                });
+            }
+        }
+        let items: Vec<_> = held
+            .items
+            .iter()
+            .map(|item| {
+                let mut value = serde_json::Map::from_iter([
+                    (
+                        "kind".to_owned(),
+                        serde_json::json!(match item.kind {
+                            OfferedKind::Extension => "extension",
+                            OfferedKind::Hook => "hook",
+                            OfferedKind::McpServer => "mcp_server",
+                        }),
+                    ),
+                    ("name".to_owned(), serde_json::json!(item.name)),
+                    ("summary".to_owned(), serde_json::json!(item.summary)),
+                    ("files".to_owned(), serde_json::json!(item.files)),
+                ]);
+                if let Some(version) = &item.version {
+                    value.insert("version".to_owned(), serde_json::json!(version));
+                }
+                if let Some(diff) = &item.diff {
+                    value.insert("diff".to_owned(), serde_json::json!(diff));
+                }
+                serde_json::Value::Object(value)
+            })
+            .collect();
+        let decisions: Vec<_> = held
+            .decisions
+            .iter()
+            .map(|decision| decision_name(*decision))
+            .collect();
+        let cursor = if held.cursor < held.items.len() {
+            serde_json::json!(held.cursor.saturating_add(1))
+        } else {
+            serde_json::json!("send")
+        };
+        let focus = if held.cursor < held.items.len() {
+            format!(
+                "choice:{}:{}",
+                held.cursor.saturating_add(1),
+                decision_name(
+                    held.decisions
+                        .get(held.cursor)
+                        .copied()
+                        .unwrap_or(OfferDecision::Skip)
+                ),
+            )
+        } else {
+            "send".to_owned()
+        };
+        let value = serde_json::json!({
+            "items": items,
+            "decisions": decisions,
+            "cursor": cursor,
+            "choices": crate::ext::draw_only_choices_value(&choices),
+            "focus": focus,
+            "flat": flat,
+        });
+        Some(DrawOnlyFrame {
+            input: crate::ext::ValueInput::new(value, flat),
+            builtin,
+        })
     }
 
     /// Every wrapped row at `width`.
@@ -641,6 +769,87 @@ impl Offer {
 /// The rows at `width`, and the row index of each cursor position: each
 /// item's header, then the Send row (`docs/tui.md`, "Approving what a
 /// repository ships").
+fn choice_id(spot: Spot) -> String {
+    match spot {
+        Spot::Choice { item, decision } => format!(
+            "choice:{}:{}",
+            item.saturating_add(1),
+            decision_name(decision),
+        ),
+        Spot::Item(item) => format!("item:{}", item.saturating_add(1)),
+        Spot::Send => "send".to_owned(),
+        Spot::Close => "close".to_owned(),
+    }
+}
+
+fn decision_name(decision: OfferDecision) -> &'static str {
+    match decision {
+        OfferDecision::Approve => "approve",
+        OfferDecision::Skip => "skip",
+        OfferDecision::Never => "never",
+    }
+}
+
+/// The label drawn inside one built-in offer spot.
+fn spot_label(row: &Row, from: u16, to: u16, width: u16) -> String {
+    let text = row.line.to_string();
+    let line = crate::cells::place(&row.line, width);
+    line.into_iter()
+        .filter(|cell| {
+            cell.row == 0 && cell.col >= from && cell.col.saturating_add(cell.width) <= to
+        })
+        .filter_map(|cell| text.get(cell.bytes).map(str::to_owned))
+        .collect()
+}
+
+/// The built-in offer rows as physical, width-fitted slot lines.
+fn visual_raw_lines(row: &Row, width: u16) -> Vec<Vec<crate::ext::RawSpan>> {
+    let mut lines = vec![Vec::new(); row.height(width)];
+    if width == 0 {
+        return lines;
+    }
+    let text = row.line.to_string();
+    let mut styles = Vec::new();
+    let mut at = 0usize;
+    for span in &row.line.spans {
+        let end = at.saturating_add(span.content.len());
+        styles.push((at..end, row.line.style.patch(span.style)));
+        at = end;
+    }
+    for cell in crate::cells::place(&row.line, width) {
+        if row.clip && cell.row != 0 {
+            continue;
+        }
+        let Some(line) = lines.get_mut(usize::from(cell.row)) else {
+            continue;
+        };
+        let Some(piece) = text.get(cell.bytes.clone()) else {
+            continue;
+        };
+        let style = styles
+            .iter()
+            .find(|(range, _)| range.contains(&cell.bytes.start))
+            .map_or(Style::default(), |(_, style)| *style);
+        let span = Span::styled(piece.to_owned(), style);
+        let Some(mut raw) = crate::ext::spans::from_ratatui(&[span]).into_iter().next() else {
+            continue;
+        };
+        if let Some(last) = line.last_mut()
+            && last.fg == raw.fg
+            && last.bg == raw.bg
+            && last.bold == raw.bold
+            && last.dim == raw.dim
+            && last.italic == raw.italic
+            && last.underline == raw.underline
+        {
+            last.text.push_str(&raw.text);
+        } else {
+            line.push(std::mem::take(&mut raw));
+        }
+    }
+    lines
+}
+
 fn layout(held: &Held, width: u16) -> (Vec<Row>, Vec<usize>) {
     let mut rows = vec![title_row(width), Row::text(Line::raw(""))];
     let mut cursor_rows = Vec::with_capacity(held.items.len().saturating_add(1));
@@ -662,7 +871,14 @@ fn layout(held: &Held, width: u16) -> (Vec<Row>, Vec<usize>) {
     }
     rows.push(dim_row(TUI_FILES));
     rows.push(Row::text(Line::raw("")));
-    rows.push(dim_row(HINT));
+    let mut hint = dim_row(HINT);
+    let close_label = "Esc puts it aside";
+    if let Some(close_start) = HINT.find(close_label) {
+        let close_from = to_u16(crate::format::width(&HINT[..close_start]));
+        let close_to = close_from.saturating_add(to_u16(crate::format::width(close_label)));
+        hint.spots.push((close_from, close_to, Spot::Close));
+    }
+    rows.push(hint);
     cursor_rows.push(rows.len());
     let tally = |wanted: OfferDecision| {
         held.decisions

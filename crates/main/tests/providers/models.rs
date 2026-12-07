@@ -58,7 +58,7 @@ impl Setup {
         let bin = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
         fs::create_dir(&bin).unwrap();
         let exe = bin.join("fiber");
-        if let Err(err) = fs::hard_link(env!("CARGO_BIN_EXE_fiber"), &exe) {
+        if let Err(err) = fs::hard_link(crate::support::fiber_release_binary(), &exe) {
             panic!("hard-linking `fiber` to {}: {err}", exe.display());
         }
         Self {

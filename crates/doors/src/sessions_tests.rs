@@ -502,36 +502,21 @@ fn the_line_cap_allows_the_boundary_and_rejects_one_more_unterminated_byte() {
 }
 
 // Signals only on the poll after the read seam has seen the whole prefix.
-struct PrefixClock {
-    clock: Arc<FakeClock>,
-    prefix_read: Arc<std::sync::atomic::AtomicBool>,
+fn prefix_clock(
+    clock: &Arc<FakeClock>,
+    prefix_read: Arc<AtomicBool>,
     polled: Sender<()>,
-}
-
-impl Clock for PrefixClock {
-    fn now(&self) -> Instant {
-        self.clock.now()
-    }
-    fn wall(&self) -> std::time::SystemTime {
-        self.clock.wall()
-    }
-    fn sleep(&self, duration: Duration) {
-        self.clock.sleep(duration);
-    }
-    fn subscribe(&self, wake: std::sync::Weak<dyn Wake>) {
-        self.clock.subscribe(wake);
-    }
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        self.clock.wait_until(until, &mut |bound| {
-            if self
-                .prefix_read
-                .swap(false, std::sync::atomic::Ordering::SeqCst)
-            {
-                self.polled.send(()).unwrap();
+) -> fakes::Overridden {
+    let clock = fakes::Overridden::wrap(clock);
+    *support::lock(&clock.on_wait_until) = Some(Box::new(move |until, wait, delegate| {
+        delegate(until, &mut |bound| {
+            if prefix_read.swap(false, Ordering::SeqCst) {
+                polled.send(()).unwrap();
             }
             wait(bound);
         });
-    }
+    }));
+    clock
 }
 
 #[test]
@@ -553,11 +538,7 @@ fn a_literal_sized_split_summary_survives_below_one_mib() {
     let (polled, next_poll) = mpsc::channel();
     let client = SessionSockets::new(
         home.temp.path(),
-        Arc::new(PrefixClock {
-            clock: home.clock.clone(),
-            prefix_read: prefix_read.clone(),
-            polled,
-        }),
+        Arc::new(prefix_clock(&home.clock, prefix_read.clone(), polled)),
     );
     let cutoff = home.clock.origin() + LIST_DEADLINE.checked_sub(CLEANUP_MARGIN).unwrap();
     let (done, result) = mpsc::channel();

@@ -3510,3 +3510,61 @@ fn rewind_send_accepted_tells_fork_from_other_waits() {
         "any other wait falls through"
     );
 }
+
+#[test]
+fn rewind_footer_ownership_and_body_targets_match_the_drawn_cells() {
+    use crate::mouse::TargetId;
+    use crate::swapped::{Spot, render};
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+
+    let clock = fakes::clock::FakeClock::new();
+    let mut app = attached();
+    let lines = open(&mut app, &clock);
+    let next = accept(&mut app, &lines[0]["id"], segment_a());
+    let asked: Value = serde_json::from_str(&next[0]).unwrap_or_default();
+    assert!(accept(&mut app, &asked["id"], segment_b()).is_empty());
+
+    let frame = app.session_view_screen(80).expect("the view is open");
+    assert_eq!(
+        frame.footer,
+        "↑↓ move · Enter open/send · Space follows Enter · Esc close"
+    );
+    assert!(frame.footer_action, "the explicit footer owns Esc");
+
+    let checkbox_row = frame
+        .rows
+        .iter()
+        .position(|cells| cells.iter().any(|(text, _, _)| text == "[ ]"))
+        .expect("summary checkbox row");
+    let action_row = frame
+        .rows
+        .iter()
+        .position(|cells| cells.iter().any(|(text, _, _)| text == "Rewind"))
+        .expect("Rewind action row");
+    let area = Rect::new(0, 0, 11, 24);
+    let mut buffer = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&frame, area, &mut buffer, &mut targets);
+
+    let target_rect = |id| {
+        targets
+            .iter()
+            .find(|target| target.id == id)
+            .map(|target| target.rect)
+            .expect("body action target")
+    };
+    let checkbox = target_rect(TargetId::View(Spot::Cell(checkbox_row, 0)));
+    assert_eq!(checkbox.x, 4);
+    assert_eq!(checkbox.width, 3);
+
+    let action = target_rect(TargetId::View(Spot::Cell(action_row, 0)));
+    assert_eq!(action.x, 4);
+    assert_eq!(action.width, 5);
+    assert_eq!(
+        (0..action.width)
+            .map(|x| buffer[(action.x + x, action.y)].symbol())
+            .collect::<String>(),
+        "Rewin"
+    );
+}

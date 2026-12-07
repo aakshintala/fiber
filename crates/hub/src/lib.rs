@@ -173,6 +173,22 @@ pub trait Starter: Send + Sync {
         workspace: &Path,
         from: &SessionId,
     ) -> io::Result<Box<dyn Started>>;
+
+    /// Starts a hub-requested fork in `workspace`, continuing `from` at
+    /// its last durable sequence. Unlike a rewind, this leaves the source
+    /// session untouched.
+    fn fork(
+        &self,
+        _id: &SessionId,
+        _workspace: &Path,
+        _from: &SessionId,
+        _seq: u64,
+    ) -> io::Result<Box<dyn Started>> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "fork is unavailable",
+        ))
+    }
 }
 
 /// A session process [`Starter::start`] started.

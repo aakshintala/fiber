@@ -249,6 +249,30 @@ fn command_update_wiring(
     (commands_refresh, commands_sync)
 }
 
+/// Checks the two fork launch contracts before the session changes
+/// directory or creates a log.
+pub(crate) fn validate_fork_args(args: &cli::SessionArgs) -> Result<(), String> {
+    if args.forked_from.is_none() {
+        return Ok(());
+    }
+    if args.forked_seq.is_none() {
+        return Err("--forked-from requires --forked-seq".to_owned());
+    }
+    if args.parent.is_some() {
+        if args.delegate_id.is_none() || args.prompt.is_none() {
+            return Err(
+                "a delegate fork requires --forked-seq, --parent, --delegate-id and --prompt"
+                    .to_owned(),
+            );
+        }
+    } else if args.prompt.is_some() || args.delegate_id.is_some() || args.model.is_some() {
+        return Err(
+            "a hub fork refuses --prompt, --delegate-id and --model without --parent".to_owned(),
+        );
+    }
+    Ok(())
+}
+
 /// The internal session command: one session process bound at
 /// `run/<session_id>` (`docs/invocation.md`, "Processes"). The workspace
 /// is entered before signals are installed or any thread starts, so the
@@ -258,6 +282,9 @@ fn command_update_wiring(
 /// the workspace is the launch directory the hub selected, and the session
 /// enters the recorded worktree itself instead of starting one. Stdin is never read.
 pub(crate) fn run(args: cli::SessionArgs, process: &crate::startup::Process) -> i32 {
+    if let Err(message) = validate_fork_args(&args) {
+        return ask_failed(failed(ErrorCode::Usage, message));
+    }
     let clock = Arc::clone(&process.clock);
     crate::startup_log::as_session();
     if let Err(e) = std::env::set_current_dir(&args.workspace) {
@@ -350,11 +377,10 @@ pub(crate) fn run(args: cli::SessionArgs, process: &crate::startup::Process) -> 
     let (adopted, _shared) = adopted
         .map(|(worktree, shared)| (Some(worktree), Some(shared)))
         .unwrap_or((None, None));
-    // A fork names its point outright: no last line is checked. The
-    // parent, the delegate job and the prompt ride with the flags.
-    if args.forked_from.is_some() {
-        let (Some(from), Some(seq), Some(parent), Some(prompt)) = (
-            args.forked_from,
+    // A fork names its point outright. Delegate forks also carry the
+    // parent, job and prompt; a hub fork carries none of those fields.
+    if let Some(from) = args.forked_from {
+        let (Some(seq), parent, prompt) = (
             args.forked_seq,
             args.parent
                 .zip(args.delegate_id)
@@ -364,10 +390,7 @@ pub(crate) fn run(args: cli::SessionArgs, process: &crate::startup::Process) -> 
                 }),
             args.prompt,
         ) else {
-            return ask_failed(failed(
-                ErrorCode::Usage,
-                "--forked-from requires --forked-seq, --parent, --delegate-id and --prompt",
-            ));
+            return ask_failed(failed(ErrorCode::Usage, "Invalid fork arguments."));
         };
         return crate::rewind::session_forked(
             SessionId(args.id),

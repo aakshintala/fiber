@@ -269,7 +269,6 @@ prints each such notice.
 | `mcp list` | Lists every declared server, the layer that declares it, and whether a repository's server is approved. |
 | `mcp login <server>` | Logs in to a server that needs OAuth. |
 | `mcp logout <server>` | Deletes a server's stored token. |
-| `mcp serve` | The stdio MCP server a delegate on another harness uses to send session messages (`docs/delegates.md`). Not built yet: see #600. |
 
 **Configuration.** `fiber config` reads and writes configuration
 (`docs/configuration.md`, "When Fiber writes").
@@ -413,6 +412,18 @@ On a hub connection, the client also sets the top-level `session_id` to the
 session it wants to move. If the resolved path names the current workspace,
 the session answers `command_rejected` without changing state
 (`docs/events.md`, `command_rejected`).
+
+A client forks a read-only session with a hub command. Its `session_id` names
+the source session, and `workspace` is the selected absolute path on the
+hub's machine:
+
+```text
+{"id":"c_fork","command":"fork","session_id":"source-session-id","args":{"workspace":"/work/new"}}
+```
+
+The hub answers with `command_accepted` carrying `result.new_session_id`,
+the new child's id. The source remains unchanged; the child continues its
+history from the source's last durable line (`docs/events.md`, "Rewind").
 
 A line that is not a JSON object, has no string `id` or `command`, has
 `args` of the wrong type, or has a key not in this table, is rejected
@@ -873,21 +884,19 @@ rationale and the rejected layouts are
 - **Every session is one process**, running a command that hosts a session in
   that process: the internal `session` command, in-process `ask`, or the case
   runner's `extension-case` child. The hub starts one for a client; a parent
-  starts one for each Fiber delegate. Each session starts its own MCP servers
+  starts one for each delegate. Each session starts its own MCP servers
   and process extensions, so nothing is shared between sessions
   (`docs/mcp.md`, `docs/extensions.md`).
 - **No session has a pipe driver.** Every driver is a client over the
   session's socket. `fiber ask`'s stdout is a watcher.
-- **A Fiber delegate is a child process of its parent's keeper.** The parent
+- **A delegate is a child process of its parent's keeper.** The parent
   is an ordinary client over the delegate's socket. The keeper creates a Unix
   socketpair for the delegate's stdin lifeline. It sends no delegate input on
   that socketpair, but answers the delegate's fixed peer query from the live
   session-control connection; a valid reply is still checked against the
   delegate's current parent pid. End of file or a read error means the keeper
   is gone, and the delegate shuts down ("Shutdown"). A dropped socket
-  connection is only a client leaving; the parent reconnects. Delegates on
-  other harnesses are child processes of the keeper too (`docs/delegates.md`;
-  `docs/tools.md`, "The keeper").
+  connection is only a client leaving; the parent reconnects.
 - **An image child is a short-lived process, one per image or PDF.** The session
   starts it by running `fiber` again with an internal command, not a door,
   so the child always matches its parent's version. The session process
@@ -1056,13 +1065,10 @@ every job's real result. Fiber never signals a process by a recorded process
 group or start time, because neither can prove the process is still the one
 recorded: it reaches its jobs only through the keeper.
 
-A Fiber delegate whose parent died carries on and finishes its task, and its
+A delegate whose parent died carries on and finishes its task, and its
 own log is complete. The resumed parent reads that delegate's log, writes its
 `delegate_finished` if the keeper wrote its end, and writes any
 `usage_recorded` lines it is missing (`docs/loop.md`, "Spending budget").
-
-A delegate on another harness is kept the same way, and its end reaches the
-log by the rule in `docs/tools.md`, "The keeper".
 
 If the keeper itself dies, a command whose output goes to a pipe the keeper
 held dies at its next write, and anything else keeps running unwatched
@@ -1166,11 +1172,13 @@ websocket for everything it does.
   `fiber stop` restarts it on the next launch for a hub on this machine, and
   `fiber stop --hub <name>` stops a listed hub (`docs/tui.md`, "Notices"). It stays connected when it can read the hub's
   `schema_version`.
-- **A command with a `session_id` is for that session.** The hub passes it to
-  the session's socket and passes back what the session sends, starting the
-  session first when it has exited, as "Lifecycle" describes. A session never
-  knows whether a line came over a websocket. Events already name their
-  session, so one connection carries several sessions' streams.
+- **A command with a `session_id` is for that session, except `fork`, which is
+  for the hub.** The hub passes other commands to the session's socket and
+  passes back what the session sends, starting the session first when it has
+  exited, as "Lifecycle" describes. A `fork` names its source session in
+  `session_id` and is handled by the hub. A session never knows whether a line
+  came over a websocket. Events already name their session, so one connection
+  carries several sessions' streams.
 - **Commands keep their order.** The hub passes one connection's commands to
   a session in the order it read them, including commands it re-routes to a
   resumed session after a `closing` answer, and the session's
@@ -1267,7 +1275,8 @@ answers each command it read exactly once. `Exited`: its log ends in
   the hub sends the rest of the fold from the run's log. An unreadable log, a
   gap before `last_seq`, or a log that ends before `last_seq` sends the readable
   prefix, then `stream_closed`.
-- **A command without one is for the hub.** These are the hub's commands:
+- **A command without one is for the hub.** These are the hub's commands,
+  along with `fork`, which names its source session in `session_id`:
 
 | Hub command | `args` | What it does |
 |---|---|---|
@@ -1278,6 +1287,7 @@ answers each command it read exactly once. `Exited`: its log ends in
 | `recent` | `before` (string, optional), `project` (string, optional), `archived` (boolean, optional) | Answers with a page of exited sessions from `recent.jsonl`, newest first, skipping delegates, whose row's `status` carries `parent` (`docs/state.md`), and archived sessions, or with `archived` true only archived ones ("Archiving"), and `total`, the number of rows the pages list for `project` (every project when absent), whatever `before` and the page hold. `project` is the project's key, the name of its `projects/<key>/` directory. |
 | `sessions` | `project` (string, optional), `active` (boolean, optional), `archived` (boolean, optional) | Answers once with the latest `session_status` of every running top-level session and the `recent.jsonl` row of every exited one, newest first, delegates skipped, each session once. With `active` true, each entry carries `active`: the `ts` of the session log's last line, its opening `ts` when the last line has none, or `null` when neither can be read. Without it, no session log is opened. `project` keeps only that project's sessions, as for `recent`, and `archived` (boolean, optional) chooses archived sessions as it does there. A hub that has just started answers once it has read `run/` and each session it found there has sent its `session_status` or closed; a session that stays silent holds it for at most one rescan past the read. A session started since the hub last read `run/` can be missing, as it is from the feed. |
 | `start` | `workspace` (string), `model` (string, optional), `overrides` (array of strings, optional), `worktree` (boolean, optional), `continues` (string, optional), `content` (optional), `supervised` (boolean, optional) | Starts a session in the workspace, any absolute path, and answers with its `session_id`. With `supervised` true, the session is driven by a program, a supervisor outside Fiber, and `session_started` records it: it follows the delegate rules (`docs/permissions.md`, "Supervised sessions") and stays top-level, in the feed. Each of `overrides` is a `key=value` passed to the session as `-c` ("Commands and flags"). With `worktree` true, the session runs in a new worktree of the workspace ("Isolation"). With `continues` naming a session id, the session runs in that session's worktree instead of a new one, and the workspace must be that worktree's path ("Isolation"). An unknown session, a missing log, or a removed worktree refuses `session_not_found`; `continues` with `worktree` true, a named session with no worktree, and a workspace that is not the worktree refuse `invalid_arguments`. With `content`, the hub sends it as the session's first prompt after answering: once the session has accepted a `full` `subscribe` for the new session from the connection that sent `start`, at once when that connection closes first, or 1 second after the answer when neither has happened. A client that subscribes `full` when it reads the answer is connected when the session takes the prompt, so it can answer the repository's offer (`docs/extensions.md`, "Code a repository ships"); for a connection that never subscribes `full`, such as a script's, the session takes the prompt after the bound, and it decides with nobody to answer unless another `full` client is connected by then. A `content` that does not fit `prompt`'s `args` is rejected `invalid_arguments` before any session starts. A rejection of the first prompt after the answer is logged, not answered: the hub writes the session id, the `start` command id and the code to `logs/hub.log`, and no client is told. |
+| `fork` | `workspace` (absolute string); `session_id` names the source | Starts a new session in the selected workspace, continuing the source session's history, and answers with the child's `session_id`. The source stays unchanged. |
 | `archive` | `session` (string) | Archives an exited session ("Archiving"). Refused `session_held` while another process holds the session's lock. An archived session is accepted, and its log is not written again; when its newest `recent.jsonl` row lacks `archived`, as after an archive that failed partway, that row is appended again with `archived` true. Every archived session is told to every feed subscriber as `session_archived`, carrying its `session_id` and `project` (`docs/events.md`, "The envelope"). A retry that writes nothing still tells every feed subscriber. |
 | `import` | `source` (string, optional), `claude-code` or `codex`; absent means both sources | Runs the same one-time import `fiber import` runs (`docs/configuration.md`, "Importing"), and reports the same imported and left-behind lists. |
 | `delete` | `session` (string), `cascade` (boolean, optional), `expect` (array of strings, optional), `dry_run` (boolean, optional) | Deletes an exited session ("Deleting and pruning"). With `cascade`, `expect` is the sessions the person confirmed; the delete is rejected `stale_request` when the sessions it would remove differ. With `dry_run`, it answers `sessions`, the ids it would remove, and `held`, those of them that another process holds right now, and deletes nothing. A real delete refused `session_held` also carries `held`, the busy ids in check order. On a rejection, this field appears only on that delete refusal. Its `message` stays ``Session `<id>` is held by another process.``, with `<id>` replaced by the first held id. If a later lock probe fails, the refusal is `io_failed` and nothing is deleted. Every removed session is told to every feed subscriber as `session_deleted`, carrying its `session_id` and `project` (`docs/events.md`, "The envelope"). With `cascade`, the lines arrive in removal order, each dependent before the session it continues. |

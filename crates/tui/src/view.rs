@@ -578,6 +578,9 @@ fn render_frame(
             bottom = request::draw_noted(app, &panel, input_area, bottom, buf, &mut targets);
         } else {
             box_top = input_box::draw(app, input_area, &mut bottom, buf, &mut targets);
+            if app.unwritable().is_some() {
+                draw_read_only_fork_action(input_area, box_top, buf, &mut targets);
+            }
         }
         status_rows::draw_widget(app, input_area, buf, &mut bottom, &mut targets);
     }
@@ -713,14 +716,15 @@ fn render_frame(
             // The repository offer swaps in for the conversation.
             match app.offer_rows(conversation.width) {
                 Some((rows, top)) => {
-                    offer::render(&rows, top, conversation, buf, &mut targets);
+                    let noted =
+                        offer::render_frame(app, &rows, top, conversation, buf, &mut targets);
                     // The offer reads as its own surface over the
                     // conversation's rows: the body's drawn rows, the
                     // title never copying
                     // (`docs/tui.md`, "Selection and copy").
                     app.note_surface(crate::app::NotedSurface {
                         surface: crate::app::SurfaceId::Swapped,
-                        rows: offer::selection_rows(&rows, top, conversation),
+                        rows: noted,
                     });
                     marks::paint_selection(app, buf, crate::app::SurfaceId::Swapped, conversation);
                 }
@@ -800,6 +804,12 @@ fn render_frame(
             slab,
         );
     }
+    if app.unwritable().is_some()
+        && let Some(slab) = home::draw_read_only_picker(app, area, buf, &mut targets)
+    {
+        drop_conversation_targets(&mut targets);
+        app.frames().note(Surface::WorkspacePicker, slab);
+    }
     // The surfaces that draw a frame of their own go up bottom first, so
     // the one on top draws last. The import report draws over the
     // conversation: one overlay with both counts, no notices
@@ -851,6 +861,27 @@ fn put_spans(buf: &mut Buffer, area: Rect, bottom: &mut u16, spans: Vec<Span<'_>
     }
     *bottom = row;
     Some(Rect::new(area.x, row, x.saturating_sub(area.x), 1))
+}
+
+/// Draws the read-only fork action over the right edge of its bar.
+fn draw_read_only_fork_action(area: Rect, row: u16, buf: &mut Buffer, targets: &mut Vec<Target>) {
+    const LABEL: &str = "Fork to continue ›";
+    if row < area.y || row >= area.bottom() || area.is_empty() {
+        return;
+    }
+    let width = to_u16(crate::text::width(LABEL)).min(area.width);
+    let rect = Rect::new(area.right().saturating_sub(width), row, width, 1);
+    buf.set_stringn(
+        rect.x,
+        rect.y,
+        LABEL,
+        usize::from(rect.width),
+        Style::new().fg(Role::Secondary.color()),
+    );
+    targets.push(Target {
+        id: TargetId::Home(crate::home::Spot::Workspace),
+        rect,
+    });
 }
 
 /// Puts `text` on the row above `bottom` and moves `bottom` up to it,
@@ -1010,3 +1041,7 @@ mod tool_group_nesting_tests;
 #[cfg(test)]
 #[path = "hook_rewrite_tests.rs"]
 mod hook_rewrite_tests;
+
+#[cfg(test)]
+#[path = "view/read_only_fork_action_tests.rs"]
+mod read_only_fork_action_tests;

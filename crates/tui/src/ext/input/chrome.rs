@@ -70,7 +70,7 @@ impl LayoutInput {
 }
 
 /// A projected multi-row renderer input, already shaped as its documented table.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValueInput {
     /// The table sent to Lua, including `flat`; inapplicable fields are
     /// absent rather than null.

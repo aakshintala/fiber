@@ -1,7 +1,8 @@
 //! Tests for the status view's frame (`docs/tui.md`, "Swapped views").
 
 use super::{Facts, frame};
-use crate::swapped::{Ink, List, render};
+use crate::mouse::{TargetId, hit};
+use crate::swapped::{Ink, List, Spot, render};
 use contract::SessionId;
 use contract::events::SessionStatus;
 use ratatui::buffer::Buffer;
@@ -151,10 +152,36 @@ fn the_status_view_snapshot_is_rendered_through_the_shared_frame() {
         version: Some("0.4.0"),
     };
     let built = frame(&facts, List::default());
+    assert_eq!(built.footer, "↑↓/PgUp/PgDn move · Esc close");
+    assert!(built.footer_action);
     let area = Rect::new(0, 0, 80, 16);
     let mut buffer = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&built, area, &mut buffer, &mut targets);
+    let close = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .expect("the footer Esc target");
+    let close_start = u16::try_from(crate::format::width("↑↓/PgUp/PgDn move · "))
+        .expect("the footer prefix fits");
+    let close_width = u16::try_from("Esc close".len()).expect("the Esc label fits");
+    let footer_y = area.bottom().saturating_sub(1);
+    assert_eq!(close.rect, Rect::new(close_start, footer_y, close_width, 1));
+    assert_eq!(
+        hit(&targets, close_start, footer_y),
+        Some(TargetId::View(Spot::Esc))
+    );
+    assert_ne!(
+        hit(&targets, area.x, footer_y),
+        Some(TargetId::View(Spot::Esc)),
+        "navigation text is not clickable as Esc"
+    );
+    assert_eq!(buffer[(close_start + close_width, footer_y)].symbol(), " ");
+    assert_ne!(
+        hit(&targets, close_start + close_width, footer_y),
+        Some(TargetId::View(Spot::Esc)),
+        "the blank after the label is not clickable"
+    );
     let screen = (0..area.height)
         .map(|y| {
             (0..area.width)

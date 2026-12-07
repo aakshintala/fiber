@@ -47,10 +47,11 @@ pub enum Continuation {
         /// The latest name and pin, copied after `session_started`.
         name: Option<SessionNamed>,
     },
-    /// A delegate's fork (`docs/delegates.md`, "Forks").
+    /// A fork continues another session's history from a point. `None`
+    /// is a hub-started fork; `Some` is a delegate fork.
     Fork {
-        /// The parent session and its delegate job.
-        parent: Parent,
+        /// The delegate parent, absent for a hub-started fork.
+        parent: Option<Parent>,
     },
 }
 
@@ -84,7 +85,7 @@ impl Loop {
                 contract::hook::StartReason::Rewind,
             ),
             Continuation::Fork { parent } => {
-                (Some(parent), None, None, contract::hook::StartReason::Fork)
+                (parent, None, None, contract::hook::StartReason::Fork)
             }
         };
         session.log.append(

@@ -18,6 +18,34 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 #[test]
+fn read_only_fork_action_draws_secondary_and_right_aligned() {
+    let mut app = crate::app::testkit::attached(80, 24);
+    app.set_unwritable(
+        contract::SessionId(crate::app::testkit::SESSION.to_owned()),
+        "/missing".to_owned(),
+    );
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    let targets = render(&app, area, &mut buf, None);
+    let action = targets
+        .iter()
+        .find(|target| target.id == crate::mouse::TargetId::Home(Spot::Workspace))
+        .unwrap_or_else(|| panic!("read-only fork action has a target"));
+    assert_eq!(action.rect.right(), area.right());
+    assert_eq!(
+        buf[(action.rect.x, action.rect.y)].fg,
+        crate::theme::Role::Secondary.color()
+    );
+    assert_eq!(
+        (action.rect.x..action.rect.right())
+            .map(|x| buf[(x, action.rect.y)].symbol())
+            .collect::<Vec<_>>()
+            .join(""),
+        "Fork to continue ›"
+    );
+}
+
+#[test]
 fn home_footer_stays_on_one_row_and_cuts_at_the_ruled_cell_bands() {
     // `docs/tui.md`, "Home": the footer stays on one row and cuts at the ruled cell bands.
     use crate::home::HomeFootPart;

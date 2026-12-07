@@ -2123,6 +2123,7 @@ fn a_branch_read_returns_while_an_outside_process_holds_stdout() {
     const STUB_MODE: &str = "FIBER_LOOP_BRANCH_STUB_MODE";
     const READY: &str = "FIBER_LOOP_BRANCH_PIPE_HOLDER_READY";
     const STARTED: &str = "FIBER_LOOP_BRANCH_PIPE_HOLDER_STARTED";
+    const RELEASE: &str = "FIBER_LOOP_BRANCH_PIPE_HOLDER_RELEASE";
     const WORKSPACE: &str = "FIBER_LOOP_BRANCH_PIPE_HOLDER_WORKSPACE";
 
     if std::env::var(CHILD).is_ok() {
@@ -2140,12 +2141,27 @@ fn a_branch_read_returns_while_an_outside_process_holds_stdout() {
                 || {
                     let git_group = ready.wait(Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
                     let outside_group = ready.wait(Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
-                    (
-                        git_group,
-                        outside_group,
-                        fakes::Watchdog::group(git_group),
-                        fakes::Watchdog::group(outside_group),
-                    )
+                    let git_watchdog = fakes::Watchdog::group(git_group);
+                    let outside_watchdog = fakes::Watchdog::group(outside_group);
+                    let release_path = std::path::PathBuf::from(std::env::var(RELEASE).unwrap());
+                    fakes::within(
+                        "the stub to open its release gate",
+                        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+                        move || {
+                            let mut release = std::fs::OpenOptions::new()
+                                .write(true)
+                                .open(release_path)
+                                .unwrap();
+                            std::io::Write::write_all(&mut release, b"exit\n").unwrap();
+                        },
+                    );
+                    // Its outside holder reports only after the shell exits.
+                    let exited_shell = ready.wait(Deadline::after(fakes::MUST_SUCCEED_WITHIN))[0];
+                    assert_eq!(
+                        exited_shell, git_group,
+                        "the held-stdout stub reports its shell's exit"
+                    );
+                    (git_group, outside_group, git_watchdog, outside_watchdog)
                 },
                 "the branch read while stdout is held",
             );
@@ -2184,8 +2200,10 @@ fn a_branch_read_returns_while_an_outside_process_holds_stdout() {
             std::fs::create_dir_all(&workspace).unwrap();
             let ready = root.path().join("ready.fifo");
             let started = root.path().join("started.fifo");
+            let release = root.path().join("release.fifo");
             fakes::fifo(&ready);
             fakes::fifo(&started);
+            fakes::fifo(&release);
             let fixture_dir = super::status_git_fixture_dir();
             let path = format!(
                 "{}:{}",
@@ -2200,6 +2218,7 @@ fn a_branch_read_returns_while_an_outside_process_holds_stdout() {
                     (STUB_MODE, "held_stdout"),
                     (READY, ready.to_str().unwrap()),
                     (STARTED, started.to_str().unwrap()),
+                    (RELEASE, release.to_str().unwrap()),
                     (WORKSPACE, workspace.to_str().unwrap()),
                     ("PATH", path.as_str()),
                 ],

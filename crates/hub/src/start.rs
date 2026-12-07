@@ -202,6 +202,67 @@ pub(crate) fn run_with_pre_session_exit(
     }
 }
 
+/// Starts a hub fork in the selected workspace and waits for its socket.
+/// The source point is supplied by the connection router after it reads
+/// the source log's last complete durable line.
+pub(crate) fn run_fork(hub: &Hub, workspace: &str, from: &SessionId, seq: u64) -> Outcome {
+    let _admitted = match hub.admit() {
+        Ok(admitted) => admitted,
+        Err(refused) => return Outcome::Rejected(refused),
+    };
+    let workspace_path = Path::new(workspace);
+    if !workspace_path.is_absolute() {
+        return invalid("The workspace is not an absolute path.");
+    }
+    if !workspace_path.is_dir() {
+        return invalid("The workspace is not an existing directory.");
+    }
+    let id = SessionId(mint("s_"));
+    let started = match hub.starter.fork(&id, workspace_path, from, seq) {
+        Ok(started) => started,
+        Err(error) => return io_failed(hub, &id, Cause::Spawn, &format!("{error}."), None),
+    };
+    let socket = hub.home.join("run").join(&id.0);
+    match await_bind(hub, &socket, started.as_ref(), &|| {
+        log::find_session(&hub.home, &id).is_some_and(|(_, dir)| crate::resume::keeper_holds(&dir))
+    }) {
+        Bind::Connected(_stream) => {
+            hub.diag.line(
+                Severity::Info,
+                Some(&id),
+                "session_started",
+                "Hub fork started.",
+            );
+            Outcome::Accepted {
+                session_id: id,
+                first: None,
+            }
+        }
+        Bind::Exited => exited_or_io(hub, &id, started.as_ref()),
+        Bind::Stopping => {
+            started.kill();
+            Outcome::Rejected(crate::connection::stopping())
+        }
+        Bind::TimedOut {
+            child_alive,
+            elapsed_ms,
+        } => {
+            started.kill();
+            io_failed(
+                hub,
+                &id,
+                Cause::TimedOut,
+                "it did not bind its socket.",
+                Some((child_alive, elapsed_ms)),
+            )
+        }
+        Bind::Failed(detail) => {
+            started.kill();
+            io_failed(hub, &id, Cause::BindFailed, &detail, None)
+        }
+    }
+}
+
 /// How waiting for a started session process to bind its socket ended.
 pub(crate) enum Bind {
     /// `run/<id>` accepted a connection.

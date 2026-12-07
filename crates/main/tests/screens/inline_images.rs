@@ -329,6 +329,18 @@ fn caption_of(path: &str, width: u64, height: u64) -> String {
 
 #[test]
 fn an_inline_image_transmits_once_then_deletes_on_session_change() {
+    follow_click_journey(false);
+}
+
+#[test]
+fn an_inline_image_transmits_once_then_deletes_on_session_change_recovers_a_missed_follow_click() {
+    follow_click_journey(true);
+}
+
+/// The single-image journey above, with a flag forcing the first
+/// follow click one row below the pill: that click reproduces the
+/// missed-click sighting, and the confirm loop must recover it.
+fn follow_click_journey(miss_first_follow_click: bool) {
     let setup = Setup::new();
     script(&setup, true);
     let marker = setup.workspace().join(".viewed");
@@ -453,11 +465,29 @@ fn an_inline_image_transmits_once_then_deletes_on_session_change() {
     run.wait_screen("the new-messages row", |grid| {
         grid.contents.contains("New messages below · End")
     });
-    let follow_from = run.output().len();
-    run.click_where("the new-messages pill", |grid| {
-        grid.text_at("New messages below")
-    });
-    run.wait_bytes(follow_from, FRAME_END, "the followed second-turn frame");
+    // The app can advance the frame between the click's find and its
+    // dispatch, landing the click off the pill while the pill stays
+    // published: confirm the follow and re-click while the pill row is
+    // still up. Every attempt reuses this test's own deadline through
+    // the click helper, adding no new wait, bound or count.
+    let mut first_follow_click = true;
+    loop {
+        let follow_from = run.output().len();
+        run.click_where("the new-messages pill", |grid| {
+            let found = grid.text_at("New messages below");
+            if miss_first_follow_click && first_follow_click {
+                first_follow_click = false;
+                found.map(|(x, y)| (x, y.saturating_add(1)))
+            } else {
+                found
+            }
+        });
+        run.wait_bytes(follow_from, FRAME_END, "the followed second-turn frame");
+        // settled: "the new-messages row" checked the pill row and the click helper re-found it in the frame it acted on; the followed frame's end shows that click's effect.
+        if !run.screen().contents.contains("New messages below · End") {
+            break;
+        }
+    }
     run.wait_screen("the second turn", |grid| grid.contents.contains("Second."));
 
     // Closing changes the session, deleting the shown image.

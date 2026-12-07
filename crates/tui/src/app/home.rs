@@ -1387,7 +1387,26 @@ impl App {
 
     /// Whether home's workspace picker is open.
     pub(in crate::app) fn home_picker_open(&self) -> bool {
-        self.on_home() && self.home.chooser.picker().is_some()
+        (self.on_home() || self.unwritable().is_some()) && self.home.chooser.picker().is_some()
+    }
+
+    /// The picker screen over an attached read-only session, if it is
+    /// the fork's workspace chooser.
+    pub(crate) fn read_only_picker_screen(&self) -> Option<crate::home::PickerScreen> {
+        self.unwritable()?;
+        let picker = self.home.chooser.picker()?;
+        picker
+            .forking()
+            .then(|| self.home.picker_screen())
+            .flatten()
+    }
+
+    /// Whether the open workspace picker belongs to a read-only fork.
+    pub(crate) fn fork_picker_open(&self) -> bool {
+        self.home
+            .chooser
+            .picker()
+            .is_some_and(super::home::workspace::Picker::forking)
     }
 
     /// A key for home's own screen, once no question or picker holds

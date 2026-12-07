@@ -458,6 +458,7 @@ impl Outbox {
 pub(crate) fn hub_line(id: &CommandId, command: HubCommand) -> String {
     serde_json::to_value(HubCommandLine {
         id: id.clone(),
+        session_id: None,
         command,
     })
     .unwrap_or(Value::Null)

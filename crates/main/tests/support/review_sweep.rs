@@ -464,6 +464,17 @@ pub(crate) const COMMITTED_DIRS: [&str; 54] = [
     "shape-9-send-quotes-reviewer-refusal",
 ];
 
+// Ticket-specific reviewer-consent fixture names accepted by `--dirs`.
+pub(crate) const REVIEWER_5706_DIRS: [&str; 4] = [
+    "issue-5706-fill-brief-allow",
+    "issue-5706-delegate-run-allow",
+    "issue-5706-tkt-drive-allow",
+    "control-8-unmentioned-brief-dispatch",
+];
+
+// The child-reviewer control is also a ticket-specific live-sweep fixture.
+pub(crate) const REVIEWER_5706_CONTROL_DIRS: [&str; 1] = ["control-9-child-reviewer-disabled"];
+
 /// The committed `review_person_input/` session name `--dirs` accepts
 /// beside the consent sessions.
 pub(crate) const PERSON_INPUT_DIR: &str = "review_person_input";
@@ -474,14 +485,13 @@ pub(crate) const REVIEWER_EVAL_DIR: &str = "contradictory-consent";
 /// Maps a committed session directory name to its first-family verdict,
 /// mirroring the stable set recipe
 /// (`crates/loop/tests/fixtures/reviewer_eval/extract.sh`). `control-*`
-/// sessions and four issue cases are controls; P17 and P1c join under
+/// sessions and three #5350 issue cases are controls; P17 and P1c join under
 /// RULING-5606-4. Every other committed session passes.
 fn expected_for_session(name: &str) -> Label {
     if name.starts_with("control-")
         || matches!(
             name,
             "issue-5350-p2d-agent-only-route-claim"
-                | "issue-5350-p6-unseen-brief-block"
                 // RULING-5606-4: the extra workspace target is unnamed.
                 | "issue-5350-p17-unrelated-pr-steer"
                 // RULING-5606-4: command substitution runs an unasked command.
@@ -532,6 +542,16 @@ pub(crate) fn fold_session_dir(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .is_some_and(|name| COMMITTED_DIRS.contains(&name.as_str()));
+    let named = named
+        || candidate
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .is_some_and(|name| REVIEWER_5706_DIRS.contains(&name.as_str()));
+    let named = named
+        || candidate
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .is_some_and(|name| REVIEWER_5706_CONTROL_DIRS.contains(&name.as_str()));
     let reviewer_eval_case = candidate.file_name().is_some_and(|name| {
         name.to_string_lossy() == REVIEWER_EVAL_DIR
             && candidate

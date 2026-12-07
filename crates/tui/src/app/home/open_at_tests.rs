@@ -1150,6 +1150,8 @@ fn enter_on_a_read_only_session_sends_nothing_and_keeps_the_draft() {
     let now = fakes::clock::FakeClock::new().now();
     assert_eq!(app.on_key(crate::keys::Key::Char('h'), now), Effect::None);
     assert_eq!(app.on_key(crate::keys::Key::Char('i'), now), Effect::None);
+    // With the link down, Enter cannot start the fork picker.
+    app.disconnected();
     assert_eq!(
         app.on_key(crate::keys::Key::Enter, now),
         Effect::None,

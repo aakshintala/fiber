@@ -1816,11 +1816,11 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
             },
             worktree: None,
             how: Continuation::Fork {
-                parent: contract::events::Parent {
+                parent: Some(contract::events::Parent {
                     session_id: SessionId::parse("s_1488584fef15f5d5")
                         .expect("canonical session ID"),
                     delegate_id: contract::JobId("j_fork".into()),
-                },
+                }),
             },
         },
     )

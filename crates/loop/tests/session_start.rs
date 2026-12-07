@@ -546,24 +546,12 @@ fn a_forked_loop_runs_session_start_with_reason_fork() {
             factory: None,
             from,
             worktree: None,
-            how: r#loop::Continuation::Fork {
-                parent: contract::events::Parent {
-                    session_id: SessionId::parse("s_05c85dd431fb8428")
-                        .expect("canonical session ID"),
-                    delegate_id: contract::JobId("j_fork".into()),
-                },
-            },
+            how: r#loop::Continuation::Fork { parent: None },
         },
     )
     .unwrap()
     .hooks(Arc::clone(&hooks) as Arc<dyn contract::hook::Hooks>);
-    let task = r#loop::fork_task(
-        &SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
-        1,
-        "check it",
-        "",
-    );
-    tx.send(delivery(&task)).unwrap();
+    tx.send(delivery("three")).unwrap();
     let (done, finished) = mpsc::channel();
     thread::spawn(move || {
         let outcome = rewound.turn().unwrap();
@@ -575,9 +563,20 @@ fn a_forked_loop_runs_session_start_with_reason_fork() {
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert_eq!(hooks.calls(), 2);
     assert_eq!(hooks.seen()[1].0, "Fork");
+    let started = log::read(&session.dir.parent().unwrap().join("s_ce7c8f42d2c86762"))
+        .unwrap()
+        .into_iter()
+        .find(|line| line.kind() == EventKind::SessionStarted)
+        .unwrap();
+    assert!(started.payload.get("parent").is_none());
+    assert_eq!(
+        started.payload["forked_from"]["session_id"],
+        "s_05c85dd431fb8428"
+    );
+    assert!(started.payload.get("rewind").is_none());
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);
     let texts = user_texts(&requests[0].conversation);
     assert_eq!(texts[texts.len() - 2], "after the fork");
-    assert_eq!(texts[texts.len() - 1], task);
+    assert_eq!(texts[texts.len() - 1], "three");
 }

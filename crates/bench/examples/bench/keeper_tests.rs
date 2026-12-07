@@ -16,12 +16,10 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::Weak;
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
-use contract::clock::{Clock, Wake};
 use fakes::Deadline;
 use fakes::clock::FakeClock;
 use serde_json::json;
@@ -39,37 +37,6 @@ enum Event<T> {
     Done(Result<T, String>),
 }
 
-/// A clock that reports each sleep on the worker's event stream before
-/// parking in it: the sleep follows the poll/settle expiry check, so the
-/// signal proves the worker reached the wait past its own check.
-struct SleepClock<T> {
-    inner: Arc<FakeClock>,
-    tx: mpsc::Sender<Event<T>>,
-}
-
-impl<T: Send> Clock for SleepClock<T> {
-    fn now(&self) -> Instant {
-        self.inner.now()
-    }
-
-    fn wall(&self) -> SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, d: Duration) {
-        self.tx.send(Event::Slept).unwrap_or(());
-        self.inner.sleep(d);
-    }
-
-    fn wait_until(&self, until: Option<Instant>, wait: &mut dyn FnMut(Option<Duration>)) {
-        self.inner.wait_until(until, wait);
-    }
-
-    fn subscribe(&self, waker: Weak<dyn Wake>) {
-        self.inner.subscribe(waker);
-    }
-}
-
 /// A parking clock, its worker thread and the worker's events.
 struct Driven<T> {
     clock: Arc<FakeClock>,
@@ -81,14 +48,21 @@ impl<T: Send + 'static> Driven<T> {
     /// Runs `run` on a worker thread with a parking clock that reports each
     /// sleep on the event stream before parking in it.
     fn spawn(
-        run: impl FnOnce(mpsc::Sender<Event<T>>, SleepClock<T>) -> Result<T, String> + Send + 'static,
+        run: impl FnOnce(mpsc::Sender<Event<T>>, fakes::Overridden) -> Result<T, String>
+        + Send
+        + 'static,
     ) -> Self {
         let clock = FakeClock::with_sleep(Sleep::Waits);
         let (tx, events) = mpsc::channel();
-        let worker_clock = SleepClock {
-            inner: Arc::clone(&clock),
-            tx: tx.clone(),
-        };
+        // Reports each sleep before parking: the sleep follows the poll/settle
+        // expiry check, so the signal proves the worker reached the wait past
+        // its own check.
+        let worker_clock = fakes::Overridden::wrap(&clock);
+        let slept = tx.clone();
+        *support::lock(&worker_clock.on_sleep) = Some(Box::new(move |duration, sleep| {
+            slept.send(Event::Slept).unwrap_or(());
+            sleep(duration);
+        }));
         let worker = thread::spawn(move || {
             let result = run(tx.clone(), worker_clock);
             tx.send(Event::Done(result)).unwrap_or(());

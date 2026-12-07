@@ -168,7 +168,7 @@ fn serve_connection(
     let Some(direct) = stream.get_ref().try_clone().ok() else {
         return;
     };
-    let attribution = attribute_peer(peer, read_for(&gate).as_ref());
+    let attribution = attribute_peer(peer, read_for(&gate).as_ref(), gate.clock.as_ref());
     let mut conn = Conn {
         id,
         gate,
@@ -288,6 +288,7 @@ fn command_attribution(
             Ok(peer_pid),
             Some(hub_pid),
             read.as_ref(),
+            gate.clock.as_ref(),
         ));
     }
     Some(attribution.clone())
@@ -345,7 +346,12 @@ fn on_line(bytes: &[u8], conn: &mut Conn) {
     };
     let forwarded_attribution = forwarded.map(|(_, peer_pid, hub_pid)| {
         let read = read_for(&conn.gate);
-        attribute_peer_until(Ok(peer_pid), Some(hub_pid), read.as_ref())
+        attribute_peer_until(
+            Ok(peer_pid),
+            Some(hub_pid),
+            read.as_ref(),
+            conn.gate.clock.as_ref(),
+        )
     });
     let attribution = forwarded_attribution
         .or_else(|| command_attribution(&conn.gate, conn.attribution.as_ref(), &name));
@@ -383,6 +389,7 @@ fn dispatch_with_attribution(
                 target_pid: support::peer::Pid(std::process::id()),
                 boundary,
                 read: read.as_ref(),
+                clock: conn.gate.clock.as_ref(),
                 lifeline: conn.gate.lifeline_query.get(),
                 handover_peers: &handover_peers,
             },
@@ -1236,6 +1243,7 @@ pub(crate) fn read_for(_gate: &Gate) -> Arc<dyn support::peer::ProcessRead + Sen
 pub(crate) fn attribute_peer(
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
     read: &dyn support::peer::ProcessRead,
+    clock: &dyn support::clock::Clock,
 ) -> Attribution {
     match peer {
         Err(error) => Attribution::Incomplete {
@@ -1247,6 +1255,7 @@ pub(crate) fn attribute_peer(
         Ok(peer_pid) => match support::peer::walk_ancestors(
             peer_pid,
             read,
+            clock,
             contract::session_process::is_session_process,
             contract::session_process::is_keeper_process,
         ) {
@@ -1268,6 +1277,7 @@ pub(crate) fn attribute_peer_until(
     peer: Result<support::peer::Pid, support::peer::PeerCredentialError>,
     boundary: Option<support::peer::Pid>,
     read: &dyn support::peer::ProcessRead,
+    clock: &dyn support::clock::Clock,
 ) -> Attribution {
     match peer {
         Err(error) => Attribution::Incomplete {
@@ -1289,6 +1299,7 @@ pub(crate) fn attribute_peer_until(
                 peer_pid,
                 boundary,
                 read,
+                clock,
                 contract::session_process::is_session_process,
                 contract::session_process::is_keeper_process,
             ) {
@@ -1339,6 +1350,7 @@ struct SessionRefusalContext<'a> {
     target_pid: support::peer::Pid,
     boundary: TargetBoundary,
     read: &'a dyn support::peer::ProcessRead,
+    clock: &'a dyn support::clock::Clock,
     lifeline: Option<&'a crate::signals::LifelineQuery>,
     handover_peers: &'a [support::peer::Pid],
 }
@@ -1361,6 +1373,7 @@ fn session_command_refusal_inner(
             target_pid,
             boundary: TargetBoundary::Unbounded,
             read,
+            clock: support::clock::Manual::new().as_ref(),
             lifeline,
             handover_peers,
         },
@@ -1377,6 +1390,7 @@ fn session_command_refusal_at_boundary(
         target_pid,
         boundary,
         read,
+        clock,
         lifeline,
         handover_peers,
     } = context;
@@ -1470,6 +1484,7 @@ fn session_command_refusal_at_boundary(
             target_pid,
             boundary,
             read,
+            clock,
             contract::session_process::is_session_process,
             contract::session_process::is_keeper_process,
         ) {
@@ -1491,6 +1506,7 @@ fn session_command_refusal_at_boundary(
         TargetBoundary::Unbounded => match support::peer::walk_ancestors(
             target_pid,
             read,
+            clock,
             contract::session_process::is_session_process,
             contract::session_process::is_keeper_process,
         ) {
