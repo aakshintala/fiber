@@ -297,8 +297,10 @@ pub(crate) struct ReviewEndpoint {
     pub(crate) subscription: bool,
     /// The prompt-cache lifetime its requests ask for.
     pub(crate) cache_lifetime: CacheLifetime,
-    /// The thinking level every reviewer request asks for.
+    /// The first-stage thinking level: the lowest declared level.
     pub(crate) thinking: Option<contract::ThinkingLevel>,
+    /// The selected second-stage thinking level, with the first stage as fallback.
+    pub(crate) second_thinking: Option<contract::ThinkingLevel>,
 }
 
 /// What one full stage (with its one re-ask) said.
@@ -327,6 +329,7 @@ impl Loop {
                 subscription: reviewer.model.subscription,
                 cache_lifetime: reviewer.cache_lifetime,
                 thinking: request::lowest(&reviewer.thinking_levels),
+                second_thinking: request::second_stage(&reviewer.thinking_levels),
             }),
             Err(_) => None,
         }
@@ -361,6 +364,7 @@ impl Loop {
                 subscription: reviewer.model.subscription,
                 cache_lifetime: reviewer.cache_lifetime,
                 thinking: request::lowest(&reviewer.thinking_levels),
+                second_thinking: request::second_stage(&reviewer.thinking_levels),
             },
             Err(failure) => {
                 let failure = failure.clone();
@@ -373,6 +377,7 @@ impl Loop {
             &endpoint,
             &prompt.shared,
             &prompt.first,
+            endpoint.thinking,
             |id| ReviewerUse::Stage1 { action_id: id },
             Some(request::FIRST_STAGE_OUTPUT_TOKENS),
             read_first,
@@ -383,6 +388,7 @@ impl Loop {
                 &endpoint,
                 &prompt.shared,
                 &prompt.second,
+                endpoint.second_thinking,
                 |id| ReviewerUse::Stage2 { action_id: id },
                 None,
                 read_second,
@@ -428,6 +434,7 @@ impl Loop {
         endpoint: &ReviewEndpoint,
         shared: &str,
         stage: &str,
+        thinking: Option<contract::ThinkingLevel>,
         make_reviewer: fn(ActionId) -> ReviewerUse,
         max_output_tokens: Option<u64>,
         parse: fn(&str) -> Result<T, String>,
@@ -465,9 +472,10 @@ impl Loop {
                 return Ok(StageReply::Budget);
             }
             let (conversation, previous) = self.review_conversation(under, stage, note.as_deref());
-            match self.send_review(
+            match self.send_review_with_thinking(
                 under.turn,
                 endpoint,
+                thinking,
                 reviewer.clone(),
                 shared,
                 conversation,
@@ -708,6 +716,7 @@ impl Loop {
         let conversation = stage_conversation(&self.reviewed, cut, item, stage, note);
         let request = self.review_request(
             endpoint,
+            endpoint.thinking,
             shared,
             conversation,
             sent,
@@ -739,8 +748,36 @@ impl Loop {
         previous_end: Option<usize>,
         max_output_tokens: Option<u64>,
     ) -> Result<Result<Reply, CallError>, Error> {
+        self.send_review_with_thinking(
+            turn,
+            endpoint,
+            endpoint.thinking,
+            reviewer,
+            shared,
+            conversation,
+            previous_end,
+            max_output_tokens,
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the turn, endpoint, stage level, reviewer use, prompt and request are one send"
+    )]
+    fn send_review_with_thinking(
+        &mut self,
+        turn: &TurnId,
+        endpoint: &ReviewEndpoint,
+        thinking: Option<contract::ThinkingLevel>,
+        reviewer: ReviewerUse,
+        shared: &str,
+        conversation: Vec<Input>,
+        previous_end: Option<usize>,
+        max_output_tokens: Option<u64>,
+    ) -> Result<Result<Reply, CallError>, Error> {
         let request = self.review_request(
             endpoint,
+            thinking,
             shared,
             conversation,
             previous_end,
@@ -771,6 +808,7 @@ impl Loop {
     fn review_request(
         &self,
         endpoint: &ReviewEndpoint,
+        thinking: Option<contract::ThinkingLevel>,
         shared: &str,
         conversation: Vec<Input>,
         previous_end: Option<usize>,
@@ -779,7 +817,7 @@ impl Loop {
         ModelRequest {
             system_prompt: system_prompt(shared, &self.reviewer_notes),
             tools: Vec::new(),
-            thinking: endpoint.thinking,
+            thinking,
             tool_choice: "auto".to_owned(),
             cache_lifetime: endpoint.cache_lifetime,
             cache_key: self.reviewer_key.clone(),
@@ -927,6 +965,7 @@ impl Loop {
         let conversation = stage_conversation(&self.reviewed, cut, item, &prompt.first, note);
         let request = self.review_request(
             endpoint,
+            endpoint.thinking,
             &prompt.shared,
             conversation,
             Some(cut),
@@ -998,7 +1037,14 @@ impl Loop {
     ) -> Result<Reply, CallError> {
         let conversation =
             stage_conversation(&self.reviewed, cut, item.clone(), &prompt.second, note);
-        let request = self.review_request(endpoint, &prompt.shared, conversation, Some(cut), None);
+        let request = self.review_request(
+            endpoint,
+            endpoint.second_thinking,
+            &prompt.shared,
+            conversation,
+            Some(cut),
+            None,
+        );
         self.send_only(endpoint, request)
     }
 
