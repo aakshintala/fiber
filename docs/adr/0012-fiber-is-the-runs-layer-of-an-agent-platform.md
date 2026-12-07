@@ -1,4 +1,4 @@
-# 12. Fiber is the runs layer of an agent platform
+# 12. Fiber is the runs layer of an agent platform, and later its coordination
 
 Date: 2026-12-07
 
@@ -6,7 +6,8 @@ Date: 2026-12-07
 
 Proposed. Written from the owner's discussion with surveyor and yard-design on
 the yard console, thread 1179 (2026-12-07). The owner accepted the framing
-("I like the framing"). The open questions at the end are the owner's to mark.
+("I like the framing", post 1252), and set where coordination goes (posts 1274,
+1277 and 1285). The open questions at the end are the owner's to mark.
 v0.0.1's scope doesn't change. This record sets direction and a rule against
 closing it off. It reopens nothing that is built.
 
@@ -41,9 +42,18 @@ machines      Mac · box · cloud
   model loop, tools, permissions and reviewer, and its log. The hub
   supervises every Fiber run, whoever starts it. The layer above asks for a
   run and gets a handle. It doesn't supervise Fiber processes itself.
-- **Coordination and apps are above Fiber.** Fiber knows nothing of tickets,
-  roles, boards or schedules. A ticket belongs to the factory app. The
-  coordination layer's general unit is a piece of work.
+- **Coordination is proven in yard, then reimplemented in Fiber.** Today
+  Fiber knows nothing of roles, boards, cards or schedules: yard holds them, in
+  its own repository, so each moves at its own speed. When yard's coordination
+  has settled, Fiber takes it in to Fiber's standards, moving the code as it is
+  only where it already meets them. No date is set. Until then, nothing in
+  Fiber may assume it stays out.
+- **Apps sit on coordination.** An app gives four things: kinds of work, with
+  their states and the check that closes them; connectors to the outside
+  world; roles and their prompts; and permission rules. The software factory
+  is the first app, so a ticket is the factory's, not coordination's. The test
+  of the line is a second app: an assistant shared by two people, for home
+  and personal admin.
 - **No harness is fixed above Fiber.** The layer above picks a harness per role
   or job. Claude Code runs where a subscription pays for it, and Fiber runs
   everywhere else. Fiber doesn't start other harnesses
@@ -74,6 +84,15 @@ What Fiber owes a caller, which is the gap list this record opens:
    The gap is a no-progress limit the caller passes at start. The hub ends a
    run that makes no progress for that long, and reports why.
 
+6. **Grants scoped by arguments.** A session grant can cover one recipient
+   or one thread, not only a whole tool, so an app can let a role reply on one
+   thread without asking.
+7. **An approval answer with edited arguments.** The person answering can
+   change the call, such as a draft's text. Fiber checks the edited arguments
+   again, and the log records that the person edited them.
+8. **An answer records who gave it.** With two people answering one
+   assistant's questions, the log says which of them approved a call.
+
 What already holds, so it isn't on the list: headless start with no person and
 no terminal, supervised sessions whose escalations become refusals
 (`docs/permissions.md`, "Supervised sessions"), the caller's environment
@@ -91,8 +110,11 @@ puts the binding in the coding package.
   can't do today goes on this record's gap list.
 - Fiber's other-harness delegate tickets close, and their docs are removed in
   their own PR.
-- "One product or two" (whether coordination joins Fiber) stays open until the
-  proof has run.
+- v0.0.2 is this record's gap list: Fiber can run any role an app gives it.
+  The tickets already in v0.0.2 stay, because compaction and fork both serve
+  long-running roles.
+- Taking coordination into Fiber is a later version, decided when yard's
+  coordination has settled.
 
 ## Open questions (owner)
 
