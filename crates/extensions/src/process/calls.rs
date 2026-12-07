@@ -128,8 +128,8 @@ fn drive_request(
 
 /// The function keys one registration call installs its handler under:
 /// every `true` the wire carries becomes a request Fiber sends. A table
-/// `effects` runs no function, and a provider or harness installs one
-/// handler per function its spec enables.
+/// `effects` runs no function, and a provider installs one handler per
+/// function its spec enables.
 pub(crate) fn handler_keys(call: &str, args: &[Value]) -> Vec<String> {
     let spec = args.get(1);
     match call {
@@ -147,7 +147,7 @@ pub(crate) fn handler_keys(call: &str, args: &[Value]) -> Vec<String> {
         "fiber.hook" | "fiber.watch" | "fiber.command" | "fiber.search_backend" => {
             vec!["run".to_owned()]
         }
-        "fiber.provider" | "fiber.harness" => spec
+        "fiber.provider" => spec
             .and_then(Value::as_object)
             .map(|spec| {
                 spec.iter()
