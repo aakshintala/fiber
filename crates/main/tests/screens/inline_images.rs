@@ -483,6 +483,7 @@ fn follow_click_journey(miss_first_follow_click: bool) {
             }
         });
         run.wait_bytes(follow_from, FRAME_END, "the followed second-turn frame");
+        // settled: "the new-messages row" checked the pill row and the click helper re-found it in the frame it acted on; the followed frame's end shows that click's effect.
         if !run.screen().contents.contains("New messages below · End") {
             break;
         }
