@@ -316,7 +316,12 @@ fn each_refusal_maps_to_its_stable_code() {
 
 fn logged(name: &str) -> (fakes::TempDir, Log) {
     let sessions = fakes::TempDir::new(name);
-    let log = Log::create(sessions.path(), SessionId("s_1".into()), FakeClock::new()).unwrap();
+    let log = Log::create(
+        sessions.path(),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
+        FakeClock::new(),
+    )
+    .unwrap();
     (sessions, log)
 }
 

@@ -3,7 +3,7 @@ use std::fs;
 use std::path::Path;
 
 use super::*;
-use crate::fixtures::session_log;
+use crate::fixtures::{fixture_id, session_log};
 
 /// Writes `first` as the first line of session `id`'s log in `project`.
 fn session(home: &Path, project: &str, id: &str, first: &str) {
@@ -11,7 +11,7 @@ fn session(home: &Path, project: &str, id: &str, first: &str) {
         .join("projects")
         .join(project)
         .join("sessions")
-        .join(id);
+        .join(fixture_id(id).as_str());
     session_log(&dir, format!("{first}\n{{\"kind\":\"x\"}}\n").as_bytes());
 }
 
@@ -19,17 +19,24 @@ fn session(home: &Path, project: &str, id: &str, first: &str) {
 fn started(from: Option<&str>) -> String {
     let mut payload = serde_json::json!({"workspace": "/w"});
     if let Some(from) = from {
-        payload["forked_from"] = serde_json::json!({"session_id": from, "seq": 3});
+        payload["forked_from"] =
+            serde_json::json!({"session_id": fixture_id(from).as_str(), "seq": 3});
     }
     serde_json::json!({"kind": "session_started", "seq": 0, "payload": payload}).to_string()
 }
 
 fn sid(id: &str) -> SessionId {
-    SessionId(id.to_owned())
+    fixture_id(id)
 }
 
-fn ids(found: &[SessionId]) -> Vec<&str> {
-    found.iter().map(|id| id.0.as_str()).collect()
+fn ids(found: &[SessionId]) -> Vec<String> {
+    found.iter().map(|id| id.as_str().to_owned()).collect()
+}
+
+fn expected(ids: &[&str]) -> Vec<String> {
+    ids.iter()
+        .map(|id| fixture_id(id).as_str().to_owned())
+        .collect()
 }
 
 #[test]
@@ -46,9 +53,12 @@ fn forks_rewinds_and_their_forks_across_projects_are_found_breadth_first() {
     session(home, "-b", "s_elsewhere", &started(Some("s_other")));
     assert_eq!(
         ids(&dependents(home, &sid("s_root"))),
-        ["s_fork", "s_rewind", "s_afork"]
+        expected(&["s_fork", "s_rewind", "s_afork"])
     );
-    assert_eq!(ids(&dependents(home, &sid("s_fork"))), ["s_afork"]);
+    assert_eq!(
+        ids(&dependents(home, &sid("s_fork"))),
+        expected(&["s_afork"])
+    );
     assert!(dependents(home, &sid("s_afork")).is_empty());
 }
 
@@ -70,15 +80,24 @@ fn a_first_line_that_is_not_session_started_or_unreadable_is_skipped() {
         r#"{"kind":"session_started","payload":{"forked_from":{"session_id":7}}}"#,
     );
     // An empty log, and a directory with no log at all.
-    let empty = home.join("projects/-a/sessions/s_empty");
+    let empty = home
+        .join("projects/-a/sessions")
+        .join(fixture_id("s_empty").as_str());
     fs::create_dir_all(&empty).unwrap();
     fs::write(empty.join("events.jsonl"), b"").unwrap();
-    fs::create_dir_all(home.join("projects/-a/sessions/s_nolog")).unwrap();
+    fs::create_dir_all(
+        home.join("projects/-a/sessions")
+            .join(fixture_id("s_nolog").as_str()),
+    )
+    .unwrap();
     // A project with no `sessions/`, and a stray file in `projects/`.
     fs::create_dir_all(home.join("projects/-empty")).unwrap();
     fs::write(home.join("projects/stray"), b"x").unwrap();
     session(home, "-a", "s_real", &started(Some("s_root")));
-    assert_eq!(ids(&dependents(home, &sid("s_root"))), ["s_real"]);
+    assert_eq!(
+        ids(&dependents(home, &sid("s_root"))),
+        expected(&["s_real"])
+    );
 }
 
 #[test]
@@ -88,7 +107,7 @@ fn a_cycle_or_a_self_pointer_terminates_and_never_names_the_session() {
     session(home, "-a", "s_a", &started(Some("s_b")));
     session(home, "-a", "s_b", &started(Some("s_a")));
     session(home, "-a", "s_self", &started(Some("s_self")));
-    assert_eq!(ids(&dependents(home, &sid("s_a"))), ["s_b"]);
+    assert_eq!(ids(&dependents(home, &sid("s_a"))), expected(&["s_b"]));
     assert!(dependents(home, &sid("s_self")).is_empty());
 }
 
@@ -104,7 +123,12 @@ fn a_session_directory_that_is_a_link_is_not_a_session() {
         format!("{}\n", started(Some("s_root"))),
     )
     .unwrap();
-    std::os::unix::fs::symlink(&outside, home.join("projects/-a/sessions/s_link")).unwrap();
+    std::os::unix::fs::symlink(
+        &outside,
+        home.join("projects/-a/sessions")
+            .join(fixture_id("s_link").as_str()),
+    )
+    .unwrap();
     assert!(dependents(home, &sid("s_root")).is_empty());
 }
 
@@ -117,11 +141,11 @@ fn a_home_with_no_projects_has_no_dependents() {
 /// A hand-built [`Started`]: `id` in its own directory, continuing `from`.
 fn built(id: &str, from: Option<&str>) -> Started {
     Started {
-        id: SessionId(id.to_owned()),
-        dir: std::path::PathBuf::from(format!("/sessions/{id}")),
+        id: fixture_id(id),
+        dir: std::path::PathBuf::from(format!("/sessions/{}", fixture_id(id).as_str())),
         workspace: Some("/w".to_owned()),
         worktree: None,
-        forked_from: from.map(|parent| SessionId(parent.to_owned())),
+        forked_from: from.map(fixture_id),
     }
 }
 
@@ -139,9 +163,9 @@ fn children_walk_breadth_first_sorted_each_once_across_a_diamond() {
     let children = Children::of(&all);
     assert_eq!(
         ids(&children.dependents(&sid("s_a"))),
-        ["s_b", "s_c", "s_d"]
+        expected(&["s_b", "s_c", "s_d"])
     );
-    assert_eq!(ids(&children.dependents(&sid("s_b"))), ["s_d"]);
+    assert_eq!(ids(&children.dependents(&sid("s_b"))), expected(&["s_d"]));
     assert!(children.dependents(&sid("s_d")).is_empty());
 }
 
@@ -154,8 +178,8 @@ fn two_sessions_with_one_id_in_two_projects_add_one_edge_each() {
         built("s_x", Some("s_b")),
     ];
     let children = Children::of(&all);
-    assert_eq!(ids(&children.dependents(&sid("s_a"))), ["s_x"]);
-    assert_eq!(ids(&children.dependents(&sid("s_b"))), ["s_x"]);
+    assert_eq!(ids(&children.dependents(&sid("s_a"))), expected(&["s_x"]));
+    assert_eq!(ids(&children.dependents(&sid("s_b"))), expected(&["s_x"]));
 }
 
 #[test]

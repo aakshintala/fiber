@@ -11,7 +11,7 @@ fn written(name: &str, texts: &[usize]) -> (fakes::TempDir, Offsets, Vec<Envelop
     let sessions = fakes::TempDir::new(&format!("log-offsets-{name}"));
     let log = Log::create(
         sessions.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -26,7 +26,10 @@ fn written(name: &str, texts: &[usize]) -> (fakes::TempDir, Offsets, Vec<Envelop
         })
         .collect();
     drop(log);
-    let path = sessions.path().join("s_1").join("events.jsonl");
+    let path = sessions
+        .path()
+        .join("s_77ceec1a9c3f6d4a")
+        .join("events.jsonl");
     let bytes = std::fs::read(&path).unwrap();
     let mut starts = Vec::new();
     let mut start = 0;
@@ -167,7 +170,7 @@ fn a_page_never_goes_past_its_end_bound() {
 #[test]
 fn a_page_over_an_unparseable_line_returns_the_lines_before_it_and_the_error() {
     let (dir, offsets, written) = written("page-bad", &[10; 6]);
-    let session = dir.path().join("s_1");
+    let session = dir.path().join("s_77ceec1a9c3f6d4a");
     corrupt(&session, 3);
     let page = offsets.page(0, u64::MAX);
     assert_eq!(seqs(&page.lines), seqs(&written[..3]));
@@ -180,7 +183,7 @@ fn a_page_over_an_unparseable_line_returns_the_lines_before_it_and_the_error() {
 #[test]
 fn a_page_whose_first_line_does_not_parse_is_empty_and_failed() {
     let (dir, offsets, _) = written("page-bad-first", &[10; 3]);
-    let session = dir.path().join("s_1");
+    let session = dir.path().join("s_77ceec1a9c3f6d4a");
     corrupt(&session, 0);
     let page = offsets.page(0, u64::MAX);
     assert!(page.lines.is_empty());
@@ -193,7 +196,7 @@ fn a_page_whose_first_line_does_not_parse_is_empty_and_failed() {
 #[test]
 fn a_page_over_a_log_cut_short_returns_the_whole_lines_before_the_cut() {
     let (dir, offsets, written) = written("page-cut", &[10; 6]);
-    let session = dir.path().join("s_1");
+    let session = dir.path().join("s_77ceec1a9c3f6d4a");
     let whole = std::fs::read(session.join("events.jsonl")).unwrap();
     let (start, len) = line_at(&whole, 3);
     // Inside line 3: only whole lines come before the failure, and the
@@ -219,7 +222,7 @@ fn a_page_over_a_log_cut_short_returns_the_whole_lines_before_the_cut() {
 #[test]
 fn a_page_of_a_removed_log_is_empty_and_failed() {
     let (dir, offsets, _) = written("page-gone", &[10; 3]);
-    std::fs::remove_file(dir.path().join("s_1").join("events.jsonl")).unwrap();
+    std::fs::remove_file(dir.path().join("s_77ceec1a9c3f6d4a").join("events.jsonl")).unwrap();
     let page = offsets.page(0, u64::MAX);
     assert!(page.lines.is_empty());
     let After::Failed(Error::Io { source, .. }) = page.after else {
@@ -231,7 +234,7 @@ fn a_page_of_a_removed_log_is_empty_and_failed() {
 #[test]
 fn a_parse_error_before_a_cut_is_the_error_returned() {
     let (dir, offsets, written) = written("page-bad-cut", &[10; 6]);
-    let session = dir.path().join("s_1");
+    let session = dir.path().join("s_77ceec1a9c3f6d4a");
     corrupt(&session, 1);
     let whole = std::fs::read(session.join("events.jsonl")).unwrap();
     let (start, len) = line_at(&whole, 4);
@@ -249,7 +252,7 @@ fn a_parse_error_before_a_cut_is_the_error_returned() {
 #[test]
 fn a_range_over_a_failed_window_is_an_error_with_no_lines() {
     let (dir, offsets, written) = written("range-failed", &[10; 6]);
-    let session = dir.path().join("s_1");
+    let session = dir.path().join("s_77ceec1a9c3f6d4a");
     let whole = std::fs::read(session.join("events.jsonl")).unwrap();
     corrupt(&session, 2);
     let err = offsets.range(0, 6).unwrap_err();
@@ -321,7 +324,7 @@ fn scan_records_every_complete_line_and_stops_at_a_torn_tail() {
     // A torn tail is not a line: appending torn bytes leaves the table
     // unchanged.
     let (dir, offsets, lines) = written("scan-whole", &[10; 3]);
-    let session = dir.path().join("s_1");
+    let session = dir.path().join("s_77ceec1a9c3f6d4a");
     let scanned = Offsets::scan(&session, u64::MAX, |_| Ok(())).unwrap();
     {
         let expected = offsets.lock();
@@ -334,7 +337,7 @@ fn scan_records_every_complete_line_and_stops_at_a_torn_tail() {
     assert_eq!(shape(&scanned.page(0, u64::MAX)).0, seqs(&lines));
     drop(dir);
     let (dir, offsets, _) = written("scan-tail", &[10; 3]);
-    let session = dir.path().join("s_1");
+    let session = dir.path().join("s_77ceec1a9c3f6d4a");
     let mut bytes = std::fs::read(session.join("events.jsonl")).unwrap();
     bytes.extend_from_slice(b"{\"torn");
     std::fs::write(session.join("events.jsonl"), &bytes).unwrap();
@@ -351,7 +354,7 @@ fn scan_records_every_complete_line_and_stops_at_a_torn_tail() {
 #[test]
 fn scan_reads_at_most_limit_lines() {
     let (dir, _, _) = written("scan-limit", &[10; 5]);
-    let session = dir.path().join("s_1");
+    let session = dir.path().join("s_77ceec1a9c3f6d4a");
     for (limit, expected) in [(0, 0), (2, 2), (4, 4), (5, 5), (6, 5)] {
         let scanned = Offsets::scan(&session, limit, |_| Ok(())).unwrap();
         assert_eq!(scanned.count(), expected, "limit {limit}");
@@ -366,7 +369,7 @@ fn scan_reads_at_most_limit_lines() {
 #[test]
 fn scan_parses_nothing() {
     let (dir, _, _) = written("scan-corrupt", &[10; 3]);
-    let session = dir.path().join("s_1");
+    let session = dir.path().join("s_77ceec1a9c3f6d4a");
     corrupt(&session, 1);
     let scanned = Offsets::scan(&session, u64::MAX, |_| Ok(())).unwrap();
     assert_eq!(scanned.count(), 3);
@@ -377,7 +380,7 @@ fn scan_parses_nothing() {
 #[test]
 fn scan_of_a_missing_log_is_not_found() {
     let home = fakes::TempDir::new("log-offsets-scan-missing");
-    let missing = home.path().join("s_1");
+    let missing = home.path().join("s_77ceec1a9c3f6d4a");
     let error = match Offsets::scan(&missing, u64::MAX, |_| Ok(())) {
         Ok(_) => panic!("a missing log is not found"),
         Err(error) => error,
@@ -391,7 +394,7 @@ fn scan_of_a_missing_log_is_not_found() {
 #[test]
 fn scan_stops_at_the_first_line_its_closure_refuses_and_names_it() {
     let (dir, _, _) = written("scan-refuse", &[10; 5]);
-    let session = dir.path().join("s_1");
+    let session = dir.path().join("s_77ceec1a9c3f6d4a");
     let mut seen = 0;
     let error = match Offsets::scan(&session, u64::MAX, |_| {
         seen += 1;
@@ -638,7 +641,7 @@ fn bulked(
     for (seq, payload) in payloads.into_iter().enumerate() {
         let text = line(
             "step_started",
-            "s_1",
+            "s_77ceec1a9c3f6d4a",
             0,
             u64::try_from(seq).unwrap_or(u64::MAX),
             &payload,
@@ -1437,7 +1440,7 @@ fn bounded_scan_ends_short_when_exhausted_exactly_on_the_budget() {
 #[test]
 fn a_resident_window_over_a_cut_log_fails_as_a_short_read() {
     let (dir, offsets, written) = written("resident-cut", &[10; 6]);
-    let session = dir.path().join("s_1");
+    let session = dir.path().join("s_77ceec1a9c3f6d4a");
     let whole = std::fs::read(session.join("events.jsonl")).unwrap();
     let window = offsets.resolve(0, 3, u64::MAX, u64::MAX).unwrap().unwrap();
     assert_eq!(window.scanned, 0);

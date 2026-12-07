@@ -50,17 +50,17 @@ pub(crate) fn delete(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Valu
             #[cfg(test)]
             fire_dry_run_pause();
             if held {
-                busy.push(id.0.clone());
+                busy.push(id.as_str().to_owned());
             }
         } else {
             match log::try_hold(dir).map_err(|error| io_failed(id, &error))? {
                 log::Hold::Held(lock) => locks.push(lock),
-                log::Hold::Busy => busy.push(id.0.clone()),
+                log::Hold::Busy => busy.push(id.as_str().to_owned()),
             }
         }
     }
     if parsed.dry_run {
-        let ids: Vec<&str> = set.iter().map(|(id, _, _)| id.0.as_str()).collect();
+        let ids: Vec<&str> = set.iter().map(|(id, _, _)| id.as_str()).collect();
         return Ok(Some(serde_json::json!({"sessions": ids, "held": busy})));
     }
     if let Some(first) = busy.first().cloned() {
@@ -70,7 +70,7 @@ pub(crate) fn delete(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Valu
     // reverse no survivor points at a removed session.
     for ((id, project, dir), lock) in set.iter().zip(locks.iter()).rev() {
         log::delete_session(dir, lock).map_err(|error| io_failed(id, &error))?;
-        hub.feed.forget(&id.0, project, Forgotten::Deleted);
+        hub.feed.forget(id.as_str(), project, Forgotten::Deleted);
     }
     drop(locks);
     Ok(None)
@@ -144,13 +144,16 @@ fn resolve(
     };
     let dependents = log::dependents(&hub.home, session);
     if !cascade && !dependents.is_empty() {
-        let mut names: Vec<String> = dependents.iter().map(|id| format!("`{}`", id.0)).collect();
+        let mut names: Vec<String> = dependents
+            .iter()
+            .map(|id| format!("`{}`", id.as_str()))
+            .collect();
         names.sort();
         return Err(Refused {
             code: ErrorCode::SessionHasDependents,
             message: format!(
                 "Session `{}` has sessions that continue it: {}. `--cascade` deletes them too.",
-                session.0,
+                session.as_str(),
                 names.join(", ")
             ),
         });
@@ -226,7 +229,10 @@ fn confirm(set_ids: &BTreeSet<&SessionId>, expect: &BTreeSet<&SessionId>) -> Res
     if set_ids == expect {
         return Ok(());
     }
-    let names: Vec<String> = set_ids.iter().map(|id| format!("`{}`", id.0)).collect();
+    let names: Vec<String> = set_ids
+        .iter()
+        .map(|id| format!("`{}`", id.as_str()))
+        .collect();
     Err(Refused {
         code: ErrorCode::StaleRequest,
         message: format!(
@@ -307,7 +313,10 @@ fn held_refused(first: &str, held: Vec<String>) -> DeleteRefused {
 fn io_failed(session: &SessionId, error: &impl std::fmt::Display) -> Refused {
     Refused {
         code: ErrorCode::IoFailed,
-        message: format!("Session `{}` could not be deleted: {error}.", session.0),
+        message: format!(
+            "Session `{}` could not be deleted: {error}.",
+            session.as_str()
+        ),
     }
 }
 

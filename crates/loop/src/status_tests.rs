@@ -669,9 +669,12 @@ fn an_extension_message_first_turn_names_nothing() {
 fn a_delegate_names_its_parent_and_another_session_does_not() {
     let mut w = world();
     let mut payload = started();
-    payload["parent"] = json!({"session_id": "s_parent", "delegate_id": "j1"});
+    payload["parent"] = json!({"session_id": "s_99a3db1b18073e61", "delegate_id": "j1"});
     w.feed("session_started", None, &payload);
-    assert_eq!(w.status().parent, Some(SessionId("s_parent".to_owned())));
+    assert_eq!(
+        w.status().parent,
+        Some(SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"))
+    );
     let mut plain = world();
     plain.start();
     assert_eq!(plain.status().parent, None);
@@ -1669,7 +1672,7 @@ fn session_statuses_with_a_held_clients_read(counts: &[u32]) -> Vec<Value> {
     let log = Arc::new(
         log::Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),
@@ -1806,10 +1809,10 @@ fn the_count_is_read_from_live_on_a_line_but_not_on_a_delta() {
 fn project_is_the_session_directorys_grandparent() {
     use std::path::Path;
     assert_eq!(
-        super::project_of(Path::new("/h/projects/-a-b/sessions/s_1")),
+        log::project_of(Path::new("/h/projects/-a-b/sessions/s_0123456789abcdef")),
         "-a-b"
     );
-    assert_eq!(super::project_of(Path::new("/s_1")), "");
+    assert_eq!(log::project_of(Path::new("/s_0123456789abcdef")), "");
     let mut w = world();
     w.fold = Fold::new(
         "-p".to_owned(),
@@ -1857,7 +1860,7 @@ fn a_dropped_clients_line_is_read_at_the_next_durable_line() {
     let log = Arc::new(
         log::Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),
@@ -1993,7 +1996,7 @@ fn a_lagging_observer_folds_every_written_line_before_it_stops() {
     let log = Arc::new(
         log::Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),
@@ -2385,7 +2388,7 @@ fn stopping_mid_git_read_returns_at_the_bound_and_reaps_the_child() {
     let log = Arc::new(
         log::Log::create(
             root_path,
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),
@@ -2500,7 +2503,7 @@ fn dropping_the_watched_log_bounds_and_reaps_a_held_git_child_before_status_stop
     let log = Arc::new(
         log::Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),
@@ -2580,7 +2583,7 @@ fn stop_returns_after_the_observer_folded_what_was_written() {
     let log = Arc::new(
         log::Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),
@@ -2780,7 +2783,7 @@ fn closing_returns_once_the_observer_has_ended() {
     let log = Arc::new(
         log::Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),
@@ -2824,7 +2827,7 @@ fn closing_returns_when_the_observer_ends_before_it_answers() {
     let log = Arc::new(
         log::Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),
@@ -2888,7 +2891,7 @@ fn close_ack_waits_for_the_queued_closing_publication() {
     let log = Arc::new(
         log::Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),
@@ -3033,7 +3036,7 @@ fn dead_injector() -> log::Injector {
     let root = fakes::TempDir::new("status-observer-fixture");
     let log = log::Log::create(
         root.path(),
-        SessionId("s_fixture".into()),
+        SessionId::parse("s_6abe97edaefea620").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -3128,7 +3131,7 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool, bool) {
     let log = Arc::new(
         log::Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),
@@ -3330,7 +3333,7 @@ fn branch_reader_thread_exits_after_its_result_is_emitted() {
     let log = Arc::new(
         log::Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap(),

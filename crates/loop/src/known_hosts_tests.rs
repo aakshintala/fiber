@@ -32,7 +32,7 @@ fn known_hosts_named_in_prose_respects_url_boundaries() {
 fn event(kind: &str, payload: serde_json::Value) -> Event {
     let line = contract::Envelope {
         kind: contract::events::EventKind::from_name(kind),
-        session_id: contract::SessionId("s".into()),
+        session_id: contract::SessionId::parse("s_043a718774c572bd").expect("canonical session ID"),
         ts: 0,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,

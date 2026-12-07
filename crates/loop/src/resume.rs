@@ -609,7 +609,7 @@ impl Loop {
     /// exist; callers keep their own missing-directory behavior.
     fn delegate_log_dir(&self, session: &SessionId) -> Option<PathBuf> {
         let home = self.log.dir().parent()?;
-        let dir = home.join(&session.0);
+        let dir = home.join(session.as_str());
         if !log::dir_exists(&dir) {
             return None;
         }

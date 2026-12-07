@@ -1299,15 +1299,21 @@ fn resume_truncated(
     // lock only releases once every Arc is gone.
     drop(session.looped.take());
     let throwaway = fakes::TempDir::new("skills-resent-throwaway");
-    std::fs::create_dir_all(throwaway.path().join("other")).unwrap();
-    std::fs::write(throwaway.path().join("other").join("events.jsonl"), "").unwrap();
+    let throwaway_dir = throwaway.path().join("s_d9298a10d1b07358");
+    std::fs::create_dir_all(&throwaway_dir).unwrap();
+    std::fs::write(throwaway_dir.join("events.jsonl"), "").unwrap();
     session.log = Arc::new(
-        log::Log::open(throwaway.path(), SessionId("other".into()), clock.clone()).unwrap(),
+        log::Log::open(
+            throwaway.path(),
+            SessionId::parse("s_d9298a10d1b07358").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
     );
     let log = Arc::new(
         log::Log::open(
             session.dir.parent().unwrap(),
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             clock.clone(),
         )
         .unwrap(),

@@ -134,7 +134,7 @@ pub(crate) fn run_with_pre_session_exit(
             return io_failed(hub, &id, Cause::Spawn, &format!("{error}."), None);
         }
     };
-    let socket = hub.home.join("run").join(&id.0);
+    let socket = hub.home.join("run").join(id.as_str());
     let stream = match await_bind(hub, &socket, started.as_ref(), &|| {
         log::find_session(&hub.home, &id).is_some_and(|(_, dir)| crate::resume::keeper_holds(&dir))
     }) {
@@ -302,7 +302,7 @@ fn subscribe_summary(
                 Severity::Warn,
                 Some(id),
                 &code_name(&refused.code),
-                &format!("Session {} rejected the hub's subscription.", id.0),
+                &format!("Session {} rejected the hub's subscription.", id.as_str()),
             );
             Err(Outcome::Rejected(refused))
         }
@@ -340,7 +340,7 @@ pub(crate) fn prompt(held: Held, hub: &Hub) -> Result<(), Outcome> {
             Some(failure) => (failure.code, failure.message, "exited before it took"),
             None => (
                 ErrorCode::IoFailed,
-                format!("Session {} did not take its first prompt.", id.0),
+                format!("Session {} did not take its first prompt.", id.as_str()),
                 "did not take",
             ),
         },
@@ -351,7 +351,8 @@ pub(crate) fn prompt(held: Held, hub: &Hub) -> Result<(), Outcome> {
         &code_name(&code),
         &format!(
             "Session {} {sentence} the first prompt of command {}.",
-            id.0, command.0
+            id.as_str(),
+            command.0
         ),
     );
     Err(Outcome::Rejected(Refused { code, message }))
@@ -426,7 +427,7 @@ fn exited_or_io(hub: &Hub, id: &SessionId, started: &dyn crate::Started) -> Outc
                 Severity::Warn,
                 Some(id),
                 &code_name(&failure.code),
-                &child_cause_log_line("exited before it answered", &id.0, &failure.code),
+                &child_cause_log_line("exited before it answered", id.as_str(), &failure.code),
             );
             Outcome::Rejected(Refused {
                 code: failure.code,
@@ -481,7 +482,7 @@ pub(crate) fn failure_log_line(
     });
     format!(
         "Session {} could not {action}: cause={}{timeout}.",
-        id.0,
+        id.as_str(),
         cause.as_str()
     )
 }
@@ -501,7 +502,7 @@ pub(crate) fn io_failed(
     );
     Outcome::Rejected(Refused {
         code: ErrorCode::IoFailed,
-        message: format!("Session {} could not start: {detail}", id.0),
+        message: format!("Session {} could not start: {detail}", id.as_str()),
     })
 }
 
@@ -523,7 +524,7 @@ fn check_continues(
     if old == new {
         return Err(invalid(&format!(
             "Session `{}` cannot continue itself.",
-            new.0
+            new.as_str()
         )));
     }
     let Some((_, dir)) = crate::recent::lookup_logged(&hub.home, old) else {
@@ -539,13 +540,13 @@ fn check_continues(
                 Severity::Warn,
                 Some(old),
                 "log_corrupt",
-                &format!("Session {} has an unreadable log.", old.0),
+                &format!("Session {} has an unreadable log.", old.as_str()),
             );
             return Err(Outcome::Rejected(Refused {
                 code: ErrorCode::LogCorrupt,
                 message: format!(
                     "The log of session `{}` does not start with its workspace.",
-                    old.0
+                    old.as_str()
                 ),
             }));
         }
@@ -554,7 +555,7 @@ fn check_continues(
         Ok(None) => {
             return Err(invalid(&format!(
                 "Session `{}` runs in no worktree to continue.",
-                old.0
+                old.as_str()
             )));
         }
         Err(_) => {
@@ -562,13 +563,13 @@ fn check_continues(
                 Severity::Warn,
                 Some(old),
                 "log_corrupt",
-                &format!("Session {} has an unreadable log.", old.0),
+                &format!("Session {} has an unreadable log.", old.as_str()),
             );
             return Err(Outcome::Rejected(Refused {
                 code: ErrorCode::LogCorrupt,
                 message: format!(
                     "The log of session `{}` does not start with its workspace.",
-                    old.0
+                    old.as_str()
                 ),
             }));
         }
@@ -576,7 +577,7 @@ fn check_continues(
             if record.path != workspace {
                 return Err(invalid(&format!(
                     "Session `{}` runs in a worktree that is not the workspace.",
-                    old.0
+                    old.as_str()
                 )));
             }
         }

@@ -2242,7 +2242,7 @@ fn follow_and_the_sweep_open_only_one_relay() {
     let (release_tx, release) = mpsc::channel::<()>();
     let starter = GateStarter {
         inner: FakeStarter::hang(&temp.dir),
-        held: contract::SessionId(next.clone()),
+        held: contract::SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
         entered: entered_tx,
         release: Mutex::new(Some(release)),
     };

@@ -240,13 +240,13 @@ impl Log {
         let mut inner = self.lock();
         if let Some(cause) = &inner.failed {
             return Err(Error::Poisoned {
-                session: inner.session_id.0.clone(),
+                session: inner.session_id.as_str().to_owned(),
                 cause: cause.clone(),
             });
         }
         if inner.ended {
             return Err(Error::Ended {
-                session: inner.session_id.0.clone(),
+                session: inner.session_id.as_str().to_owned(),
             });
         }
         let sync = fsyncs(event, action_id.is_some());
@@ -397,7 +397,7 @@ impl Log {
         let mut inner = self.lock();
         let queue = Arc::new(Queue::default());
         if let Some(cause) = &inner.failed {
-            queue.fail(&inner.session_id.0, cause);
+            queue.fail(inner.session_id.as_str(), cause);
         }
         if inner.ended {
             queue.close();
@@ -725,7 +725,7 @@ impl Inner {
     fn stop(&mut self, error: &Error) {
         let cause = error.to_string();
         for queue in self.watchers.drain(..).filter_map(|w| w.upgrade()) {
-            queue.fail(&self.session_id.0, &cause);
+            queue.fail(self.session_id.as_str(), &cause);
         }
         self.failed = Some(cause);
     }
@@ -1107,7 +1107,7 @@ fn lock(dir: &Path, id: &SessionId, clock: &dyn Clock, label: &str) -> Result<Lo
             Ok(Lock(file))
         }
         None => Err(Error::Held {
-            session: id.0.clone(),
+            session: id.as_str().to_owned(),
             holder: holder(&path, clock),
         }),
     }

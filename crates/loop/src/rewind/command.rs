@@ -176,12 +176,12 @@ impl Loop {
                 bound: None,
             })),
             Some(from) => {
-                if SessionId::parse(&from.0).is_err() {
+                if SessionId::parse(from.as_str()).is_err() {
                     return Ok(Err(Rejection {
                         code: ErrorCode::InvalidArguments,
                         message: format!(
                             "{} is not a session id: one is `s_` followed by 16 lowercase hex digits.",
-                            from.0
+                            from.as_str()
                         ),
                     }));
                 }
@@ -203,7 +203,7 @@ impl Loop {
                         code: ErrorCode::InvalidArguments,
                         message: format!(
                             "Session {} is neither this session nor one it continues. To rewind it, send `rewind` for it through the hub.",
-                            from.0
+                            from.as_str()
                         ),
                     })),
                 }
@@ -304,7 +304,8 @@ pub(crate) fn point_for(
                     code: ErrorCode::NotStepBoundary,
                     message: format!(
                         "Line {} of session {} is not in this session's history.",
-                        seq.0, target.session.0
+                        seq.0,
+                        target.session.as_str()
                     ),
                 });
             }

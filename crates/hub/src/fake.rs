@@ -383,7 +383,7 @@ impl FakeStarter {
     /// and every connection it served is closed, waiting at most `within`
     /// for each to end. True once all have ended.
     pub(crate) fn stop(&self, id: &SessionId, within: Duration) -> bool {
-        std::fs::remove_file(self.home.join("run").join(&id.0)).unwrap_or(());
+        std::fs::remove_file(self.home.join("run").join(id.as_str())).unwrap_or(());
         for stream in lock(&self.serving.streams).drain(..) {
             stream.shutdown(Shutdown::Both).unwrap_or(());
         }
@@ -406,7 +406,7 @@ impl FakeStarter {
                 .mode(0o700)
                 .create(&run)
                 .map_err(|error| refused(&run, &error))?;
-            let socket = run.join(&id.0);
+            let socket = run.join(id.as_str());
             let listener = UnixListener::bind(&socket).map_err(|error| refused(&socket, &error))?;
             if let Some(controlled) = &self.controlled_exit {
                 let _sent = controlled.bound.send(());
@@ -622,13 +622,16 @@ fn append_started(home: &Path, id: &SessionId) {
         .collect();
     projects.sort();
     for project in projects {
-        let log = project.join("sessions").join(&id.0).join("events.jsonl");
+        let log = project
+            .join("sessions")
+            .join(id.as_str())
+            .join("events.jsonl");
         if log.is_file()
             && let Ok(mut text) = std::fs::read_to_string(&log)
         {
             text.push_str(&format!(
                 "{{\"kind\":\"fiber_started\",\"session_id\":\"{}\",\"payload\":{{}}}}\n",
-                id.0
+                id.as_str()
             ));
             std::fs::write(log, text).unwrap_or(());
             return;
@@ -1186,7 +1189,7 @@ pub(crate) struct HeldKeeper {
 impl HeldKeeper {
     fn spawn(run: &Path, id: &SessionId) -> Self {
         std::fs::create_dir_all(run).unwrap();
-        let path = run.join(&id.0);
+        let path = run.join(id.as_str());
         let listener = UnixListener::bind(&path).unwrap();
         listener.set_nonblocking(true).unwrap();
         let stop = Arc::new(AtomicBool::new(false));

@@ -1583,7 +1583,10 @@ fn a_start_a_dropped_call_queued_is_written_by_the_notice_claim_under_its_action
     let delegate_start = Taken {
         record: JobRecord::DelegateStarted(DelegateStarted {
             job_id: JobId(job.into()),
-            delegate_session_id: contract::SessionId("s_d000000000000002".into()),
+            delegate_session_id: contract::SessionId::parse(
+                ("s_d000000000000002".to_owned()).as_str(),
+            )
+            .expect("canonical session ID"),
             harness: "fiber".into(),
             model: "fiber:fake/m".into(),
             workspace: "/w".into(),

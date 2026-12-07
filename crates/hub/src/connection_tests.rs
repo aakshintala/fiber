@@ -88,7 +88,7 @@ fn project_sessions(temp: &Temp) -> PathBuf {
 }
 
 fn workspace_project() -> String {
-    log::project_key(Path::new("/w"))
+    support::project_key::project_key(Path::new("/w"))
 }
 
 /// One side of a client connection: the hub serves the other end.
@@ -886,7 +886,7 @@ fn a_subscribe_to_an_exited_session_is_refused_while_a_sessions_stop_runs() {
     let dying = FakeStarter::closing_every_command(&temp.dir);
     crate::Starter::start(
         &dying,
-        &SessionId(SID.to_owned()),
+        &SessionId::parse((SID.to_owned()).as_str()).expect("canonical session ID"),
         Path::new("/w"),
         None,
         &[],
@@ -1226,7 +1226,7 @@ fn hub_with_clock(
 /// A crashed-session socket that stops like a post-freeze keeper: drops
 /// the subscribe probe, and unlinks on the frozen stop line.
 fn spawn_keeper_stop(run: &Path, id: &contract::SessionId) {
-    let path = run.join(&id.0);
+    let path = run.join(id.as_str());
     let listener = UnixListener::bind(&path).unwrap();
     thread::spawn(move || {
         for accepted in listener.incoming() {
@@ -1249,7 +1249,8 @@ fn spawn_keeper_stop(run: &Path, id: &contract::SessionId) {
 fn stop_with_sessions_counts_a_stopped_keeper() {
     let temp = Temp::new();
     fs::create_dir_all(temp.dir.join("run")).unwrap();
-    let keeper = contract::SessionId("s_0000000000000007".to_owned());
+    let keeper = contract::SessionId::parse(("s_0000000000000007".to_owned()).as_str())
+        .expect("canonical session ID");
     spawn_keeper_stop(&temp.dir.join("run"), &keeper);
     let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
     let mut client = Client::connect(&hub);
@@ -1261,7 +1262,7 @@ fn stop_with_sessions_counts_a_stopped_keeper() {
     // `command_accepted`, the `stop` row).
     assert_eq!(result, json!({"sessions_stopped": 0, "keepers_stopped": 1}));
     assert!(
-        UnixStream::connect(temp.dir.join("run").join(&keeper.0)).is_err(),
+        UnixStream::connect(temp.dir.join("run").join(keeper.as_str())).is_err(),
         "the keeper unlinked its socket"
     );
     assert!(matches!(
@@ -1288,16 +1289,17 @@ fn stop_with_sessions_names_the_session_and_keeper_survivors() {
         .as_str()
         .unwrap()
         .to_owned();
-    let keeper = contract::SessionId("s_0000000000000007".to_owned());
+    let keeper = contract::SessionId::parse(("s_0000000000000007".to_owned()).as_str())
+        .expect("canonical session ID");
     let dir = temp
         .dir
         .join("projects")
         .join("-p")
         .join("sessions")
-        .join(&keeper.0);
+        .join(keeper.as_str());
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("session.lock"), "keeper 4242\n").unwrap();
-    let _keeper_socket = UnixListener::bind(temp.dir.join("run").join(&keeper.0)).unwrap();
+    let _keeper_socket = UnixListener::bind(temp.dir.join("run").join(keeper.as_str())).unwrap();
     // Stored before the stop is sent: the no-wait probe names everything
     // connectable instead of running the loop.
     hub.request_stop();
@@ -1309,7 +1311,7 @@ fn stop_with_sessions_names_the_session_and_keeper_survivors() {
         message,
         format!(
             "Session {session} is still running.; keeper {} still running.",
-            keeper.0
+            keeper.as_str()
         )
     );
     assert!(matches!(
@@ -1382,7 +1384,8 @@ fn stop_with_sessions_names_the_survivor_past_the_close_bound() {
 fn stop_keepers_confirms_a_named_keeper_and_keeps_running() {
     let temp = Temp::new();
     fs::create_dir_all(temp.dir.join("run")).unwrap();
-    let keeper = contract::SessionId("s_0000000000000007".to_owned());
+    let keeper = contract::SessionId::parse(("s_0000000000000007".to_owned()).as_str())
+        .expect("canonical session ID");
     spawn_keeper_stop(&temp.dir.join("run"), &keeper);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter);
@@ -1391,7 +1394,7 @@ fn stop_keepers_confirms_a_named_keeper_and_keeps_running() {
     client.send(&command(
         "c_keepers",
         "stop_keepers",
-        json!({"keepers": [keeper.0]}),
+        json!({"keepers": [keeper.as_str()]}),
     ));
     let (id, result) = accepted(&client.next("the acknowledgement"));
     assert_eq!(id, "c_keepers");
@@ -1482,7 +1485,8 @@ fn stop_keepers_names_the_survivor_past_the_bound_and_keeps_running() {
     // Accepts and never answers: the verify subscribes, the stop
     // writes, and the close never comes.
     let temp = Temp::new();
-    let wedged = contract::SessionId("s_0000000000000007".to_owned());
+    let wedged = contract::SessionId::parse(("s_0000000000000007".to_owned()).as_str())
+        .expect("canonical session ID");
     let _held = FakeKeeperProbe::hold(&temp.dir, &wedged);
     let clock = Arc::new(fakes::clock::FakeClock::new());
     let hub = hub_with_clock(
@@ -1501,7 +1505,7 @@ fn stop_keepers_names_the_survivor_past_the_bound_and_keeps_running() {
     client.send(&command(
         "c_keepers",
         "stop_keepers",
-        json!({"keepers": [wedged.0]}),
+        json!({"keepers": [wedged.as_str()]}),
     ));
     // The fan-out wait parks at the bound with the keeper unconfirmed;
     // expiring it names the survivor.
@@ -1522,7 +1526,10 @@ fn stop_keepers_names_the_survivor_past_the_bound_and_keeps_running() {
     let (code, echoed, message) = rejected(&client.next("the rejection"));
     assert_eq!(code, "io_failed");
     assert_eq!(echoed.as_deref(), Some("c_keepers"));
-    assert_eq!(message, format!("Keeper {} is still running.", wedged.0));
+    assert_eq!(
+        message,
+        format!("Keeper {} is still running.", wedged.as_str())
+    );
     // No stop was requested and none stored: the hub keeps running and
     // keeps admitting binds after answering.
     assert!(!hub.sessions_stopping.load(Ordering::SeqCst));
@@ -1683,7 +1690,10 @@ fn resume_is_refused_at_entry_after_the_store() {
     // The socket is gone but the session is resumable: a subscribe
     // takes the resume path, not the rejoin.
     assert!(
-        starter.stop(&SessionId(session.clone()), DEADLINE),
+        starter.stop(
+            &SessionId::parse((session.clone()).as_str()).expect("canonical session ID"),
+            DEADLINE
+        ),
         "the session socket goes away"
     );
     hub.sessions_stopping.store(true, Ordering::SeqCst);
@@ -2123,7 +2133,7 @@ fn start_answers_with_the_session_id() {
     let Some(contract::events::CommandResult::Start { ref session_id }) = reread.result else {
         panic!("not a start");
     };
-    assert_eq!(session_id.0, session);
+    assert_eq!(session_id.as_str(), session);
     assert_eq!(
         serde_json::to_value(&reread).unwrap(),
         json!({"command_id": "c_1", "result": result})
@@ -2361,7 +2371,12 @@ fn start_with_continues_and_an_unreadable_log_is_log_corrupt() {
 
     let temp = Temp::new();
     let worktree = continues_setup(&temp);
-    let log = log::session_dir(&temp.dir, "-w", &SessionId(OLD.to_owned())).join("events.jsonl");
+    let log = log::session_dir(
+        &temp.dir,
+        "-w",
+        &SessionId::parse((OLD.to_owned()).as_str()).expect("canonical session ID"),
+    )
+    .join("events.jsonl");
     fs::set_permissions(&log, fs::Permissions::from_mode(0o000)).unwrap();
     if fs::File::open(&log).is_ok() {
         panic!("running as root: root bypasses file modes, so the read cannot fail here");
@@ -2530,7 +2545,9 @@ fn start_with_continues_accepts_while_the_old_session_runs() {
     assert_eq!(starter.started_worktrees(), [false]);
     assert_eq!(
         starter.started_continues(),
-        [Some(contract::SessionId(OLD.to_owned()))]
+        [Some(
+            contract::SessionId::parse((OLD.to_owned()).as_str()).expect("canonical session ID")
+        )]
     );
 }
 
@@ -2554,7 +2571,9 @@ fn start_with_continues_accepts_after_the_old_session_exited() {
     assert_eq!(starter.started_worktrees(), [false]);
     assert_eq!(
         starter.started_continues(),
-        [Some(contract::SessionId(OLD.to_owned()))]
+        [Some(
+            contract::SessionId::parse((OLD.to_owned()).as_str()).expect("canonical session ID")
+        )]
     );
 }
 
@@ -3082,7 +3101,12 @@ fn start_with_null_content_is_invalid_arguments() {
 /// Seeds `temp`'s `recent.jsonl` with session `id` crashed, its directory
 /// made, and starts the hub's feed.
 fn crashed_feed(temp: &Temp, hub: &Arc<Hub>, id: &str) {
-    fs::create_dir_all(log::session_dir(&temp.dir, "p", &SessionId(id.to_owned()))).unwrap();
+    fs::create_dir_all(log::session_dir(
+        &temp.dir,
+        "p",
+        &SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID"),
+    ))
+    .unwrap();
     let row: crate::RecentRow = serde_json::from_value(json!({
         "session_id": id, "ts": 3, "project": "p", "workspace": "/w", "name": "n",
         "how": "crashed", "status": crate::fake::status("n", "/w", "idle", None),
@@ -3370,7 +3394,11 @@ fn log_line(kind: &str, id: &str, ts: u64) -> String {
 
 /// Writes `events.jsonl` for session `id` in `project`.
 fn write_log(temp: &Temp, project: &str, id: &str, text: &str) {
-    let dir = log::session_dir(&temp.dir, project, &SessionId(id.to_owned()));
+    let dir = log::session_dir(
+        &temp.dir,
+        project,
+        &SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID"),
+    );
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("events.jsonl"), text).unwrap();
 }
@@ -4727,7 +4755,7 @@ mod session_refusal_tests {
         let refused = crate::relay::session_command_refusal(
             &session_caller(&[CALLER_HOST]),
             command.as_object().unwrap(),
-            &contract::SessionId(OTHER.to_owned()),
+            &contract::SessionId::parse((OTHER.to_owned()).as_str()).expect("canonical session ID"),
             crate::relay::RelayTarget::Live { pid: TARGET },
             &read,
         )
@@ -4957,7 +4985,8 @@ mod session_refusal_tests {
             crate::relay::session_command_refusal(
                 &attribution,
                 command.as_object().unwrap(),
-                &contract::SessionId(OTHER.into()),
+                &contract::SessionId::parse((OTHER.to_owned()).as_str())
+                    .expect("canonical session ID"),
                 crate::relay::RelayTarget::Live { pid: TARGET },
                 &fakes::process_read::ProcessReadScript::scripted(script),
             )
@@ -4970,7 +4999,8 @@ mod session_refusal_tests {
     fn sandbox_to_a_synthetic_replay_is_not_refused() {
         let command = sandbox("c_1");
         let stripped = command.as_object().unwrap();
-        let target = contract::SessionId(OWNED.to_owned());
+        let target =
+            contract::SessionId::parse((OWNED.to_owned()).as_str()).expect("canonical session ID");
         let read = plain_target();
         assert!(
             crate::relay::session_command_refusal(
@@ -5176,7 +5206,8 @@ mod session_refusal_tests {
     fn approval_reply_to_a_synthetic_replay_is_not_refused() {
         let command = reply_with("c_1", approval_args("r_1"));
         let stripped = command.as_object().unwrap();
-        let target = contract::SessionId(OWNED.to_owned());
+        let target =
+            contract::SessionId::parse((OWNED.to_owned()).as_str()).expect("canonical session ID");
         let read = plain_target();
         assert!(
             crate::relay::session_command_refusal(
@@ -6227,7 +6258,8 @@ mod session_refusal_tests {
             peer_error: Some("credential denied".to_owned()),
             walk: None,
         };
-        let target = contract::SessionId(OTHER.to_owned());
+        let target =
+            contract::SessionId::parse((OTHER.to_owned()).as_str()).expect("canonical session ID");
         let message = crate::relay::from_session_message(
             &attribution,
             crate::relay::FromSessionRefusal::SessionCommand {

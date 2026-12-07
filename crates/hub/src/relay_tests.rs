@@ -31,7 +31,11 @@ fn opening_a_keeper_socket_starts_one_resume_and_writes_nothing_to_it() {
     let workspace = dir.join("w");
     std::fs::create_dir_all(&workspace).unwrap();
     crate::testkit::write_log(&dir, &sid, &workspace.to_string_lossy(), None, &[]);
-    let session_dir = log::session_dir(&dir, "-w", &contract::SessionId(sid.clone()));
+    let session_dir = log::session_dir(
+        &dir,
+        "-w",
+        &contract::SessionId::parse((sid.clone()).as_str()).expect("canonical session ID"),
+    );
     let _lock = log::try_hold(&session_dir).unwrap();
     std::fs::write(session_dir.join("session.lock"), "keeper 4242\n").unwrap();
     let listener = UnixListener::bind(dir.join("run").join(&sid)).unwrap();
@@ -757,7 +761,10 @@ fn an_acknowledgement_names_its_command_and_whether_it_is_closing() {
     };
     assert_eq!(
         rewound(json!("s_bbbbbbbbbbbbbbbb")),
-        Some(contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned())),
+        Some(
+            contract::SessionId::parse(("s_bbbbbbbbbbbbbbbb".to_owned()).as_str())
+                .expect("canonical session ID")
+        ),
         "an accepted acknowledgement naming a minted session"
     );
     // A rejection starts nothing, whatever it names.
@@ -1769,7 +1776,7 @@ fn an_accepted_rewind_settles_to_the_session_it_names() {
         sid,
         false,
     ) {
-        Some(Settled::Rewound(started)) => assert_eq!(started.0, next),
+        Some(Settled::Rewound(started)) => assert_eq!(started.as_str(), next),
         settled => panic!("an accepted rewind starts, got {}", settled.is_some()),
     }
     assert!(kept.lock().unwrap().is_empty(), "the ack is consumed");
@@ -4428,7 +4435,8 @@ fn in_flight_closing_delivers_once(tag: &str, queued: bool) {
         .expect("the resumed relay is still published");
     assert!(
         harness.starter.stop(
-            &contract::SessionId(END_SID.to_owned()),
+            &contract::SessionId::parse((END_SID.to_owned()).as_str())
+                .expect("canonical session ID"),
             MUST_SUCCEED_WITHIN
         ),
         "the resumed fake session ended"
@@ -5169,7 +5177,7 @@ fn acknowledgement_parser_names_the_ack_absolute_values() {
         .expect("the rewind acknowledges");
     assert_eq!(ack.id, "c_rw");
     assert_eq!(
-        ack.rewound.map(|next| next.0),
+        ack.rewound.map(|next| next.as_str().to_owned()),
         Some("s_bbbbbbbbbbbbbbbb".to_owned())
     );
     assert_eq!(ack.last_seq, None);
@@ -6328,9 +6336,10 @@ fn history_direct(
     let writer = Arc::new(Mutex::new(writer));
     let relays = Arc::new(Mutex::new(Relays::default()));
     let stripped = crate::testkit::args(json!({"id": id, "command": "history", "args": args}));
+    let sid = contract::SessionId::parse(sid).expect("canonical session ID");
     replay_history(
         &contract::CommandId(id.to_owned()),
-        sid,
+        &sid,
         &stripped,
         hub,
         &writer,
@@ -6843,7 +6852,7 @@ mod shell_parent_refusal_tests {
             json!({"id":"c_1", "command":"steer", "args":{}})
                 .as_object()
                 .unwrap(),
-            &contract::SessionId(OWNED.to_owned()),
+            &contract::SessionId::parse((OWNED.to_owned()).as_str()).expect("canonical session ID"),
             crate::relay::RelayTarget::Live { pid: TARGET },
             script,
         )

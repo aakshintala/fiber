@@ -172,7 +172,7 @@ fn not_regular(path: &str) -> Refused {
 fn missing(session: &SessionId, path: &str) -> Refused {
     Refused {
         code: ErrorCode::NotFound,
-        message: format!("No file `{path}` in session `{}`.", session.0),
+        message: format!("No file `{path}` in session `{}`.", session.as_str()),
     }
 }
 

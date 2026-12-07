@@ -467,15 +467,21 @@ impl Harness {
         let credentials = home.path().join("credentials");
         std::fs::create_dir_all(&credentials).unwrap();
         let clock = FakeClock::new();
-        let log =
-            Arc::new(Log::create(home.path(), SessionId("s_test".into()), clock.clone()).unwrap());
+        let log = Arc::new(
+            Log::create(
+                home.path(),
+                SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+                clock.clone(),
+            )
+            .unwrap(),
+        );
         let lines = Some(log.watch());
         let scripted = Arc::new(ScriptedProvider::new(script));
         let provider: Arc<dyn Provider> = Arc::new(Deferring {
             inner: Arc::clone(&scripted),
         });
         let (inbox, rx) = mpsc::channel();
-        let dir = home.path().join("s_test");
+        let dir = home.path().join("s_05c85dd431fb8428");
         let prompt_clock: Arc<dyn contract::clock::Clock> = Arc::clone(&clock) as _;
         let rules = Arc::new(support::FakeRules::empty());
         let search_tool = Arc::clone(&search);
@@ -1583,7 +1589,14 @@ fn a_rewound_session_matches_the_parent_request_bytes() {
     // deferred set, byte for byte.
     let home = harness.dir.parent().unwrap().to_path_buf();
     let clock = Arc::clone(&harness.clock);
-    let log = Arc::new(Log::create(&home, SessionId("s_rewound".into()), clock.clone()).unwrap());
+    let log = Arc::new(
+        Log::create(
+            &home,
+            SessionId::parse("s_ce7c8f42d2c86762").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
+    );
     let dir = log.dir().to_path_buf();
     let b_search = Arc::new(SearchScript {
         outputs: Mutex::new(vec![SearchTool::output(&["a"])].into()),
@@ -1638,7 +1651,7 @@ fn a_rewound_session_matches_the_parent_request_bytes() {
         r#loop::Rewound {
             factory: Some(factory),
             from: Point {
-                session_id: SessionId("s_test".into()),
+                session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: Seq(at),
                 project: None,
             },
@@ -1776,7 +1789,14 @@ fn a_rewound_session_orders_the_rebuilt_search_and_reports_its_inputs() {
     // sees the logged-D catalogue and sources.
     let home = harness.dir.parent().unwrap().to_path_buf();
     let clock = Arc::clone(&harness.clock);
-    let log = Arc::new(Log::create(&home, SessionId("s_rewound".into()), clock.clone()).unwrap());
+    let log = Arc::new(
+        Log::create(
+            &home,
+            SessionId::parse("s_ce7c8f42d2c86762").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
+    );
     let dir = log.dir().to_path_buf();
     let b_search = Arc::new(SearchScript {
         outputs: Mutex::new(vec![SearchTool::output(&["a"])].into()),
@@ -1843,7 +1863,7 @@ fn a_rewound_session_orders_the_rebuilt_search_and_reports_its_inputs() {
         r#loop::Rewound {
             factory: Some(factory),
             from: Point {
-                session_id: SessionId("s_test".into()),
+                session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: Seq(at),
                 project: None,
             },
@@ -2054,7 +2074,14 @@ fn a_rewound_session_off_deferral_renders_the_logged_search_as_text() {
     // live loop does, not the zero-match text.
     let home = harness.dir.parent().unwrap().to_path_buf();
     let clock = Arc::clone(&harness.clock);
-    let log = Arc::new(Log::create(&home, SessionId("s_rewound".into()), clock.clone()).unwrap());
+    let log = Arc::new(
+        Log::create(
+            &home,
+            SessionId::parse("s_ce7c8f42d2c86762").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
+    );
     let dir = log.dir().to_path_buf();
     let b_search = Arc::new(SearchScript::default());
     let (tx, rx) = mpsc::channel();
@@ -2109,7 +2136,7 @@ fn a_rewound_session_off_deferral_renders_the_logged_search_as_text() {
         r#loop::Rewound {
             factory: Some(factory),
             from: Point {
-                session_id: SessionId("s_test".into()),
+                session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: Seq(at),
                 project: None,
             },

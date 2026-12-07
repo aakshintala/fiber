@@ -245,7 +245,9 @@ impl Context<'_> {
         let Some(name) = dir.file_name() else {
             return;
         };
-        let id = SessionId(name.to_string_lossy().into_owned());
+        let Ok(id) = SessionId::parse(&name.to_string_lossy()) else {
+            return;
+        };
         let path = dir.join(EVENTS);
         let Some(kind) = kind_of(&path, &mut |problem| out.problem(problem)) else {
             return;
@@ -480,7 +482,7 @@ fn key(hit: &Hit) -> Key<'_> {
     (
         hit.label == Label::ToolOutput,
         Reverse(hit.ts),
-        hit.session_id.0.as_str(),
+        hit.session_id.as_str(),
         Reverse(hit.seq.0),
         hit.label,
         &hit.log,

@@ -445,6 +445,10 @@ pub(crate) fn route(
     let Some(bytes) = line_bytes(&stripped) else {
         return;
     };
+    let Ok(session_id) = SessionId::parse(session) else {
+        not_found(writer, hub, id, session);
+        return;
+    };
     // An initial route receives attribution from the accepted connection.
     // A reroute can start in the relay thread or the queue pump, so recover
     // the same immutable connection attribution from its Relays state.
@@ -477,8 +481,8 @@ pub(crate) fn route(
             );
             return;
         }
-        if crate::resume::exited_delegate(&hub.home, &SessionId(session.to_owned())) {
-            replay_exited_delegate(id, session, &stripped, hub, writer, relays);
+        if crate::resume::exited_delegate(&hub.home, &session_id) {
+            replay_exited_delegate(id, &session_id, &stripped, hub, writer, relays);
             return;
         }
     }
@@ -491,8 +495,7 @@ pub(crate) fn route(
     // snapshot is taken, holding no lock across them.
     let history = stripped.get("command").and_then(Value::as_str) == Some("history");
     if (full_subscribe || history)
-        && let Some((dir, workspace_gone)) =
-            crate::resume::gone_readable(&hub.home, &SessionId(session.to_owned()))
+        && let Some((dir, workspace_gone)) = crate::resume::gone_readable(&hub.home, &session_id)
         && !relay_serves(relays, session, from)
     {
         if full_subscribe {
@@ -507,7 +510,7 @@ pub(crate) fn route(
                 &workspace_gone,
             );
         } else {
-            replay_history(id, session, &stripped, hub, writer, relays, &dir);
+            replay_history(id, &session_id, &stripped, hub, writer, relays, &dir);
         }
         return;
     }
@@ -534,7 +537,7 @@ pub(crate) fn route(
             if let Some(refused) = session_command_refusal(
                 attribution,
                 &stripped,
-                &SessionId(session.to_owned()),
+                &session_id,
                 target_state,
                 read.as_ref(),
             ) {
@@ -757,12 +760,11 @@ pub(crate) fn route(
             return;
         }
     };
-    let sid = SessionId(session.to_owned());
     let opened = if exited {
-        crate::resume::resume_exited(hub, &sid, credential.as_deref())
+        crate::resume::resume_exited(hub, &session_id, credential.as_deref())
     } else {
-        crate::resume::connect_live(hub, &contract::SessionId(session.to_owned()))
-            .or_else(|_| crate::resume::resume(hub, &sid, credential.as_deref()))
+        crate::resume::connect_live(hub, &session_id)
+            .or_else(|_| crate::resume::resume(hub, &session_id, credential.as_deref()))
     };
     let stream = match opened {
         Ok(stream) => stream,
@@ -792,7 +794,7 @@ pub(crate) fn route(
         if let Some(refused) = session_command_refusal(
             attribution,
             &stripped,
-            &SessionId(session.to_owned()),
+            &session_id,
             target_state,
             read.as_ref(),
         ) {
@@ -846,7 +848,7 @@ pub(crate) fn route(
             // order read (`docs/invocation.md`, "Lifecycle"). A retry
             // that also fails is refused with the resume's own failure,
             // never a new `session_not_found` for a log that exists.
-            match crate::resume::resume_exited(hub, &sid, credential.as_deref()) {
+            match crate::resume::resume_exited(hub, &session_id, credential.as_deref()) {
                 Ok(stream) => {
                     #[cfg(test)]
                     {
@@ -982,18 +984,26 @@ fn relay_serves(relays: &Arc<Mutex<Relays>>, session: &str, from: Option<u64>) -
 /// read or serialised `log_corrupt`: never a partial fold, never a hang.
 fn replay_exited_delegate(
     id: &CommandId,
-    session: &str,
+    session: &SessionId,
     stripped: &Map<String, Value>,
     hub: &Arc<Hub>,
     writer: &Arc<Mutex<UnixStream>>,
     relays: &Arc<Mutex<Relays>>,
 ) {
-    let Some((_, dir)) = crate::recent::lookup_logged(&hub.home, &SessionId(session.to_owned()))
-    else {
-        crate::retire::refuse_not_found(writer, hub, relays, session, id);
+    let Some((_, dir)) = crate::recent::lookup_logged(&hub.home, session) else {
+        crate::retire::refuse_not_found(writer, hub, relays, session.as_str(), id);
         return;
     };
-    replay_fold(id, session, stripped, hub, writer, relays, &dir, None);
+    replay_fold(
+        id,
+        session.as_str(),
+        stripped,
+        hub,
+        writer,
+        relays,
+        &dir,
+        None,
+    );
 }
 
 /// Serves a `full` subscribe for a session whose workspace is gone and
@@ -1264,7 +1274,7 @@ fn cannot_replay(session: &str) -> String {
 )]
 fn replay_history(
     id: &CommandId,
-    session: &str,
+    session: &SessionId,
     stripped: &Map<String, Value>,
     hub: &Arc<Hub>,
     writer: &Arc<Mutex<UnixStream>>,
@@ -1272,7 +1282,7 @@ fn replay_history(
     dir: &std::path::Path,
 ) {
     let refuse = |code: &ErrorCode, message: &str| {
-        crate::retire::refuse(writer, hub, relays, session, id, code, message);
+        crate::retire::refuse(writer, hub, relays, session.as_str(), id, code, message);
     };
     let args: contract::commands::HistoryArgs = match stripped.get("args") {
         None => contract::commands::HistoryArgs {
@@ -1288,7 +1298,7 @@ fn replay_history(
             }
         },
     };
-    let own = SessionId(session.to_owned());
+    let own = session.clone();
     // The ancestor the window counts in, resolved exactly as the session
     // resolves it: an invalid id and an id outside the `forked_from`
     // chain are refused with the session's sentences. The walk runs only
@@ -1297,12 +1307,12 @@ fn replay_history(
     let ancestor: Option<log::Segment> = match args.session_id.as_ref().filter(|id| *id != &own) {
         None => None,
         Some(wanted) => {
-            if SessionId::parse(&wanted.0).is_err() {
+            if SessionId::parse(wanted.as_str()).is_err() {
                 refuse(
                     &ErrorCode::InvalidArguments,
                     &format!(
                         "{} is not a session id: one is `s_` followed by 16 lowercase hex digits.",
-                        wanted.0
+                        wanted.as_str()
                     ),
                 );
                 return;
@@ -1314,7 +1324,10 @@ fn replay_history(
                     return;
                 }
                 Err(log::Error::NotFound(_)) => {
-                    refuse(&ErrorCode::SessionNotFound, &cannot_replay(session));
+                    refuse(
+                        &ErrorCode::SessionNotFound,
+                        &cannot_replay(session.as_str()),
+                    );
                     return;
                 }
                 Err(_) => {
@@ -1334,7 +1347,7 @@ fn replay_history(
                         &ErrorCode::InvalidArguments,
                         &format!(
                             "Session {} is neither this session nor one it continues.",
-                            wanted.0
+                            wanted.as_str()
                         ),
                     );
                     return;
@@ -1351,11 +1364,14 @@ fn replay_history(
         None => match log::last_seq(dir) {
             Ok(last) => last.map_or(0, |last| last.0.saturating_add(1)),
             Err(log::Error::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
-                refuse(&ErrorCode::SessionNotFound, &cannot_replay(session));
+                refuse(
+                    &ErrorCode::SessionNotFound,
+                    &cannot_replay(session.as_str()),
+                );
                 return;
             }
             Err(_) => {
-                refuse(&ErrorCode::LogCorrupt, &cannot_replay(session));
+                refuse(&ErrorCode::LogCorrupt, &cannot_replay(session.as_str()));
                 return;
             }
         },
@@ -1389,7 +1405,7 @@ fn replay_history(
                     Ok(result) => {
                         let _ = crate::connection::accept_result(writer, hub, id, result);
                     }
-                    Err(_) => refuse(&ErrorCode::LogCorrupt, &cannot_replay(session)),
+                    Err(_) => refuse(&ErrorCode::LogCorrupt, &cannot_replay(session.as_str())),
                 }
                 return;
             }
@@ -1423,7 +1439,7 @@ fn replay_history(
         Ok(result) => {
             let _ = crate::connection::accept_result(writer, hub, id, result);
         }
-        Err(_) => refuse(&ErrorCode::LogCorrupt, &cannot_replay(session)),
+        Err(_) => refuse(&ErrorCode::LogCorrupt, &cannot_replay(session.as_str())),
     }
 }
 
@@ -1924,7 +1940,7 @@ pub(crate) fn spawn_for_test(
 }
 
 fn not_found(writer: &Arc<Mutex<UnixStream>>, hub: &Hub, id: &CommandId, session: &str) {
-    let refused = crate::resume::not_found(&SessionId(session.to_owned()));
+    let refused = crate::resume::not_found_raw(session);
     reject(writer, hub, Some(id), &refused.code, &refused.message);
 }
 
@@ -1948,6 +1964,9 @@ fn relay(
     writer: &Arc<Mutex<UnixStream>>,
     relays: &Arc<Mutex<Relays>>,
 ) {
+    let Ok(session_id) = SessionId::parse(session) else {
+        return;
+    };
     let RelayThread {
         epoch,
         replayed,
@@ -2090,7 +2109,7 @@ fn relay(
                         // is kept: the redirect at the socket's end
                         // retries the recorded child once when it sees
                         // EOF.
-                        match crate::rewind::reach(hub, &SessionId(session.to_owned()), &next) {
+                        match crate::rewind::reach(hub, &session_id, &next) {
                             Ok(stream) => drop(stream),
                             Err(refused) => {
                                 if let Some(id) = answered.clone() {

@@ -101,7 +101,7 @@ fn held(setup: &Setup) -> (String, Held) {
     else {
         panic!("the start is accepted with its prompt held");
     };
-    (session_id.0, *held)
+    (session_id.as_str().to_owned(), *held)
 }
 
 fn prompts(starter: &FakeStarter) -> usize {

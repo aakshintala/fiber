@@ -3804,8 +3804,16 @@ fn a_person_compaction_runs_session_start_with_reason_compaction() {
     assert_eq!(
         hooks.seen(),
         vec![
-            ("Start".to_owned(), "s_test".to_owned(), workspace.clone()),
-            ("Compaction".to_owned(), "s_test".to_owned(), workspace),
+            (
+                "Start".to_owned(),
+                "s_05c85dd431fb8428".to_owned(),
+                workspace.clone(),
+            ),
+            (
+                "Compaction".to_owned(),
+                "s_05c85dd431fb8428".to_owned(),
+                workspace
+            ),
         ]
     );
     let added = of_kind(&lines, "context_added");

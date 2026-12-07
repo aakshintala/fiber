@@ -48,7 +48,8 @@ fn extension() -> Sender {
 
 fn session() -> Sender {
     sender(Origin::Session {
-        from_session_id: contract::SessionId("s_other".into()),
+        from_session_id: contract::SessionId::parse("s_cc2de78704840c7a")
+            .expect("canonical session ID"),
     })
 }
 
@@ -1182,7 +1183,7 @@ fn unrun_loop() -> (crate::Loop, fakes::TempDir) {
     let log = Arc::new(
         log::Log::create(
             home.path(),
-            contract::SessionId("s_test".into()),
+            contract::SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&clock),
         )
         .unwrap(),
@@ -1202,7 +1203,7 @@ fn unrun_loop() -> (crate::Loop, fakes::TempDir) {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock),
@@ -1935,13 +1936,18 @@ mod supervised {
         std::fs::create_dir_all(&credentials).unwrap();
         let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
         let log = Arc::new(
-            Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap(),
+            Log::create(
+                home.path(),
+                SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+                Arc::clone(&clock),
+            )
+            .unwrap(),
         );
         let provider = Arc::new(fakes::ScriptedProvider::new(script));
         let (inbox, rx) = mpsc::channel();
         let session_log = home
             .path()
-            .join("s_test/events.jsonl")
+            .join("s_05c85dd431fb8428/events.jsonl")
             .display()
             .to_string();
         let session = crate::Session {
@@ -1977,7 +1983,7 @@ mod supervised {
         Supervised {
             looped: Some(looped),
             inbox,
-            dir: home.path().join("s_test"),
+            dir: home.path().join("s_05c85dd431fb8428"),
             _home: home,
         }
     }
@@ -2787,7 +2793,8 @@ mod headless_brief {
     #[test]
     fn an_order_arriving_in_a_parent_message_allows() {
         let parent = Parent {
-            session_id: contract::SessionId("s_parent".into()),
+            session_id: contract::SessionId::parse("s_99a3db1b18073e61")
+                .expect("canonical session ID"),
             delegate_id: JobId("d_1".into()),
         };
         let (judged, _) = drive_parented(

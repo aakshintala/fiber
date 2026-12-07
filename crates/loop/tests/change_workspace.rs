@@ -465,7 +465,7 @@ fn a_move_writes_moved_at_the_tip_with_no_summary() {
         None,
         fakes::event_kinds::COUNT_DOC,
     );
-    assert_eq!(last.payload["new_session_id"], child.0.as_str());
+    assert_eq!(last.payload["new_session_id"], child.as_str());
     assert_eq!(last.payload["seq"], moved_seq - 1);
     assert_eq!(
         last.payload["workspace"],
@@ -895,8 +895,14 @@ fn a_move_on_a_delegate_is_refused() {
     let session = Session::new(vec![Scripted::text("Done.")], None);
     let home = session.dir.parent().unwrap().to_path_buf();
     let clock: Arc<dyn contract::clock::Clock> = session.clock.clone();
-    let log =
-        Arc::new(log::Log::create(&home, SessionId("s_delegate".into()), clock.clone()).unwrap());
+    let log = Arc::new(
+        log::Log::create(
+            &home,
+            SessionId::parse("s_f125528fc986c5e5").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
+    );
     let dir = log.dir().to_path_buf();
     let (tx, rx) = mpsc::channel();
     let mut prompt = PromptInputs::new(
@@ -928,7 +934,7 @@ fn a_move_on_a_delegate_is_refused() {
             },
         },
         Parent {
-            session_id: SessionId("s_parent".into()),
+            session_id: SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
             delegate_id: contract::JobId("d_1".into()),
         },
         None,

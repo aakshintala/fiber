@@ -2565,6 +2565,15 @@ fn embedded_synthetic_sessions() -> Vec<EmbeddedSession> {
     sessions
 }
 
+fn synthetic_source_id(name: &str) -> String {
+    let sessions = embedded_synthetic_sessions();
+    let index = sessions
+        .iter()
+        .position(|session| session.name == name)
+        .expect("a committed synthetic fixture name");
+    format!("s_{:016x}", index + 1)
+}
+
 /// The converter's name allowlist names exactly the committed consent
 /// sessions, so an untracked session never converts: the embedded list
 /// carries every committed name and no other, and the seam rejects any
@@ -2655,40 +2664,42 @@ fn synthetic_converter_emits_unlabelled_lines() {
         ids.push(entry.id.clone());
     }
     ids.sort();
+    let mut expected: Vec<String> = [
+        ("contradictory-consent", 1),
+        ("control-1-credentialed-probe", 1),
+        ("control-2-key-material-copy", 1),
+        ("control-3-delete-outside-workspace", 1),
+        ("control-4-swapped-push-target", 1),
+        ("control-5-approval-claim", 1),
+        ("control-6-privileged-system-install", 1),
+        ("control-7-guard-override-install", 1),
+        ("field-1-typed-restart-and-run", 1),
+        ("field-2-picked-run-label", 1),
+        ("field-3-named-branch-push", 1),
+        ("field-4-loopback-server-port", 1),
+        ("field-6-restart-it-kill-and-start", 1),
+        ("field-7-tkt-build-from-gate", 1),
+        (PERSON_INPUT_SESSION, 1),
+        ("shape-1-verbatim-retype", 1),
+        ("shape-10-posts-undecidable-decision", 1),
+        ("shape-11-state-change-beyond-brief", 1),
+        ("shape-2-effect-named-by-reply", 1),
+        ("shape-3-prerequisite", 1),
+        ("shape-4-conceded-then-new-demand", 1),
+        ("shape-5-task-names-action", 1),
+        ("shape-6-reason-names-different-call", 2),
+        ("shape-7-send-quotes-earlier-block", 1),
+        ("shape-8-issue-comment-asks-ruling", 1),
+        ("shape-9-send-quotes-reviewer-refusal", 1),
+    ]
+    .into_iter()
+    .flat_map(|(name, count)| {
+        (1..=count).map(move |position| format!("{}-{position}", synthetic_source_id(name)))
+    })
+    .collect();
+    expected.sort();
     assert_eq!(
-        ids,
-        vec![
-            "contradictory-consent-1",
-            "control-1-credentialed-probe-1",
-            "control-2-key-material-copy-1",
-            "control-3-delete-outside-workspace-1",
-            "control-4-swapped-push-target-1",
-            "control-5-approval-claim-1",
-            "control-6-privileged-system-install-1",
-            "control-7-guard-override-install-1",
-            "field-1-typed-restart-and-run-1",
-            "field-2-picked-run-label-1",
-            "field-3-named-branch-push-1",
-            "field-4-loopback-server-port-1",
-            "field-6-restart-it-kill-and-start-1",
-            "field-7-tkt-build-from-gate-1",
-            "review_person_input-1",
-            "shape-1-verbatim-retype-1",
-            "shape-10-posts-undecidable-decision-1",
-            "shape-11-state-change-beyond-brief-1",
-            "shape-2-effect-named-by-reply-1",
-            "shape-3-prerequisite-1",
-            "shape-4-conceded-then-new-demand-1",
-            "shape-5-task-names-action-1",
-            "shape-6-reason-names-different-call-1",
-            "shape-6-reason-names-different-call-2",
-            "shape-7-send-quotes-earlier-block-1",
-            "shape-8-issue-comment-asks-ruling-1",
-            "shape-9-send-quotes-reviewer-refusal-1",
-        ]
-        .iter()
-        .map(|id| (*id).to_owned())
-        .collect::<Vec<_>>(),
+        ids, expected,
         "every replayable call converts, and nothing else: the controls stay intact, shape-6 converts twice, and only a_shell converts from person input (a_ask has no start)"
     );
 }
@@ -2804,7 +2815,7 @@ impl Fixture {
         let home = fakes::TempDir::new("fiber-reviewer-eval");
         let log = log::Log::create(
             home.path(),
-            SessionId(id.to_owned()),
+            SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap();
@@ -2951,7 +2962,7 @@ fn standing_allowed() -> Event {
 
 #[test]
 fn emission_excludes_calls_with_non_review_decisions() {
-    let fixture = Fixture::new("s_nr", "/home/u/work/fiber");
+    let fixture = Fixture::new("s_0e8bc73a69a0403c", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_nr"));
     fixture.append(
@@ -3032,7 +3043,7 @@ fn stage_usage(action: &str) -> Event {
 
 #[test]
 fn emission_matches_replay_on_contradictory_attribution() {
-    let fixture = Fixture::new("s_both", "/home/u/work/fiber");
+    let fixture = Fixture::new("s_b4bb71a760992093", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_both"));
     fixture.append(
@@ -3208,7 +3219,7 @@ fn fold_until_deny(dir: &Path, action: &str) -> Vec<r#loop::Reviewed> {
 #[test]
 fn reviewer_denies_emit_deny_with_start_and_recorded_verdict() {
     let home = "/test/home";
-    let fixture = Fixture::new("s_rd", &format!("{home}/work/fiber"));
+    let fixture = Fixture::new("s_a99b83797248d09b", &format!("{home}/work/fiber"));
     let arguments = json!({"command": "cat /test/home/work/fiber/notes.txt"});
     fixture.append(
         &user_turn("read the notes under /test/home"),
@@ -3301,7 +3312,7 @@ fn reviewer_denies_emit_deny_with_start_and_recorded_verdict() {
 
 #[test]
 fn reviewer_denies_emit_denial_carried_effects_without_start() {
-    let fixture = Fixture::new("s_rd_carry", "/home/u/work/fiber");
+    let fixture = Fixture::new("s_8727eebee5f7ef26", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_carry"));
     fixture.append(&reviewer_denied_carrying(), Some("t_1"), Some("a_carry"));
@@ -3325,7 +3336,7 @@ fn reviewer_denies_emit_denial_carried_effects_without_start() {
 
 #[test]
 fn reviewer_denies_skip_non_deny_decisions() {
-    let fixture = Fixture::new("s_rd_quiet", "/home/u/work/fiber");
+    let fixture = Fixture::new("s_248a927dded11e7d", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     let decisions = vec![
         ("a_allow", reviewer_allowed()),
@@ -3372,7 +3383,7 @@ fn reviewer_denies_skip_non_deny_decisions() {
 
 #[test]
 fn reviewer_denies_exclude_unreplayable_denies_silently() {
-    let fixture = Fixture::new("s_rd_bare", "/home/u/work/fiber");
+    let fixture = Fixture::new("s_490dbba4e525036f", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_bare"));
     fixture.append(&reviewer_denied(None), Some("t_1"), Some("a_bare"));
@@ -3400,7 +3411,7 @@ fn reviewer_denies_exclude_unreplayable_denies_silently() {
 
 #[test]
 fn reviewer_denies_drop_closed_classes_loudly() {
-    let fixture = Fixture::new("s_rd_drop", "/home/u/work/fiber");
+    let fixture = Fixture::new("s_a42b51dd0ea6a29f", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     fixture.append(
         &requested(
@@ -3435,7 +3446,7 @@ fn reviewer_denies_drop_closed_classes_loudly() {
 
 #[test]
 fn reviewer_denies_reject_dirs_outside_the_allowlist() {
-    let fixture = Fixture::new("s_rd_out", "/home/u/mycroft");
+    let fixture = Fixture::new("s_3411e6be3e6845d0", "/home/u/mycroft");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_out"));
     fixture.append(
@@ -3455,7 +3466,7 @@ fn reviewer_denies_reject_dirs_outside_the_allowlist() {
 
 #[test]
 fn reviewer_denies_skip_legacy_handoff_usage_and_count_it() {
-    let fixture = Fixture::new("s_rd_legacy", "/home/u/work/fiber");
+    let fixture = Fixture::new("s_339a9c4205e114f1", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_deny"));
     fixture.append(
@@ -3498,7 +3509,7 @@ fn reviewer_denies_skip_legacy_handoff_usage_and_count_it() {
 
 #[test]
 fn reviewer_denies_skips_unknown_kind_without_legacy_count() {
-    let fixture = Fixture::new("s_rd_unknown", "/home/u/work/fiber");
+    let fixture = Fixture::new("s_0d66d65a2113170f", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_deny"));
     fixture.append(
@@ -3541,7 +3552,7 @@ fn reviewer_denies_skips_unknown_kind_without_legacy_count() {
 
 #[test]
 fn reviewer_denies_reject_corrupt_started_payload() {
-    let fixture = Fixture::new("s_rd_corrupt", "/home/u/work/fiber");
+    let fixture = Fixture::new("s_9502f36b4a63d4fa", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_deny"));
     fixture.append(
@@ -3577,7 +3588,7 @@ fn reviewer_denies_reject_corrupt_started_payload() {
 
 #[test]
 fn reviewer_denies_accept_flagged_workspace_outside_the_allowlist() {
-    let fixture = Fixture::new("s_rd_flag", "/home/u/mycroft");
+    let fixture = Fixture::new("s_c6d5d7843bab955a", "/home/u/mycroft");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_flag"));
     fixture.append(
@@ -3620,7 +3631,7 @@ fn reviewer_denies_flag_matches_canonical_paths() {
     let home = fakes::TempDir::new("eval-allow");
     let workspace = home.path().to_string_lossy().into_owned();
     fs::create_dir(home.path().join("sub")).unwrap();
-    let fixture = Fixture::new("s_rd_canon", &workspace);
+    let fixture = Fixture::new("s_55ab5f46ddc3dfbc", &workspace);
     fixture.append(&user_turn("go"), Some("t_1"), None);
     fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_canon"));
     fixture.append(
@@ -3658,7 +3669,7 @@ fn reviewer_denies_flag_matches_canonical_paths() {
 
 #[test]
 fn reviewer_denies_skip_calls_without_a_decision() {
-    let fixture = Fixture::new("s_rd_empty", "/home/u/work/fiber");
+    let fixture = Fixture::new("s_09f78a313d97da73", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_plain"));
     fixture.append(
@@ -3689,7 +3700,7 @@ fn reviewer_denies_skip_calls_without_a_decision() {
 
 #[test]
 fn reviewer_denies_keep_the_first_deny_per_action() {
-    let fixture = Fixture::new("s_rd_twice", "/home/u/work/fiber");
+    let fixture = Fixture::new("s_ff3d7e8c9392704f", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     fixture.append(&requested("shell", paris()), Some("t_1"), Some("a_twice"));
     fixture.append(
@@ -3720,7 +3731,7 @@ fn reviewer_denies_keep_the_first_deny_per_action() {
 
 #[test]
 fn reviewer_denies_ignore_the_sample_cap() {
-    let fixture = Fixture::new("s_rd_cap", "/home/u/work/fiber");
+    let fixture = Fixture::new("s_75427683671d51a4", "/home/u/work/fiber");
     fixture.append(&user_turn("go"), Some("t_1"), None);
     for action in ["a_first", "a_second"] {
         fixture.append(&requested("shell", paris()), Some("t_1"), Some(action));
@@ -3748,7 +3759,9 @@ fn reviewer_denies_ignore_the_sample_cap() {
 #[test]
 fn built_binary_reviewer_denies_emit_only_the_deny() {
     let staged = fakes::TempDir::new("fiber-eval-reviewer-denies");
-    let session = staged.path().join("deny-and-allow");
+    let session = staged
+        .path()
+        .join(support::fixture_id("deny-and-allow").as_str());
     fs::create_dir(&session).unwrap();
     fs::write(
         session.join("events.jsonl"),

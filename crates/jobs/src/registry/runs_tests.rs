@@ -496,7 +496,7 @@ fn target_names_what_the_id_names() {
     let Target::Live(session, 1) = registry.target(&id.0) else {
         panic!("a running delegate is live");
     };
-    assert_eq!(session.0, "s_d000000000000001");
+    assert_eq!(session.as_str(), "s_d000000000000001");
     end_run(finish, &id, "Done.");
     assert!(matches!(registry.target(&id.0), Target::Ended));
 }

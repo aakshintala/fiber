@@ -170,7 +170,7 @@ pub(crate) fn take_fail_restarted() -> bool {
 /// The `Error::Log` a faulted write returns: the file system refused.
 pub(crate) fn log_io_error() -> Error {
     Error::Log(log::Error::Io {
-        path: std::path::PathBuf::from("logs/session-s_test.log"),
+        path: std::path::PathBuf::from("logs/session-s_05c85dd431fb8428.log"),
         source: std::io::Error::other("fiber-test write fault"),
     })
 }
@@ -745,7 +745,7 @@ fn build(mut opts: Build) -> World {
             log::diag::Level::Debug,
             Arc::clone(&dyn_clock) as Arc<dyn Clock>,
         );
-        diag.attach(&SessionId("s_test".into()));
+        diag.attach(&SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"));
         looped = looped.diagnostics(Arc::new(diag));
     }
     if let Some(retry) = opts.retry {
@@ -767,7 +767,10 @@ fn build(mut opts: Build) -> World {
         let saw = Arc::clone(&factory_saw);
         let cancel_at = opts.cancel_at_attempt;
         let cancel_signal = Arc::clone(&cancel);
-        let diag_path = home.path().join("logs").join("session-s_test.log");
+        let diag_path = home
+            .path()
+            .join("logs")
+            .join("session-s_05c85dd431fb8428.log");
         let observe: Observe = Arc::new(move |request: &ModelRequest, attempt: NonZeroU32| {
             seen.lock().unwrap().push(attempt.get());
             saw.lock().unwrap().push((
@@ -904,7 +907,11 @@ fn turn(world: &mut World) -> Option<TurnOutcome> {
 
 /// Every `op_timing` record in the session's diagnostic file, in order.
 fn op_records(world: &World) -> Vec<OpRecord> {
-    let path = world.home.path().join("logs").join("session-s_test.log");
+    let path = world
+        .home
+        .path()
+        .join("logs")
+        .join("session-s_05c85dd431fb8428.log");
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Vec::new();
     };
@@ -975,7 +982,7 @@ fn assert_wire(records: &[OpRecord]) {
         assert_eq!(record.code, "op_timing", "{:?}", record.raw);
         assert_eq!(record.level, "debug", "{:?}", record.raw);
         assert_eq!(record.process, "session", "{:?}", record.raw);
-        assert_eq!(record.session, "s_test", "{:?}", record.raw);
+        assert_eq!(record.session, "s_05c85dd431fb8428", "{:?}", record.raw);
         assert_eq!(record.message, "An operation ended.", "{:?}", record.raw);
         assert_eq!(
             record.keys,
@@ -987,7 +994,7 @@ fn assert_wire(records: &[OpRecord]) {
 }
 
 fn kinds(world: &World) -> Vec<EventKind> {
-    log::read(&world.home.path().join("s_test"))
+    log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .iter()
         .map(|line| line.kind())
@@ -1072,7 +1079,7 @@ fn a_resumed_process_builds_once_more() {
     let log = Arc::new(
         Log::open(
             home.path(),
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&dyn_clock),
         )
         .unwrap(),
@@ -1085,7 +1092,7 @@ fn a_resumed_process_builds_once_more() {
         log::diag::Level::Debug,
         Arc::clone(&dyn_clock),
     );
-    diag.attach(&SessionId("s_test".into()));
+    diag.attach(&SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"));
     let looped = Loop::resume(
         crate::Session {
             log: Arc::clone(&log),
@@ -1102,7 +1109,7 @@ fn a_resumed_process_builds_once_more() {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&dyn_clock),
@@ -1178,7 +1185,7 @@ fn a_rewound_loop_reuses_its_logged_preamble_silently() {
                 world
                     .home
                     .path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock),
@@ -1200,7 +1207,7 @@ fn a_rewound_loop_reuses_its_logged_preamble_silently() {
         crate::Rewound {
             factory: None,
             from: contract::shapes::Point {
-                session_id: SessionId("s_test".into()),
+                session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: contract::Seq(1),
                 project: None,
             },
@@ -1365,7 +1372,7 @@ fn at_info_ensure_preamble_takes_no_monotonic_read() {
     let log = Arc::new(
         Log::create(
             home.path(),
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&dyn_clock),
         )
         .unwrap(),
@@ -1387,7 +1394,7 @@ fn at_info_ensure_preamble_takes_no_monotonic_read() {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&dyn_clock),
@@ -1934,7 +1941,7 @@ fn a_partial_failure_after_deltas_times_its_hold() {
     assert!(kinds.contains(&EventKind::UsageRecorded), "{kinds:?}");
     // The partial usage names the generation the deltas streamed under:
     // the failure arrived after streamed fragments, not before any.
-    let generations: Vec<String> = log::read(&world.home.path().join("s_test"))
+    let generations: Vec<String> = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .iter()
         .filter(|line| line.kind() == EventKind::UsageRecorded)
@@ -2546,7 +2553,7 @@ fn two_tool_notes_join_one_compaction_in_call_order() {
         kinds(&world)
     );
     assert_eq!(ops(&world, "turn.compaction").len(), 1);
-    let completed: Vec<Value> = log::read(&world.home.path().join("s_test"))
+    let completed: Vec<Value> = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(|line| line.kind() == EventKind::CompactionCompleted)
@@ -2659,7 +2666,7 @@ fn a_refused_note_fails_the_compaction_and_blocks() {
         kinds(&world)
     );
     assert_eq!(ops(&world, "turn.compaction").len(), 1);
-    let completed: Vec<Value> = log::read(&world.home.path().join("s_test"))
+    let completed: Vec<Value> = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(|line| line.kind() == EventKind::CompactionCompleted)
@@ -2745,7 +2752,11 @@ fn a_cancel_before_note_admission_times_compaction_but_no_note_model() {
     world.looped = Some(parked.observed({
         let provider = Arc::clone(&world.provider);
         let saw = Arc::clone(&world.factory_saw);
-        let diag_path = world.home.path().join("logs").join("session-s_test.log");
+        let diag_path = world
+            .home
+            .path()
+            .join("logs")
+            .join("session-s_05c85dd431fb8428.log");
         let cancel = Arc::clone(&world.cancel);
         let attempts = Arc::clone(&world.attempts);
         let observe: Observe = Arc::new(move |request: &ModelRequest, attempt: NonZeroU32| {
@@ -2850,7 +2861,7 @@ fn an_artifact_write_failure() {
         .collect();
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0].payload["code"], "io_failed");
-    let action = log::read(&world.home.path().join("s_test"))
+    let action = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .find(|line| line.kind() == EventKind::ToolCallRequested)

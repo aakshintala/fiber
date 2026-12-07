@@ -43,8 +43,11 @@ fn session_message(
 ) -> Delivery {
     Delivery::Message(
         SessionMessage {
-            from_session_id: SessionId(FROM.into()),
-            parent_session_id: parent.map(|parent| SessionId(parent.into())),
+            from_session_id: SessionId::parse((FROM.to_owned()).as_str())
+                .expect("canonical session ID"),
+            parent_session_id: parent.map(|parent| {
+                SessionId::parse((parent.to_owned()).as_str()).expect("canonical session ID")
+            }),
             command_id: CommandId(command.into()),
             text: text.into(),
             name: name.map(str::to_owned),

@@ -15,7 +15,7 @@ use serde_json::Value;
 pub fn session_name(home: &Path, id: &SessionId) -> Option<String> {
     // Checked before any path is built from it, so a path never leaves
     // `sessions/`.
-    let mut parts = Path::new(&id.0).components();
+    let mut parts = Path::new(id.as_str()).components();
     if !matches!(parts.next(), Some(Component::Normal(_))) || parts.next().is_some() {
         return None;
     }
@@ -23,7 +23,7 @@ pub fn session_name(home: &Path, id: &SessionId) -> Option<String> {
         return None;
     };
     for project in projects.flatten() {
-        let dir = project.path().join("sessions").join(&id.0);
+        let dir = project.path().join("sessions").join(id.as_str());
         // `symlink_metadata` does not follow a link: a linked directory is
         // not a session.
         if !std::fs::symlink_metadata(&dir).is_ok_and(|meta| meta.file_type().is_dir()) {
@@ -60,7 +60,7 @@ fn session_dirs<'a>(
 ) -> Option<impl Iterator<Item = PathBuf> + 'a> {
     // Checked before any path is built from it, so a path never leaves
     // `sessions/`.
-    let mut parts = Path::new(&id.0).components();
+    let mut parts = Path::new(id.as_str()).components();
     if !matches!(parts.next(), Some(Component::Normal(_))) || parts.next().is_some() {
         return None;
     }
@@ -68,7 +68,7 @@ fn session_dirs<'a>(
     Some(
         projects
             .flatten()
-            .map(|project| project.path().join("sessions").join(&id.0))
+            .map(|project| project.path().join("sessions").join(id.as_str()))
             .filter(|dir| {
                 // `symlink_metadata` does not follow a link: a linked directory is
                 // not a session.

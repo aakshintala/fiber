@@ -61,7 +61,10 @@ pub(super) fn settle(
     }
     match &ack.verdict {
         Verdict::Closing
-            if exiting || crate::resume::exited(&hub.home, &SessionId(session.to_owned())) =>
+            if exiting
+                || SessionId::parse(session)
+                    .ok()
+                    .is_some_and(|session| crate::resume::exited(&hub.home, &session)) =>
         {
             Some(Settled::Reroute(id, command))
         }

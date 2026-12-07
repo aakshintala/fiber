@@ -1558,10 +1558,16 @@ impl Resumed {
         let credentials = root.path().join("credentials");
         std::fs::create_dir_all(&credentials).unwrap();
         let clock = fakes::clock::FakeClock::new();
-        let log =
-            Arc::new(Log::create(root.path(), SessionId("s_1".into()), clock.clone()).unwrap());
+        let log = Arc::new(
+            Log::create(
+                root.path(),
+                SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
+                clock.clone(),
+            )
+            .unwrap(),
+        );
         Self {
-            dir: root.path().join("s_1"),
+            dir: log.dir().to_path_buf(),
             root,
             log,
             clock,

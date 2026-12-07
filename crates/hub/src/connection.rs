@@ -1429,7 +1429,7 @@ fn on_start(
         );
         return;
     };
-    let continues = args.continues.map(|id| SessionId(id.to_owned()));
+    let continues = args.continues;
     let forwarder = Arc::new(PreSessionForwarder {
         writer: Arc::clone(writer),
         hub: Arc::clone(hub),
@@ -1464,7 +1464,7 @@ fn on_start(
             let first = First::new(Arc::clone(&hub.tick));
             lock(relays)
                 .awaiting
-                .push((session_id.0.clone(), Arc::clone(&first)));
+                .push((session_id.as_str().to_owned(), Arc::clone(&first)));
             if crate::first::later(hub, relays, *held, Arc::clone(&first)).is_err() {
                 let forwarded = forwarder.reject_or_forward();
                 crate::first::forget(relays, &first);
@@ -1781,8 +1781,8 @@ fn stop_sessions(args: &Map<String, Value>) -> Result<Option<bool>, ()> {
 /// session unconfirmed, the keepers take the leading part in the same
 /// singular/plural shape.
 fn unconfirmed_message(unconfirmed: &[SessionId], keepers: &[SessionId]) -> String {
-    let ids: Vec<&str> = unconfirmed.iter().map(|id| id.0.as_str()).collect();
-    let held: Vec<&str> = keepers.iter().map(|id| id.0.as_str()).collect();
+    let ids: Vec<&str> = unconfirmed.iter().map(|id| id.as_str()).collect();
+    let held: Vec<&str> = keepers.iter().map(|id| id.as_str()).collect();
     if ids.is_empty() {
         return match held.as_slice() {
             [only] => format!("Keeper {only} is still running."),
@@ -1936,7 +1936,7 @@ struct StartArgs<'a> {
     model: Option<&'a str>,
     overrides: Vec<&'a str>,
     worktree: bool,
-    continues: Option<&'a str>,
+    continues: Option<SessionId>,
     supervised: bool,
     content: Option<&'a Value>,
 }
@@ -1980,7 +1980,7 @@ fn start_args(args: &Map<String, Value>) -> Option<StartArgs<'_>> {
     };
     let continues = match args.get("continues") {
         None => None,
-        Some(Value::String(continues)) => Some(continues.as_str()),
+        Some(Value::String(continues)) => Some(SessionId::parse(continues).ok()?),
         Some(_) => return None,
     };
     let supervised = match args.get("supervised") {

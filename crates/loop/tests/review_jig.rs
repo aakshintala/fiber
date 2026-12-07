@@ -380,7 +380,7 @@ impl Fixture {
         let home = fakes::TempDir::new("fiber-review-jig");
         let log = log::Log::create(
             home.path(),
-            SessionId(id.to_owned()),
+            SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap();
@@ -463,7 +463,8 @@ fn session_steering(text: &str) -> Event {
         content: vec![ContentPart::Text { text: text.into() }],
         sender: Sender {
             origin: Origin::Session {
-                from_session_id: SessionId("s_peer".into()),
+                from_session_id: SessionId::parse("s_70270fdd4a5acb2e")
+                    .expect("canonical session ID"),
             },
             command_id: Some(CommandId("c_peer".into())),
         },
@@ -710,7 +711,7 @@ fn compaction_boundary(outcome: Outcome) -> Event {
 /// outer calls separated by a successful compaction, a session message, a
 /// reviewer-blocked call and a headless-denied call.
 fn main_fixture() -> Fixture {
-    let fixture = Fixture::new("s_fixture", "/synthetic/workspace");
+    let fixture = Fixture::new("s_6abe97edaefea620", "/synthetic/workspace");
     fixture.append(
         &user_turn(&["never push to main", "use tabs"]),
         Some("t_1"),
@@ -1081,7 +1082,7 @@ fn malformed_selection_falls_back_without_carrying_reviewer_prose() {
 
 #[test]
 fn empty_person_compaction_prints_no_request_and_reads_no_answer() {
-    let fixture = Fixture::new("s_empty", "/synthetic/workspace");
+    let fixture = Fixture::new("s_e05d7fd361a4d86f", "/synthetic/workspace");
     fixture.append(&user_turn(&[]), Some("t_1"), None);
     fixture.append(&compaction_boundary(Outcome::Completed), Some("t_1"), None);
     fixture.append(
@@ -1107,7 +1108,7 @@ fn empty_person_compaction_prints_no_request_and_reads_no_answer() {
 
 #[test]
 fn repeated_compactions_select_from_the_previously_kept_messages() {
-    let fixture = Fixture::new("s_repeat", "/synthetic/workspace");
+    let fixture = Fixture::new("s_5af8ccd3d57fc4ce", "/synthetic/workspace");
     fixture.append(
         &user_turn(&["first order", "second order"]),
         Some("t_1"),
@@ -1148,7 +1149,7 @@ fn repeated_compactions_select_from_the_previously_kept_messages() {
 
 #[test]
 fn failed_and_cancelled_compactions_leave_the_input_intact() {
-    let fixture = Fixture::new("s_failed", "/synthetic/workspace");
+    let fixture = Fixture::new("s_d947f6147b2d113e", "/synthetic/workspace");
     fixture.append(&user_turn(&["standing order"]), Some("t_1"), None);
     fixture.append(&compaction_boundary(Outcome::Failed), Some("t_1"), None);
     fixture.append(&compaction_boundary(Outcome::Cancelled), Some("t_1"), None);
@@ -1171,7 +1172,7 @@ fn failed_and_cancelled_compactions_leave_the_input_intact() {
 
 #[test]
 fn repaired_arguments_replay_as_the_call_that_would_run() {
-    let fixture = Fixture::new("s_repair", "/synthetic/workspace");
+    let fixture = Fixture::new("s_9b0d0c98fa113624", "/synthetic/workspace");
     fixture.append(&user_turn(&["go"]), Some("t_1"), None);
     fixture.append(
         &Event::ToolCallRequested(ToolCallRequested {
@@ -1206,7 +1207,7 @@ fn repaired_arguments_replay_as_the_call_that_would_run() {
 
 #[test]
 fn rewritten_arguments_name_the_rewrite_in_the_effects_item() {
-    let fixture = Fixture::new("s_rewrite", "/synthetic/workspace");
+    let fixture = Fixture::new("s_acbe7aa4a566e4c4", "/synthetic/workspace");
     fixture.append(&user_turn(&["go"]), Some("t_1"), None);
     fixture.append(
         &requested("shell", json!({"city": "Nowhere"})),
@@ -1241,7 +1242,7 @@ fn rewritten_arguments_name_the_rewrite_in_the_effects_item() {
 
 #[test]
 fn inner_hosted_and_non_review_calls_print_no_lines_of_their_own() {
-    let fixture = Fixture::new("s_history", "/synthetic/workspace");
+    let fixture = Fixture::new("s_5e8801d5ce548638", "/synthetic/workspace");
     fixture.append(&user_turn(&["go"]), Some("t_1"), None);
     fixture.append(
         &requested("shell", json!({"city": "Paris"})),
@@ -1389,7 +1390,7 @@ fn unknown_event_kinds_are_ignored() {
     let fixture = main_fixture();
     append_raw(
         &fixture.dir,
-        "s_fixture",
+        "s_6abe97edaefea620",
         "future_kind",
         json!({"note": "from the future"}),
     );
@@ -1408,7 +1409,7 @@ fn unknown_event_kinds_are_ignored() {
 
 #[test]
 fn requests_before_starts_correlate_by_action_with_a_request_time_cut() {
-    let fixture = Fixture::new("s_order", "/synthetic/workspace");
+    let fixture = Fixture::new("s_58eac97b326e31ee", "/synthetic/workspace");
     fixture.append(&user_turn(&["go"]), Some("t_1"), None);
     fixture.append(
         &requested("shell", json!({"city": "ALPHA"})),
@@ -1445,7 +1446,7 @@ fn requests_before_starts_correlate_by_action_with_a_request_time_cut() {
 
 #[test]
 fn calls_print_at_their_request_position_without_moving_across_compactions() {
-    let fixture = Fixture::new("s_cross", "/synthetic/workspace");
+    let fixture = Fixture::new("s_bcfa33686bd5f129", "/synthetic/workspace");
     fixture.append(&user_turn(&["standing order"]), Some("t_1"), None);
     fixture.append(
         &requested("shell", json!({"city": "Paris"})),
@@ -1504,7 +1505,7 @@ fn calls_print_at_their_request_position_without_moving_across_compactions() {
 
 #[test]
 fn a_person_message_after_the_request_stays_out_of_its_replay() {
-    let fixture = Fixture::new("s_late", "/synthetic/workspace");
+    let fixture = Fixture::new("s_9cb89e833c4968f2", "/synthetic/workspace");
     fixture.append(&user_turn(&["go"]), Some("t_1"), None);
     fixture.append(
         &requested("shell", json!({"city": "Paris"})),
@@ -1524,12 +1525,17 @@ fn a_person_message_after_the_request_stays_out_of_its_replay() {
 
 #[test]
 fn forked_history_replays_across_the_ancestor_point() {
-    let parent = Fixture::new("s_parent", "/synthetic/workspace");
+    let parent = Fixture::new("s_99a3db1b18073e61", "/synthetic/workspace");
     parent.append(&user_turn(&["ancestor instruction"]), Some("t_1"), None);
     parent.append(&user_turn(&["after the fork"]), Some("t_2"), None);
     let home = parent._home.path().to_path_buf();
     let clock = fakes::clock::FakeClock::new();
-    let child_log = log::Log::create(home.as_path(), SessionId("s_child".into()), clock).unwrap();
+    let child_log = log::Log::create(
+        home.as_path(),
+        SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+        clock,
+    )
+    .unwrap();
     let child = child_log.dir().to_path_buf();
     child_log
         .append(
@@ -1541,7 +1547,8 @@ fn forked_history_replays_across_the_ancestor_point() {
                 ),
                 parent: None,
                 forked_from: Some(Point {
-                    session_id: SessionId("s_parent".into()),
+                    session_id: SessionId::parse("s_99a3db1b18073e61")
+                        .expect("canonical session ID"),
                     seq: Seq(1),
                     project: None,
                 }),
@@ -1672,7 +1679,12 @@ fn bad_lines_fail_without_touching_source_bytes() {
 
     // A JSON line whose payload does not parse.
     let payload = main_fixture();
-    append_raw(&payload.dir, "s_fixture", "tool_call_requested", json!({}));
+    append_raw(
+        &payload.dir,
+        "s_6abe97edaefea620",
+        "tool_call_requested",
+        json!({}),
+    );
     let before = payload.bytes();
     let output = run_jig(&payload.dir, "", false, &[]);
     assert!(!output.status.success());
@@ -1700,7 +1712,7 @@ fn missing_session_or_start_is_an_input_error() {
     let empty_home = fakes::TempDir::new("fiber-review-jig-empty");
     let empty_log = log::Log::create(
         empty_home.path(),
-        SessionId("s_empty".into()),
+        SessionId::parse("s_e05d7fd361a4d86f").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1713,7 +1725,7 @@ fn missing_session_or_start_is_an_input_error() {
     let headed_home = fakes::TempDir::new("fiber-review-jig-headed");
     let headed_log = log::Log::create(
         headed_home.path(),
-        SessionId("s_headed".into()),
+        SessionId::parse("s_5b9262bfa748b0ad").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1734,7 +1746,7 @@ fn missing_session_or_start_is_an_input_error() {
 /// `unreplayable` for both denials: neither decision carries the keys.
 #[test]
 fn a_log_written_before_the_change_still_prints_unreplayable_for_both_denials() {
-    let fixture = Fixture::new("s_legacy", "/synthetic/workspace");
+    let fixture = Fixture::new("s_6b3ee9020c3b816b", "/synthetic/workspace");
     fixture.append(&user_turn(&["go"]), Some("t_1"), None);
     fixture.append(
         &requested("shell", json!({"city": "Paris"})),
@@ -1781,7 +1793,7 @@ fn a_log_written_before_the_change_still_prints_unreplayable_for_both_denials() 
 /// model's original.
 #[test]
 fn a_blocked_call_a_hook_rewrote_replays_with_the_rewritten_arguments() {
-    let fixture = Fixture::new("s_rewritten_denial", "/synthetic/workspace");
+    let fixture = Fixture::new("s_f20b5cf85c0bc62e", "/synthetic/workspace");
     fixture.append(&user_turn(&["go"]), Some("t_1"), None);
     fixture.append(
         &requested("shell", json!({"city": "Nowhere"})),
@@ -1991,7 +2003,9 @@ const PERSON_INPUT_FIXTURE: &str = include_str!("fixtures/review_person_input/ev
 /// the compiled-in file.
 fn person_input_dir() -> (fakes::TempDir, PathBuf) {
     let home = fakes::TempDir::new("fiber-review-person-input");
-    let dir = home.path().join("review_person_input");
+    let dir = home
+        .path()
+        .join(support::fixture_id("review_person_input").as_str());
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("events.jsonl"), PERSON_INPUT_FIXTURE).unwrap();
     (home, dir)
@@ -2076,7 +2090,7 @@ fn person_input_fixture_session_replays_answer() {
 /// channel descriptions, never the submitted prompt words.
 #[test]
 fn person_input_fixture_binary_prints_answer() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/review_person_input");
+    let (_home, dir) = person_input_dir();
     let output = run_jig(&dir, "", false, &[]);
     assert!(
         output.status.success(),
@@ -2579,7 +2593,7 @@ fn consent_fixture_content(name: &str) -> &'static str {
 fn consent_fixtures_replay_answer_adjacency() {
     for (name, reply, answer, call) in CONSENT_FIXTURES {
         let home = fakes::TempDir::new("fiber-review-consent");
-        let dir = home.path().join(name);
+        let dir = home.path().join(support::fixture_id(name).as_str());
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("events.jsonl"), consent_fixture_content(name)).unwrap();
         let args = ReviewArgs {
@@ -2725,7 +2739,7 @@ fn consent_fixtures_replay_answer_adjacency() {
 fn consent_fixtures_binary_prints_answer() {
     for (name, reply, answer, call) in CONSENT_FIXTURES {
         let home = fakes::TempDir::new("fiber-review-consent-bin");
-        let dir = home.path().join(name);
+        let dir = home.path().join(support::fixture_id(name).as_str());
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("events.jsonl"), consent_fixture_content(name)).unwrap();
         let output = run_jig(&dir, "", false, &[]);

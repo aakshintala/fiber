@@ -56,7 +56,7 @@ impl Temp {
 /// A row for session `n` with no directory made.
 fn row(n: u64, project: &str, how: Left, state: Option<&str>) -> RecentRow {
     RecentRow {
-        session_id: SessionId(id(n)),
+        session_id: SessionId::parse((id(n)).as_str()).expect("canonical session ID"),
         ts: 1_700_000_000_000 + n,
         project: project.to_owned(),
         workspace: "/w".to_owned(),
@@ -68,7 +68,9 @@ fn row(n: u64, project: &str, how: Left, state: Option<&str>) -> RecentRow {
 }
 
 fn ids(rows: &[RecentRow]) -> Vec<String> {
-    rows.iter().map(|row| row.session_id.0.clone()).collect()
+    rows.iter()
+        .map(|row| row.session_id.as_str().to_owned())
+        .collect()
 }
 
 fn page_of(home: &Path, before: Option<&str>, project: Option<&str>) -> Vec<String> {
@@ -205,7 +207,7 @@ fn project_filters_by_exact_key() {
 fn a_hashed_recent_key_falls_back_to_its_legacy_directory_without_a_log() {
     let temp = Temp::new();
     let identity = Path::new("/w");
-    let key = log::project_key(identity);
+    let key = support::project_key::project_key(identity);
     let legacy = support::project_key::legacy_project_slug(identity);
     let row = row(16, &key, Left::Exited, Some("idle"));
     fs::create_dir_all(session_dir(&temp.dir, &legacy, &row.session_id)).unwrap();
@@ -223,7 +225,7 @@ fn stale_recent_key_lists_the_marker_validated_migrated_directory() {
     let row = temp.row(17, "-w", Left::Exited, Some("idle"));
     let legacy_project = temp.dir.join("projects/-w");
     let identity = Path::new("/w");
-    let hashed = log::project_key(identity);
+    let hashed = support::project_key::project_key(identity);
     fs::write(legacy_project.join("legacy-key"), b"-w").unwrap();
     fs::rename(&legacy_project, temp.dir.join("projects").join(&hashed)).unwrap();
     temp.append(&row);
@@ -617,7 +619,7 @@ fn append_exited_appends_the_exited_row_for_a_live_directory() {
     let rows = read_all(&temp.dir);
     assert_eq!(rows.len(), 1);
     let row = &rows[0];
-    assert_eq!(row.session_id.0, id(1));
+    assert_eq!(row.session_id.as_str(), id(1));
     // `projects/<key>/sessions/<id>`: the key names the grandparent.
     assert_eq!(row.project, "myproj");
     assert_eq!(row.ts, 1_700_000_000_000);
@@ -811,7 +813,10 @@ fn automatic_archive_candidates_union_missing_and_retention_without_recounting()
     });
     assert_eq!(
         selected,
-        BTreeSet::from([SessionId(id(1)), SessionId(id(2))])
+        BTreeSet::from([
+            SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
+            SessionId::parse((id(2)).as_str()).expect("canonical session ID")
+        ])
     );
     assert_eq!(stats.len(), 12);
     assert!(stats.contains(&"/workspace/1".to_owned()));
@@ -835,7 +840,10 @@ fn automatic_archive_candidates_union_missing_and_retention_without_recounting()
             }
         },
     );
-    assert_eq!(selected, BTreeSet::from([SessionId(id(2))]));
+    assert_eq!(
+        selected,
+        BTreeSet::from([SessionId::parse((id(2)).as_str()).expect("canonical session ID")])
+    );
     assert_eq!(stats.len(), 11, "archived row is not statted");
 }
 
@@ -860,7 +868,10 @@ fn retention_skips_archived_crashed_delegate_running_and_other_project_rows() {
     ];
     let running = BTreeSet::from([id(3)]);
     let selected = archive_candidates(&rows, Some("p"), 1, &running, |_| Ok(()));
-    assert_eq!(selected, BTreeSet::from([SessionId(id(1))]));
+    assert_eq!(
+        selected,
+        BTreeSet::from([SessionId::parse((id(1)).as_str()).expect("canonical session ID")])
+    );
 }
 
 // `docs/invocation.md`, "Archiving" promises these results.
@@ -883,7 +894,10 @@ fn a_missing_workspace_and_an_old_retention_row_are_independent_candidates() {
     });
     assert_eq!(
         selected,
-        BTreeSet::from([SessionId(id(1)), SessionId(id(3))])
+        BTreeSet::from([
+            SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
+            SessionId::parse((id(3)).as_str()).expect("canonical session ID")
+        ])
     );
 }
 
@@ -918,7 +932,10 @@ fn automatic_archive_zero_keeps_all_except_missing_and_scopes_stats() {
             Ok(())
         }
     });
-    assert_eq!(selected, BTreeSet::from([SessionId(id(1))]));
+    assert_eq!(
+        selected,
+        BTreeSet::from([SessionId::parse((id(1)).as_str()).expect("canonical session ID")])
+    );
 }
 
 #[test]

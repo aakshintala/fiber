@@ -98,6 +98,16 @@ pub fn project_key(project: &Path) -> String {
     support::project_key::project_key(project)
 }
 
+/// The project key a session directory sits under: the name of its
+/// grandparent (`projects/<key>/sessions/<id>`); `""` when it has none.
+pub fn project_of(dir: &Path) -> String {
+    dir.parent()
+        .and_then(|sessions| sessions.parent())
+        .and_then(|project| project.file_name())
+        .map(|key| key.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 /// The session directory of `id` in `project`: `home/projects/<key>/sessions/<id>`,
 /// a plain join. Rows in `recent.jsonl` are written by Fiber, so no shape
 /// check happens here.
@@ -105,7 +115,7 @@ pub fn session_dir(home: &Path, project: &str, id: &SessionId) -> PathBuf {
     home.join("projects")
         .join(project)
         .join("sessions")
-        .join(&id.0)
+        .join(id.as_str())
 }
 
 /// Whether the session directory is still there, following links as
@@ -173,7 +183,7 @@ impl SessionDir {
 
 /// Where a project's session directories live in Fiber home
 /// (`docs/state.md`, "Projects"): `projects/<key>/sessions`, the key from
-/// [`project_key`].
+/// [`support::project_key::project_key`].
 pub fn sessions_dir(home: &Path, project: &Path) -> PathBuf {
     home.join("projects")
         .join(support::project_key::project_key(project))
@@ -334,5 +344,5 @@ pub(crate) fn open_log(dir: &Path) -> Result<File, Error> {
 
 /// The session directory of `id` in `sessions`.
 fn session_path(sessions: &Path, id: &SessionId) -> PathBuf {
-    sessions.join(&id.0)
+    sessions.join(id.as_str())
 }

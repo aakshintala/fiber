@@ -400,8 +400,14 @@ fn run_with_home(
     let workspace = home.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
+    let log = Arc::new(
+        Log::create(
+            home.path(),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            Arc::clone(&clock),
+        )
+        .unwrap(),
+    );
     let mut watcher = log.watch();
     let provider = Arc::new(fakes::ScriptedProvider::new(script));
     let (inbox, rx) = mpsc::channel();
@@ -430,7 +436,7 @@ fn run_with_home(
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock),
@@ -477,7 +483,7 @@ fn run_with_home(
             streamed
         },
     );
-    let session = home.path().join("s_test");
+    let session = home.path().join("s_05c85dd431fb8428");
     let requests = provider.requests();
     Ran {
         turn,
@@ -1037,8 +1043,14 @@ fn prepared_under_a_shutdown_cancels_and_calls_no_hook() {
     let workspace = home.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
+    let log = Arc::new(
+        Log::create(
+            home.path(),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            Arc::clone(&clock),
+        )
+        .unwrap(),
+    );
     let (_inbox, rx) = mpsc::channel();
     let cancel = Arc::new(TurnCancel::default());
     cancel.shutdown(143);
@@ -1058,7 +1070,7 @@ fn prepared_under_a_shutdown_cancels_and_calls_no_hook() {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock),

@@ -846,11 +846,11 @@ fn the_live_fold_and_the_history_fold_agree_at_each_side_of_the_cut() {
     let root = fakes::TempDir::new("fiber-reviewed-fold");
     let log = log::Log::create(
         root.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
-    let dir = root.path().join("s_1");
+    let dir = log.dir().to_path_buf();
     let turn = TurnId("t_1".into());
     let after = TurnId("t_2".into());
     let started = Event::SessionStarted(SessionStarted {

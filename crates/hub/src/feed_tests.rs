@@ -59,7 +59,11 @@ impl Temp {
     /// Session `n`'s directory in `project`, its log ending in `last`.
     fn session(&self, n: u64, project: &str, last: &str) -> String {
         let id = id(n);
-        let dir = log::session_dir(&self.dir, project, &SessionId(id.clone()));
+        let dir = log::session_dir(
+            &self.dir,
+            project,
+            &SessionId::parse((id.clone()).as_str()).expect("canonical session ID"),
+        );
         fs::create_dir_all(&dir).unwrap();
         let log = format!("{{\"kind\":\"session_started\"}}\n{{\"kind\":\"{last}\"}}\n");
         fs::write(dir.join("events.jsonl"), log).unwrap();
@@ -1199,7 +1203,11 @@ fn a_keeper_socket_keeps_a_crashed_feed_entry_at_scan_and_start() {
         let (feed, clock) = new_feed(&temp.dir);
         let id = temp.session(1, "p", "turn_completed");
         temp.append(&row(1, "p", "crashed", Some("idle")));
-        let dir = log::session_dir(&temp.dir, "p", &SessionId(id.clone()));
+        let dir = log::session_dir(
+            &temp.dir,
+            "p",
+            &SessionId::parse((id.clone()).as_str()).expect("canonical session ID"),
+        );
         let _held = log::try_hold(&dir).unwrap();
         fs::write(dir.join("session.lock"), "keeper 4242\n").unwrap();
         let listener = UnixListener::bind(temp.dir.join("run").join(&id)).unwrap();
@@ -1267,7 +1275,12 @@ fn a_session_without_a_log_still_gets_its_crashed_row() {
     let id = id(1);
     // The directory exists but holds no log: the session crashed
     // before writing a line.
-    fs::create_dir_all(log::session_dir(&temp.dir, "p", &SessionId(id.clone()))).unwrap();
+    fs::create_dir_all(log::session_dir(
+        &temp.dir,
+        "p",
+        &SessionId::parse((id.clone()).as_str()).expect("canonical session ID"),
+    ))
+    .unwrap();
     let session = FakeSession::bind(&temp.dir, &id);
     let line = status_line(&id, &status("n", "/w", "idle", None));
     session.say(&line);
@@ -1316,7 +1329,12 @@ fn a_session_resumed_before_its_end_is_read_is_not_crashed() {
     assert_eq!(sub.raw("the status"), line);
     // The followed run exits, and the resumed run has written past its
     // `fiber_exited` already.
-    let log = log::session_dir(&temp.dir, "p", &SessionId(id.clone())).join("events.jsonl");
+    let log = log::session_dir(
+        &temp.dir,
+        "p",
+        &SessionId::parse((id.clone()).as_str()).expect("canonical session ID"),
+    )
+    .join("events.jsonl");
     let mut file = fs::OpenOptions::new().append(true).open(log).unwrap();
     file.write_all(b"{\"kind\":\"fiber_exited\"}\n{\"kind\":\"fiber_started\"}\n")
         .unwrap();
@@ -1337,7 +1355,12 @@ fn an_exit_line_from_before_the_follow_is_not_the_followed_runs() {
     let id = temp.session(1, "p", "fiber_started");
     // The earlier run's exit line is already in the log when the hub
     // follows: only an exit line written after that point ends this run.
-    let log = log::session_dir(&temp.dir, "p", &SessionId(id.clone())).join("events.jsonl");
+    let log = log::session_dir(
+        &temp.dir,
+        "p",
+        &SessionId::parse((id.clone()).as_str()).expect("canonical session ID"),
+    )
+    .join("events.jsonl");
     fs::write(
         &log,
         "{\"kind\":\"session_started\"}\n{\"kind\":\"fiber_exited\"}\n{\"kind\":\"fiber_started\"}\n",
@@ -1425,7 +1448,12 @@ fn turned(ts: u64) -> String {
 impl Temp {
     /// Appends one line to session `n`'s `events.jsonl` in `project`.
     fn log(&self, n: u64, project: &str, line: &str) {
-        let log = log::session_dir(&self.dir, project, &SessionId(id(n))).join("events.jsonl");
+        let log = log::session_dir(
+            &self.dir,
+            project,
+            &SessionId::parse((id(n)).as_str()).expect("canonical session ID"),
+        )
+        .join("events.jsonl");
         fs::OpenOptions::new()
             .append(true)
             .open(log)
@@ -1769,7 +1797,7 @@ fn logged(temp: &Temp, n: u64, last: &Value) -> (String, PathBuf) {
     let dir = log::session_dir(
         &temp.dir,
         "-w-d1bb8ca354673cd5",
-        &SessionId(session.clone()),
+        &SessionId::parse((session.clone()).as_str()).expect("canonical session ID"),
     );
     fs::create_dir_all(&dir).unwrap();
     let first = json!({
@@ -1805,7 +1833,9 @@ fn on_rewound_fires_once_for_a_rewound_last_line() {
             .set(Box::new({
                 let seen = Arc::clone(&seen);
                 move |from: SessionId, next: SessionId| {
-                    seen.lock().unwrap().push((from.0, next.0));
+                    seen.lock()
+                        .unwrap()
+                        .push((from.as_str().to_owned(), next.as_str().to_owned()));
                 }
             }))
             .is_ok(),
@@ -1831,7 +1861,9 @@ fn on_rewound_ignores_anything_but_a_rewound_last_line() {
             .set(Box::new({
                 let seen = Arc::clone(&seen);
                 move |from: SessionId, next: SessionId| {
-                    seen.lock().unwrap().push((from.0, next.0));
+                    seen.lock()
+                        .unwrap()
+                        .push((from.as_str().to_owned(), next.as_str().to_owned()));
                 }
             }))
             .is_ok(),
@@ -1906,7 +1938,9 @@ fn on_rewound_fires_once_for_a_moved_last_line() {
             .set(Box::new({
                 let seen = Arc::clone(&seen);
                 move |from: SessionId, next: SessionId| {
-                    seen.lock().unwrap().push((from.0, next.0));
+                    seen.lock()
+                        .unwrap()
+                        .push((from.as_str().to_owned(), next.as_str().to_owned()));
                 }
             }))
             .is_ok(),
@@ -2199,7 +2233,10 @@ fn the_snapshot_ends_with_the_probe_keeper_set() {
     // A scan publishes the new set, and a later subscriber snapshots
     // it; an unchanged scan publishes nothing (`docs/events.md`,
     // "Hub feed").
-    probe.set(vec![SessionId(id(1)), SessionId(id(2))]);
+    probe.set(vec![
+        SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
+        SessionId::parse((id(2)).as_str()).expect("canonical session ID"),
+    ]);
     advance_to_scan(&feed, &clock);
     let published = sub.next("the published keepers line");
     assert_eq!(published["kind"], "keepers");
@@ -2223,8 +2260,13 @@ fn a_scan_counts_only_confirmed_keepers_never_answer_excluded() {
     let (feed, clock) = new_feed(&temp.dir);
     // Accepts and never answers: the probe never confirms it, so no
     // scan counts it.
-    let _held = FakeKeeperProbe::hold(&temp.dir, &SessionId(id(2)));
-    let probe = Arc::new(FakeKeeperProbe::new(vec![SessionId(id(1))]));
+    let _held = FakeKeeperProbe::hold(
+        &temp.dir,
+        &SessionId::parse((id(2)).as_str()).expect("canonical session ID"),
+    );
+    let probe = Arc::new(FakeKeeperProbe::new(vec![
+        SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
+    ]));
     feed.probe
         .get_or_init(|| Arc::clone(&probe) as Arc<dyn crate::KeeperProbe>);
     let mut sub = Sub::new(&feed);

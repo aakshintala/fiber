@@ -199,7 +199,7 @@ pub fn fork_task(
     fill(
         message("fork-task"),
         &[
-            ("parent_session_id", &parent.0),
+            ("parent_session_id", parent.as_str()),
             ("depth", &depth.to_string()),
             ("workspace", ""),
             ("fork_workspace", &notice),

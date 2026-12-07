@@ -130,7 +130,12 @@ fn a_shutdown_cancels_a_compaction_before_any_hook_or_note_request() {
         let clock = FakeClock::new();
         let dyn_clock: Arc<dyn contract::clock::Clock> = clock.clone();
         let log = Arc::new(
-            Log::create(home.path(), contract::SessionId("s_test".into()), dyn_clock).unwrap(),
+            Log::create(
+                home.path(),
+                contract::SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+                dyn_clock,
+            )
+            .unwrap(),
         );
         let provider = Arc::new(ScriptedProvider::new(Vec::new()));
         let (_inbox, rx) = mpsc::channel();
@@ -149,7 +154,7 @@ fn a_shutdown_cancels_a_compaction_before_any_hook_or_note_request() {
                     home.path().to_path_buf(),
                     "/bin/sh".into(),
                     home.path()
-                        .join("s_test/events.jsonl")
+                        .join("s_05c85dd431fb8428/events.jsonl")
                         .display()
                         .to_string(),
                     Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
@@ -185,7 +190,7 @@ fn a_shutdown_cancels_a_compaction_before_any_hook_or_note_request() {
             )
             .unwrap();
         assert_eq!(outcome, Outcome::Cancelled, "with_hooks: {with_hooks}");
-        let lines = log::read(&home.path().join("s_test")).unwrap();
+        let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
         let kinds: Vec<EventKind> = lines.iter().map(|line| line.kind()).collect();
         // The preamble build is the test's setup; the compaction writes the
         // last two lines.

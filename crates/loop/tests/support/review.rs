@@ -554,8 +554,12 @@ impl Driver {
     ) -> Result<Self, String> {
         let home = fakes::TempDir::new("fiber-review");
         let clock = fakes::clock::FakeClock::new();
-        let log = log::Log::create(home.path(), SessionId("s_replay".to_owned()), clock.clone())
-            .map_err(|error| format!("review: cannot start its replay: {error}"))?;
+        let log = log::Log::create(
+            home.path(),
+            SessionId::parse("s_f3f8f190cf112a0e").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .map_err(|error| format!("review: cannot start its replay: {error}"))?;
         let scratch = log.dir().to_path_buf();
         let seam = Arc::new(Seam {
             requests: Mutex::new(Vec::new()),
@@ -1345,7 +1349,7 @@ fn segment_workspaces(dir: &Path) -> Result<Vec<String>, String> {
 struct EmitCtx<'a> {
     /// The session directory, naming diagnostics.
     dir: &'a Path,
-    /// The session's directory name, stored as the entry source.
+    /// The source label stored with each emitted entry.
     session: &'a str,
     /// The source workspace label.
     workspace: &'a str,
@@ -1810,7 +1814,7 @@ pub(crate) fn run_synthetic(
 /// with `include_str!`.
 #[derive(Clone, Copy)]
 pub(crate) struct EmbeddedSession {
-    /// The committed session name, stored as the entry source.
+    /// The committed session name, checked by the allowlist.
     pub(crate) name: &'static str,
     /// The session's `events.jsonl` bytes.
     pub(crate) events: &'static str,
@@ -1822,9 +1826,9 @@ pub(crate) const PERSON_INPUT_SESSION: &str = "review_person_input";
 
 /// Converts embedded synthetic fixture sessions to unlabelled
 /// synthetic-kind lines: the converter's test seam. Each session stages
-/// under its committed name in a temporary directory and folds through the
-/// shared emission with a synthetic counter, so tests compile the fixture
-/// inputs in (`docs/testing.md`, "What a test asserts") instead of reading
+/// under a unique canonical fixture ID in a temporary directory and folds
+/// through the shared emission with a synthetic counter, so tests compile the
+/// fixture inputs in (`docs/testing.md`, "What a test asserts") instead of reading
 /// the fixture directories at run time. The name allowlist accepts only
 /// the committed sessions — an untracked name is rejected with an error
 /// naming it, so only the committed sessions convert.
@@ -1842,15 +1846,17 @@ pub(crate) fn run_synthetic_embedded(
     let mut legacy_skipped = 0u64;
     let mut out = output;
     let home = fakes::TempDir::new("fiber-eval-synthetic");
-    for session in sessions {
+    for (session_index, session) in sessions.iter().enumerate() {
         if !is_committed_synthetic_session(session.name) && session.name != PERSON_INPUT_SESSION {
             return Err(format!(
                 "review: --synthetic takes only the committed fixture sessions, not {}",
                 session.name
             ));
         }
-        home.write(&format!("{}/events.jsonl", session.name), session.events);
-        let dir = home.path().join(session.name);
+        let id = SessionId::parse(&format!("s_{:016x}", session_index + 1))
+            .expect("canonical fixture session ID");
+        home.write(&format!("{}/events.jsonl", id.as_str()), session.events);
+        let dir = home.path().join(id.as_str());
         let mut seq = 0u64;
         fold_and_emit(
             &dir,

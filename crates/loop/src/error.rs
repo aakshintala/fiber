@@ -27,7 +27,11 @@ pub enum Error {
     HookFailed(Box<contract::shapes::Failure>),
     /// The old log's last line is not `rewound` naming the new session,
     /// so there is no point for it to continue from.
-    #[error("Session `{}` was not rewound for session `{}`.", old.0, new.0)]
+    #[error(
+        "Session `{}` was not rewound for session `{}`.",
+        old.as_str(),
+        new.as_str()
+    )]
     NotRewound {
         /// The session asked to continue.
         old: SessionId,

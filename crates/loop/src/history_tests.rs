@@ -46,7 +46,7 @@ fn envelope(
 ) -> Envelope {
     Envelope {
         kind: EventKind::from_name(event.kind()),
-        session_id: SessionId(session.to_owned()),
+        session_id: SessionId::parse((session.to_owned()).as_str()).expect("canonical session ID"),
         ts: 1_759_150_000_000 + seq,
         schema_version: SCHEMA_VERSION,
         turn_id: turn.map(|turn| TurnId(turn.to_owned())),
@@ -66,7 +66,8 @@ fn started(workspace: &str, from: Option<(&str, u64)>) -> Event {
         },
         parent: None,
         forked_from: from.map(|(session, seq)| Point {
-            session_id: SessionId(session.to_owned()),
+            session_id: SessionId::parse((session.to_owned()).as_str())
+                .expect("canonical session ID"),
             seq: Seq(seq),
             project: None,
         }),
@@ -296,7 +297,7 @@ fn the_fold_restores_supervised_from_the_first_line_and_defaults_it() {
 fn delegate_started(job: &str, session: &str) -> Event {
     Event::DelegateStarted(contract::events::DelegateStarted {
         job_id: contract::JobId(job.to_owned()),
-        delegate_session_id: SessionId(session.to_owned()),
+        delegate_session_id: crate::test_world::fixture_id(session),
         harness: "fiber".to_owned(),
         model: "fake/model-1".to_owned(),
         workspace: "/w".to_owned(),
@@ -330,7 +331,7 @@ fn the_delegate_session_map_holds_only_the_own_segments_starts() {
         folded
             .delegate_sessions
             .get(&contract::JobId("j_own".to_owned())),
-        Some(&SessionId("s_own".to_owned()))
+        Some(&crate::test_world::fixture_id("s_own"))
     );
 }
 
@@ -567,12 +568,12 @@ fn exit_over(folded: &Resumed, signal: Option<i32>) -> Vec<Envelope> {
     let home = fakes::TempDir::new("loop-history-exit");
     let log = Log::create(
         home.path(),
-        SessionId("s_exit".to_owned()),
+        SessionId::parse("s_923229328fe01bc5").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
     crate::fiber_exited(&log, &folded.exit_seed(), Ok(()), false, signal).unwrap();
-    log::read(&home.path().join("s_exit")).unwrap()
+    log::read(log.dir()).unwrap()
 }
 
 /// Folds a one-segment log holding `events`, one per line from seq 1 after
@@ -825,7 +826,7 @@ fn the_window_reader_makes_a_parent_image_absolute_and_keeps_the_owns() {
     let folded = resumed(&sessions.join(B)).unwrap();
     let log = Log::open(
         &sessions,
-        SessionId(B.to_owned()),
+        SessionId::parse((B.to_owned()).as_str()).expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -928,7 +929,7 @@ fn the_window_reader_makes_a_parent_artifact_absolute_and_keeps_the_owns() {
     let folded = resumed(&sessions.join(B)).unwrap();
     let log = Log::open(
         &sessions,
-        SessionId(B.to_owned()),
+        SessionId::parse((B.to_owned()).as_str()).expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -994,14 +995,14 @@ fn the_window_reader_starts_mid_chain_at_a_parents_compaction() {
     assert_eq!(folded.window, (1, 1));
     let log = Log::open(
         &sessions,
-        SessionId(C.to_owned()),
+        SessionId::parse((C.to_owned()).as_str()).expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
     let lines = read_window(&log, folded.window, folded.end).unwrap();
     let held: Vec<(&str, u64, EventKind)> = lines
         .iter()
-        .map(|line| (line.session_id.0.as_str(), line.seq.unwrap().0, line.kind()))
+        .map(|line| (line.session_id.as_str(), line.seq.unwrap().0, line.kind()))
         .collect();
     assert_eq!(
         held,
@@ -1087,7 +1088,7 @@ fn the_window_reader_makes_a_parents_steering_and_tool_result_images_absolute() 
     let folded = resumed(&sessions.join(B)).unwrap();
     let log = Log::open(
         &sessions,
-        SessionId(B.to_owned()),
+        SessionId::parse((B.to_owned()).as_str()).expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1170,7 +1171,7 @@ fn the_window_reader_makes_a_parent_pdf_and_its_pages_absolute() {
     let folded = resumed(&sessions.join(B)).unwrap();
     let log = Log::open(
         &sessions,
-        SessionId(B.to_owned()),
+        SessionId::parse((B.to_owned()).as_str()).expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1240,7 +1241,7 @@ fn the_window_reader_leaves_image_shaped_tool_arguments_alone() {
     let folded = resumed(&sessions.join(B)).unwrap();
     let log = Log::open(
         &sessions,
-        SessionId(B.to_owned()),
+        SessionId::parse((B.to_owned()).as_str()).expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1365,7 +1366,7 @@ fn an_unreadable_name_line_fails_the_resume() {
     bad_payload.insert("by".to_owned(), json!("person"));
     let bad = Envelope {
         kind: EventKind::SessionNamed,
-        session_id: SessionId(C.to_owned()),
+        session_id: SessionId::parse((C.to_owned()).as_str()).expect("canonical session ID"),
         ts: 1_759_150_000_001,
         schema_version: SCHEMA_VERSION,
         turn_id: None,
@@ -1638,7 +1639,7 @@ fn opening() -> Event {
             shell: "/bin/sh".into(),
             workspace: "/w".into(),
             git: None,
-            session_log: "/w/s_test/events.jsonl".into(),
+            session_log: "/w/s_05c85dd431fb8428/events.jsonl".into(),
         },
         instruction_files: Vec::new(),
         extension_sections: Vec::new(),
@@ -2346,11 +2347,13 @@ fn started_as(workspace: &str, parent: Option<&str>, from: Option<(&str, u64)>) 
             source: VariablesSource::Inherited,
         },
         parent: parent.map(|session| Parent {
-            session_id: SessionId(session.to_owned()),
+            session_id: SessionId::parse((session.to_owned()).as_str())
+                .expect("canonical session ID"),
             delegate_id: contract::JobId("j_1".to_owned()),
         }),
         forked_from: from.map(|(session, seq)| Point {
-            session_id: SessionId(session.to_owned()),
+            session_id: SessionId::parse((session.to_owned()).as_str())
+                .expect("canonical session ID"),
             seq: Seq(seq),
             project: None,
         }),
@@ -2363,7 +2366,7 @@ fn started_as(workspace: &str, parent: Option<&str>, from: Option<(&str, u64)>) 
 /// The old log's last line continuing `next` at `seq`.
 fn rewound(next: &str, seq: u64) -> Event {
     Event::Rewound(Rewound {
-        new_session_id: SessionId(next.to_owned()),
+        new_session_id: SessionId::parse((next.to_owned()).as_str()).expect("canonical session ID"),
         seq: Seq(seq),
         from_session_id: None,
         summary: None,
@@ -2373,7 +2376,7 @@ fn rewound(next: &str, seq: u64) -> Event {
 /// The old log's last line moving to `next` at `seq`.
 fn moved(next: &str, seq: u64) -> Event {
     Event::Moved(Moved {
-        new_session_id: SessionId(next.to_owned()),
+        new_session_id: SessionId::parse((next.to_owned()).as_str()).expect("canonical session ID"),
         seq: Seq(seq),
         workspace: "/w2".to_owned(),
     })
@@ -2621,12 +2624,14 @@ fn a_workspace_change_clears_grants_and_offers_only_without_a_parent() {
         );
         let folded = fold(&[
             log::Segment {
-                session_id: SessionId(A.to_owned()),
+                session_id: SessionId::parse((A.to_owned()).as_str())
+                    .expect("canonical session ID"),
                 dir: sessions.join(A),
                 to: Some(Seq(2)),
             },
             log::Segment {
-                session_id: SessionId(B.to_owned()),
+                session_id: SessionId::parse((B.to_owned()).as_str())
+                    .expect("canonical session ID"),
                 dir: sessions.join(B),
                 to: None,
             },
@@ -2643,7 +2648,7 @@ fn a_workspace_change_clears_grants_and_offers_only_without_a_parent() {
         "guard-delegate",
         "/b",
         Some(Parent {
-            session_id: SessionId(A.to_owned()),
+            session_id: SessionId::parse((A.to_owned()).as_str()).expect("canonical session ID"),
             delegate_id: contract::JobId("j_parent".to_owned()),
         }),
         1,
@@ -2665,12 +2670,12 @@ fn a_parent_session_started_does_not_supply_the_own_workspace() {
 
     let segments = [
         log::Segment {
-            session_id: SessionId(A.to_owned()),
+            session_id: SessionId::parse((A.to_owned()).as_str()).expect("canonical session ID"),
             dir: sessions.join(A),
             to: Some(Seq(0)),
         },
         log::Segment {
-            session_id: SessionId(B.to_owned()),
+            session_id: SessionId::parse((B.to_owned()).as_str()).expect("canonical session ID"),
             dir: sessions.join(B),
             to: None,
         },
@@ -3156,8 +3161,14 @@ fn person_input_resumed_form_answers_after_resume() {
     // entries, so the live resolve renders the answer with its reply.
     use std::sync::{Arc, mpsc};
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(log::Log::open(&sessions, SessionId(A.to_owned()), Arc::clone(&clock)).unwrap());
+    let log = Arc::new(
+        log::Log::open(
+            &sessions,
+            SessionId::parse((A.to_owned()).as_str()).expect("canonical session ID"),
+            Arc::clone(&clock),
+        )
+        .unwrap(),
+    );
     let provider = Arc::new(fakes::ScriptedProvider::new(Vec::new()));
     let (_inbox, rx) = mpsc::channel();
     let workspace = home.path().join("workspace");
