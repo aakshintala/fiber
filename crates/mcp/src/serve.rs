@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Read, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
@@ -44,9 +45,6 @@ pub enum ServeError {
     /// A tool worker could not be started.
     #[error("could not start MCP tool worker: {0}")]
     WorkerSpawn(#[source] io::Error),
-    /// A tool worker panicked before writing its response.
-    #[error("an MCP tool worker panicked")]
-    WorkerPanicked,
 }
 
 impl ServeError {
@@ -58,7 +56,6 @@ impl ServeError {
                 ErrorCode::IoFailed
             }
             Self::RequestTooLong => ErrorCode::TooLarge,
-            Self::WorkerPanicked => ErrorCode::ToolError,
         }
     }
 }
@@ -93,14 +90,10 @@ where
 
     let read_result = read_requests(reader, &mut server, &mut dispatch);
     cancel_active(&dispatch.active);
-    let mut worker_panicked = false;
     for worker in dispatch.workers.drain(..) {
-        worker_panicked |= worker.join().is_err();
+        worker.join().unwrap_or(());
     }
     read_result?;
-    if worker_panicked {
-        return Err(ServeError::WorkerPanicked);
-    }
     if let Some(error) = lock(&dispatch.worker_write_error).take() {
         return Err(ServeError::WorkerWrite(error));
     }
@@ -361,7 +354,10 @@ impl Server {
         let worker_write_error = Arc::clone(&dispatch.worker_write_error);
         let worker = thread::Builder::new()
             .spawn(move || {
-                let response = call_tool(tool.as_ref(), &arguments, &token);
+                let response = catch_unwind(AssertUnwindSafe(|| {
+                    call_tool(tool.as_ref(), &arguments, &token)
+                }))
+                .unwrap_or_else(|_| tool_error_result("MCP tool panicked".to_owned()));
                 if let Err(error) = write_response(&output, &rpc::encode_result(&id, &response)) {
                     *lock(&worker_write_error) = Some(error.to_string());
                 }
@@ -406,12 +402,12 @@ impl Server {
     where
         W: Write + Send + 'static,
     {
-        self.result(
-            output,
-            id,
-            json!({"content": [{"type": "text", "text": message}], "isError": true}),
-        )
+        self.result(output, id, tool_error_result(message))
     }
+}
+
+fn tool_error_result(message: String) -> Value {
+    json!({"content": [{"type": "text", "text": message}], "isError": true})
 }
 
 fn call_tool(tool: &dyn Tool, arguments: &Map<String, Value>, cancel: &dyn Cancel) -> Value {

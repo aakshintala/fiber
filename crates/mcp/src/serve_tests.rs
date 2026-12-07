@@ -134,7 +134,6 @@ fn serve_errors_have_a_stable_code_for_every_case() {
             ErrorCode::IoFailed,
         ),
         (ServeError::WorkerSpawn(io_error()), ErrorCode::IoFailed),
-        (ServeError::WorkerPanicked, ErrorCode::ToolError),
     ];
     for (error, expected) in cases {
         assert_eq!(error.code(), expected, "{error:?}");
@@ -320,9 +319,9 @@ fn stdin_eof_cancels_and_joins_an_in_flight_tool() {
 }
 
 #[test]
-fn a_panicking_tool_is_reported_after_workers_are_joined() {
+fn a_panicking_tool_returns_a_tool_error_and_server_serves_subsequent_calls() {
     let requests = format!(
-        "{}\n{}\n{}\n",
+        "{}\n{}\n{}\n{}\n",
         json!({
             "jsonrpc": "2.0",
             "id": "init",
@@ -336,19 +335,41 @@ fn a_panicking_tool_is_reported_after_workers_are_joined() {
             "method": "tools/call",
             "params": {"name": "panic", "arguments": {}}
         }),
+        json!({
+            "jsonrpc": "2.0",
+            "id": "after-panic",
+            "method": "tools/call",
+            "params": {"name": "echo", "arguments": {"text": "still serving"}}
+        }),
     );
-    let bytes = Arc::new(Mutex::new(Vec::new()));
-    let error = serve(
-        vec![Box::new(TestTool {
-            name: "panic",
-            behavior: Behavior::Panic,
-        })],
-        "test",
-        Cursor::new(requests.into_bytes()),
-        Capture(Arc::clone(&bytes)),
-    )
-    .unwrap_err();
-    assert!(matches!(error, ServeError::WorkerPanicked));
+    let responses = run_with_tools(
+        &requests,
+        vec![
+            Box::new(TestTool {
+                name: "panic",
+                behavior: Behavior::Panic,
+            }),
+            Box::new(TestTool {
+                name: "echo",
+                behavior: Behavior::Echo,
+            }),
+        ],
+    );
+
+    assert_eq!(responses.len(), 3);
+    let panic = responses
+        .iter()
+        .find(|response| response["id"] == "panic")
+        .unwrap();
+    assert_eq!(panic["result"]["isError"], true);
+    assert_eq!(panic["result"]["content"][0]["text"], "MCP tool panicked");
+
+    let subsequent = responses
+        .iter()
+        .find(|response| response["id"] == "after-panic")
+        .unwrap();
+    assert_eq!(subsequent["result"]["isError"], false);
+    assert_eq!(subsequent["result"]["content"][0]["text"], "still serving");
 }
 
 #[test]
