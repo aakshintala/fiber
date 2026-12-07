@@ -166,7 +166,7 @@ fn wheel_after_keyboard_outside_the_window_steps_from_what_is_visible() {
     }
     let (stored, selected) = (logout.top, logout.selected);
     assert_eq!(stored, 0, "the keys never move the stored top");
-    let footer = super::shared_list_footer(false);
+    let footer = crate::login_logout_view::list_footer_for_width(false, 80);
     let shown = super::shared_shown_body_rows(super::area_from_size(12, 80), "Log out", &footer);
     let rows = logout.body_len(80);
     let end = rows.saturating_sub(shown);
@@ -211,7 +211,7 @@ fn the_wrapped_list_footer_keeps_a_focused_row_in_the_body_window() {
     let mut logout = Logout::open(&context);
     logout.selected = 3;
     let area = Rect::new(0, 0, 26, 12);
-    let footer = crate::login_logout_view::list_footer(false);
+    let footer = crate::login_logout_view::list_footer_for_view(false, area.width);
 
     let mut screen = Buffer::empty(area);
     let _ = logout.draw(area, &mut screen, &mut Vec::new());
@@ -222,7 +222,7 @@ fn the_wrapped_list_footer_keeps_a_focused_row_in_the_body_window() {
         &shown,
         &["p00", "p01", "p02"],
         "p03",
-        &["↑↓ move", "Enter delete", "Esc close"],
+        &["↑↓ move/PgUp/PgDn page", "Enter/Space, Esc close"],
     );
 }
 
@@ -391,4 +391,79 @@ fn confirmed_delete_draws_only_the_relisted_rows() {
     let _ = expected.draw(area, &mut expected_buf, &mut Vec::new());
 
     assert_eq!(actual, expected_buf, "the complete relisted screen");
+}
+
+#[test]
+fn logout_list_footer_names_every_handled_key_in_each_state() {
+    use crate::mouse::TargetId;
+
+    let target = LoginTarget {
+        name: "acme".to_owned(),
+        kind: LoginKind::Key,
+        label: None,
+    };
+    let fake = fake_with(vec![target]);
+    let context = ctx_h(&fake, 24);
+    let mut logout = Logout::open(&context);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    let _ = logout.draw(area, &mut buf, &mut targets);
+    let list = crate::view::text(&buf);
+    assert!(
+        list.contains("↑↓ move · PgUp/PgDn page · Enter delete · Space delete · Esc close"),
+        "{list}"
+    );
+    assert!(
+        targets
+            .iter()
+            .any(|target| target.id == TargetId::View(Spot::Esc))
+    );
+
+    assert!(matches!(logout.key(&Key::Enter, &context), Act::Stay));
+    let mut buf = Buffer::empty(area);
+    let _ = logout.draw(area, &mut buf, &mut Vec::new());
+    let confirm = crate::view::text(&buf);
+    assert!(confirm.contains("Enter confirm · Esc back"), "{confirm}");
+}
+
+#[test]
+fn logout_body_target_covers_only_the_drawn_action_text_and_esc_label() {
+    use crate::mouse::TargetId;
+
+    let fake = fake_with(vec![LoginTarget {
+        name: "acme".to_owned(),
+        kind: LoginKind::Key,
+        label: None,
+    }]);
+    let context = ctx_h(&fake, 24);
+    let logout = Logout::open(&context);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    let _ = logout.draw(area, &mut buf, &mut targets);
+    let text_at = |rect: Rect| {
+        (rect.x..rect.right())
+            .map(|x| buf[(x, rect.y)].symbol())
+            .collect::<String>()
+    };
+
+    let body = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Row(1)))
+        .expect("the provider action target");
+    assert_eq!(text_at(body.rect), "acme l00 (default)");
+    let esc = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .expect("the list's Esc action is clickable");
+    assert_eq!(text_at(esc.rect), "Esc close");
+    assert_eq!(
+        targets
+            .iter()
+            .filter(|target| target.rect.y == esc.rect.y)
+            .map(|target| target.id)
+            .collect::<Vec<_>>(),
+        [TargetId::View(Spot::Esc)]
+    );
 }

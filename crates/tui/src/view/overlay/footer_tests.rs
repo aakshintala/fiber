@@ -173,3 +173,89 @@ fn a_span_boundary_keeps_a_variation_selector_with_its_source_width() {
         ["❤️ · b"]
     );
 }
+
+#[test]
+fn wrapped_esc_target_follows_its_entry_to_the_last_row() {
+    use crate::swapped::Spot;
+
+    let footer = legend(&[("Enter", "confirm"), ("Esc", "back")]);
+    // "Enter confirm" is 13 columns and "Esc back" is 8: inner 8 keeps
+    // each entry on its own row without changing the wrap points.
+    let fitted = rows(&footer, 8);
+    assert_eq!(
+        fitted.iter().map(text).collect::<Vec<_>>(),
+        ["Enter confirm", "Esc back"]
+    );
+    assert!(fitted[0].targets.is_empty());
+    assert_eq!(
+        fitted[1].targets,
+        [(0, 8, crate::mouse::TargetId::View(Spot::Esc))]
+    );
+}
+
+#[test]
+fn wrapped_middle_target_stays_on_its_own_row() {
+    let mut footer = hint("a · b · c");
+    footer.targets.push((4, 5, crate::mouse::TargetId::Badge));
+    let fitted = rows(&footer, 4);
+    assert_eq!(fitted.iter().map(text).collect::<Vec<_>>(), ["a", "b", "c"]);
+    assert!(fitted[0].targets.is_empty());
+    assert_eq!(fitted[1].targets, [(0, 1, crate::mouse::TargetId::Badge)]);
+    assert!(fitted[2].targets.is_empty());
+}
+
+#[test]
+fn wrapped_whole_footer_target_clips_to_each_drawn_row() {
+    let mut footer = hint("a · b");
+    footer
+        .targets
+        .push((0, u16::MAX, crate::mouse::TargetId::Badge));
+    let fitted = rows(&footer, 4);
+    assert_eq!(fitted.iter().map(text).collect::<Vec<_>>(), ["a", "b"]);
+    assert_eq!(fitted[0].targets, [(0, 1, crate::mouse::TargetId::Badge)]);
+    assert_eq!(fitted[1].targets, [(0, 1, crate::mouse::TargetId::Badge)]);
+}
+
+#[test]
+fn a_target_covering_only_zero_width_cells_carries_no_target() {
+    // Below the edge, an empty target carries nothing
+    // (`empty_target_does_not_appear_on_wrapped_rows`); above it, one
+    // drawn cell keeps its target
+    // (`wrapped_middle_target_stays_on_its_own_row`). At the edge, the
+    // target spans columns but no drawn cell: the zero-width space takes
+    // no column, so the first wrapped row keeps no target either.
+    // "a\u{200b}" is one column wide and "bb" two, so inner 2 wraps
+    // each entry onto its own row.
+    let mut footer = hint("a\u{200b} · bb");
+    assert_eq!(crate::format::width("a\u{200b}"), 1);
+    footer.targets.push((1, 2, crate::mouse::TargetId::Badge));
+    let fitted = rows(&footer, 2);
+    assert_eq!(
+        fitted.iter().map(text).collect::<Vec<_>>(),
+        ["a\u{200b}", "bb"]
+    );
+    assert!(fitted[0].targets.is_empty());
+    assert!(fitted[1].targets.is_empty());
+}
+
+#[test]
+fn empty_target_does_not_appear_on_wrapped_rows() {
+    let mut footer = hint("a · b");
+    footer.targets.push((2, 2, crate::mouse::TargetId::Badge));
+    let fitted = rows(&footer, 4);
+    assert_eq!(fitted.iter().map(text).collect::<Vec<_>>(), ["a", "b"]);
+    assert!(fitted.iter().all(|row| row.targets.is_empty()));
+}
+
+#[test]
+fn overwide_esc_entry_carries_no_target_when_clipped() {
+    let footer = legend(&[("Enter", "confirm"), ("Esc", "back")]);
+    // Inner 7 fits neither 13-wide "Enter confirm" nor 8-wide "Esc back":
+    // each entry still takes its own row, but the Esc target cannot fit.
+    let fitted = rows(&footer, 7);
+    assert_eq!(
+        fitted.iter().map(text).collect::<Vec<_>>(),
+        ["Enter confirm", "Esc back"]
+    );
+    assert!(fitted.iter().all(|row| row.targets.is_empty()));
+}

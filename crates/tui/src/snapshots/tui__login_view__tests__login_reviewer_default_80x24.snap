@@ -16,6 +16,6 @@ expression: "text_of(&buf, 80, 24).join(\"\\n\")"
                      2) fast-2 (saved)
                      3) fast-3
 
-                   ↑↓ move · Enter save · Esc back
+                   ↑↓ move · Enter/Space save · Esc back
 
                  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
