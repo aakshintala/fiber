@@ -360,11 +360,6 @@ crates/loop/tests/fixtures/reviewer_eval/extract.sh	fiber-477	plan	2026-12-07T04
 crates/loop/tests/reviewer_eval.rs	fiber-477	plan	2026-12-07T04:45:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/477-reviewer-eval	
 crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-477	plan	2026-12-07T04:45:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/477-reviewer-eval	
 docs/testing/fakes.md	fiber-477	plan	2026-12-07T04:45:26Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/477-reviewer-eval	
-research/harness-bench/fiber_agent.py	fiber-4695	grant	2026-12-07T04:48:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4695-harness-bench	
-research/harness-bench/read_usage.py	fiber-4695	grant	2026-12-07T04:48:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4695-harness-bench	
-research/harness-bench/sample_usage.jsonl	fiber-4695	grant	2026-12-07T04:48:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4695-harness-bench	
-research/harness-bench/README.md	fiber-4695	grant	2026-12-07T04:48:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4695-harness-bench	
-research/harness-bench/test_fiber_agent.py	fiber-4695	grant	2026-12-07T05:02:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4695-harness-bench	
 crates/hub/src/lib.rs	fiber-4597	plan	2026-12-07T05:06:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
 crates/hub/src/spawn.rs	fiber-4597	plan	2026-12-07T05:06:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
 crates/hub/src/spawn_tests.rs	fiber-4597	plan	2026-12-07T05:06:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
