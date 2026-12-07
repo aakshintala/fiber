@@ -11,17 +11,30 @@ applies mode 0600, and symlinks the container path
 (``docs/model-routing.md`` "Credentials": a stored credential is a file at
 ``credentials/<name>/<label>``; ``docs/state.md``: that file lives in Fiber
 home; ``crates/config/src/credential_file.rs:70-88`` composes the same
-``credentials/<provider>/<label>`` path). The copy dies with its disposable
-task container, so no cleanup step is declared and no container image is
-changed. Credential bytes never enter a shell command, a log line, or an
-error: ``upload_file`` moves the bytes; every ``exec`` command and every
-raised error names paths only. Setup hardens the container directory
-modes, re-applies the destination mode, and refuses to let ``fiber ask``
-start until the entry is present as a regular file.
+``credentials/<provider>/<label>`` path). The label is configuration, not
+a secret: setup reads it from the host's global ``config.json``
+(``providers."codex".credential``) and never prints, logs, or commits its
+value. Setup also uploads the branch-built static fiber binary named by
+``FIBER_BINARY`` to ``/tmp/fiber-bin/fiber`` (mode 0755) and calls that
+container path, so the trial tests this branch's tree with no image
+change. ``run()`` redirects the ``fiber ask`` event stream to
+``/tmp/fiber-events/events.jsonl`` and downloads it to the host path in
+``FiberOptions.events_output``, where ``read_usage.py`` reads it. Setup
+ends with an allowlist probe through the uploaded binary and bash
+``/dev/tcp`` connects: the regex-log image ships no scripting runtime or
+download tools, so the probe uses only the already-present binary plus
+bash. The copies
+die with their disposable task container. Credential bytes never enter a
+shell command, a log line, or an error: ``upload_file`` moves the bytes;
+every ``exec`` command and every raised error names paths only. Setup
+hardens the container directory modes, re-applies the destination modes,
+and refuses to let ``fiber ask`` start until both entries are present as
+regular files and the probe passes.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 from dataclasses import dataclass
@@ -60,27 +73,40 @@ except ModuleNotFoundError:
 
 
 CODEX_PROVIDER = "codex"
-DEFAULT_CREDENTIAL_LABEL = "default"
+MODEL_ID = "codex/gpt-6-luna"
 CREDENTIAL_MODE = 0o600
 CREDENTIAL_DIR_MODE = 0o700
 # Staging dir inside the task container for the uploaded codex entry,
 # following Harbor's built-in codex pattern (`/tmp/codex-secrets`).
 STAGING_DIR = "/tmp/fiber-secrets/codex"
 STAGING_PARENT_DIR = "/tmp/fiber-secrets"
+# The trial names the branch-built static binary through the environment,
+# so Harbor builds the agent with no kwargs.
+FIBER_BINARY_ENV = "FIBER_BINARY"
+BINARY_MODE = 0o755
+CONTAINER_BINARY_DIR = "/tmp/fiber-bin"
+CONTAINER_BINARY_PATH = "/tmp/fiber-bin/fiber"
+EVENTS_CONTAINER_DIR = "/tmp/fiber-events"
+EVENTS_CONTAINER_PATH = "/tmp/fiber-events/events.jsonl"
+DEFAULT_EVENTS_OUTPUT = "events.jsonl"
+ALLOWLIST_HOST = "chatgpt.com"
+CONTROL_HOST = "example.com"
+CONFIG_KEY = 'providers."codex".credential'
 
 
 @dataclass(frozen=True)
-class CodexCredentialCopy:
-    """The declared per-trial transfer of the stored codex entry.
+class DeclaredTransfer:
+    """One declared per-trial host-to-container file transfer.
 
-    ``source`` is the host path in the active Fiber home;
-    ``destination`` is the container path where the task's ``fiber ask``
-    reads it; ``mode`` is the exact permission bits of the container copy.
+    ``source`` is the host path; ``destination`` is the container path;
+    ``mode`` is the exact permission bits of the container copy. The
+    stored codex entry and the branch-built fiber binary each travel as
+    one of these, so both factories build this one shape.
     """
 
     source: Path
     destination: str
-    mode: int = CREDENTIAL_MODE
+    mode: int
 
 
 def fiber_home(home: str | os.PathLike[str] | None = None) -> Path:
@@ -98,22 +124,28 @@ def fiber_home(home: str | os.PathLike[str] | None = None) -> Path:
 
 
 def _check_label(label: str) -> str:
-    # `.lock`/`.tmp` are the lock and temp-file suffixes, so `x.lock` would collide with `x`'s lock.
-    if (
-        not label
-        or label in (".", "..")
-        or "/" in label
-        or "\x00" in label
-        or label.endswith(".lock")
-        or label.endswith(".tmp")
-    ):
-        raise ValueError(f"credential label must be one file name, got {label!r}")
+    # `.lock`/`.tmp` are the lock and temp-file suffixes, so `x.lock`
+    # would collide with `x`'s lock. The messages name the violated rule
+    # only, never the label value: labels are email addresses.
+    if not label:
+        raise ValueError("credential label must be one file name: empty label")
+    if label in (".", ".."):
+        raise ValueError("credential label must be one file name: dot path")
+    if "/" in label:
+        raise ValueError("credential label must be one file name: contains a slash")
+    if "\x00" in label:
+        raise ValueError("credential label must be one file name: contains NUL")
+    if label.endswith(".lock") or label.endswith(".tmp"):
+        raise ValueError(
+            "credential label must be one file name: reserved suffix"
+        )
     return label
 
 
 def codex_credential_source(
     home: str | os.PathLike[str] | None = None,
-    label: str = DEFAULT_CREDENTIAL_LABEL,
+    *,
+    label: str,
 ) -> Path:
     """The host path of one stored codex entry, never the whole store."""
     return fiber_home(home) / "credentials" / CODEX_PROVIDER / _check_label(label)
@@ -124,7 +156,7 @@ def _container_credential_dir() -> str:
     return f"~/.fiber/credentials/{CODEX_PROVIDER}"
 
 
-def container_credential_destination(label: str = DEFAULT_CREDENTIAL_LABEL) -> str:
+def container_credential_destination(label: str) -> str:
     """The container path of one stored codex entry, shell-quoted."""
     return f"{_container_credential_dir()}/{shlex.quote(_check_label(label))}"
 
@@ -134,37 +166,146 @@ def _staging_raw(label: str) -> str:
     return f"{STAGING_DIR}/{_check_label(label)}"
 
 
-def container_staging_destination(label: str = DEFAULT_CREDENTIAL_LABEL) -> str:
+def container_staging_destination(label: str) -> str:
     """The staging path of one stored codex entry, shell-quoted for exec."""
     return shlex.quote(_staging_raw(label))
 
 
 def codex_credential_copy(
     home: str | os.PathLike[str] | None = None,
-    label: str = DEFAULT_CREDENTIAL_LABEL,
-) -> CodexCredentialCopy:
+    *,
+    label: str,
+) -> DeclaredTransfer:
     """The declared per-trial transfer of the stored codex entry."""
-    return CodexCredentialCopy(
-        source=codex_credential_source(home, label),
+    return DeclaredTransfer(
+        source=codex_credential_source(home, label=label),
         destination=container_credential_destination(label),
         mode=CREDENTIAL_MODE,
     )
 
 
-def credential_setup_commands(copy: CodexCredentialCopy) -> tuple[str, ...]:
+def _config_path(home: str | os.PathLike[str] | None = None) -> Path:
+    """The host's global config file, where `fiber login` writes the label."""
+    return fiber_home(home) / "config.json"
+
+
+def resolve_credential_label(
+    home: str | os.PathLike[str] | None = None,
+) -> str:
+    """The configured codex label, read from the host's global config.
+
+    The label is configuration, never a secret, so it comes from
+    ``config.json`` rather than a default. Errors name only the config key
+    and file, never the label value or any label-derived path.
+    """
+    path = _config_path(home)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise RuntimeError(
+            f"fiber codex credential label is not configured: "
+            f"set {CONFIG_KEY} in {path}"
+        ) from None
+    providers = data.get("providers") if isinstance(data, dict) else None
+    codex = providers.get("codex") if isinstance(providers, dict) else None
+    label = codex.get("credential") if isinstance(codex, dict) else None
+    if not isinstance(label, str):
+        raise RuntimeError(
+            f"fiber codex credential label is not configured: "
+            f"set {CONFIG_KEY} in {path}"
+        ) from None
+    try:
+        return _check_label(label)
+    except ValueError as error:
+        raise RuntimeError(
+            f"fiber codex credential label in {path} is invalid ({error}); "
+            f"set {CONFIG_KEY} to one file name"
+        ) from error
+
+
+def fiber_binary_source() -> Path:
+    """The host path of the branch-built static fiber binary."""
+    raw = os.environ.get(FIBER_BINARY_ENV)
+    if not raw or not Path(raw).is_absolute():
+        raise RuntimeError(
+            f"fiber binary path must be an absolute path: "
+            f"set {FIBER_BINARY_ENV} to the branch-built static fiber binary"
+        )
+    return Path(raw)
+
+
+def fiber_binary_copy() -> DeclaredTransfer:
+    """The declared per-trial transfer of the branch-built fiber binary."""
+    return DeclaredTransfer(
+        source=fiber_binary_source(),
+        destination=CONTAINER_BINARY_PATH,
+        mode=BINARY_MODE,
+    )
+
+
+def binary_setup_commands(
+    copy: DeclaredTransfer,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Runtime container commands that prepare and verify the binary copy.
+
+    Returns ``(pre_upload, post_upload)``: ``pre_upload`` runs before
+    ``upload_file`` so the upload target has parents; ``post_upload``
+    runs after. Mode 0755 leaves the copy executable by the agent user
+    with no ownership change.
+    """
+    pre_upload = (f"mkdir -p {CONTAINER_BINARY_DIR} {EVENTS_CONTAINER_DIR}",)
+    post_upload = (
+        f"chmod {copy.mode:o} {copy.destination}",
+        f"test -f {copy.destination}",
+    )
+    return pre_upload, post_upload
+
+
+def probe_commands() -> tuple[str, ...]:
+    """Allowlist probe commands, run after both uploads harden.
+
+    The regex-log image ships no scripting runtime or download tools, so
+    the probe uses only the uploaded binary and bash TCP connects: first
+    prove ``bash`` exists (POSIX shell has no TCP primitive and the
+    image's shell is unknown), then prove the branch-built binary runs,
+    then prove the allowlist host connects with a bounded wait. No model
+    call, login, or credential read.
+    """
+    return (
+        "command -v bash",
+        f"{CONTAINER_BINARY_PATH} --version",
+        f"timeout 10 bash -c 'cat < /dev/null > /dev/tcp/{ALLOWLIST_HOST}/443'",
+    )
+
+
+def probe_control_command() -> str:
+    """The negative allowlist check: the control host must NOT connect.
+
+    A zero exit means the trial network is wide open, so the caller treats
+    it as a failure. A refused (or timed-out) connect is the passing case.
+    """
+    return (
+        f"timeout 10 bash -c 'cat < /dev/null > /dev/tcp/{CONTROL_HOST}/443'"
+    )
+
+
+def credential_setup_commands(
+    copy: DeclaredTransfer,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Runtime container commands that prepare and verify the copy.
 
     Every command names paths only; credential bytes never appear in one.
-    The first command creates the staging and final directories and runs
-    before ``upload_file`` so the upload target has parents; the rest run
-    after the upload. ``chown`` takes the agent uid:gid from the owner of
-    the agent-owned ``~/.fiber`` dir, following the codex pattern of
-    chowning the uploaded secret to the agent user.
+    Returns ``(pre_upload, post_upload)``: ``pre_upload`` creates the
+    staging and final directories and runs before ``upload_file`` so the
+    upload target has parents; ``post_upload`` runs after the upload.
+    ``chown`` takes the agent uid:gid from the owner of the agent-owned
+    ``~/.fiber`` dir, following the codex pattern of chowning the
+    uploaded secret to the agent user.
     """
     dest_dir = _container_credential_dir()
     staging = container_staging_destination(_check_label(copy.source.name))
-    return (
-        f"mkdir -p {STAGING_DIR} {dest_dir}",
+    pre_upload = (f"mkdir -p {STAGING_DIR} {dest_dir}",)
+    post_upload = (
         f"chmod {CREDENTIAL_DIR_MODE:o} ~/.fiber ~/.fiber/credentials {dest_dir} {STAGING_PARENT_DIR} {STAGING_DIR}",
         f"chown $(stat -c %u:%g ~/.fiber) {staging}",
         f"chmod {copy.mode:o} {staging}",
@@ -172,6 +313,7 @@ def credential_setup_commands(copy: CodexCredentialCopy) -> tuple[str, ...]:
         f"chmod {copy.mode:o} {copy.destination}",
         f"test -f {copy.destination}",
     )
+    return pre_upload, post_upload
 
 
 class FiberOptions(InstalledAgentOptions):
@@ -197,6 +339,13 @@ class FiberOptions(InstalledAgentOptions):
             "hook sources."
         ),
     )
+    events_output: str = Field(
+        default=DEFAULT_EVENTS_OUTPUT,
+        description=(
+            "Host path receiving the downloaded Fiber event log, "
+            "which read_usage.py reads."
+        ),
+    )
 
 
 class FiberAgent(BaseAgent):
@@ -211,53 +360,101 @@ class FiberAgent(BaseAgent):
         return None
 
     @staticmethod
-    def _ensure_host_credential(copy: CodexCredentialCopy) -> None:
+    def _ensure_host_credential(copy: DeclaredTransfer) -> None:
         source = copy.source
         if source.is_symlink() or not source.is_file():
             raise RuntimeError(
-                f"fiber codex credential is not stored at {source}; "
+                f"fiber codex credential is not stored under {source.parent}; "
                 "log in with `fiber login codex` before the trial"
             )
 
+    @staticmethod
+    def _ensure_host_binary(copy: DeclaredTransfer) -> None:
+        source = copy.source
+        if source.is_symlink() or not source.is_file():
+            raise RuntimeError(
+                f"fiber binary is not stored at {source}; "
+                f"set {FIBER_BINARY_ENV} to the branch-built static fiber binary"
+            )
+
+    def _events_output(self) -> str:
+        options = getattr(self, "options", None)
+        value = getattr(options, "events_output", None)
+        if isinstance(value, str) and value:
+            return value
+        return DEFAULT_EVENTS_OUTPUT
+
     async def setup(self, environment: BaseEnvironment) -> None:
-        copy = codex_credential_copy()
-        self._ensure_host_credential(copy)
-        commands = credential_setup_commands(copy)
-        pre_upload = tuple(
-            command for command in commands if command.startswith("mkdir ")
-        )
-        post_upload = tuple(
-            command for command in commands if not command.startswith("mkdir ")
-        )
+        label = resolve_credential_label()
+        credential = codex_credential_copy(label=label)
+        self._ensure_host_credential(credential)
+        binary = fiber_binary_copy()
+        self._ensure_host_binary(binary)
+        credential_pre, credential_post = credential_setup_commands(credential)
+        binary_pre, binary_post = binary_setup_commands(binary)
+        pre_upload = credential_pre + binary_pre
+        post_upload = credential_post + binary_post
         for command in pre_upload:
             result = await environment.exec(command=command)
             if result.return_code != 0:
                 raise RuntimeError(
-                    "fiber codex credential setup failed "
+                    "fiber container setup failed "
                     f"with status {result.return_code}: {command}"
                 )
-        staging_target = _staging_raw(_check_label(copy.source.name))
+        staging_target = _staging_raw(_check_label(credential.source.name))
         try:
-            await environment.upload_file(copy.source, staging_target)
+            await environment.upload_file(credential.source, staging_target)
         except Exception as error:
             raise RuntimeError(
                 "fiber codex credential upload failed "
-                f"for {copy.source}: {type(error).__name__}"
+                f"for {credential.source.parent}: {type(error).__name__}"
+            ) from error
+        try:
+            await environment.upload_file(binary.source, binary.destination)
+        except Exception as error:
+            raise RuntimeError(
+                "fiber binary upload failed "
+                f"for {binary.source}: {type(error).__name__}"
             ) from error
         for command in post_upload:
             result = await environment.exec(command=command)
             if result.return_code != 0:
                 raise RuntimeError(
-                    "fiber codex credential setup failed "
+                    "fiber container setup failed "
                     f"with status {result.return_code}: {command}"
                 )
+        await self.check_allowlist(environment)
         return None
+
+    async def check_allowlist(self, environment: BaseEnvironment) -> None:
+        """Probe the trial network through the uploaded binary and bash.
+
+        The allowlist host must connect; the control host must not. A
+        refused control connect is the passing case, so only its success
+        raises.
+        """
+        for command in probe_commands():
+            result = await environment.exec(command=command)
+            if result.return_code != 0:
+                raise RuntimeError(
+                    "fiber allowlist probe failed "
+                    f"with status {result.return_code}: {command}"
+                )
+        control = probe_control_command()
+        result = await environment.exec(command=control)
+        if result.return_code == 0:
+            raise RuntimeError(
+                "fiber allowlist probe reached the control host "
+                f"{CONTROL_HOST}; the trial network is not isolated "
+                f"to {ALLOWLIST_HOST}"
+            )
 
     @staticmethod
     def command_for(instruction: str) -> str:
         return (
             f"printf '%s' {shlex.quote(instruction)} "
-            "| fiber ask --model fiber/codex/gpt-6-luna -"
+            f"| {CONTAINER_BINARY_PATH} ask --model {MODEL_ID} - "
+            f"> {EVENTS_CONTAINER_PATH}"
         )
 
     async def run(
@@ -269,3 +466,12 @@ class FiberAgent(BaseAgent):
         result = await environment.exec(command=self.command_for(instruction))
         if result.return_code != 0:
             raise RuntimeError(f"fiber ask exited with status {result.return_code}")
+        events_output = self._events_output()
+        try:
+            await environment.download_file(EVENTS_CONTAINER_PATH, events_output)
+        except Exception as error:
+            raise RuntimeError(
+                "fiber events download failed "
+                f"for {EVENTS_CONTAINER_PATH} to {events_output}: "
+                f"{type(error).__name__}"
+            ) from error
