@@ -81,3 +81,10 @@ slow-timeout = { period = "30s", terminate-after = 9 }
 [[profile.default.overrides]]
 filter = 'package(main) & (test(=support_helpers::a_click_found_before_a_row_is_inserted_lands_on_the_target_row) | test(=support_helpers::an_absent_target_panics_naming_the_wait_and_the_last_grid) | test(=support_helpers::a_held_writer_sends_nothing_even_after_it_is_released) | test(=support_helpers::an_open_synchronized_frame_waits_for_its_close_then_refinds))'
 slow-timeout = { period = "30s", terminate-after = 9 }
+
+# docs/testing.md, "Waits and timeouts": the terminal refusal test allows
+# 100 s for its bounded setup, real 30 s bind deadline and clean quit; 270 s
+# is at least twice the root deadline plus run time.
+[[profile.default.overrides]]
+filter = 'package(main) & test(=resume_bind_timeout::bind_timeout_refusal_is_shown_on_screen)'
+slow-timeout = { period = "30s", terminate-after = 9 }
