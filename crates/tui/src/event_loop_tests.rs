@@ -4313,7 +4313,7 @@ fn compare_grids(
             let glyph_matches = if x < skip_glyphs_until {
                 true
             } else if expected_glyph.chars().count() > 1 {
-                // vt100 may split a grapheme differently; resume at Fiber's next column.
+                // Fiber's measured grapheme span is authoritative; compare the next cell at its column.
                 skip_glyphs_until = x.saturating_add(expected_glyph.cell_width().max(1));
                 true
             } else {
@@ -4394,6 +4394,42 @@ fn differential_comparison_skips_multicodepoint_glyphs_but_checks_following_colu
             "reports the first following-cell mismatch at column {column}: {mismatch}"
         );
     }
+    let split_area = ratatui::layout::Rect::new(0, 0, 4, 1);
+    let mut split_glyphs = ratatui::buffer::Buffer::empty(split_area);
+    let split_grapheme = "स\u{94d}त\u{947}";
+    let split_width = split_grapheme.cell_width();
+    split_glyphs[(0, 0)].set_symbol(split_grapheme);
+    split_glyphs[(split_width, 0)].set_symbol("M");
+    let split_styles = split_glyphs.clone();
+    let split_replay = |changed_marker: bool| {
+        let mut parser = vt100::Parser::new(1, 4, 0);
+        let output = format!(
+            "\x1b[1;1H{split_grapheme}\x1b[1;3H{}",
+            if changed_marker { "X" } else { "M" }
+        );
+        parser.process(output.as_bytes());
+        parser
+    };
+    compare_grids(
+        &split_glyphs,
+        &split_styles,
+        split_replay(false).screen(),
+        4058,
+        "vt100 splits a Fiber grapheme",
+    )
+    .expect("the remaining grapheme text is not a following Fiber cell");
+    let mismatch = compare_grids(
+        &split_glyphs,
+        &split_styles,
+        split_replay(true).screen(),
+        4058,
+        "split grapheme with shifted marker",
+    )
+    .expect_err("the marker after a split grapheme must still be compared");
+    assert!(
+        mismatch.contains("row=0 col=2"),
+        "reports the marker at Fiber's column: {mismatch}"
+    );
 }
 
 fn compare_captured_frame<W: Write>(
@@ -4830,12 +4866,7 @@ fn pty_replay_of_seed_4058_reaches_the_same_scroll_frame() {
         SEED,
         "3 page-up 1",
     );
-    assert!(
-        result
-            .as_ref()
-            .is_err_and(|error| error.contains("first mismatch at row=4 col=29")),
-        "the one-time PTY replay should reproduce the captured mismatch: {result:?}"
-    );
+    result.unwrap_or_else(|error| panic!("seed={SEED} PTY replay differs: {error}"));
 }
 
 /// A deterministic generator whose output does not depend on thread scheduling.
