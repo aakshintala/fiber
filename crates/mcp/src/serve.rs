@@ -48,18 +48,10 @@ pub enum ServeError {
     WorkerPanicked,
 }
 
-/// Serves `tools/list` and `tools/call` as newline-delimited JSON-RPC over
-/// stdin and stdout. Closing stdin cancels and joins every active tool call.
-pub fn serve(tools: Vec<Box<dyn Tool>>, version: &str) -> Result<(), ServeError> {
-    let tools = tools
-        .into_iter()
-        .map(Arc::<dyn Tool>::from)
-        .collect::<Vec<_>>();
-    serve_io(tools, version, io::stdin().lock(), io::stdout())
-}
-
-fn serve_io<R, W>(
-    tools: Vec<Arc<dyn Tool>>,
+/// Serves `tools/list` and `tools/call` as newline-delimited JSON-RPC over a
+/// buffered reader and writer. End of input cancels and joins every active call.
+pub fn serve<R, W>(
+    tools: Vec<Box<dyn Tool>>,
     version: &str,
     reader: R,
     writer: W,
@@ -68,6 +60,10 @@ where
     R: BufRead,
     W: Write + Send + 'static,
 {
+    let tools = tools
+        .into_iter()
+        .map(Arc::<dyn Tool>::from)
+        .collect::<Vec<_>>();
     let mut dispatch = Dispatch {
         output: Arc::new(Mutex::new(writer)),
         active: Arc::new(Mutex::new(BTreeMap::new())),
@@ -105,29 +101,24 @@ where
     R: BufRead,
     W: Write + Send + 'static,
 {
-    while let Some(line) = read_request_line(&mut reader)? {
-        server.handle_line(&line, dispatch)?;
+    loop {
+        let mut line = Vec::new();
+        let bytes = reader
+            .by_ref()
+            .take(MAX_LINE as u64 + 1)
+            .read_until(b'\n', &mut line)
+            .map_err(ServeError::Read)?;
+        if bytes == 0 {
+            return Ok(());
+        }
+        if line.last() == Some(&b'\n') {
+            line.pop();
+        }
+        if line.len() > MAX_LINE {
+            return Err(ServeError::RequestTooLong);
+        }
+        server.handle_line(&String::from_utf8_lossy(&line), dispatch)?;
     }
-    Ok(())
-}
-
-fn read_request_line<R: BufRead>(reader: &mut R) -> Result<Option<String>, ServeError> {
-    let mut line = Vec::new();
-    let bytes = reader
-        .by_ref()
-        .take(MAX_LINE as u64 + 1)
-        .read_until(b'\n', &mut line)
-        .map_err(ServeError::Read)?;
-    if bytes == 0 {
-        return Ok(None);
-    }
-    if line.last() == Some(&b'\n') {
-        line.pop();
-    }
-    if line.len() > MAX_LINE {
-        return Err(ServeError::RequestTooLong);
-    }
-    Ok(Some(String::from_utf8_lossy(&line).into_owned()))
 }
 
 struct Dispatch<W> {

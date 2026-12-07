@@ -574,7 +574,8 @@ fn mcp_serve(clock: Arc<dyn contract::clock::Clock>) -> i32 {
     reason = "reports errors from the stdio MCP transport"
 )]
 fn serve_mcp_tools(tools: Vec<Box<dyn contract::tool::Tool>>) -> i32 {
-    match mcp::serve(tools, env!("CARGO_PKG_VERSION")) {
+    let stdin = io::stdin();
+    match mcp::serve(tools, env!("CARGO_PKG_VERSION"), stdin.lock(), io::stdout()) {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("fiber: {error}");

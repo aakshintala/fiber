@@ -21,6 +21,12 @@ fail-fast = { max-fail = 1, terminate = "immediate" }
 filter = 'kind(lib) | kind(bin)'
 priority = 100
 
+# The main.rs mcp_serve, serve_mcp_tools and delegate_id mutants are reached
+# only by these process tests; run them before cargo-mutants' 120 s timeout.
+[[profile.mutants.overrides]]
+filter = 'package(main) & (test(=delegate_tools_use_the_environment_identity_and_exit_at_stdin_eof) | test(=a_closed_stdout_is_reported_and_exits_nonzero))'
+priority = 50
+
 # continue_session.rs:46:5 replace session_continues -> i32 with 1.
 # These two e2e tests are its only killers; otherwise the suite reaches them
 # after the 120 s mutant timeout. Use package(main): the self-test scratch

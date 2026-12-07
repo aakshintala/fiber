@@ -35,7 +35,7 @@ enum Line {
 
 struct StdioServer {
     stdin: Option<ChildStdin>,
-    stdout: Receiver<Line>,
+    stdout: Option<Receiver<Line>>,
     stderr: Receiver<Line>,
     exit: Receiver<io::Result<ExitStatus>>,
     readers: Vec<JoinHandle<()>>,
@@ -48,6 +48,15 @@ struct StdioServer {
 
 impl StdioServer {
     fn start(home: &Path, delegate: Option<&str>, parent: Option<&str>) -> Self {
+        Self::start_with_stdout(home, delegate, parent, true)
+    }
+
+    fn start_with_stdout(
+        home: &Path,
+        delegate: Option<&str>,
+        parent: Option<&str>,
+        read_stdout: bool,
+    ) -> Self {
         let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
         command
             .args(["mcp", "serve"])
@@ -71,8 +80,18 @@ impl StdioServer {
         let group = child.id();
         let watchdog = Watchdog::group(group);
         let stdin = child.stdin.take().expect("the server has piped stdin");
-        let (stdout, stdout_reader) = read_lines(child.stdout.take().unwrap());
+        let stdout = child.stdout.take().expect("the server has piped stdout");
+        let mut readers = Vec::new();
+        let stdout = if read_stdout {
+            let (receiver, reader) = read_lines(stdout);
+            readers.push(reader);
+            Some(receiver)
+        } else {
+            drop(stdout);
+            None
+        };
         let (stderr, stderr_reader) = read_lines(child.stderr.take().unwrap());
+        readers.push(stderr_reader);
         let (exit_tx, exit) = mpsc::channel();
         let waiter = thread::spawn(move || {
             let _wait_result_sent = exit_tx.send(child.wait()).is_ok();
@@ -82,7 +101,7 @@ impl StdioServer {
             stdout,
             stderr,
             exit,
-            readers: vec![stdout_reader, stderr_reader],
+            readers,
             waiter: Some(waiter),
             watchdog: Some(watchdog),
             group,
@@ -145,20 +164,27 @@ impl StdioServer {
         line
     }
 
-    fn finish(mut self) -> Vec<String> {
+    fn finish(self) -> Vec<String> {
+        let (status, stderr) = self.finish_with_status();
+        assert!(
+            status.success(),
+            "fiber mcp serve exits successfully: {status}"
+        );
+        stderr
+    }
+
+    fn finish_with_status(mut self) -> (ExitStatus, Vec<String>) {
         drop(self.stdin.take());
         let status = Deadline::after(fakes::MUST_SUCCEED_WITHIN)
             .recv_or_fail(&self.exit, "fiber mcp serve to exit after stdin closes")
             .expect("the child wait succeeds");
         assert!(
-            status.success(),
-            "fiber mcp serve exits successfully: {status}"
-        );
-        assert!(
             !fakes::group_alive(self.group),
             "fiber mcp serve leaves no process in its group"
         );
-        assert!(matches!(next_event(&self.stdout, "stdout EOF"), Line::Eof));
+        if let Some(stdout) = &self.stdout {
+            assert!(matches!(next_event(stdout, "stdout EOF"), Line::Eof));
+        }
         let mut stderr = std::mem::take(&mut self.stderr_seen);
         loop {
             match next_event(&self.stderr, "stderr EOF") {
@@ -180,11 +206,14 @@ impl StdioServer {
             .expect("the child watchdog is owned")
             .stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
         self.finished = true;
-        stderr
+        (status, stderr)
     }
 
     fn stdout_line(&self, what: &str) -> String {
-        next_line(&self.stdout, what)
+        next_line(
+            self.stdout.as_ref().expect("stdout reader is configured"),
+            what,
+        )
     }
 }
 
@@ -347,6 +376,29 @@ fn delegate_tools_use_the_environment_identity_and_exit_at_stdin_eof() {
     assert!(
         server.finish().is_empty(),
         "protocol responses stay on stdout"
+    );
+}
+
+#[test]
+fn a_closed_stdout_is_reported_and_exits_nonzero() {
+    let temp = TempDir::new("mcp-serve-broken-stdout");
+    let home = temp.path().join("fiber");
+    fs::create_dir_all(&home).unwrap();
+    let mut server = StdioServer::start_with_stdout(&home, Some(DELEGATE), Some(PARENT), false);
+    server.send(json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18"}
+    }));
+
+    let (status, stderr) = server.finish_with_status();
+    assert_eq!(status.code(), Some(1));
+    assert!(
+        stderr
+            .iter()
+            .any(|line| line.contains("could not write MCP response")),
+        "the broken pipe is reported on stderr: {stderr:?}"
     );
 }
 
