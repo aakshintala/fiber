@@ -197,13 +197,7 @@ impl Home {
     /// each request with the next response of `script`. It shares this
     /// home's sink, so it is debug when this home is.
     pub(crate) fn child(&self, script: impl IntoIterator<Item = Response>) -> Result<Self, String> {
-        Self::start(
-            self.fiber(),
-            script,
-            self.diagnostic_logs.clone(),
-            None,
-            false,
-        )
+        self.child_with_paced(script, false)
     }
 
     /// A new home from this home's copy of `fiber`, its provider
@@ -215,12 +209,22 @@ impl Home {
         &self,
         script: impl IntoIterator<Item = Response>,
     ) -> Result<Self, String> {
+        self.child_with_paced(script, true)
+    }
+
+    /// A child home whose provider answers through a pacing relay when
+    /// `paced`, directly otherwise.
+    fn child_with_paced(
+        &self,
+        script: impl IntoIterator<Item = Response>,
+        paced: bool,
+    ) -> Result<Self, String> {
         Self::start(
             self.fiber(),
             script,
             self.diagnostic_logs.clone(),
             None,
-            true,
+            paced,
         )
     }
 

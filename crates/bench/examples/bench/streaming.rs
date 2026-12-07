@@ -4,9 +4,10 @@
 //! 50 text deltas of 2,048 bytes through the pacing relay
 //! (`home.rs`, `child_paced`), about 5,000 body bytes per second, while a
 //! terminal attached with `fiber resume` on a 160 by 48 pty renders them
-//! live. Each run records the resume process's CPU ticks across the
-//! session spawn through the reply's tail plus its settle, the window in
-//! milliseconds, and the pty bytes the terminal drew. The box wraps the
+//! live. Each run records the resume process's CPU ticks from its tick
+//! reading past the first-run offer through the reply's tail plus its
+//! settle, the tick window in milliseconds, and the pty bytes the
+//! terminal drew. The box wraps the
 //! terminal under `strace` for per-write bytes or under `callgrind` for
 //! the function profile through `FIBER_BENCH_STREAM_WRAP`; a wrapped run
 //! reports the wrapper's numbers instead of a CPU comparison, since a
@@ -215,10 +216,9 @@ fn summarize(mut sizes: Vec<u64>) -> Option<WriteSummary> {
     })
 }
 
-/// The clean run's samples: the terminal's CPU milliseconds, the
-/// session-spawn-to-settle window they ran in, the CPU rate over that
-/// window, and the pty bytes the terminal drew
-/// (`docs/performance.md`, "Measuring").
+/// The clean run's samples: the terminal's CPU milliseconds, the tick
+/// window they ran in, the CPU rate over that window, and the pty bytes
+/// the terminal drew (`docs/performance.md`, "Measuring").
 fn clean_samples(cpu_ms: u64, window_ms: u64, pty_bytes: usize) -> Samples {
     vec![
         ("terminal_stream_cpu_ms", json!(cpu_ms)),
@@ -290,7 +290,7 @@ fn replay(
     let hub = busy::start_hub(ctx, home)?;
     let measured: Result<Samples, String> = (|| {
         let session = Session::spawn(&mut busy::session(ctx, home, id, &[]), ctx.clock)?;
-        let window_start = session.proc.spawned;
+        let spawned = session.proc.spawned;
         session.wait_started(ctx.clock, ctx.clock.now() + READY)?;
         let mut terminal = match wrap {
             Some(wrap) => {
@@ -314,8 +314,12 @@ fn replay(
                 ROWS,
             )?,
         };
-        terminal.dismiss_first_run_offer(ctx.clock, window_start + READY)?;
+        terminal.dismiss_first_run_offer(ctx.clock, spawned + READY)?;
         let pid = terminal.proc.pid();
+        // The tick window opens at the first tick reading, so the window
+        // and the CPU count cover the same span: the session spawn through
+        // the attach and dismissal sits outside both.
+        let tick_start = ctx.clock.now();
         let ticks_before = linux::cpu_ticks(pid)?;
         let mut client = resume::subscribe(ctx, home, id)?;
         resume::run_turn(
@@ -333,7 +337,7 @@ fn replay(
         ctx.clock.sleep(SETTLE);
         let ticks_after = linux::cpu_ticks(pid)?;
         let cpu_ms = linux::ticks_ms(ticks_after.total().saturating_sub(ticks_before.total()));
-        let measured_window_ms = window_ms(ctx.clock, window_start);
+        let measured_window_ms = window_ms(ctx.clock, tick_start);
         let pty_bytes = terminal.byte_count();
         idle::quit(ctx, terminal, notes, HubExit::Keep)?;
         session.proc.stop(ctx.clock)?;

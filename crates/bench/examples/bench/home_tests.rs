@@ -188,6 +188,14 @@ fn a_paced_child_installs_beside_a_direct_one() {
         .expect("a paced child installs");
 }
 
+#[test]
+fn an_unpaced_child_installs_beside_a_paced_one() {
+    let exe = std::env::current_exe().expect("the test binary has a path");
+    let home = Home::new(&exe).expect("a home copies the test binary");
+    home.child(Vec::<fakes::Response>::new())
+        .expect("an unpaced child installs");
+}
+
 /// A reader handing back at most 100 bytes per read: the relay's reads
 /// land mid-reply, not only at its end.
 struct Halves<'a> {
