@@ -4534,17 +4534,11 @@ fn compare_captured_frame<W: Write>(
     let bytes = sink.bytes();
     parser.process(&bytes[*replayed..]);
     *replayed = bytes.len();
-    let (glyph_grid, _) = lp
+    let painted = lp
         .screen
-        .last()
+        .painted_last()
         .expect("a settled screen has a last rendered frame");
-    compare_grids(
-        glyph_grid,
-        lp.screen.backend().grid.buffer(),
-        parser.screen(),
-        seed,
-        step,
-    )
+    compare_grids(&painted, &painted, parser.screen(), seed, step)
 }
 
 #[test]
@@ -4585,7 +4579,10 @@ fn seeded_scroll_oracle_matches_a_settled_frame() {
     )
     .unwrap_or_else(|error| panic!("{error}"));
 
-    let mut broken_grid = lp.screen.backend().grid.buffer().clone();
+    let mut broken_grid = lp
+        .screen
+        .painted_last()
+        .expect("a settled screen has a last rendered frame");
     let original = broken_grid[(0, 0)].symbol().to_owned();
     let wrong_symbol = if original == "\u{e000}" {
         "\u{e001}"
@@ -4959,14 +4956,11 @@ fn pty_replay_of_seed_4058_reaches_the_same_scroll_frame() {
         let step = format!("page-up {page}");
         read_pty_frame(&pair.master, &mut parser, &step);
     }
-    let (glyph_grid, _) = lp.screen.last().expect("the final frame is settled");
-    let result = compare_grids(
-        glyph_grid,
-        lp.screen.backend().grid.buffer(),
-        parser.screen(),
-        SEED,
-        "3 page-up 1",
-    );
+    let painted = lp
+        .screen
+        .painted_last()
+        .expect("the final frame is settled");
+    let result = compare_grids(&painted, &painted, parser.screen(), SEED, "3 page-up 1");
     result.unwrap_or_else(|error| panic!("seed={SEED} PTY replay differs: {error}"));
 }
 
