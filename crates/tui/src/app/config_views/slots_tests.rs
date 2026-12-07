@@ -362,7 +362,15 @@ fn slot_mcp_renderer_error_draws_builtin_and_raises_one_notice() {
 fn input_settings_has_source_rows_and_view_state() {
     let mut app = app();
     app.open_config_view(ConfigView::Settings);
-    assert_input(&app, "view:settings", &["rows", "view", "flat"]);
+    let input = assert_input(&app, "view:settings", &["rows", "view", "flat"]);
+    let theme = input.value["rows"]
+        .as_array()
+        .expect("setting rows")
+        .iter()
+        .find(|row| row["key"] == "tui.theme")
+        .expect("theme setting row");
+    assert_eq!(theme["kind"], "setting");
+    assert_eq!(theme["value"], json!({"kind": "value", "value": "dark"}));
 }
 
 #[test]
