@@ -429,11 +429,17 @@ instructions say the project's are the more specific and win where the two
 conflict. A project adds what is true of it without repeating what is true
 everywhere.
 
-The notes are fixed for the session. They sit ahead of the person's messages
-and the tool calls, and every reviewer pass extends the cache chain that
-follows them, so they change only on `reload`, on a resume, or in a new session
-(`docs/prompt-cache.md`, "Rules for other areas"). A delegate's reviewer reads
-the same layers, so it gets the same notes.
+The notes are fixed for the session. They sit ahead of the person's
+messages and the tool calls. Each new stage-one request starts with the previous
+stage-one request in full, then adds newly kept history, the new call and its
+declared effects, and the stage-one instruction. Earlier call items and
+stage-one instructions remain inert history; no reviewer reply enters the
+chain. Stage two starts with its own complete stage-one request, then adds the
+second-stage instruction without changing the stage-one chain. At compaction,
+the chain restarts from the kept messages. The notes change only on `reload`,
+on a resume, or in a new session (`docs/prompt-cache.md`, "Rules for other
+areas"). A delegate's reviewer reads the same layers, so it gets the same
+notes.
 
 An edit to the notes needs the person to ask for it in their messages; the
 reviewer's instructions say so, and it blocks an edit the person did not ask
