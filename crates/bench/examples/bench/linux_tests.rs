@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use serde_json::json;
 
 use super::{
-    Counts, comm, hub_connected, idle_switches, private_dirty_kib, rss_split_kib, switches,
-    threads_in, unsettled, vm_hwm_kib,
+    Counts, CpuTicks, USER_HZ, comm, cpu_stat_ticks, hub_connected, idle_switches,
+    private_dirty_kib, rss_split_kib, switches, threads_in, ticks_ms, unsettled, vm_hwm_kib,
 };
 
 const STATUS: &str = "Name:\tfiber\nState:\tS (sleeping)\nVmHWM:\t   10840 kB\nVmRSS:\t   10812 kB\nRssAnon:\t    4100 kB\nRssFile:\t    4800 kB\nThreads:\t5\nvoluntary_ctxt_switches:\t12\nnonvoluntary_ctxt_switches:\t3\n";
@@ -363,4 +363,60 @@ fn unsettled_entries_come_in_tid_order() {
             "4104 (tui-hub) switched".to_owned(),
         ]
     );
+}
+
+/// A `/proc/<pid>/stat` line: the command name holds a space and a
+/// parenthesis, and the tick fields follow eleven fields past it.
+const STAT: &str = "4101 (fiber (old)) R 4100 4101 4101 0 -1 4194304 1234 0 0 0 100 25 5 1 0 20 0 1 0 55 123456 789 18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 1 0 0 0 0 0";
+
+#[test]
+fn cpu_ticks_are_fields_fourteen_through_seventeen() {
+    assert_eq!(
+        cpu_stat_ticks(STAT),
+        Ok(CpuTicks {
+            utime: 100,
+            stime: 25,
+            cutime: 5,
+            cstime: 1,
+        })
+    );
+}
+
+#[test]
+fn a_stat_line_without_a_command_name_has_no_ticks() {
+    let err = cpu_stat_ticks("4101 R 1 2 3").unwrap_err();
+    assert!(err.contains("no CPU tick fields"), "{err}");
+}
+
+#[test]
+fn a_stat_line_with_too_few_fields_has_no_ticks() {
+    let err = cpu_stat_ticks("4101 (fiber) R 1 2").unwrap_err();
+    assert!(err.contains("no CPU tick fields"), "{err}");
+}
+
+#[test]
+fn a_stat_line_with_a_non_number_tick_has_no_ticks() {
+    let bad = STAT.replace(" 100 25 5 1 ", " 100 many 5 1 ");
+    let err = cpu_stat_ticks(&bad).unwrap_err();
+    assert!(err.contains("no CPU tick fields"), "{err}");
+}
+
+#[test]
+fn cpu_tick_totals_saturate_instead_of_wrapping() {
+    let ticks = CpuTicks {
+        utime: u64::MAX,
+        stime: 1,
+        cutime: 0,
+        cstime: 0,
+    };
+    assert_eq!(ticks.total(), u64::MAX);
+    assert_eq!(ticks_ms(u64::MAX), u64::MAX / USER_HZ);
+}
+
+#[test]
+fn tick_totals_read_in_milliseconds_through_user_hz() {
+    assert_eq!(USER_HZ, 100);
+    assert_eq!(ticks_ms(0), 0);
+    assert_eq!(ticks_ms(1), 10);
+    assert_eq!(ticks_ms(250), 2500);
 }

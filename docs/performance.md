@@ -298,10 +298,10 @@ between internal draw completion and the external PTY reader's observation.
 The paging jig's `hub_replay`, `parse`, `fold` and frame timings remain
 comparators, not summands.
 
-The harness also runs each timing workload and each busy workload once more,
-in a home of its own whose `diagnostics.level` is `"debug"`, on the head
-binary and only with `--only all`. It does not rerun the fsyncs pass, and this
-run is never a timing or memory sample. It records, per workload, the run's
+The harness also runs each timing workload, each busy workload and the
+streaming workload once more, in a home of its own whose `diagnostics.level`
+is `"debug"`, on the head binary and only with `--only all`. It does not
+rerun the fsyncs pass, and this run is never a timing or memory sample. It records, per workload, the run's
 wall-clock time, each `op_timing` operation in the run's `logs/` files with its
 count and total `ms`, and `http_request`'s count and total `total_ms`
 (`docs/state.md`), as `op_breakdown`. The `bench-report`
@@ -325,6 +325,16 @@ and in one turn with a reply of 150 list items preceding an opened `read`
 of 300 lines, of which Fiber draws the first 20 lines, and time each report
 from its write to the frame showing the scrolled rows; each row holds the
 slowest report's ms.
+The streaming row replays one controlled long reply through the current
+renderer: the fake provider serves 50 text deltas of 2,048 bytes through a
+pacing relay at about 5,000 body bytes per second, while an attached
+`fiber resume` terminal on a 160 by 48 pty renders them live. Each run
+records the attached terminal's CPU ticks from its tick reading past the
+first-run offer through the reply's tail plus a 3 s settle, the tick window
+in milliseconds, the CPU rate over that window, and the pty bytes the
+terminal drew. `FIBER_BENCH_STREAM_WRAP=strace` reports the per-write byte
+distribution instead of CPU timing, and `=callgrind` profiles the terminal's
+functions; a wrapped run is a diagnostic, never a CPU comparison.
 
 Two opt-in profiling builds report memory per operation, and neither
 number is a budget. `cargo build --features alloc-stats` counts every

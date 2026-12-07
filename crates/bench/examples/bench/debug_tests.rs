@@ -252,11 +252,12 @@ fn tally_notes_a_log_that_could_not_be_read() {
     );
 }
 
-/// Each timing and busy workload runs once (`docs/performance.md`,
-/// "Measuring"); `fsyncs`, idle and resume workloads never do. Compared as
-/// sets: the doc promises no order.
+/// Each timing workload, each busy workload and the streaming workload
+/// runs once (`docs/performance.md`, "Measuring"); `fsyncs`, idle and
+/// resume workloads never do. Compared as sets: the doc promises no
+/// order.
 #[test]
-fn debug_workloads_are_the_timing_and_busy_workloads() {
+fn debug_workloads_are_the_timing_busy_and_streaming_workloads() {
     let got = names(&debug_workloads(&args(&["--paging", "j"])));
     let mut want = vec![
         "session start",
@@ -270,6 +271,7 @@ fn debug_workloads_are_the_timing_and_busy_workloads() {
         "sessions list",
         "terminal attach",
         "terminal wheel",
+        "terminal stream",
     ];
     want.sort_unstable();
     assert_eq!(got, want);
@@ -337,7 +339,7 @@ fn debug_pass_tallies_a_child_homes_diagnostic_log() {
     let workloads = debug_workloads(&args);
     assert_eq!(
         names(&workloads),
-        ["busy turn", "session start", "web_fetch"]
+        ["busy turn", "session start", "terminal stream", "web_fetch"]
     );
 
     let fiber = std::env::current_exe().unwrap();
@@ -358,7 +360,7 @@ fn debug_pass_tallies_a_child_homes_diagnostic_log() {
     });
 
     let entries = head.metrics.get("op_breakdown").expect("op_breakdown");
-    assert_eq!(entries.len(), 3);
+    assert_eq!(entries.len(), 4);
     let start = entries
         .iter()
         .find(|entry| entry["workload"] == "session start")
