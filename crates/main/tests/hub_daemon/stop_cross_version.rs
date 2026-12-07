@@ -10,9 +10,10 @@
 )]
 
 use crate::support::{
-    Deadline, KillGroup, Setup, complete_lines, group_has_live_members, run_to_exit, spawn_watched,
-    wait_for_path_gone, write_json,
+    Deadline, KillGroup, Setup, SystemClock, complete_lines, group_has_live_members, run_to_exit,
+    spawn_watched, wait_for_path_gone, write_json,
 };
+use contract::clock::Clock;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::fs;
@@ -189,8 +190,10 @@ fn keeper_socket_diagnostics(
         "keeper {keeper}; socket path={} exists={}; elapsed since crash spawn={:?}; elapsed waiting for keeper socket={:?}",
         keeper_socket.display(),
         keeper_socket.exists(),
-        crash_spawned.elapsed(),
-        keeper_wait_started.elapsed(),
+        SystemClock.now().saturating_duration_since(crash_spawned),
+        SystemClock
+            .now()
+            .saturating_duration_since(keeper_wait_started),
     )
 }
 
@@ -290,7 +293,7 @@ fn current_stop_stops_a_part_one_session_and_keeper() {
     // The keeper's spawn instant is approximated: the keeper starts inside
     // the older session's startup, so the timeout counts from the crash
     // session's spawn.
-    let crash_spawned = Instant::now();
+    let crash_spawned = SystemClock.now();
     let mut crash = setup.fiber_at(
         &older,
         &[
@@ -328,7 +331,7 @@ fn current_stop_stops_a_part_one_session_and_keeper() {
     let keeper_socket = setup.session_socket(&crash_id);
     let accepting = keeper_socket.clone();
     let keeper_wait = setup.deadline.start_wait();
-    let keeper_wait_started = Instant::now();
+    let keeper_wait_started = SystemClock.now();
     let waited = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         fakes::wait_until("older keeper socket accepting", keeper_wait, move || {
             UnixStream::connect(&accepting).is_ok()
