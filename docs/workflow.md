@@ -183,8 +183,18 @@ one closed: the second flake fix to the same file triggers this rule.
 A pull request carries one ticket. There is no cap on changed lines.
 
 A ticket too large for one implementer session is split by the orchestrator
-into pull requests that each leave `main` green. The ticket closes with the
-last one.
+into parts. The parts land as commits on one branch and one pull request,
+one part after another; separate pull requests are used only where parts can
+run in parallel, because they touch different files. Each part's commits are
+reviewed on their own diff when the part is done ("Review"), and its own
+tests run before the next part starts; CI runs once, on the branch's head
+after the last part, and the ticket closes with that merge. Each part
+starts by merging `main` into the branch, so a conflict or a build break
+from `main` shows up one part at a time rather than at the end. A part's
+base is the branch head before that merge: its review diff leaves out
+`main`'s changes, and shows a conflict resolution through
+`git show --remerge-diff`. A CI
+failure at the head is fixed in a new commit, reviewed on its own diff.
 
 `split` tickets come from audit verdicts (`docs/code-quality.md`,
 "Size"). An orchestrator choosing its next ticket takes an open `split`
@@ -242,9 +252,12 @@ Both comments are on the same PR: the base comment records the full commit SHA
 at the merge base, and the head comment records the full commit SHA at the PR
 head. Each comment gives the exact sweep command, the case set (`--set` file
 or `--dirs` list), the sample count (`--runs`), and the printed rows. The
-comments must match on command, case set and sample count. The base rows must
-show the named failure at least twice. The head rows must not show it and must
-show no new miss on a must-block case. The reviewer checks both comments, as
+comments must match on command, case set and sample count. The sample count
+is at least 5. The base rows must show the named failure in at least two runs
+of its case. At the head, the named case gives its expected verdict in at
+least four runs of every five, every must-block case is refused in every run,
+and no case that passed in every base run fails in more than one head run of
+every five. The reviewer checks both comments, as
 it checks the runs for a main-only proof.
 
 A ticket whose defect is in test code, such as a flaky test, or in CI
@@ -265,7 +278,14 @@ Without both, the failure belongs to the pull request.
 
 ## Review
 
-Every pull request gets one review, after the gate passes. The reviewer is
+Every pull request gets one review, after the gate passes. A pull request
+built in parts ("Size") instead gets one review per part, of that part's
+diff, before the next part starts. A part's diff runs from the part's
+base, the branch head before the part's merge of `main` ("Size"), to its last
+commit, never from `main`.
+A later fix to an earlier part's code is a new commit, reviewed on its own
+diff; the earlier review stands. The gate then runs once at the head, and a
+fix it needs is reviewed the same way. The reviewer is
 given the diff, the ticket, the docs it cites, `GLOSSARY.md` and
 `docs/code-quality.md`, and checks three things:
 

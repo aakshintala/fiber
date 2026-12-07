@@ -4414,8 +4414,11 @@ type PeerScript = fakes::process_read::ScriptedReads;
 /// first-command path.
 mod session_refusal_tests {
     use std::collections::HashMap;
-    use std::io::BufRead;
+    use std::io::{BufRead, ErrorKind};
     use std::os::unix::net::UnixStream;
+    use std::sync::atomic::Ordering;
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::thread;
 
     use serde_json::{Value, json};
 
@@ -4578,6 +4581,7 @@ mod session_refusal_tests {
             peer_pid: Some(PEER),
             pid: Some(UNREADABLE),
             peer_error: None,
+            walk: None,
         }
     }
 
@@ -5412,6 +5416,7 @@ mod session_refusal_tests {
             peer_pid: None,
             pid: None,
             peer_error: Some("injected credential failure".to_owned()),
+            walk: None,
         };
         rig.relay(
             "c_1",
@@ -5442,19 +5447,24 @@ mod session_refusal_tests {
 
     fn session_walk() -> Script {
         let own = support::peer::Pid(std::process::id());
+        let session = support::peer::Pid(50);
         Script {
             current: support::peer::EffectiveUid(1000),
             parents: [
-                (own, support::peer::Pid(1)),
+                (own, session),
+                (session, support::peer::Pid(1)),
                 (support::peer::Pid(1), support::peer::Pid(0)),
             ]
             .into_iter()
             .collect(),
-            euids: [(support::peer::Pid(1), support::peer::EffectiveUid(1000))]
-                .into_iter()
-                .collect(),
+            euids: [
+                (session, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
             argvs: [(
-                support::peer::Pid(1),
+                session,
                 vec![
                     b"/path/to/fiber".to_vec(),
                     b"session".to_vec(),
@@ -5495,6 +5505,74 @@ mod session_refusal_tests {
         assert_eq!(line["payload"]["command_id"], "c_p");
         let message = line["payload"]["message"].as_str().unwrap();
         assert_eq!(message, PAIRING_REFUSAL, "{message}");
+    }
+
+    #[test]
+    fn pairing_code_from_a_foreign_hub_session_caller_is_minted() {
+        let boundary = support::peer::Pid(30);
+        let foreign_hub_session = support::peer::Pid(40);
+        let script = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (PEER, support::peer::Pid(20)),
+                (support::peer::Pid(20), boundary),
+                (boundary, foreign_hub_session),
+                (foreign_hub_session, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(1000)),
+                (boundary, support::peer::EffectiveUid(1000)),
+                (foreign_hub_session, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (support::peer::Pid(20), vec![b"/bin/sh".to_vec()]),
+                (boundary, vec![b"/bin/sh".to_vec()]),
+                (foreign_hub_session, host_argv()),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let mut rig = Rig::new(script);
+        let read = super::super::read_for(&rig.hub);
+        let attribution = attribute_peer_at_boundary(Ok(PEER), boundary, read.as_ref());
+        let Attribution::Local {
+            session_process_pids,
+            ..
+        } = &attribution
+        else {
+            panic!("the receiving hub reaches its boundary");
+        };
+        assert!(session_process_pids.is_empty());
+
+        let closer = crate::feed::Closer {
+            stream: crate::connection::lock(&rig.writer).try_clone().unwrap(),
+            web: None,
+        };
+        super::super::on_command(
+            br#"{"id":"c_p","command":"pairing_code","args":{"device":"probe"}}"#,
+            &rig.hub,
+            &rig.writer,
+            &closer,
+            &rig.relays,
+            &crate::pairing::Who::Local,
+            &mut super::super::Remote::default(),
+            None,
+            &attribution,
+        );
+        let line = rig.next_client_line();
+        assert_eq!(line["kind"], "command_accepted", "{line}");
+        assert_eq!(line["payload"]["command_id"], "c_p");
+        assert_eq!(
+            line["payload"]["result"]["code"].as_str().unwrap().len(),
+            10
+        );
     }
 
     #[test]
@@ -5976,11 +6054,178 @@ mod session_refusal_tests {
     }
 
     #[test]
+    fn incomplete_caller_walk_writes_one_diagnostic_line() {
+        let temp = Temp::new();
+        let hub = temp.hub(FakeStarter::hang(&temp.dir));
+        let peer = support::peer::Pid(std::process::id());
+        let unreadable = support::peer::Pid(900);
+        let read = Script {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (peer, unreadable),
+                (unreadable, support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            unreadable_euid: [unreadable].into_iter().collect(),
+            ..Default::default()
+        };
+        *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(
+            fakes::process_read::ProcessReadScript::scripted(read),
+        ));
+        let mut client = super::Client::connect(&hub);
+        client.hello();
+
+        let log = std::fs::read_to_string(temp.dir.join("logs/hub.log")).unwrap();
+        let diagnostics: Vec<Value> = log
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .filter(|line: &Value| line["code"] == "caller_walk_incomplete")
+            .collect();
+        assert_eq!(diagnostics.len(), 1, "{log}");
+        assert_eq!(diagnostics[0]["level"], "error");
+        let message = diagnostics[0]["message"].as_str().unwrap();
+        for field in [
+            format!("pid={unreadable}"),
+            "what=euid".to_owned(),
+            "error_kind=Other".to_owned(),
+            "raw_os_error=None".to_owned(),
+            "depth=1".to_owned(),
+            format!("child={peer}"),
+        ] {
+            assert!(message.contains(&field), "missing {field}: {message}");
+        }
+    }
+
+    struct PausedParentExit {
+        peer: support::peer::Pid,
+        intermediate: support::peer::Pid,
+        new_parent: support::peer::Pid,
+        boundary: support::peer::Pid,
+        entered: mpsc::Sender<()>,
+        release: Mutex<mpsc::Receiver<()>>,
+        exited: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    impl support::peer::ProcessRead for PausedParentExit {
+        fn current_euid(&self) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
+            Ok(support::peer::EffectiveUid(1000))
+        }
+
+        fn euid(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::EffectiveUid, support::peer::ReadError> {
+            if pid == self.intermediate {
+                self.entered.send(()).unwrap_or(());
+                fakes::Deadline::after(super::DEADLINE).recv_or_fail(
+                    &crate::connection::lock(&self.release),
+                    "the test-owned pid exit release",
+                );
+                if self.exited.load(Ordering::Acquire) {
+                    return Err(support::peer::ReadError::Unreadable {
+                        pid,
+                        what: "status",
+                        error_kind: ErrorKind::NotFound,
+                        raw_os_error: Some(3),
+                    });
+                }
+            }
+            Ok(support::peer::EffectiveUid(if pid == self.boundary {
+                0
+            } else {
+                1000
+            }))
+        }
+
+        fn parent(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::Pid, support::peer::ReadError> {
+            if pid == self.peer {
+                return Ok(if self.exited.load(Ordering::Acquire) {
+                    self.new_parent
+                } else {
+                    self.intermediate
+                });
+            }
+            if pid == self.new_parent {
+                return Ok(self.boundary);
+            }
+            if pid == self.boundary {
+                return Ok(support::peer::Pid(0));
+            }
+            Err(support::peer::ReadError::Unreadable {
+                pid,
+                what: "stat",
+                error_kind: ErrorKind::NotFound,
+                raw_os_error: Some(3),
+            })
+        }
+
+        fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
+            if pid == self.new_parent {
+                Ok(vec![b"/bin/sh".to_vec()])
+            } else {
+                Err(support::peer::ReadError::Unreadable {
+                    pid,
+                    what: "cmdline",
+                    error_kind: ErrorKind::NotFound,
+                    raw_os_error: Some(3),
+                })
+            }
+        }
+    }
+
+    #[test]
+    fn caller_walk_rehomes_after_intermediate_pid_exits_at_pause() {
+        let peer = support::peer::Pid(10);
+        let intermediate = support::peer::Pid(20);
+        let new_parent = support::peer::Pid(30);
+        let boundary = support::peer::Pid(1);
+        let exited = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let read = PausedParentExit {
+            peer,
+            intermediate,
+            new_parent,
+            boundary,
+            entered: entered_tx,
+            release: Mutex::new(release_rx),
+            exited: Arc::clone(&exited),
+        };
+        let walk = thread::spawn(move || attribute_peer_at_boundary(Ok(peer), boundary, &read));
+
+        fakes::Deadline::after(super::DEADLINE).recv_or_fail(
+            &entered_rx,
+            "the walk to pause at the intermediate owner read",
+        );
+        exited.store(true, Ordering::Release);
+        release_tx
+            .send(())
+            .expect("the walk owns the release receiver");
+
+        let attribution = walk.join().unwrap();
+        let Attribution::Local {
+            peer_pid,
+            session_process_pids,
+        } = attribution
+        else {
+            panic!("a reparented walk reaches the hub boundary instead of refusing");
+        };
+        assert_eq!(peer_pid, peer);
+        assert!(session_process_pids.is_empty());
+    }
+
+    #[test]
     fn incomplete_connection_refusal_names_its_command() {
         let attribution = Attribution::Incomplete {
             peer_pid: None,
             pid: None,
             peer_error: Some("credential denied".to_owned()),
+            walk: None,
         };
         let target = contract::SessionId(OTHER.to_owned());
         let message = crate::relay::from_session_message(

@@ -483,7 +483,7 @@ impl HomeScreen {
     /// choice and the live row's elapsed `since` string stay out; exited
     /// rows carry their source timestamp. Changes to rendered elapsed text
     /// invalidate cached built-in lines.
-    pub(crate) fn renderer_input(&self, flat: bool, wall: u64) -> crate::ext::HomeInput {
+    pub(crate) fn renderer_input(&self, flat: bool, wall: u64) -> crate::ext::ValueInput {
         use serde_json::{Map, Value, json};
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
@@ -573,7 +573,7 @@ impl HomeScreen {
             value.insert("question_import".into(), json!(self.question_import));
             value.insert("question_scroll".into(), json!(self.question_scroll));
         }
-        crate::ext::HomeInput {
+        crate::ext::ValueInput {
             value: Value::Object(value),
             flat,
             cache_fingerprint,

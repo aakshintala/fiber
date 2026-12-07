@@ -3,8 +3,8 @@ use super::*;
 use contract::clock::{Clock, Wake};
 use fakes::clock::FakeClock;
 use tui::ext::{
-    AnswerDisposition, Decision, HomeInput, KeyOutcome, LayoutInput, LedgerResult, RawRect,
-    RawSpan, TuiCommand, TurnCardState, TurnGroupState,
+    AnswerDisposition, Decision, FocusedInput, KeyOutcome, LayoutInput, LedgerResult, RawRect,
+    RawSpan, TuiCommand, TurnCardState, TurnGroupState, ValueInput,
 };
 use tui::layout::Region;
 
@@ -23,8 +23,106 @@ fn home_input_is_forwarded_as_its_exact_projected_table() {
         "placeholder": true,
         "flat": true,
     });
-    let input = Input::Home(HomeInput::new(expected.clone(), true));
+    let input = Input::Home(ValueInput::new(expected.clone(), true));
     assert_eq!(input_value(&input), expected);
+}
+
+#[test]
+fn view_slot_input_is_forwarded_as_its_exact_projected_table() {
+    let expected = json!({
+        "spend": [{"turn": "t_1", "line": {"model": "m", "input_tokens": 3}}],
+        "turns": ["t_1"],
+        "delegates": [],
+        "jobs": [],
+        "flat": true,
+    });
+    let input = Input::View(ValueInput::new(expected.clone(), true));
+    assert_eq!(input_value(&input), expected);
+}
+
+#[test]
+fn view_slot_usage_reads_source_fields_and_can_call_builtin() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "view",
+        None,
+        Some(concat!(
+            "fiber.slot('view:usage',{timeout=100,render=function(input,width)\n",
+            " assert(input.flat and input.turns[1] == 't_1')\n",
+            " assert(input.spend[1].line.model == 'm')\n",
+            " assert(input.width == nil and input.search == nil and input.scroll == nil)\n",
+            " local lines = builtin(input,width)\n",
+            " lines[1][1].text = lines[1][1].text .. '|' .. input.spend[1].line.model\n",
+            " return lines\n",
+            "end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty());
+    let input = Input::View(ValueInput::new(
+        json!({
+            "spend": [{"turn": "t_1", "line": {"model": "m", "input_tokens": 3}}],
+            "turns": ["t_1"],
+            "delegates": [],
+            "jobs": [],
+            "flat": true,
+        }),
+        true,
+    ));
+    let Decision::Draw { lines, .. } =
+        renderer.render(&ctx(None), "view:usage", &input, 20, &|input, width| {
+            assert_eq!(width, 20);
+            assert!(matches!(input, Input::View(_)));
+            vec![vec![RawSpan {
+                text: "built in".to_owned(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the view slot returns its decorated built-in row")
+    };
+    assert_eq!(lines[0][0].text, "built in|m");
+}
+
+#[test]
+fn view_slot_quota_decorates_its_builtin_first_row() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "view",
+        None,
+        Some(concat!(
+            "fiber.slot('view:quota',{timeout=100,render=function(input,width)\n",
+            " assert(input.rows[1].provider == 'example')\n",
+            " local lines = builtin(input,width)\n",
+            " lines[1][1].text = lines[1][1].text .. '|' .. input.rows[1].provider\n",
+            " return lines\n",
+            "end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty());
+    let input = Input::View(ValueInput::new(
+        json!({
+            "rows": [{"provider": "example", "credential": "work", "windows": []}],
+            "notice_at": 80.0,
+            "fetching": false,
+            "flat": false,
+        }),
+        false,
+    ));
+    let Decision::Draw { lines, .. } =
+        renderer.render(&ctx(None), "view:quota", &input, 20, &|_, _| {
+            vec![vec![RawSpan {
+                text: "Quota".to_owned(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the quota slot draws its decorated built-in row")
+    };
+    assert_eq!(lines[0][0].text, "Quota|example");
 }
 
 #[test]
@@ -47,7 +145,7 @@ fn home_slot_receives_home_source_and_can_call_builtin() {
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty());
-    let input = Input::Home(HomeInput::new(
+    let input = Input::Home(ValueInput::new(
         json!({
             "version": "0.1.0",
             "glyph": "⌇",
@@ -769,19 +867,25 @@ fn render_deadline_reports_typed_extension_failure_and_switches_off() {
     };
     assert_eq!(failure.kind, FailureKind::ExtensionFailed);
     assert_eq!(failure.extension, "slow");
-    // Switched off until rebuild: selection drops the timed-out VM with no
-    // new notice, and a later render never reaches it.
+    // A cooperative timeout switches the extension off and reports once.
+    let notices = renderer.take_pending();
+    assert_eq!(notices.len(), 1, "timeout notices: {notices:?}");
+    assert_eq!(notices[0].0, "extension_failed");
+    assert!(
+        notices[0].1.contains("slow"),
+        "timeout notices: {notices:?}"
+    );
     assert_eq!(
         renderer.fills_for(&ctx(None), "ledger_row"),
         SlotSelection::Absent
     );
-    assert!(renderer.take_pending().is_empty());
     assert!(!renderer.fills("ledger_row"));
     let Decision::NotForSession { .. } =
         renderer.render(&ctx(None), "ledger_row", &input, 80, &|_, _| vec![])
     else {
         panic!("off renderer stays inert")
     };
+    assert!(renderer.take_pending().is_empty(), "no repeated notice");
 }
 
 #[test]
@@ -2271,6 +2375,142 @@ fn clickable(slot: &str, body: &str) -> String {
 /// A `notice` slot whose click handler is `body`.
 fn clickable_notice(body: &str) -> String {
     clickable("notice", body)
+}
+
+/// A slot whose focused-key handler is `body`.
+fn keyable(slot: &str, body: &str) -> String {
+    format!(
+        "fiber.slot('{slot}', {{ timeout = 100, render = function() return {{}} end, on_key = {{ timeout = 100, run = function(input) {body} end }} }})"
+    )
+}
+
+#[test]
+fn focused_key_dispatch_forwards_each_input_kind() {
+    for (event, field, value, missing) in [
+        (
+            FocusedInput::Key("ctrl+o"),
+            "key",
+            "ctrl+o",
+            "input.text == nil and input.paste == nil",
+        ),
+        (
+            FocusedInput::Text("typed"),
+            "text",
+            "typed",
+            "input.key == nil and input.paste == nil",
+        ),
+        (
+            FocusedInput::Paste("whole paste"),
+            "paste",
+            "whole paste",
+            "input.key == nil and input.text == nil",
+        ),
+    ] {
+        let (_dir, loader) = fixture();
+        package(
+            &loader,
+            "a",
+            None,
+            Some(&keyable(
+                "input_box",
+                &format!(
+                    "return input.session_id == 's' and input.{field} == '{value}' and {missing}"
+                ),
+            )),
+        );
+        let (renderer, notices) = loader.load();
+        assert!(notices.is_empty(), "{notices:?}");
+        assert_eq!(
+            renderer.on_key(&ctx(None), "input_box", event),
+            KeyOutcome::Handled,
+            "{field}"
+        );
+        assert!(renderer.take_pending().is_empty());
+    }
+}
+
+#[test]
+fn focused_key_missing_or_incompatible_slot_falls_through() {
+    let (_dir, loader) = fixture();
+    package(&loader, "empty", None, Some("return {}"));
+    package(
+        &loader,
+        "ranged",
+        Some(json!({"min":"v4.0.0"})),
+        Some(&keyable("input_box", "return true")),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+    let event = FocusedInput::Key("esc");
+    assert_eq!(
+        renderer.on_key(&ctx(None), "missing", event),
+        KeyOutcome::NotHandled
+    );
+    assert_eq!(
+        renderer.on_key(&ctx(Some(vec![])), "input_box", event),
+        KeyOutcome::NotHandled
+    );
+    let pending = renderer.take_pending();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert_eq!(pending[0].0, "extension_incompatible");
+}
+
+#[test]
+fn focused_key_failure_is_not_handled_and_noticed_once() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "a",
+        None,
+        Some(&keyable("input_box", "error('boom')")),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+    for _ in 0..2 {
+        assert_eq!(
+            renderer.on_key(&ctx(None), "input_box", FocusedInput::Text("x")),
+            KeyOutcome::NotHandled
+        );
+    }
+    let pending = renderer.take_pending();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert_eq!(pending[0].0, "hook_failed");
+    assert!(pending[0].1.contains("boom"), "{pending:?}");
+}
+
+#[test]
+fn focused_key_timeout_switches_off_the_extension() {
+    let dir = fakes::TempDir::new("fiber-tui-on-key-timeout");
+    let sources = config::Sources {
+        home: dir.path().join("home"),
+        workspace: dir.path().join("workspace"),
+        project: config::ProjectKey::new("p").unwrap(),
+        overrides: Vec::new(),
+    };
+    std::fs::create_dir_all(&sources.home).unwrap();
+    std::fs::create_dir_all(&sources.workspace).unwrap();
+    let clock = std::sync::Arc::new(WorkerDeadlineClock::new(FakeClock::new().now()));
+    let loader = Loader::new(sources, clock.clone());
+    package(
+        &loader,
+        "slow",
+        None,
+        Some(&keyable("input_box", "return true")),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+    clock.advance();
+    for _ in 0..2 {
+        assert_eq!(
+            renderer.on_key(&ctx(None), "input_box", FocusedInput::Key("esc")),
+            KeyOutcome::NotHandled
+        );
+    }
+    let pending = renderer.take_pending();
+    assert_eq!(pending.len(), 1, "{pending:?}");
+    assert_eq!(pending[0].0, "extension_failed");
+    assert!(pending[0].1.contains("slow"), "{pending:?}");
+    assert!(renderer.take_pending().is_empty());
 }
 
 #[test]

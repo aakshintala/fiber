@@ -211,6 +211,64 @@ impl CallView {
             self.notice.iter().cloned().collect(),
         )
     }
+
+    /// The call fields carried by `ledger_row`, with its source output.
+    /// Search, paging, width and list state stay terminal-owned.
+    pub(in crate::app) fn slot_value(&self, flat: bool) -> serde_json::Value {
+        let status = match self.source.status {
+            Some(contract::events::CallStatus::Completed) => "completed",
+            Some(contract::events::CallStatus::Failed) => "failed",
+            Some(contract::events::CallStatus::Denied) => "denied",
+            Some(contract::events::CallStatus::Cancelled) => "cancelled",
+            None if self.source.has_started() => "running",
+            None => "pending",
+        };
+        let mut value = serde_json::json!({
+            "name": self.source.name,
+            "arguments": self.source.arguments,
+            "status": status,
+            "lines": self.source.lines,
+            "changes": self.source.changes,
+            "output": self.copy_text,
+            "flat": flat,
+        });
+        let Some(fields) = value.as_object_mut() else {
+            return value;
+        };
+        if let Some(changed_by) = &self.source.changed_by {
+            fields.insert("changed_by".to_owned(), serde_json::json!(changed_by));
+        }
+        if let Some(recipient) = &self.source.recipient {
+            fields.insert("recipient".to_owned(), serde_json::json!(recipient));
+        }
+        if let Some(answer) = self
+            .source
+            .asked
+            .as_ref()
+            .and_then(|asked| asked.suffix())
+            .map(|suffix| suffix.strip_prefix(" · ").unwrap_or(suffix))
+        {
+            fields.insert("answer".to_owned(), serde_json::json!(answer));
+        }
+        if let Some(exit) = self.source.exit {
+            fields.insert("exit".to_owned(), serde_json::json!(exit));
+        }
+        if let Some(duration) = self.source.duration_ms() {
+            fields.insert("duration_ms".to_owned(), serde_json::json!(duration));
+        }
+        if matches!(
+            self.source.status,
+            Some(contract::events::CallStatus::Failed)
+        ) {
+            let headline = self.source.headline();
+            let error = match headline.split_once(": ") {
+                Some((code, message)) => serde_json::json!({"code": code, "message": message}),
+                None => serde_json::json!({"message": headline}),
+            };
+            fields.insert("error".to_owned(), error);
+        }
+        value
+    }
 }
 
 impl CallView {

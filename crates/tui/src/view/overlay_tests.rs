@@ -1,6 +1,7 @@
 //! Tests for the overlay frame: edges, padding, titles, bars, widths,
 //! placement and clipping.
 
+use crate::app::testkit::rows;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier};
@@ -44,18 +45,6 @@ fn drawn(overlay: &super::Overlay, area: Rect, place: Place) -> (Buffer, Rect, V
     let mut targets = Vec::new();
     let slab = draw(&mut buf, area, overlay, place, &mut targets);
     (buf, slab, targets)
-}
-
-/// The symbols of `buf` as rows.
-fn rows(buf: &Buffer) -> Vec<String> {
-    let area = buf.area;
-    (area.top()..area.bottom())
-        .map(|y| {
-            (area.left()..area.right())
-                .map(|x| buf[(x, y)].symbol().to_owned())
-                .collect::<String>()
-        })
-        .collect()
 }
 
 #[test]

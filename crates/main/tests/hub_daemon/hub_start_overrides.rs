@@ -32,6 +32,7 @@ const SESSION_FIRST_DOC: &str =
 const PROCESS_START_DOC: &str = r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#;
 const PROCESS_END_DOC: &str =
     r#"`docs/events.md`, "`fiber_exited`": Durable. The last line a process writes for a session."#;
+const ASSISTANT_REPLY_ORDER_DOC: &str = r#"`docs/events.md`, "`assistant_message_completed`": A reply's items are logged in the order the model produced them: its `text_completed`, `reasoning_completed` and `tool_call_requested` lines follow its `assistant_message_started` in that order, and its `assistant_message_completed` closes it."#;
 
 /// The durable log of session `id`, wherever its project is.
 fn session_log(setup: &Setup, id: &str) -> Vec<Value> {
@@ -57,18 +58,22 @@ fn session_log(setup: &Setup, id: &str) -> Vec<Value> {
 /// `subscribe` is accepted or 1 second after its answer, so on a loaded
 /// machine `clients` can fall after the loop's first lines, and only its
 /// presence is pinned.
-const EXPECTED_KINDS: [&str; 20] = [
+const OVERRIDE_SESSION_START_KINDS: &[&str] = &[
     "session_started",
     "fiber_started",
     "extensions_loaded",
     "preamble_built",
     "opening_message",
+];
+const OVERRIDE_FAILED_ATTEMPT_KINDS: &[&str] = &[
     "turn_started",
     "step_started",
     "assistant_message_started",
     "usage_recorded",
     "assistant_message_completed",
     "retry_scheduled",
+];
+const OVERRIDE_RETRY_REPLY_KINDS: &[&str] = &[
     "assistant_message_started",
     "assistant_message_delta",
     "assistant_message_delta",
@@ -76,9 +81,8 @@ const EXPECTED_KINDS: [&str; 20] = [
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
-    "command_accepted",
-    "fiber_exited",
 ];
+const OVERRIDE_SESSION_EXIT_KINDS: &[&str] = &["command_accepted", "fiber_exited"];
 
 #[test]
 fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
@@ -155,10 +159,53 @@ fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
         .count();
     assert_eq!(clients, 1, "{stream:?}");
     let mut expected = vec!["clients"];
-    expected.extend(EXPECTED_KINDS);
+    expected.extend_from_slice(OVERRIDE_SESSION_START_KINDS);
+    expected.extend_from_slice(OVERRIDE_FAILED_ATTEMPT_KINDS);
+    expected.extend_from_slice(OVERRIDE_RETRY_REPLY_KINDS);
+    expected.extend_from_slice(OVERRIDE_SESSION_EXIT_KINDS);
     support::assert_kinds_multiset(&session_events, &expected, &["clients"], None, COUNT_DOC);
+    for start in session_events
+        .iter()
+        .filter(|line| line["kind"] == "assistant_message_started")
+    {
+        let action_id = start["action_id"]
+            .as_str()
+            .expect("assistant_message_started carries an action id");
+        let action: Vec<Value> = session_events
+            .iter()
+            .filter(|line| line["action_id"] == action_id)
+            .cloned()
+            .collect();
+        fakes::event_kinds::assert_order(
+            &action,
+            ("assistant_message_started", "assistant_message_completed"),
+            fakes::event_kinds::Relation::After,
+            ASSISTANT_REPLY_ORDER_DOC,
+        );
+        if action.iter().any(|line| line["kind"] == "text_completed") {
+            fakes::event_kinds::assert_order(
+                &action,
+                ("assistant_message_started", "text_completed"),
+                fakes::event_kinds::Relation::After,
+                ASSISTANT_REPLY_ORDER_DOC,
+            );
+            fakes::event_kinds::assert_order(
+                &action,
+                ("text_completed", "assistant_message_completed"),
+                fakes::event_kinds::Relation::After,
+                ASSISTANT_REPLY_ORDER_DOC,
+            );
+        }
+    }
+    let log = session_log(&setup, &id);
+    fakes::event_kinds::assert_order(
+        &support::kinds(&log),
+        ("session_started", "fiber_started"),
+        fakes::event_kinds::Relation::JustBefore,
+        PROCESS_START_DOC,
+    );
     support::assert_session_process_boundaries(
-        &session_log(&setup, &id),
+        &log,
         &id,
         SESSION_FIRST_DOC,
         PROCESS_START_DOC,

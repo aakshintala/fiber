@@ -22,13 +22,13 @@ pub(crate) mod input;
 
 pub use input::{
     AnswerDisposition, Answers, BranchName, CallState, Card, CardPrompt, ChangedFile, ChangedFiles,
-    CompactionBand, Delegate, DelegatesCard, ErrorLine, GroupLine, HomeInput, Input, Job, JobsCard,
+    CompactionBand, Delegate, DelegatesCard, ErrorLine, GroupLine, Input, Job, JobsCard,
     LayoutInput, LedgerResult, LedgerRow, Notice, Prompt, PromptImage, QueuedImage, Quota,
     ReplyText, RowError, SessionCard, SessionContext, Spend, StatusRows, Steer, SteeringMessage,
     SteeringQueue, ThinkingLine, TurnAnswerPart, TurnAnswers, TurnAside, TurnBand, TurnBandState,
     TurnCall, TurnCallResult, TurnCard, TurnCardState, TurnEnded, TurnEntry, TurnError, TurnFailed,
     TurnGroup, TurnGroupState, TurnOrphan, TurnSection, TurnSizes, TurnStreaming, TurnThought,
-    WidgetCard, WorkingLine, WorkingRetry,
+    ValueInput, WidgetCard, WorkingLine, WorkingRetry,
 };
 pub use input::{Context, InputStatus};
 pub(crate) mod spans;
@@ -213,6 +213,17 @@ pub trait Load: Send + Sync {
     fn load(&self) -> (Rc<dyn Renderer>, Vec<(String, String)>);
 }
 
+/// One input offered to the slot that currently has keyboard focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FocusedInput<'a> {
+    /// A named key in the canonical grammar, such as `ctrl+o` or `esc`.
+    Key(&'a str),
+    /// Text typed into the focused slot.
+    Text(&'a str),
+    /// One whole bracketed paste, before the built-in input box edits it.
+    Paste(&'a str),
+}
+
 /// Whether a whole-screen key binding handled its stroke: the single
 /// outcome type across the renderer boundary (`docs/tui.md`, "Input and
 /// focus"). A handled stroke runs nothing built in; any other value
@@ -339,6 +350,12 @@ pub trait Renderer: std::fmt::Debug {
     /// handled the stroke. `person_bound` deactivates the binding for
     /// this stroke, as above. The default binds no key.
     fn run_key(&self, _ctx: &SessionCtx, _key: &str, _person_bound: bool) -> KeyOutcome {
+        KeyOutcome::NotHandled
+    }
+    /// Whether the winning `on_key` handler for the focused `slot` handled
+    /// `input` (`docs/tui.md`, "Input and focus"). The default handles no
+    /// input, so renderers without focused handlers need no edit.
+    fn on_key(&self, _ctx: &SessionCtx, _slot: &str, _input: FocusedInput<'_>) -> KeyOutcome {
         KeyOutcome::NotHandled
     }
     /// Whether the winning `on_click` handler for `slot` handled the
@@ -471,6 +488,41 @@ impl Bound {
             self.cache.queue_notice(queued);
         }
         regions
+    }
+
+    /// The bound renderer's swapped-view `slot` lines, or `None` to
+    /// draw the built-in body. `builtin` returns the frame's body rows.
+    pub(crate) fn view_lines(
+        &self,
+        slot: &str,
+        input: &ValueInput,
+        width: u16,
+        builtin_rows: &[Vec<RawSpan>],
+    ) -> Option<Arc<Vec<spans::FittedLine>>> {
+        let renderer = self.handle.get()?;
+        let selected = renderer.fills_for(&self.ctx, slot);
+        for queued in renderer.take_pending() {
+            self.cache.queue_notice(queued);
+        }
+        let SlotSelection::Draw { extension } = selected else {
+            return None;
+        };
+        let half = renderer.half(&self.ctx, &extension);
+        let input = Input::View(input.clone());
+        let fitted = self.cache.view_lines(
+            self.page.clone(),
+            slot,
+            &extension,
+            half,
+            &input,
+            width,
+            builtin_rows,
+            |builtin| renderer.render(&self.ctx, slot, &input, width, builtin),
+        );
+        for queued in renderer.take_pending() {
+            self.cache.queue_notice(queued);
+        }
+        fitted
     }
 
     /// The bound renderer's chrome `slot` lines for `mode`: `None`

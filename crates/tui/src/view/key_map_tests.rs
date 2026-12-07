@@ -1,6 +1,7 @@
 //! The key map overlay's drawing: snapshots, cell colours and input.
 
 use super::draw;
+use crate::app::testkit::rows;
 use crate::app::{App, Effect};
 use crate::keys::Key;
 use crate::theme::Role;
@@ -58,18 +59,6 @@ fn buffer(app: &App, width: u16, height: u16) -> Buffer {
         }
     }
     buf
-}
-
-/// The rows of `buf` as text.
-fn rows(buf: &Buffer) -> Vec<String> {
-    let area = buf.area;
-    (area.top()..area.bottom())
-        .map(|y| {
-            (area.left()..area.right())
-                .map(|x| buf[(x, y)].symbol().to_owned())
-                .collect()
-        })
-        .collect()
 }
 
 #[test]

@@ -241,7 +241,8 @@ fn timeout_compaction_never_reuses_the_disabled_winners_cached_row() {
         // `docs/tui.md`, "When an extension fails": the timeout switches the extension off, so both rows leave it for the surviving contender.
         grid.contents.matches("BETA-REPLACEMENT").count() == 2
             && !grid.contents.contains("ALPHA-CACHED")
-            && grid.contents.contains("extension_failed")
+            && (grid.contents.contains("extension_failed")
+                || grid.contents.contains("extension_abandoned"))
             && !grid.contents.contains("hook_failed")
             && !grid.contents.contains("command_conflict")
     });

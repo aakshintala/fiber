@@ -801,6 +801,26 @@ fn serve_from(
         }
         crate::pairing::Who::Device(_) => Attribution::Remote,
     };
+    if let Attribution::Incomplete {
+        walk: Some(incomplete),
+        ..
+    } = &attribution
+    {
+        hub.diag.line(
+            Severity::Error,
+            None,
+            "caller_walk_incomplete",
+            &format!(
+                "Caller process walk stopped at pid={} what={} error_kind={:?} raw_os_error={:?} depth={} child={}",
+                incomplete.pid,
+                incomplete.what,
+                incomplete.error_kind,
+                incomplete.raw_os_error,
+                incomplete.depth,
+                incomplete.child,
+            ),
+        );
+    }
     if hello {
         #[cfg(test)]
         if let Some(pause) = lock(&hub.before_hello).take() {
@@ -916,6 +936,8 @@ pub(crate) enum Attribution {
         /// The peer-credential read's error text, when the credential
         /// itself could not be read; the refusal names it.
         peer_error: Option<String>,
+        /// The failed process read and its position in the caller walk.
+        walk: Option<support::peer::IncompleteWalk>,
     },
     /// A websocket or port connection: unchanged behavior.
     Remote,
@@ -924,26 +946,12 @@ pub(crate) enum Attribution {
 impl Attribution {
     /// Whether the connection may belong to a session: an owned local
     /// connection, or an incomplete local one, failing closed.
-    fn session_owned(&self, read: &dyn support::peer::ProcessRead) -> bool {
+    fn session_owned(&self, _read: &dyn support::peer::ProcessRead) -> bool {
         match self {
             Attribution::Local {
-                peer_pid,
                 session_process_pids,
-            } => {
-                if !session_process_pids.is_empty() {
-                    return true;
-                }
-                // `pairing_code` is refusal 3, which stays out of #5398.
-                // Keep its existing whole-tree check while session-targeted
-                // refusals use the receiving-hub boundary.
-                support::peer::walk_ancestors(
-                    *peer_pid,
-                    read,
-                    contract::session_process::is_session_process,
-                    contract::session_process::is_keeper_process,
-                )
-                .map_or(true, |walk| !walk.matched_pids.is_empty())
-            }
+                ..
+            } => !session_process_pids.is_empty(),
             Attribution::Incomplete { .. } => true,
             Attribution::Remote => false,
         }
@@ -993,6 +1001,7 @@ pub(crate) fn attribute_peer_at_boundary(
             peer_pid: None,
             pid: None,
             peer_error: Some(error.to_string()),
+            walk: None,
         },
         Ok(peer_pid) => {
             match support::peer::walk_ancestors_until(
@@ -1014,6 +1023,7 @@ pub(crate) fn attribute_peer_at_boundary(
                     peer_pid: Some(peer_pid),
                     pid: Some(incomplete.pid),
                     peer_error: None,
+                    walk: Some(incomplete),
                 },
             }
         }

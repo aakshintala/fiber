@@ -94,6 +94,7 @@ pub(crate) mod results;
 mod rewind;
 mod screen;
 mod select;
+pub(crate) mod session_view_slots;
 mod session_views;
 mod status_rows;
 #[cfg(test)]
