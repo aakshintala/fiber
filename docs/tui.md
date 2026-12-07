@@ -950,7 +950,8 @@ install still running.
   answer, which also updates the panel card.
 - **The status view,** `/status`: what the terminal already holds about the
   session on screen, asking nothing. The top row reads "Status" bold and
-  "  /status" dim. Its footer ends with "Esc close". Its body has three groups,
+  "  /status" dim. Its footer reads "↑↓/PgUp/PgDn move · Esc close", with
+  the clickable Esc close action last. Its body has three groups,
   "Session", "Model" and "Fiber", with headings bold in `accent` and one
   blank row between groups. Within each group, labels are `muted` and padded
   so their values align; values are `text` unless a row below says otherwise:
