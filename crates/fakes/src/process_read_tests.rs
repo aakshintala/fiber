@@ -216,6 +216,49 @@ fn first_parent_gate_waits_once_for_the_test_owned_release() {
 }
 
 #[test]
+fn first_argv_gate_waits_once_for_the_test_owned_release() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<ProcessReadScript>();
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let (result_tx, result_rx) = mpsc::channel();
+    let argv = vec![b"/path/to/program".to_vec()];
+    let reader = Arc::new(ProcessReadScript::Scripted(Box::new(ScriptedReads {
+        argvs: [(PID, argv.clone())].into_iter().collect(),
+        pause_first_argv: Some((
+            entered_tx,
+            Mutex::new(release_rx),
+            crate::MUST_SUCCEED_WITHIN,
+        )),
+        ..ScriptedReads::default()
+    })));
+    let worker_reader = Arc::clone(&reader);
+    std::thread::spawn(move || {
+        result_tx.send(worker_reader.argv(PID)).unwrap_or(());
+    });
+
+    crate::Deadline::after(crate::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&entered_rx, "first argv read to enter its gate");
+    assert!(
+        matches!(result_rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
+        "the argv read returned before the test released the gate"
+    );
+    release_tx.send(()).expect("the first argv read is waiting");
+    assert_eq!(
+        crate::Deadline::after(crate::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&result_rx, "first argv read release"),
+        Ok(argv.clone())
+    );
+
+    assert_eq!(reader.argv(PID), Ok(argv));
+    assert!(
+        matches!(entered_rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
+        "later argv reads do not re-enter the one-shot gate"
+    );
+}
+
+#[test]
 fn parent_read_counter_is_shared_and_counts_each_pid() {
     let parent_reads = Arc::new(Mutex::new(HashMap::new()));
     let observed = Arc::clone(&parent_reads);

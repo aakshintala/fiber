@@ -46,6 +46,9 @@ pub struct ScriptedReads {
     /// A one-shot gate for the first parent read: signal `entered`, then wait
     /// for the test-owned release receiver within the supplied bound.
     pub pause_first_parent: Option<(Sender<()>, Mutex<Receiver<()>>, Duration)>,
+    /// A one-shot gate for the first argv read: signal `entered`, then wait
+    /// for the test-owned release receiver within the supplied bound.
+    pub pause_first_argv: Option<(Sender<()>, Mutex<Receiver<()>>, Duration)>,
 }
 
 impl Default for ScriptedReads {
@@ -61,6 +64,7 @@ impl Default for ScriptedReads {
             parent_after: HashMap::new(),
             parent_reads: Arc::new(Mutex::new(HashMap::new())),
             pause_first_parent: None,
+            pause_first_argv: None,
         }
     }
 }
@@ -163,6 +167,29 @@ impl ProcessRead for ProcessReadScript {
                 }
             }
             Self::Scripted(reads) => {
+                if let Some((entered, release, within)) = &reads.pause_first_argv {
+                    let mut release = support::lock(release);
+                    let has_run = match release.try_recv() {
+                        Err(std::sync::mpsc::TryRecvError::Empty) => false,
+                        Ok(()) => true,
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            entered.send(()).unwrap_or(());
+                            crate::Deadline::after(*within)
+                                .recv_or_fail(&release, "the first argv read release");
+                            false
+                        }
+                    };
+                    if !has_run {
+                        entered.send(()).unwrap_or(());
+                        crate::Deadline::after(*within)
+                            .recv_or_fail(&release, "the first argv read release");
+                    }
+                    // Keep the public gate shape unchanged: a queued unit records
+                    // that this gate has fired, and later calls restore the marker.
+                    let (used_tx, used_rx) = std::sync::mpsc::channel();
+                    used_tx.send(()).unwrap_or(());
+                    *release = used_rx;
+                }
                 if reads.unreadable_argv.contains(&pid) {
                     return Err(ReadError::Unreadable {
                         pid,
