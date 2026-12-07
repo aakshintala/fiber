@@ -27,8 +27,7 @@ use contract::commands::Command;
 pub(crate) const TUI_FILES: &str = "A package's TUI files are never installed from a repository.";
 
 /// The hint closing every offer.
-pub(crate) const HINT: &str =
-    "↑↓ choose an item · ←→ its answer · Send answers them all · Esc puts it aside";
+pub(crate) const HINT: &str = "↑↓ choose an item · ←→ its answer · Enter/Space open source or send answers · PageUp/PageDown scroll · Esc puts it aside";
 
 /// The decisions in the order ← → step through them.
 const DECISIONS: [OfferDecision; 3] = [

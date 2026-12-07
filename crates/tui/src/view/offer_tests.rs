@@ -437,6 +437,34 @@ fn clicking_a_chip_sets_its_decision_and_moves_the_cursor() {
 }
 
 #[test]
+fn send_target_covers_only_the_drawn_send_label() {
+    let app = offered(json!([server("db", false)]), 80, 24);
+
+    for width in 1..=7 {
+        let (rows, top) = app.offer_rows(width).expect("offer is open");
+        let area = Rect::new(0, 0, width, 500);
+        let mut buf = Buffer::empty(area);
+        let mut targets = Vec::new();
+        super::render(&rows, top, area, &mut buf, &mut targets);
+        let drawn = width.saturating_sub(2).min(4);
+        let send = rect_of(&targets, Spot::Send);
+        if drawn == 0 {
+            assert!(send.is_none(), "no Send text is drawn at width {width}");
+        } else {
+            let rect = send.expect("drawn Send text has a click target");
+            assert_eq!(rect, Rect::new(2, rect.y, drawn, 1));
+            let text = (0..drawn)
+                .map(|x| buf[(rect.x + x, rect.y)].symbol())
+                .collect::<String>();
+            assert_eq!(
+                text,
+                "Send".chars().take(usize::from(drawn)).collect::<String>()
+            );
+        }
+    }
+}
+
+#[test]
 fn the_send_target_sends_and_the_cross_puts_it_aside() {
     let mut app = offered(json!([server("db", false)]), 80, 24);
     let (_, targets) = draw(&app, 80, 24);

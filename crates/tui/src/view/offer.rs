@@ -9,7 +9,7 @@ use ratatui::widgets::Widget;
 
 use super::paragraph;
 use crate::mouse::{Target, TargetId};
-use crate::offer::Row;
+use crate::offer::{Row, Spot};
 use crate::rows::Join;
 use crate::text::to_u16;
 
@@ -36,14 +36,29 @@ pub(super) fn render(
             if row.clip {
                 buf.set_line(area.x, y, &row.line, area.width);
                 for (from, to, spot) in &row.spots {
+                    let (from, to) = if *spot == Spot::Send {
+                        // Only the drawn `Send` label acts; its tally is a legend.
+                        let text = row
+                            .line
+                            .spans
+                            .iter()
+                            .map(|span| span.content.as_ref())
+                            .collect::<String>();
+                        let Some(start) = text.find("Send") else {
+                            continue;
+                        };
+                        let start = to_u16(crate::format::width(&text[..start]));
+                        let end = start.saturating_add(4).min(*to).min(area.width);
+                        if start >= end {
+                            continue;
+                        }
+                        (start, end)
+                    } else {
+                        (*from, *to)
+                    };
                     targets.push(Target {
                         id: TargetId::Offer(*spot),
-                        rect: Rect::new(
-                            area.x.saturating_add(*from),
-                            y,
-                            to.saturating_sub(*from),
-                            1,
-                        ),
+                        rect: Rect::new(area.x.saturating_add(from), y, to.saturating_sub(from), 1),
                     });
                 }
             } else {
