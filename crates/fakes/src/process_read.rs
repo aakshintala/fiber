@@ -85,13 +85,19 @@ impl ProcessRead for ProcessReadScript {
             Self::Unrelated => Ok(EffectiveUid(12_345)),
             Self::Scripted(reads) => {
                 if reads.unreadable_euid.contains(&pid) {
-                    return Err(ReadError::Unreadable { pid, what: "euid" });
+                    return Err(ReadError::Unreadable {
+                        pid,
+                        what: "euid",
+                        error_kind: std::io::ErrorKind::Other,
+                        raw_os_error: None,
+                    });
                 }
-                reads
-                    .euids
-                    .get(&pid)
-                    .copied()
-                    .ok_or(ReadError::Unreadable { pid, what: "euid" })
+                reads.euids.get(&pid).copied().ok_or(ReadError::Unreadable {
+                    pid,
+                    what: "euid",
+                    error_kind: std::io::ErrorKind::Other,
+                    raw_os_error: None,
+                })
             }
         }
     }
@@ -121,6 +127,8 @@ impl ProcessRead for ProcessReadScript {
                     return Err(ReadError::Unreadable {
                         pid,
                         what: "parent",
+                        error_kind: std::io::ErrorKind::Other,
+                        raw_os_error: None,
                     });
                 }
                 if let Some((first, later)) = reads.parent_after.get(&pid).copied() {
@@ -133,6 +141,8 @@ impl ProcessRead for ProcessReadScript {
                     .ok_or(ReadError::Unreadable {
                         pid,
                         what: "parent",
+                        error_kind: std::io::ErrorKind::Other,
+                        raw_os_error: None,
                     })
             }
         }
@@ -144,18 +154,29 @@ impl ProcessRead for ProcessReadScript {
                 if pid == Pid(1) {
                     Ok(vec![b"/sbin/init".to_vec()])
                 } else {
-                    Err(ReadError::Unreadable { pid, what: "argv" })
+                    Err(ReadError::Unreadable {
+                        pid,
+                        what: "argv",
+                        error_kind: std::io::ErrorKind::Other,
+                        raw_os_error: None,
+                    })
                 }
             }
             Self::Scripted(reads) => {
                 if reads.unreadable_argv.contains(&pid) {
-                    return Err(ReadError::Unreadable { pid, what: "argv" });
+                    return Err(ReadError::Unreadable {
+                        pid,
+                        what: "argv",
+                        error_kind: std::io::ErrorKind::Other,
+                        raw_os_error: None,
+                    });
                 }
-                reads
-                    .argvs
-                    .get(&pid)
-                    .cloned()
-                    .ok_or(ReadError::Unreadable { pid, what: "argv" })
+                reads.argvs.get(&pid).cloned().ok_or(ReadError::Unreadable {
+                    pid,
+                    what: "argv",
+                    error_kind: std::io::ErrorKind::Other,
+                    raw_os_error: None,
+                })
             }
         }
     }
