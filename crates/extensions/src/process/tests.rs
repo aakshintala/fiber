@@ -807,6 +807,24 @@ fn handler_keys_cover_every_family() {
     assert_eq!(calls::handler_keys("host.http", &[]), Vec::<String>::new());
 }
 
+#[test]
+fn harness_handler_keys_follow_validated_boolean_callback_fields() {
+    assert_eq!(
+        calls::harness_handler_keys(&[
+            json!("h"),
+            json!({
+                "command": true,
+                "line": false,
+                "models": true,
+                "quota": true,
+                "data": {"run": true}
+            }),
+        ]),
+        vec!["command", "models", "quota"]
+    );
+    assert!(calls::harness_handler_keys(&[json!("h"), json!({})]).is_empty());
+}
+
 // The request table: correlation, one completion and generations.
 
 /// Mints one stream request, returning the table with it.

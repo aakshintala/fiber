@@ -436,6 +436,13 @@ impl ProcessExtension {
             let invoke = self.invoke_for(command.clone(), key.clone(), kind, ran_by, timeout);
             support::lock(&self.shared.registry).set_handler(command, &key, invoke);
         }
+        for key in calls::harness_handler_keys(args) {
+            let Some((kind, ran_by, timeout)) = self.handler_spec(command, call, &key, args) else {
+                continue;
+            };
+            let invoke = self.invoke_for(command.clone(), key.clone(), kind, ran_by, timeout);
+            support::lock(&self.shared.registry).set_handler(command, &key, invoke);
+        }
     }
 
     /// What one installed key runs as: the registration kind and name in

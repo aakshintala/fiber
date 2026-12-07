@@ -165,6 +165,20 @@ pub(crate) fn handler_keys(call: &str, args: &[Value]) -> Vec<String> {
     }
 }
 
+/// Harness registrations declare callback functions as booleans, unlike
+/// provider callback tables. Install the callback keys accepted by
+/// `validate::check_harness` through the same process dispatch path.
+pub(crate) fn harness_handler_keys(args: &[Value]) -> Vec<String> {
+    let Some(spec) = args.get(1).and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    ["command", "line", "models", "quota"]
+        .into_iter()
+        .filter(|key| spec.get(*key) == Some(&Value::Bool(true)))
+        .map(str::to_owned)
+        .collect()
+}
+
 mod decode;
 pub(crate) mod dispatch;
 

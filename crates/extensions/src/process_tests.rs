@@ -700,6 +700,93 @@ fn registered_process_harness_is_exposed_by_session_extensions() {
     session.finish_processes(&fakes::CancelToken::new());
 }
 
+#[test]
+fn process_harness_models_use_the_registered_timeout() {
+    use crate::search::ProcessHarness;
+    use contract::harness::Harness as _;
+
+    let timeout = Duration::from_millis(5);
+    let out = fakes::TempDir::new("fiber-process-harness-timeout");
+    let marker_path = out.path().join("models-request.json");
+    let script = json!([
+        {"read": {}},
+        {
+            "send": {
+                "id": "h1",
+                "command": "call",
+                "args": {
+                    "call": "fiber.harness",
+                    "args": ["runner", {
+                        "timeout": timeout.as_millis(),
+                        "program": "fake-agent",
+                        "auto_flags": [],
+                        "command": true,
+                        "line": true,
+                        "models": true
+                    }]
+                }
+            }
+        },
+        {"send": {"id": "ready", "command": "ready"}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"read": {"expect": {"kind": "command_accepted"}}},
+        {"read": {"expect": {"kind": "extension_request"}}},
+        {"write_file": {"path": {"$ref": "args.0"}, "value": {"delivered": true}}},
+        {"hold": {"release_on": "never"}}
+    ])
+    .to_string();
+    let owner = Harness::start(
+        &script,
+        &[marker_path.to_str().unwrap()],
+        serde_json::Map::new(),
+        None,
+    );
+    owner.pump();
+    owner.pump();
+    let entry = {
+        let registry = support::lock(&owner.registry);
+        registry
+            .harness()
+            .get("runner")
+            .cloned()
+            .unwrap_or_else(|| {
+                panic!(
+                    "the harness registration should be present: {:?}",
+                    registry.problems()
+                )
+            })
+    };
+    let harness = ProcessHarness::new(
+        owner.extension.runtime().clone(),
+        "fiber.test/proc".to_owned(),
+        "runner".to_owned(),
+        entry,
+    );
+
+    let call = std::thread::spawn(move || harness.models());
+    let seen = read_json_file(&marker_path, "the models callback request");
+    assert_eq!(seen, json!({"delivered": true}));
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the test advances the injected clock past the harness callback deadline"
+    )]
+    owner.clock.advance(timeout + Duration::from_millis(1));
+    let outcome = call.join().expect("the models callback thread exits");
+    let Err(failed) = outcome else {
+        panic!("a models callback without a reply did not time out");
+    };
+    assert_eq!(failed.code, ErrorCode::Timeout, "{}", failed.message);
+    assert!(
+        failed.message.contains("5 ms timeout"),
+        "{}",
+        failed.message
+    );
+    assert_eq!(lifecycle_deaths(&owner), 0);
+    assert!(!owner.extension.transport().exited());
+    kill_peer(&owner);
+    assert_eq!(owner.drain(), CloseReason::Stopped);
+}
+
 /// A call made while answering another registers nothing: its sentence
 /// names the call, as in Lua.
 #[test]
@@ -753,7 +840,12 @@ fn harness_registration_crosses_the_runtime_bridge_and_reads_models() {
         callback,
     );
 
-    let harness = ProcessHarness::new(runtime, "fiber.test/proc".into(), "runner".into(), entry);
+    let harness = ProcessHarness::new(
+        runtime.clone(),
+        "fiber.test/proc".into(),
+        "runner".into(),
+        entry,
+    );
     assert_eq!(harness.program(), "fake-agent");
     assert_eq!(harness.auto_flags(), ["--accept-all"]);
     assert!(harness.takes_messages());
@@ -765,6 +857,30 @@ fn harness_registration_crosses_the_runtime_bridge_and_reads_models() {
     assert_eq!(models[0].price.as_ref().unwrap().input, 2.5);
     assert_eq!(models[0].price.as_ref().unwrap().output, 10.0);
     assert_eq!(*calls.lock().unwrap(), 1);
+
+    runtime.install_process_handler(
+        "fiber.test/proc",
+        CommandId("c-models".into()),
+        "models",
+        std::sync::Arc::new(|_, _, _, _, _| {
+            Err(super::Error::Case("models callback failed".to_owned()))
+        }),
+    );
+    let failure = harness
+        .models()
+        .expect_err("a non-timeout callback error remains a tool error");
+    assert_eq!(failure.code, ErrorCode::ToolError);
+    assert!(failure.message.contains("runner"), "{}", failure.message);
+    assert!(
+        failure.message.contains("fiber.test/proc"),
+        "{}",
+        failure.message
+    );
+    assert!(
+        failure.message.contains("models callback failed"),
+        "{}",
+        failure.message
+    );
 }
 
 #[test]
