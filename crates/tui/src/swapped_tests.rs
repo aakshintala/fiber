@@ -328,6 +328,58 @@ fn text(buf: &Buffer, y: u16) -> String {
         .to_owned()
 }
 
+fn picker_view_for_esc_target() -> crate::model_picker::PickerView {
+    crate::model_picker::PickerView {
+        filter: String::new(),
+        count: String::new(),
+        toggle: None,
+        buttons_at: 0,
+        sections: Vec::new(),
+        no_match: false,
+        status: Vec::new(),
+        footer: vec![("Esc", "close")],
+        refresh: false,
+        spinner: String::new(),
+        focused: None,
+        top: 0,
+        logged_out: Vec::new(),
+        installs: Vec::new(),
+        outcomes: Vec::new(),
+    }
+}
+
+#[test]
+fn model_picker_footer_esc_target_includes_the_slab_top_row() {
+    let slab = Rect::new(0, 1, 20, 3);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 40, 8));
+    buf.set_stringn(2, slab.y, "Esc close", 9, Style::default());
+    let mut targets = Vec::new();
+
+    super::target_model_picker_esc(&picker_view_for_esc_target(), slab, &buf, &mut targets);
+
+    assert_eq!(
+        targets
+            .iter()
+            .find(|target| target.id == TargetId::View(Spot::Esc))
+            .map(|target| target.rect),
+        Some(Rect::new(2, slab.y, 9, 1)),
+        "a footer on the slab's top row remains clickable"
+    );
+}
+
+#[test]
+fn model_picker_esc_target_skips_a_row_beyond_the_buffer() {
+    // Only the buffer-bound check holds; replacing `||` with `&&` reads
+    // the footer row past the buffer instead of returning.
+    let slab = Rect::new(0, 0, 20, 4);
+    let buf = Buffer::empty(Rect::new(0, 0, 40, 1));
+    let mut targets = Vec::new();
+
+    super::target_model_picker_esc(&picker_view_for_esc_target(), slab, &buf, &mut targets);
+
+    assert!(targets.is_empty(), "no target lies beyond the buffer");
+}
+
 #[test]
 fn surface_selection_separates_action_controls_without_focusing_the_gap() {
     let area = Rect::new(0, 0, 40, 7);
