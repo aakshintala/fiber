@@ -123,7 +123,7 @@ impl Setup {
     fn approve(&self) {
         // The approve run waits under the test's deadline, like `run_ask`
         // below (`docs/testing.md`, "Waits and timeouts").
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(["approve", "--yes"])
             .current_dir(self.workspace())
@@ -144,7 +144,7 @@ impl Setup {
         use std::sync::mpsc;
         use std::thread;
         use support::{KillGroup, spawn_watched};
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(["ask", "hi"])
             .current_dir(self.workspace())
@@ -196,7 +196,7 @@ struct Interactive {
 impl Interactive {
     fn start(setup: &Setup, id: &str) -> Self {
         use std::io::{BufRead, BufReader};
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args([
                 "session",

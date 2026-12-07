@@ -235,6 +235,7 @@ impl App {
                 Effect::None
             }
             TargetId::Form(spot) => self.form_click(spot),
+            TargetId::Approval(choice) => self.approval_click(choice),
             TargetId::View(crate::swapped::Spot::Esc) => self.route_key(Key::Esc, None),
             TargetId::View(spot) if self.keys_screen_open() => self.keys_screen_click(spot),
             TargetId::View(spot) if self.model_picker_open() => self.model_picker_click(spot),
@@ -280,6 +281,18 @@ impl App {
         let Some((_, slot, id)) = self.screen.pages().ext.cache.click_target(route.id) else {
             return (false, Effect::None);
         };
+        if slot == "approval" {
+            return (true, self.approval_click_id(&id));
+        }
+        if slot == "question_form" {
+            let Some(spot) = crate::approvals::form::Form::choice_from_id(&id) else {
+                return (true, Effect::None);
+            };
+            return (true, self.form_click(spot));
+        }
+        if slot == "repository_offer" {
+            return (true, self.offer_click_id(&id));
+        }
         let Some(renderer) = self.handle.get() else {
             return (false, Effect::None);
         };
@@ -296,6 +309,27 @@ impl App {
             self.push_notice(contract::ErrorCode::from_name(&code), text);
         }
         (handled, Effect::None)
+    }
+
+    /// A built-in approval target, answering with the clicked choice.
+    fn approval_click(&mut self, choice: crate::approvals::Choice) -> Effect {
+        let key = self.queue.click_approval(choice);
+        self.request_click_effect(key)
+    }
+
+    /// A validated approval-slot id, answering without calling extension `on_click`.
+    fn approval_click_id(&mut self, id: &str) -> Effect {
+        let key = self.queue.click_approval_id(id);
+        self.request_click_effect(key)
+    }
+
+    /// Runs the request panel's built-in action for a click.
+    fn request_click_effect(&mut self, key: Option<crate::approvals::PanelKey>) -> Effect {
+        match key {
+            Some(crate::approvals::PanelKey::Answer) => self.answer(),
+            Some(crate::approvals::PanelKey::Decline) => self.decline(),
+            Some(crate::approvals::PanelKey::Handled) | None => Effect::None,
+        }
     }
 
     /// Puts the request the panel shows aside, as Esc does, so it waits on

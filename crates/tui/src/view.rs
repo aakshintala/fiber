@@ -713,14 +713,15 @@ fn render_frame(
             // The repository offer swaps in for the conversation.
             match app.offer_rows(conversation.width) {
                 Some((rows, top)) => {
-                    offer::render(&rows, top, conversation, buf, &mut targets);
+                    let noted =
+                        offer::render_frame(app, &rows, top, conversation, buf, &mut targets);
                     // The offer reads as its own surface over the
                     // conversation's rows: the body's drawn rows, the
                     // title never copying
                     // (`docs/tui.md`, "Selection and copy").
                     app.note_surface(crate::app::NotedSurface {
                         surface: crate::app::SurfaceId::Swapped,
-                        rows: offer::selection_rows(&rows, top, conversation),
+                        rows: noted,
                     });
                     marks::paint_selection(app, buf, crate::app::SurfaceId::Swapped, conversation);
                 }

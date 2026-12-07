@@ -8,6 +8,31 @@ use tui::ext::{
 };
 use tui::layout::Region;
 
+const TUI_DOC: &str = include_str!("../../../docs/tui.md");
+
+fn assert_documented_fields(slot: &str, fields: &[&str]) {
+    let marker = format!("**`{slot}`**");
+    let mut lines = TUI_DOC.lines();
+    let Some(heading) = lines.position(|line| line.starts_with(&marker)) else {
+        panic!("docs/tui.md has no table for {slot}");
+    };
+    let table = TUI_DOC
+        .lines()
+        .skip(heading + 1)
+        .take_while(|line| !line.starts_with("**"));
+    let documented = table
+        .filter_map(|line| line.strip_prefix("| "))
+        .flat_map(|line| line.split('|'))
+        .flat_map(|cell| cell.split('`').skip(1).step_by(2))
+        .collect::<std::collections::BTreeSet<_>>();
+    for field in fields.iter().copied().filter(|field| *field != "flat") {
+        assert!(
+            documented.contains(field),
+            "docs/tui.md omits {field:?} from {slot}'s table"
+        );
+    }
+}
+
 #[test]
 fn home_input_is_forwarded_as_its_exact_projected_table() {
     let expected = json!({
@@ -38,6 +63,252 @@ fn view_slot_input_is_forwarded_as_its_exact_projected_table() {
     });
     let input = Input::View(ValueInput::new(expected.clone(), true));
     assert_eq!(input_value(&input), expected);
+}
+
+#[test]
+// The approval input and replacement line count follow `docs/tui.md`, "The slots".
+fn slot_draw_only_approval_reads_focus_choices_and_field_in_lua() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "approval",
+        None,
+        Some(concat!(
+            "fiber.slot('approval',{timeout=100,render=function(input,width)\n",
+            " assert(width == 40 and input.flat)\n",
+            " assert(input.position == 2 and input.total == 4 and input.session == 'worker')\n",
+            " assert(input.irreversible and input.call.tool == 'shell')\n",
+            " assert(input.call.argument == 'npm test' and input.call.changed_by[1] == 'guard')\n",
+            " assert(input.choices[1].id == 'once' and input.choices[1].label == 'Allow once')\n",
+            " assert(input.focus == 'deny' and input.field == 7)\n",
+            " local lines = builtin(input,width)\n",
+            " assert(#lines == 1)\n",
+            " return lines\n",
+            "end})",
+        )),
+    );
+    let (renderer, _notices) = loader.load();
+    let input = Input::Approval(ValueInput::new(
+        json!({
+            "position": 2,
+            "total": 4,
+            "session": "worker",
+            "irreversible": true,
+            "call": {"tool": "shell", "argument": "npm test", "changed_by": ["guard"]},
+            "facts": "runs a command · reviewer blocked the last calls",
+            "choices": [
+                {"id": "once", "label": "Allow once"},
+                {"id": "deny", "label": "Deny  type to add feedback"}
+            ],
+            "focus": "deny",
+            "field": 7,
+            "flat": true,
+        }),
+        true,
+    ));
+    assert_documented_fields(
+        "approval",
+        &[
+            "position",
+            "total",
+            "session",
+            "irreversible",
+            "call",
+            "tool",
+            "argument",
+            "changed_by",
+            "facts",
+            "choices",
+            "id",
+            "label",
+            "focus",
+            "field",
+            "flat",
+        ],
+    );
+    let Decision::Draw { lines, .. } =
+        renderer.render(&ctx(None), "approval", &input, 40, &|_, _| {
+            vec![vec![RawSpan {
+                text: "built".into(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the Lua approval slot draws its built-in lines")
+    };
+    assert_eq!(lines.len(), 1);
+}
+
+#[test]
+// The form's tabs, options and choices follow `docs/tui.md`, "The slots".
+fn slot_draw_only_question_form_reads_tabs_options_and_field_in_lua() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "form",
+        None,
+        Some(concat!(
+            "fiber.slot('question_form',{timeout=100,render=function(input,width)\n",
+            " assert(width == 40 and input.flat)\n",
+            " assert(input.session == 'worker' and input.place.position == 1)\n",
+            " assert(input.question_count == 2 and input.tabs[2].header == 'Publish')\n",
+            " assert(input.question.text == 'Which targets?' and input.question.multi_select)\n",
+            " assert(input.options[1].label == 'debug' and input.options[1].description == 'fast')\n",
+            " assert(input.options[1].chosen and input.words.text == 'release')\n",
+            " assert(input.words.cursor == 7 and input.next == 'Next →')\n",
+            " assert(input.choices[1].id == 'tab:1' and input.focus == 'words')\n",
+            " assert(input.field == 10)\n",
+            " return builtin(input,width)\n",
+            "end})",
+        )),
+    );
+    let (renderer, _notices) = loader.load();
+    let input = Input::QuestionForm(ValueInput::new(
+        json!({
+            "session": "worker",
+            "place": {"position": 1, "total": 2},
+            "question_count": 2,
+            "tabs": [
+                {"header": "Build", "answered": true},
+                {"header": "Publish", "answered": false},
+                {"header": "Submit", "answered": false}
+            ],
+            "question": {"text": "Which targets?", "multi_select": true},
+            "options": [
+                {"label": "debug", "description": "fast", "chosen": true},
+                {"label": "release", "chosen": false}
+            ],
+            "words": {"text": "release", "cursor": 7},
+            "next": "Next →",
+            "choices": [{"id": "tab:1", "label": " Build "}],
+            "focus": "words",
+            "field": 10,
+            "flat": true,
+        }),
+        true,
+    ));
+    assert_documented_fields(
+        "question_form",
+        &[
+            "session",
+            "place",
+            "position",
+            "total",
+            "question_count",
+            "tabs",
+            "header",
+            "answered",
+            "question",
+            "text",
+            "multi_select",
+            "options",
+            "label",
+            "description",
+            "chosen",
+            "words",
+            "cursor",
+            "next",
+            "choices",
+            "id",
+            "focus",
+            "field",
+            "answers",
+            "answer",
+            "skipped",
+            "note",
+            "flat",
+        ],
+    );
+    let Decision::Draw { lines, .. } =
+        renderer.render(&ctx(None), "question_form", &input, 40, &|_, _| {
+            vec![vec![RawSpan {
+                text: "built".into(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the Lua question_form slot draws its built-in lines")
+    };
+    assert_eq!(lines[0][0].text, "built");
+}
+
+#[test]
+// Offer items and decisions stay in input order (`docs/tui.md`, "The slots").
+fn slot_draw_only_repository_offer_reads_items_and_decisions_in_lua() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "repository-offer",
+        None,
+        Some(concat!(
+            "fiber.slot('repository_offer',{timeout=100,render=function(input,width)\n",
+            " assert(width == 40 and not input.flat)\n",
+            " assert(input.items[1].kind == 'extension' and input.items[1].name == 'lint')\n",
+            " assert(input.items[1].summary == 'name: lint' and input.items[1].files[1] == 'init.lua')\n",
+            " assert(input.items[1].version == '1.2.0' and input.items[1].diff == 'changed')\n",
+            " assert(input.decisions[1] == 'approve' and input.cursor == 1)\n",
+            " assert(input.focus == 'choice:1:approve')\n",
+            " assert(input.choices[1].id == 'choice:1:approve')\n",
+            " return builtin(input,width)\n",
+            "end})",
+        )),
+    );
+    let (renderer, _notices) = loader.load();
+    let input = Input::RepositoryOffer(ValueInput::new(
+        json!({
+            "items": [{
+                "kind": "extension",
+                "name": "lint",
+                "summary": "name: lint",
+                "files": ["init.lua"],
+                "version": "1.2.0",
+                "diff": "changed"
+            }],
+            "decisions": ["approve"],
+            "cursor": 1,
+            "choices": [{"id": "choice:1:approve", "label": "approve"}],
+            "focus": "choice:1:approve",
+            "flat": false,
+        }),
+        false,
+    ));
+    assert_documented_fields(
+        "repository_offer",
+        &[
+            "items",
+            "kind",
+            "extension",
+            "hook",
+            "mcp_server",
+            "name",
+            "summary",
+            "files",
+            "version",
+            "diff",
+            "decisions",
+            "approve",
+            "skip",
+            "never",
+            "cursor",
+            "send",
+            "close",
+            "focus",
+            "choices",
+            "id",
+            "label",
+            "flat",
+        ],
+    );
+    let Decision::Draw { .. } =
+        renderer.render(&ctx(None), "repository_offer", &input, 40, &|_, _| {
+            vec![vec![RawSpan {
+                text: "built".into(),
+                ..RawSpan::default()
+            }]]
+        })
+    else {
+        panic!("the Lua repository_offer slot draws its built-in lines")
+    };
 }
 
 #[test]

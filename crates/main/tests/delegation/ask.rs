@@ -355,7 +355,7 @@ impl Setup {
         text: Option<&str>,
         env: &[(&str, &str)],
     ) -> TextRun {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+        let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
             .current_dir(self.root.path().join("w"))
@@ -4180,7 +4180,7 @@ fn with_no_reviewer_anywhere_the_call_is_denied_with_no_reviewer_request() {
 /// One `fiber ask` run without the provider key in its environment: the
 /// startup wire diagnoses the same failure doctor names.
 fn ask_without_key(setup: &Setup, args: &[&str]) -> TextRun {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_fiber"));
+    let mut command = Command::new(crate::support::fiber_release_binary());
     command
         .args(args)
         .current_dir(setup.root.path().join("w"))

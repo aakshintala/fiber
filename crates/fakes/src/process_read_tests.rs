@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, mpsc};
 
-use support::peer::{EffectiveUid, Pid, ProcessRead, ReadError};
+use support::peer::{EffectiveUid, ExitState, Pid, ProcessRead, ReadError};
 
 use super::{ProcessReadScript, ScriptedReads};
 
@@ -216,6 +216,49 @@ fn first_parent_gate_waits_once_for_the_test_owned_release() {
 }
 
 #[test]
+fn first_argv_gate_waits_once_for_the_test_owned_release() {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<ProcessReadScript>();
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let (result_tx, result_rx) = mpsc::channel();
+    let argv = vec![b"/path/to/program".to_vec()];
+    let reader = Arc::new(ProcessReadScript::Scripted(Box::new(ScriptedReads {
+        argvs: [(PID, argv.clone())].into_iter().collect(),
+        pause_first_argv: Some((
+            entered_tx,
+            Mutex::new(release_rx),
+            crate::MUST_SUCCEED_WITHIN,
+        )),
+        ..ScriptedReads::default()
+    })));
+    let worker_reader = Arc::clone(&reader);
+    std::thread::spawn(move || {
+        result_tx.send(worker_reader.argv(PID)).unwrap_or(());
+    });
+
+    crate::Deadline::after(crate::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&entered_rx, "first argv read to enter its gate");
+    assert!(
+        matches!(result_rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
+        "the argv read returned before the test released the gate"
+    );
+    release_tx.send(()).expect("the first argv read is waiting");
+    assert_eq!(
+        crate::Deadline::after(crate::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&result_rx, "first argv read release"),
+        Ok(argv.clone())
+    );
+
+    assert_eq!(reader.argv(PID), Ok(argv));
+    assert!(
+        matches!(entered_rx.try_recv(), Err(mpsc::TryRecvError::Empty)),
+        "later argv reads do not re-enter the one-shot gate"
+    );
+}
+
+#[test]
 fn parent_read_counter_is_shared_and_counts_each_pid() {
     let parent_reads = Arc::new(Mutex::new(HashMap::new()));
     let observed = Arc::clone(&parent_reads);
@@ -233,4 +276,39 @@ fn parent_read_counter_is_shared_and_counts_each_pid() {
     let counts = support::lock(&observed);
     assert_eq!(counts.get(&PID), Some(&2));
     assert_eq!(counts.get(&other_pid), Some(&1));
+}
+
+#[test]
+fn scripted_exit_states_return_first_then_repeat_the_later_value() {
+    let sequenced_pid = Pid(43);
+    let missing_pid = Pid(44);
+    let unreadable_pid = Pid(45);
+    let dead_pid = Pid(46);
+    let reader = ProcessReadScript::scripted(ScriptedReads {
+        exit_states: [(PID, ExitState::Exiting), (dead_pid, ExitState::Dead)]
+            .into_iter()
+            .collect(),
+        exit_state_after: [(sequenced_pid, (ExitState::Alive, ExitState::Exiting))]
+            .into_iter()
+            .collect(),
+        unreadable_exit_state: [unreadable_pid].into_iter().collect(),
+        ..ScriptedReads::default()
+    });
+
+    assert_eq!(reader.exit_state(PID), Ok(ExitState::Exiting));
+    assert_eq!(reader.exit_state(dead_pid), Ok(ExitState::Dead));
+    assert_eq!(reader.exit_state(sequenced_pid), Ok(ExitState::Alive));
+    assert_eq!(reader.exit_state(sequenced_pid), Ok(ExitState::Exiting));
+    assert_eq!(reader.exit_state(sequenced_pid), Ok(ExitState::Exiting));
+    for pid in [missing_pid, unreadable_pid] {
+        assert_eq!(
+            reader.exit_state(pid),
+            Err(ReadError::Unreadable {
+                pid,
+                what: "stat",
+                error_kind: std::io::ErrorKind::Other,
+                raw_os_error: None,
+            })
+        );
+    }
 }

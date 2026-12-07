@@ -3,8 +3,23 @@ case "$FIBER_LOOP_BRANCH_STUB_MODE" in
     held_stdout)
         printf '%s\n' 'branch-from-stub'
         printf '%s\n' "$$" > "$FIBER_LOOP_BRANCH_PIPE_HOLDER_READY"
-        perl -e 'setpgrp(0,0); open my $f, ">", $ARGV[0] or die $!; print {$f} "$$\n"; close $f; open my $s, ">", $ARGV[1] or die $!; print {$s} "ready\n"; close $s; sleep 600' "$FIBER_LOOP_BRANCH_PIPE_HOLDER_READY" "$FIBER_LOOP_BRANCH_PIPE_HOLDER_STARTED" &
+        perl -e '
+            setpgrp(0,0);
+            my $parent = shift;
+            open my $ready, ">", $ARGV[0] or die $!;
+            print {$ready} "$$\n";
+            close $ready;
+            open my $started, ">", $ARGV[1] or die $!;
+            print {$started} "ready\n";
+            close $started;
+            while (getppid() == $parent) {}
+            open my $exited, ">", $ARGV[0] or die $!;
+            print {$exited} "$parent\n";
+            close $exited;
+            sleep 600
+        ' "$$" "$FIBER_LOOP_BRANCH_PIPE_HOLDER_READY" "$FIBER_LOOP_BRANCH_PIPE_HOLDER_STARTED" &
         IFS= read -r _ < "$FIBER_LOOP_BRANCH_PIPE_HOLDER_STARTED"
+        IFS= read -r _ < "$FIBER_LOOP_BRANCH_PIPE_HOLDER_RELEASE"
         exit 0
         ;;
     never_exits)

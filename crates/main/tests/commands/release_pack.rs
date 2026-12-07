@@ -858,7 +858,7 @@ impl Release {
             .env("PATH", "/usr/bin:/bin")
             .env(
                 "FIBER_RELEASE_PACK_REAL_BINARY",
-                env!("CARGO_BIN_EXE_fiber"),
+                crate::support::fiber_release_binary(),
             )
             .env("HOME", self.setup.root.path())
             .env("TMPDIR", self.root("tmp"))
@@ -896,7 +896,7 @@ impl Release {
     /// Runs the installed `fiber` with `args` and each of `env`.
     #[track_caller]
     fn fiber(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
-        let binary = PathBuf::from(env!("CARGO_BIN_EXE_fiber"));
+        let binary = crate::support::fiber_release_binary();
         self.run(&binary, args, env)
     }
 
