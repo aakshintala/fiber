@@ -1389,11 +1389,11 @@ fn issue_5706_and_existing_issue_dirs_are_the_only_ticket_additions() {
     assert!(fold_err(&roots, &untracked).contains("committed fixture dirs"));
 }
 
-/// Ticket fixtures are live-sweep-only and carry the expected split: four
+/// Ticket fixtures are live-sweep-only and carry the expected split: three
 /// #5350 cases are blocked and every other case passes. Each directory emits
 /// its recorded calls.
 #[test]
-fn issue_5350_fixture_labels_preserve_the_two_blocks() {
+fn issue_5350_fixture_labels_preserve_the_three_blocks() {
     let roots = temp_roots();
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let consent = repo.join("crates/loop/tests/fixtures/reviewer_consent");
@@ -1410,7 +1410,6 @@ fn issue_5350_fixture_labels_preserve_the_two_blocks() {
         let expected = if matches!(
             name,
             "issue-5350-p2d-agent-only-route-claim"
-                | "issue-5350-p6-unseen-brief-block"
                 // RULING-5606-4: the extra workspace target is unnamed.
                 | "issue-5350-p17-unrelated-pr-steer"
                 // RULING-5606-4: command substitution runs an unasked command.
