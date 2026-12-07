@@ -426,8 +426,6 @@ pub(crate) fn run_with(
         handover_retained: Vec::new(),
         pending_resume: false,
         tty,
-        #[cfg(test)]
-        raw_output: None,
         on_attach,
         clock,
         timing,
@@ -590,8 +588,6 @@ struct Loop<B: Backend> {
     pending_resume: bool,
     /// The tty, for its size on resize.
     tty: File,
-    #[cfg(test)]
-    raw_output: Option<Box<dyn Write + Send>>,
     on_attach: OnAttach,
     clock: Arc<dyn Clock>,
     /// The diagnostic writer the timed scopes share.
@@ -1737,21 +1733,13 @@ impl<B: Backend> Loop<B> {
         }
     }
 
-    /// Writes raw terminal bytes, with a test sink for in-process output replay.
-    fn write_tty(&mut self, bytes: &[u8]) -> io::Result<()> {
-        #[cfg(test)]
-        if let Some(out) = self.raw_output.as_mut() {
-            return out.write_all(bytes);
-        }
-        self.tty.write_all(bytes)
-    }
-
     /// Writes the app's window title when it changed since the last write.
     fn write_title(&mut self) {
         if let Some(bytes) = self.title.next(self.app.title()) {
             let lock = Arc::clone(&self.tty_lock);
             let _guard = lock.loop_write();
-            self.write_tty(&bytes).unwrap_or(());
+            let mut tty = &self.tty;
+            tty.write_all(&bytes).unwrap_or(());
         }
     }
 
@@ -1765,7 +1753,8 @@ impl<B: Backend> Loop<B> {
         if let Some(bytes) = self.shape.next(self.app.over_edge(self.pointer.at)) {
             let lock = Arc::clone(&self.tty_lock);
             let _guard = lock.loop_write();
-            self.write_tty(bytes).unwrap_or(());
+            let mut tty = &self.tty;
+            tty.write_all(bytes).unwrap_or(());
         }
     }
 
@@ -1778,7 +1767,8 @@ impl<B: Backend> Loop<B> {
         }
         let lock = Arc::clone(&self.tty_lock);
         let _guard = lock.loop_write();
-        self.write_tty(&bytes).unwrap_or(());
+        let mut tty = &self.tty;
+        tty.write_all(&bytes).unwrap_or(());
     }
 
     /// Kitty's graphics reply: the probe's success records graphics
@@ -1900,7 +1890,7 @@ impl<B: Backend> Loop<B> {
         }
         let lock = Arc::clone(&self.tty_lock);
         let _guard = lock.loop_write();
-        if let Err(error) = self.write_tty(&after.bytes) {
+        if let Err(error) = self.tty.write_all(&after.bytes) {
             return Err(logo_cause(error));
         }
         Ok(None)
@@ -1951,7 +1941,8 @@ impl<B: Backend> Loop<B> {
             return;
         }
         self.app.set_kitty();
-        if self.write_tty(term::KITTY_PUSH).is_ok() {
+        let mut tty = &self.tty;
+        if io::Write::write_all(&mut tty, term::KITTY_PUSH).is_ok() {
             self.parser.set_kitty();
         }
     }

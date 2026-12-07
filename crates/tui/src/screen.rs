@@ -532,14 +532,6 @@ impl<B: Backend> TtySized<B> {
     }
 }
 
-/// Whether a terminal can advance differently from Fiber after `cell`:
-/// Fiber stores each grapheme as one symbol, but a terminal backend may
-/// advance once for every code point; a wide single-code-point symbol can
-/// also advance two columns.
-fn needs_cursor_reposition(cell: &Cell) -> bool {
-    cell.symbol().chars().count() > 1 || cell.cell_width() > 1
-}
-
 /// Whether `cell` is a wide cell holding a variation selector: the diff
 /// yields the cell after one of these as its own item, and a terminal
 /// giving the emoji two columns would print that trailing item one column
@@ -603,35 +595,14 @@ impl<B: Backend> Backend for TtySized<B> {
             self.touched = true;
         }
         self.open_block()?;
-        // The trailing cell of a wide variation-selector emoji is drawn
-        // first. Every other multi-code-point or wide cell ends a draw run,
-        // so the next run begins with an explicit cursor move to Fiber's
-        // column rather than trusting the terminal's width for that cell.
-        let mut content = Reordered {
+        // The whole run reaches the inner backend in one call: the
+        // reordered trailing cell lands first, then the emoji, each on
+        // its own cursor move, which draws the frame on one- and
+        // two-column terminals alike.
+        self.inner.draw(Reordered {
             src: &mut content,
             pending: None,
-        }
-        .peekable();
-        while content.peek().is_some() {
-            let mut special = false;
-            let mut cursor_after = None;
-            self.inner.draw(std::iter::from_fn(|| {
-                if special {
-                    return None;
-                }
-                let (x, y, cell) = content.next()?;
-                special = needs_cursor_reposition(cell);
-                if special {
-                    cursor_after =
-                        Some(Position::new(x.saturating_add(cell.cell_width().max(1)), y));
-                }
-                Some((x, y, cell))
-            }))?;
-            if let Some(position) = cursor_after {
-                self.inner.set_cursor_position(position)?;
-            }
-        }
-        Ok(())
+        })
     }
 
     fn hide_cursor(&mut self) -> Result<(), Self::Error> {
