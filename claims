@@ -111,14 +111,10 @@ crates/tools/src/skill_tests.rs	fiber-4972	plan	2026-12-06T23:51:08Z	Amoghs-MacB
 crates/tools/src/reviewer_notes_save_tests.rs	fiber-4972	plan	2026-12-06T23:51:08Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4972-fakes-scaffold	
 crates/tools/src/read_tests.rs	fiber-4972	plan	2026-12-06T23:51:08Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4972-fakes-scaffold	
 crates/tools/tests/shell.rs	fiber-4972	plan	2026-12-06T23:51:08Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4972-fakes-scaffold	
-crates/main/tests/extension_host/tui_extensions.rs	fiber-5690	grant	2026-12-06T23:53:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
-crates/tui/src/app_focus_tests.rs	fiber-5690	grant	2026-12-06T23:53:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
-crates/tui/src/event_loop_loop_tests.rs	fiber-5690	grant	2026-12-06T23:53:51Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
 crates/extensions/src/lua/declared.rs	fiber-5456	plan	2026-12-07T00:13:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/jobs/src/delegate/run.rs	fiber-5456	plan	2026-12-07T00:13:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/jobs/src/registry/runs.rs	fiber-5456	plan	2026-12-07T00:13:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/jobs/src/support.rs	fiber-5456	plan	2026-12-07T00:13:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
-crates/tui/src/screen.rs	fiber-5690	grant	2026-12-07T00:16:20Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
 crates/extensions/tests/common/mod.rs	fiber-4972	plan	2026-12-07T00:31:56Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4972-fakes-scaffold	
 crates/fakes/src/lib.rs	fiber-4972	plan	2026-12-07T00:31:56Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4972-fakes-scaffold	
 crates/main/tests/extension_host/review_sweep.rs	fiber-4972	plan	2026-12-07T00:37:18Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/4972-fakes-scaffold	
@@ -244,11 +240,6 @@ crates/doors/src/client_tests.rs	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse
 crates/main/tests/hub_daemon/support_helpers.rs	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
 crates/main/tests/support/mod.rs	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
 docs/permissions.md	fiber-4483	plan	2026-12-07T02:24:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/4483-exiting-parent-cmdline	
-crates/tui/src/ext.rs	fiber-5690	plan	2026-12-07T02:24:39Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
-crates/main/src/tui_extensions.rs	fiber-5690	plan	2026-12-07T02:24:39Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
-crates/tui/src/app_focus.rs	fiber-5690	plan	2026-12-07T02:24:39Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
-crates/main/src/tui_extensions_tests.rs	fiber-5690	plan	2026-12-07T02:24:39Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
-crates/tui/src/ext/cache.rs	fiber-5690	plan	2026-12-07T02:24:39Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
 crates/tui/src/swapped.rs::Frame	fiber-5682	plan	2026-12-07T02:28:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 crates/tui/src/offer.rs::title_layout	fiber-5682	plan	2026-12-07T02:28:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
 crates/tui/src/swapped_tests.rs	fiber-5682	plan	2026-12-07T02:28:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s1-swapped-frame	
