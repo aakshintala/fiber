@@ -1282,7 +1282,7 @@ mod started_arguments_tests {
     fn envelope(kind: &str, action: &str, payload: Map<String, serde_json::Value>) -> Envelope {
         Envelope {
             kind: EventKind::from_name(kind),
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_0000000000000001").unwrap(),
             ts: 1,
             schema_version: contract::SCHEMA_VERSION,
             turn_id: None,
