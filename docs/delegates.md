@@ -368,3 +368,11 @@ path is `invalid_arguments` and a git failure is `io_failed`.
   between that prefix and the fork's first user message.
 
 Comparisons with other tools, and the owner's usage, behind this area's rules: [research/reference-comparisons/README.md](../research/reference-comparisons/README.md#from-docsdelegatesmd).
+
+## Delegates on another harness
+
+Withdrawn on 2026-12-07. A delegate is always a Fiber session. Fiber doesn't
+start Claude Code, cursor-agent or any other harness: the layer above Fiber
+picks a harness per job (ADR 0012, proposed in
+[#5733](https://github.com/aakshintala/fiber/pull/5733)). The withdrawn design
+is in this file's history before that date.
