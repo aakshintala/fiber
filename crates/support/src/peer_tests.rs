@@ -691,7 +691,7 @@ fn stat_reads_the_parent_past_a_tricky_command_name() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn stat_classifies_exit_flags_and_zombie_states() {
+fn stat_classifies_exit_flags_and_dead_states() {
     let stat = |state: &str, flags: u32| {
         format!("123 (name ) with ) parens) {state} 567 0 0 0 0 0 {flags}").into_bytes()
     };

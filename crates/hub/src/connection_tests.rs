@@ -4419,7 +4419,9 @@ mod session_refusal_tests {
     use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex, mpsc};
     use std::thread;
+    use std::time::Duration;
 
+    use contract::clock::Clock;
     use serde_json::{Value, json};
     use support::peer::ProcessRead;
 
@@ -6110,6 +6112,54 @@ mod session_refusal_tests {
         ] {
             assert!(message.contains(&field), "missing {field}: {message}");
         }
+
+        let exiting_parent = support::peer::Pid(901);
+        let timeout_read = EmptyCmdlineOnExit {
+            reader: fakes::process_read::ProcessReadScript::scripted(PeerScript {
+                current: support::peer::EffectiveUid(1000),
+                euids: [(exiting_parent, support::peer::EffectiveUid(1000))]
+                    .into_iter()
+                    .collect(),
+                parents: [
+                    (peer, exiting_parent),
+                    (exiting_parent, support::peer::Pid(1)),
+                    (support::peer::Pid(1), support::peer::Pid(0)),
+                ]
+                .into_iter()
+                .collect(),
+                argvs: [(exiting_parent, host_argv())].into_iter().collect(),
+                exit_states: [(exiting_parent, support::peer::ExitState::Exiting)]
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            }),
+            peer,
+            exiting_parent,
+            boundary: support::peer::Pid(1),
+            new_parent: None,
+            empty_cmdline: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            reparented: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        };
+        *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(timeout_read));
+        let mut timeout_client = super::Client::connect(&hub);
+        timeout_client.hello();
+        let log = std::fs::read_to_string(temp.dir.join("logs/hub.log")).unwrap();
+        let timeout_line = log
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .find(|line| {
+                line["code"] == "caller_walk_incomplete"
+                    && line["message"]
+                        .as_str()
+                        .is_some_and(|message| message.contains("what=cmdline_exiting"))
+            })
+            .expect("the hub diagnostic records the exiting cmdline timeout");
+        assert!(
+            timeout_line["message"]
+                .as_str()
+                .unwrap()
+                .contains("what=cmdline_exiting")
+        );
     }
 
     struct PausedParentExit {
@@ -6245,6 +6295,7 @@ mod session_refusal_tests {
         peer: support::peer::Pid,
         exiting_parent: support::peer::Pid,
         boundary: support::peer::Pid,
+        new_parent: Option<support::peer::Pid>,
         empty_cmdline: Arc<std::sync::atomic::AtomicBool>,
         reparented: Arc<std::sync::atomic::AtomicBool>,
     }
@@ -6266,16 +6317,26 @@ mod session_refusal_tests {
             pid: support::peer::Pid,
         ) -> Result<support::peer::Pid, support::peer::ReadError> {
             if pid == self.peer && self.reparented.load(Ordering::Acquire) {
-                Ok(self.boundary)
+                Ok(self.new_parent.unwrap_or(self.boundary))
             } else {
                 self.reader.parent(pid)
             }
         }
 
+        fn exit_state(
+            &self,
+            pid: support::peer::Pid,
+        ) -> Result<support::peer::ExitState, support::peer::ReadError> {
+            let state = self.reader.exit_state(pid)?;
+            if state == support::peer::ExitState::Dead {
+                self.reparented.store(true, Ordering::Release);
+            }
+            Ok(state)
+        }
+
         fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
             let argv = self.reader.argv(pid)?;
             if pid == self.exiting_parent && self.empty_cmdline.load(Ordering::Acquire) {
-                self.reparented.store(true, Ordering::Release);
                 Err(support::peer::ReadError::Unreadable {
                     pid,
                     what: "cmdline",
@@ -6310,12 +6371,22 @@ mod session_refusal_tests {
                 argvs: [(exiting_parent, vec![b"/path/to/fiber".to_vec()])]
                     .into_iter()
                     .collect(),
+                exit_state_after: [(
+                    exiting_parent,
+                    (
+                        support::peer::ExitState::Exiting,
+                        support::peer::ExitState::Dead,
+                    ),
+                )]
+                .into_iter()
+                .collect(),
                 pause_first_argv: Some((entered_tx, Mutex::new(release_rx), super::DEADLINE)),
                 ..Default::default()
             }),
             peer,
             exiting_parent,
             boundary,
+            new_parent: None,
             empty_cmdline: Arc::clone(&empty_cmdline),
             reparented: Arc::clone(&reparented),
         });
@@ -6375,6 +6446,211 @@ mod session_refusal_tests {
             Attribution::Incomplete { .. } => panic!("caller walk had no incomplete-walk details"),
             Attribution::Remote => panic!("a local caller was attributed as remote"),
         }
+    }
+
+    #[test]
+    fn exiting_cmdline_waits_for_dead_and_recollects_only_the_new_ancestry() {
+        let peer = support::peer::Pid(10);
+        let exiting_parent = support::peer::Pid(20);
+        let stale_parent = support::peer::Pid(30);
+        let stale_grandparent = support::peer::Pid(40);
+        let new_parent = support::peer::Pid(50);
+        let new_grandparent = support::peer::Pid(60);
+        let boundary = support::peer::Pid(1);
+        let empty_cmdline = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let reparented = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let read = Arc::new(EmptyCmdlineOnExit {
+            reader: fakes::process_read::ProcessReadScript::scripted(PeerScript {
+                current: support::peer::EffectiveUid(1000),
+                euids: [
+                    (exiting_parent, support::peer::EffectiveUid(1000)),
+                    (stale_parent, support::peer::EffectiveUid(1000)),
+                    (stale_grandparent, support::peer::EffectiveUid(1000)),
+                    (new_parent, support::peer::EffectiveUid(1000)),
+                    (new_grandparent, support::peer::EffectiveUid(1000)),
+                    (boundary, support::peer::EffectiveUid(0)),
+                ]
+                .into_iter()
+                .collect(),
+                parents: [
+                    (peer, exiting_parent),
+                    (exiting_parent, stale_parent),
+                    (stale_parent, stale_grandparent),
+                    (stale_grandparent, boundary),
+                    (new_parent, new_grandparent),
+                    (new_grandparent, boundary),
+                    (boundary, support::peer::Pid(0)),
+                ]
+                .into_iter()
+                .collect(),
+                argvs: [
+                    (exiting_parent, host_argv()),
+                    (stale_parent, host_argv()),
+                    (stale_grandparent, host_argv()),
+                    (new_parent, host_argv()),
+                    (new_grandparent, host_argv()),
+                ]
+                .into_iter()
+                .collect(),
+                exit_state_after: [(
+                    exiting_parent,
+                    (
+                        support::peer::ExitState::Exiting,
+                        support::peer::ExitState::Dead,
+                    ),
+                )]
+                .into_iter()
+                .collect(),
+                ..Default::default()
+            }),
+            peer,
+            exiting_parent,
+            boundary,
+            new_parent: Some(new_parent),
+            empty_cmdline,
+            reparented: Arc::clone(&reparented),
+        });
+        let clock = support::clock::Manual::with_sleep(support::clock::Sleep::Waits);
+        let walk_read = Arc::clone(&read);
+        let walk_clock = Arc::clone(&clock);
+        let walk = thread::spawn(move || {
+            attribute_peer_at_boundary(Ok(peer), boundary, walk_read.as_ref(), walk_clock.as_ref())
+        });
+
+        let until = clock.now() + Duration::from_millis(5);
+        assert!(clock.await_parked(until, fakes::Deadline::after(super::DEADLINE)));
+        assert!(!reparented.load(Ordering::Acquire));
+        assert_eq!(read.parent(peer), Ok(exiting_parent));
+        clock.advance_when_parked(
+            Some(until),
+            None,
+            Duration::from_millis(5),
+            &fakes::Deadline::after(super::DEADLINE),
+        );
+        let attribution = walk.join().unwrap();
+        let Attribution::Local {
+            session_process_pids,
+            ..
+        } = attribution
+        else {
+            panic!("the walk follows the reparented process chain");
+        };
+        assert!(reparented.load(Ordering::Acquire));
+        assert_eq!(session_process_pids, [new_parent, new_grandparent]);
+        assert!(!session_process_pids.contains(&stale_parent));
+        assert!(!session_process_pids.contains(&stale_grandparent));
+    }
+
+    #[test]
+    fn live_empty_cmdline_stays_incomplete_with_the_original_error() {
+        let peer = support::peer::Pid(10);
+        let parent = support::peer::Pid(20);
+        let boundary = support::peer::Pid(1);
+        let read = EmptyCmdlineOnExit {
+            reader: fakes::process_read::ProcessReadScript::scripted(PeerScript {
+                current: support::peer::EffectiveUid(1000),
+                euids: [(parent, support::peer::EffectiveUid(1000))]
+                    .into_iter()
+                    .collect(),
+                parents: [
+                    (peer, parent),
+                    (parent, boundary),
+                    (boundary, support::peer::Pid(0)),
+                ]
+                .into_iter()
+                .collect(),
+                argvs: [(parent, host_argv())].into_iter().collect(),
+                exit_states: [(parent, support::peer::ExitState::Alive)]
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            }),
+            peer,
+            exiting_parent: parent,
+            boundary,
+            new_parent: None,
+            empty_cmdline: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            reparented: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        };
+        let attribution = attribute_peer_at_boundary(
+            Ok(peer),
+            boundary,
+            &read,
+            support::clock::Manual::new().as_ref(),
+        );
+        let Attribution::Incomplete {
+            walk: Some(walk), ..
+        } = attribution
+        else {
+            panic!("a live process with an empty command line is incomplete");
+        };
+        assert_eq!(walk.what, "cmdline");
+        assert_eq!(walk.error_kind, ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn exiting_cmdline_deadline_is_incomplete_and_names_the_timeout() {
+        let peer = support::peer::Pid(10);
+        let parent = support::peer::Pid(20);
+        let boundary = support::peer::Pid(1);
+        let read = Arc::new(EmptyCmdlineOnExit {
+            reader: fakes::process_read::ProcessReadScript::scripted(PeerScript {
+                current: support::peer::EffectiveUid(1000),
+                euids: [(parent, support::peer::EffectiveUid(1000))]
+                    .into_iter()
+                    .collect(),
+                parents: [
+                    (peer, parent),
+                    (parent, boundary),
+                    (boundary, support::peer::Pid(0)),
+                ]
+                .into_iter()
+                .collect(),
+                argvs: [(parent, host_argv())].into_iter().collect(),
+                exit_states: [(parent, support::peer::ExitState::Exiting)]
+                    .into_iter()
+                    .collect(),
+                ..Default::default()
+            }),
+            peer,
+            exiting_parent: parent,
+            boundary,
+            new_parent: None,
+            empty_cmdline: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            reparented: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        });
+        let clock = support::clock::Manual::with_sleep(support::clock::Sleep::Waits);
+        let walk_read = Arc::clone(&read);
+        let walk_clock = Arc::clone(&clock);
+        let (walk_tx, walk_rx) = mpsc::channel();
+        thread::spawn(move || {
+            let _sent = walk_tx.send(attribute_peer_at_boundary(
+                Ok(peer),
+                boundary,
+                walk_read.as_ref(),
+                walk_clock.as_ref(),
+            ));
+        });
+
+        for _ in 0..20 {
+            let until = clock.now() + Duration::from_millis(5);
+            clock.advance_when_parked(
+                Some(until),
+                None,
+                Duration::from_millis(5),
+                &fakes::Deadline::after(super::DEADLINE),
+            );
+        }
+        let attribution = fakes::Deadline::after(super::DEADLINE)
+            .recv_or_fail(&walk_rx, "the exiting command-line deadline");
+        let Attribution::Incomplete {
+            walk: Some(walk), ..
+        } = attribution
+        else {
+            panic!("the exiting command-line deadline is incomplete");
+        };
+        assert_eq!(walk.what, "cmdline_exiting");
+        assert_eq!(walk.error_kind, ErrorKind::InvalidData);
     }
 
     #[test]
