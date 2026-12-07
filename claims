@@ -530,9 +530,6 @@ docs/tui.md	fiber-4058	plan	2026-12-07T09:01:22Z	roundhouse-7010-plus-1:/srv/lan
 crates/loop/src/status_tests.rs	fiber-5730	grant	2026-12-07T09:11:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
 crates/loop/tests/fixtures/status_git/git	fiber-5730	grant	2026-12-07T09:11:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5730-status-branch-read-flake	
 crates/tui/src/app/home/open_at_tests.rs	fiber-4597	grant	2026-12-07T09:13:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
-research/harness-bench/README.md	fiber-4695	grant	2026-12-07T09:42:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-trial-runner	
-research/harness-bench/run_trials.sh	fiber-4695	grant	2026-12-07T09:42:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-trial-runner	
-research/harness-bench/fiber_agent.py	fiber-4695	grant	2026-12-07T09:42:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-trial-runner	
 crates/hub/src/archive_tests.rs	fiber-5456	plan	2026-12-07T09:56:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/hub/src/closed.rs	fiber-5456	plan	2026-12-07T09:56:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/hub/src/closed_tests.rs	fiber-5456	plan	2026-12-07T09:56:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
