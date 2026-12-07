@@ -147,7 +147,7 @@ fn slash_doctor_opens_the_report_view_on_home_and_attached() {
 }
 
 #[test]
-fn doctor_frame_draws_title_only_and_footer_close_target() {
+fn doctor_frame_draws_title_only_and_footer_esc_target() {
     let view = super::doctor_view::Doctor::open("report");
     let frame = view.frame();
     assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
@@ -169,19 +169,17 @@ fn doctor_frame_draws_title_only_and_footer_close_target() {
     assert!(!title.contains("Esc"), "{title:?}");
     assert_eq!(row_text(23), "↑↓/PgUp/PgDn move · Esc close");
 
-    let close_targets: Vec<_> = targets
+    let esc_targets: Vec<_> = targets
         .iter()
-        .filter(|target| target.id == TargetId::View(Spot::Close))
+        .filter(|target| target.id == TargetId::View(Spot::Esc))
         .collect();
-    assert_eq!(close_targets.len(), 1, "{close_targets:?}");
-    let close = close_targets
-        .first()
-        .expect("the footer label is clickable");
-    assert_eq!(close.rect, Rect::new(20, 23, 9, 1));
-    let close_text = (close.rect.x..close.rect.right())
-        .map(|x| buffer[(x, close.rect.y)].symbol())
+    assert_eq!(esc_targets.len(), 1, "{esc_targets:?}");
+    let esc = esc_targets.first().expect("the footer label is clickable");
+    assert_eq!(esc.rect, Rect::new(20, 23, 9, 1));
+    let esc_text = (esc.rect.x..esc.rect.right())
+        .map(|x| buffer[(x, esc.rect.y)].symbol())
         .collect::<String>();
-    assert_eq!(close_text, "Esc close");
+    assert_eq!(esc_text, "Esc close");
 }
 
 #[test]
@@ -237,13 +235,19 @@ fn slash_doctor_ignores_extra_args_and_clears_the_draft() {
 }
 
 #[test]
-fn slash_doctor_esc_and_the_x_close_it_and_row_clicks_stay() {
+fn slash_doctor_esc_and_footer_click_close_it_and_row_clicks_stay() {
     let mut app = doctor_app(fake(), "fiber 0.0.1");
     slash_doctor(&mut app);
     assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
     assert!(!app.config_view_open());
     slash_doctor(&mut app);
-    assert_eq!(app.on_click(TargetId::View(Spot::Close)), Effect::None);
+    let area = Rect::new(0, 0, 80, 24);
+    let mut buffer = Buffer::empty(area);
+    let target = crate::view::render(&app, area, &mut buffer, None)
+        .into_iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .expect("footer Esc target");
+    assert_eq!(app.on_click(target.id), Effect::None);
     assert!(!app.config_view_open());
     // A report row takes no action: the view stays open.
     slash_doctor(&mut app);

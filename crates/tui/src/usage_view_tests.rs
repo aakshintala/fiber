@@ -376,13 +376,13 @@ fn the_usage_view_snapshot_is_rendered_through_the_shared_frame() {
     render(&frame, area, &mut buffer, &mut targets);
     let close = targets
         .iter()
-        .find(|target| target.id == TargetId::View(Spot::Close))
+        .find(|target| target.id == TargetId::View(Spot::Esc))
         .expect("the footer's Esc close text is clickable");
     assert_eq!(close.rect, Rect::new(20, 23, 9, 1));
     assert_eq!(
         targets
             .iter()
-            .filter(|target| target.id == TargetId::View(Spot::Close))
+            .filter(|target| target.id == TargetId::View(Spot::Esc))
             .count(),
         1
     );

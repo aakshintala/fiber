@@ -1,9 +1,8 @@
 ---
 source: crates/tui/src/app/rewind_tests.rs
-assertion_line: 1727
 expression: shot(&app)
 ---
- Rewind  /rewind                                                     Esc returns
+ Rewind  /rewind
 
   › before: first
       start of turn

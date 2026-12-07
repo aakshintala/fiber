@@ -1034,13 +1034,13 @@ fn the_current_model_preselects_its_level_after_model_changed() {
 }
 
 #[test]
-fn the_cross_closes_it() {
+fn the_footer_esc_closes_it() {
     let mut app = home();
     app.on_models(Ok(three()));
     assert_eq!(app.on_key(Key::CtrlL, now()), Effect::None);
     assert!(app.model_picker_open());
     assert_eq!(
-        app.on_click(crate::mouse::TargetId::View(crate::swapped::Spot::Close)),
+        app.on_click(crate::mouse::TargetId::View(crate::swapped::Spot::Esc)),
         Effect::None
     );
     assert!(!app.model_picker_open());
@@ -1781,7 +1781,7 @@ fn a_name_click_chooses_its_chip_saving_model_only() {
 }
 
 #[test]
-fn esc_or_the_cross_after_moving_chips_writes_nothing() {
+fn esc_or_the_footer_action_after_moving_chips_writes_nothing() {
     let (mut app, seam) = choosing_app();
     open(&mut app);
     app.on_edit(Edit::Left);
@@ -1794,7 +1794,7 @@ fn esc_or_the_cross_after_moving_chips_writes_nothing() {
     open(&mut app);
     app.on_edit(Edit::Left);
     assert_eq!(
-        app.on_click(crate::mouse::TargetId::View(crate::swapped::Spot::Close)),
+        app.on_click(crate::mouse::TargetId::View(crate::swapped::Spot::Esc)),
         Effect::None
     );
     assert!(!app.model_picker_open());

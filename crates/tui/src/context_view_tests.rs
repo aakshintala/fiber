@@ -803,13 +803,13 @@ fn the_context_view_snapshot_is_rendered_through_the_shared_frame() {
     let mut buffer = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&view, area, &mut buffer, &mut targets);
-    let close_targets: Vec<_> = targets
+    let esc_targets: Vec<_> = targets
         .iter()
-        .filter(|target| target.id == TargetId::View(Spot::Close))
+        .filter(|target| target.id == TargetId::View(Spot::Esc))
         .collect();
-    assert_eq!(close_targets.len(), 1);
+    assert_eq!(esc_targets.len(), 1);
     assert_eq!(
-        close_targets.first().map(|target| target.rect),
+        esc_targets.first().map(|target| target.rect),
         Some(Rect::new(20, 23, 9, 1))
     );
     let screen = (0..area.height)

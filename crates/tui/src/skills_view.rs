@@ -318,7 +318,7 @@ impl Skills {
                     Act::Close
                 }
             }
-            Spot::Revoke(_) | Spot::Cell(_, _) | Spot::Item(_) => Act::Stay,
+            Spot::Esc | Spot::Revoke(_) | Spot::Cell(_, _) | Spot::Item(_) => Act::Stay,
             Spot::Row(at) => {
                 let shown = self.shown(ctx);
                 if let Some(text) = &mut self.text {

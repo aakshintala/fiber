@@ -937,11 +937,16 @@ fn the_bar_hides_while_the_results_are_open() {
     let text = super::super::text(&buf);
     assert!(
         text.lines().next().is_some_and(|row| {
-            // Past the grip's column.
+            // Past the grip's column; the title contains only the name and command.
             let row: String = row.chars().skip(1).collect();
-            row.starts_with(" Search  ⌕ needle") && row.ends_with("Esc returns")
+            row == " Search  ⌕ needle"
         }),
-        "the results top row draws without the bar over it: {text:?}"
+        "the results top row draws without the bar over it or an Esc affordance: {text:?}"
+    );
+    assert!(
+        text.lines()
+            .any(|row| { row.contains("Enter jumps to the match") && row.ends_with("Esc close") }),
+        "the results footer ends with its Esc close affordance: {text:?}"
     );
     assert!(
         targets

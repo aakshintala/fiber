@@ -308,8 +308,13 @@ fn the_frame_names_the_kind_and_target_with_a_copy_footer() {
     let top = shown.lines().next().unwrap_or_default().to_owned();
     assert!(top.contains("Shell"), "{top:?}");
     assert!(top.contains(COMMAND), "{top:?}");
-    assert!(top.contains("Esc returns"), "{top:?}");
-    assert!(shown.contains("y copies the whole call"), "{shown:?}");
+    assert!(!top.contains("Esc returns"), "{top:?}");
+    assert!(
+        shown
+            .lines()
+            .any(|line| { line.contains("y copies the whole call") && line.contains("Esc close") }),
+        "{shown:?}"
+    );
     // The whole call draws with no 20-line cap: the shell's command
     // row and its closing draw around the pages.
     let rows = frame_text(&app);
@@ -1959,8 +1964,7 @@ fn only_the_current_match_draws_brightest() {
 }
 
 #[test]
-fn clicking_close_shuts_while_a_body_row_only_selects() {
-    use crate::swapped::Spot;
+fn clicking_the_footer_esc_shuts_while_a_body_row_only_selects() {
     let mut app = attached(80, 24);
     turn_started(&mut app);
     let id = shell_cut(&mut app, ACTION);
@@ -1969,8 +1973,11 @@ fn clicking_close_shuts_while_a_body_row_only_selects() {
     assert!(app.call_view_open());
     app.session_view_click(Spot::Row(0));
     assert!(app.call_view_open(), "a body row keeps the view open");
-    app.session_view_click(Spot::Close);
-    assert!(!app.call_view_open(), "the top row closes the view");
+    app.on_click(TargetId::View(Spot::Esc));
+    assert!(
+        !app.call_view_open(),
+        "the footer Esc action closes the view"
+    );
 }
 
 #[test]
