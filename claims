@@ -253,3 +253,4 @@ crates/contract/src/harness.rs	fiber-545	grant	2026-12-07T00:16:04Z	Amoghs-MacBo
 crates/contract/src/lib.rs	fiber-545	grant	2026-12-07T00:16:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/545-harness-extensions	
 crates/extensions/src/hooks.rs	fiber-545	grant	2026-12-07T00:16:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/545-harness-extensions	
 docs/architecture.md	fiber-545	grant	2026-12-07T00:16:04Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/feat/545-harness-extensions	
+crates/tui/src/screen.rs	fiber-5690	grant	2026-12-07T00:16:20Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5690-macos-renderer-timeout	
