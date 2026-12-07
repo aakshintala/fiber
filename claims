@@ -692,3 +692,14 @@ crates/tui/src/app/config_views/credential_tests.rs	fiber-5684	grant	2026-12-07T
 crates/tui/src/app/config_views/snapshots/tui__app__config_views__credential__tests__credentials_80x24.snap	fiber-5684	grant	2026-12-07T10:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
 docs/tui.md	fiber-5684	grant	2026-12-07T10:28:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5684-credential-footer	
 crates/loop/tests/reviewer_eval.rs	fiber-5456	plan	2026-12-07T10:30:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/tui/src/changed_files_view.rs	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
+crates/tui/src/changed_files_view_tests.rs	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
+crates/tui/src/snapshots/tui__changed_files_view__tests__changed_files_80x24.snap	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
+crates/tui/src/snapshots/tui__changed_files_view__tests__changed_files_diff_80x24.snap	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
+crates/tui/src/release_notes.rs	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
+crates/tui/src/release_notes_tests.rs	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
+crates/tui/src/app/call_view_rows.rs	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
+crates/tui/src/app/call_view_tests.rs	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
+crates/main/tests/screens/snapshots/screens__call_view__call_view_open.snap	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
+crates/main/tests/screens/snapshots/screens__call_view__call_view_one_end_open.snap	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
+docs/tui.md	fiber-5685	plan	2026-12-07T10:33:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5685-footers-changed-files-notes-call	
