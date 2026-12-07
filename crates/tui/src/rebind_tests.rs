@@ -583,7 +583,7 @@ fn a_failed_save_shows_its_message_and_browses() {
     assert_eq!(below(&screen, &keys), ["Not saved: disk full"]);
     assert_eq!(
         footer(&screen, &keys),
-        "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close"
+        "↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
     );
 }
 
