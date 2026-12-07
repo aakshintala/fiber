@@ -673,3 +673,4 @@ docs/invocation.md:1264-1264	fiber-4597	plan	2026-12-07T13:46:21Z	roundhouse-701
 docs/invocation.md:1274-1275	fiber-4597	plan	2026-12-07T13:46:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
 docs/tui.md:335-336	fiber-4597	plan	2026-12-07T13:46:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
 xtask/src/rules.rs:1259-1260	fiber-4597	plan	2026-12-07T13:46:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/plan/4597-fork-to-continue	
+crates/main/tests/screens/journeys.rs	fiber-5337	grant	2026-12-07T13:55:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5337-journeys-mcp-startup-flake	
