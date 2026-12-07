@@ -166,6 +166,7 @@ fn the_copy_has_the_parsers_visible_grammar_in_both_directions() {
     assert!(paths.contains(&"fiber extension install"), "{paths:?}");
     assert!(paths.contains(&"fiber extension test"), "{paths:?}");
     assert!(paths.contains(&"fiber completion"), "{paths:?}");
+    assert!(paths.contains(&"fiber mcp serve"), "{paths:?}");
     for shape in &copy {
         for hidden in [
             "grep",
@@ -173,7 +174,6 @@ fn the_copy_has_the_parsers_visible_grammar_in_both_directions() {
             "image",
             "session",
             "refresh-model-lists",
-            "serve",
             "release-install",
         ] {
             assert!(
@@ -367,9 +367,14 @@ fn the_fish_script_offers_commands_and_ends_without_file_names() {
         ),
         "{text}"
     );
+    assert!(
+        text.lines().any(|line| {
+            line.contains("__fish_fiber_using_subcommand mcp") && line.contains("-a \"serve\"")
+        }),
+        "mcp offers serve: {text}"
+    );
     for absent in [
         "\"grep\"",
-        "\"serve\"",
         "-l installed",
         "\"session\"",
         "\"keeper\"",

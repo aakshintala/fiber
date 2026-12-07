@@ -211,7 +211,7 @@ const GRAMMAR: &[(&str, &[&str], &[&str])] = &[
     ("extension test", &[], &["-h", "--help"]),
     (
         "mcp",
-        &["add", "remove", "list", "login", "logout"],
+        &["add", "remove", "list", "login", "logout", "serve"],
         &["-h", "--help"],
     ),
     (
@@ -223,6 +223,7 @@ const GRAMMAR: &[(&str, &[&str], &[&str])] = &[
     ("mcp list", &[], &["-h", "--help"]),
     ("mcp login", &[], &["-h", "--help"]),
     ("mcp logout", &[], &["-h", "--help"]),
+    ("mcp serve", &[], &["-h", "--help"]),
     ("config", &["get", "set"], &["-h", "--help"]),
     ("config get", &[], &["-h", "--help"]),
     ("config set", &[], &["--project", "--repo", "-h", "--help"]),

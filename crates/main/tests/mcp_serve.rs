@@ -178,7 +178,7 @@ impl StdioServer {
         self.watchdog
             .take()
             .expect("the child watchdog is owned")
-            .stand_down(Deadline::after(fakes::deadline::CLEANUP));
+            .stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
         self.finished = true;
         stderr
     }
@@ -203,12 +203,12 @@ impl Drop for StdioServer {
                 self.group
             );
         }
-        let cleanup = Deadline::after(fakes::deadline::CLEANUP);
+        let cleanup = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
         let reaped = cleanup.recv(&self.exit).is_ok();
         if let Some(watchdog) = self.watchdog.take()
             && reaped
         {
-            watchdog.stand_down(Deadline::after(fakes::deadline::CLEANUP));
+            watchdog.stand_down(Deadline::after(fakes::MUST_SUCCEED_WITHIN));
         }
         if reaped {
             for reader in self.readers.drain(..) {

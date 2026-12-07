@@ -51,6 +51,7 @@ MCP servers:
   mcp list                                                                                       List declared servers, their layers and approvals
   mcp login <server>                                                                             Log in to a server that needs OAuth
   mcp logout <server>                                                                            Delete a server's stored token
+  mcp serve                                                                                    Serve delegate session tools over stdio
 
 Configuration:
   config get <key>                              Print the effective value and the layer it came from
@@ -398,6 +399,7 @@ Commands:
   list    List declared servers, their layers and approvals
   login   Log in to a server that needs OAuth
   logout  Delete a server's stored token
+  serve   Serve delegate session tools over stdio
 
 Options:
   -h, --help  Print help
@@ -473,6 +475,17 @@ Usage: fiber mcp logout <server>
 
 Arguments:
   <server>  The server's name
+
+Options:
+  -h, --help  Print help
+```
+
+## fiber mcp serve
+
+```text
+Serve delegate session tools over stdio
+
+Usage: fiber mcp serve
 
 Options:
   -h, --help  Print help
