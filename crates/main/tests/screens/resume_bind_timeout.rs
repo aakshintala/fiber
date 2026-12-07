@@ -139,7 +139,7 @@ fn bind_timeout_refusal_is_shown_on_screen() {
     assert!(!refusal_is_visible(true, None, Some(4)));
     assert!(!refusal_is_visible(true, Some(3), None));
 
-    let setup = setup_within(Deadline::after(Duration::from_secs(100)));
+    let setup = setup_within(Deadline::after(Duration::from_secs(100))); // ruling: #5235
     let provider = ProviderServer::start([support::hello()]).unwrap();
     setup.provider(&provider);
     support::write_json(
