@@ -6528,6 +6528,7 @@ mod session_refusal_tests {
         let until = clock.now() + Duration::from_millis(5);
         assert!(clock.await_parked(until, fakes::Deadline::after(super::DEADLINE)));
         assert!(!reparented.load(Ordering::Acquire));
+        assert_eq!(read.parent(peer), Ok(exiting_parent));
         clock.advance_when_parked(
             Some(until),
             None,
