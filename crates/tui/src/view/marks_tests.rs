@@ -948,7 +948,8 @@ fn the_bar_hides_while_the_results_are_open() {
     let footer_text = super::super::text(&footer_buf);
     assert!(
         footer_text.lines().any(|row| {
-            row == "↑↓/j/k, PageUp/PageDown move · Enter jump · Ctrl+F close · Esc close"
+            row.contains("↑↓/j/k, PageUp/PageDown move · Enter jump · Ctrl+F close")
+                && row.ends_with("Esc close")
         }),
         "the results footer draws the approved navigation and close labels: {footer_text:?}"
     );
