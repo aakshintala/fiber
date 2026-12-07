@@ -788,6 +788,38 @@ fn an_empty_match_anchors_the_window_at_its_bytes() {
     assert_eq!(row.marked, "");
 }
 
+/// An entry with no drawn text pushes no text target: the text guard
+/// needs `>`, since `>=` would push a zero-width target on the match
+/// row (`results.rs`, `render`).
+#[test]
+fn an_entry_with_no_drawn_text_pushes_no_text_target() {
+    let view = crate::app::results::ResultsView {
+        header: "1 of 1 · ⌕ needle".to_owned(),
+        query: "needle".to_owned(),
+        current: None,
+        entries: vec![Snippet {
+            path: "a.txt".to_owned(),
+            turn: None,
+            before: String::new(),
+            line: String::new(),
+            at: 0..0,
+            after: String::new(),
+        }],
+        selected: usize::MAX,
+        top: 0,
+    };
+    let area = Rect::new(0, 0, 20, 10);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    super::render(&view, area, &mut buf, &mut targets);
+    let got = targets
+        .iter()
+        .filter(|target| target.id == crate::mouse::TargetId::FindResult(0))
+        .map(|target| target.rect)
+        .collect::<Vec<_>>();
+    assert_eq!(got, vec![Rect::new(0, 3, 5, 1)]);
+}
+
 /// A drag over a result entry copies its text: the path row and the
 /// match row read in order (`docs/tui.md`, "Selection and copy").
 #[test]

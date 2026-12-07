@@ -837,3 +837,26 @@ fn offer_press_misses_row_gap_selects_nothing() {
         Effect::None
     );
 }
+
+/// A spot touching but not entering a wrapped row yields no target: the
+/// clip needs `<`, since `<=` would push a zero-width target where the
+/// spot starts exactly where the drawn row ends.
+#[test]
+fn a_spot_touching_but_not_entering_a_wrapped_row_yields_no_target() {
+    use ratatui::text::Line;
+
+    // At width 5 `aaa bbb` draws as `aaa` then `bbb`; the first row shows
+    // source columns 0..3, so a spot starting at 3 touches but never enters it.
+    let row = super::Row {
+        line: Line::from("aaa bbb"),
+        spots: vec![(3, 6, Spot::Close)],
+        clip: false,
+    };
+    let area = Rect::new(0, 0, 5, 1);
+    let mut targets = Vec::new();
+    super::wrapped_targets(&row, area, 0, 0, 1, &mut targets);
+    assert!(
+        targets.is_empty(),
+        "a touching spot pushes no target: {targets:?}"
+    );
+}

@@ -86,9 +86,9 @@ fn wrapped_targets(
     count: usize,
     targets: &mut Vec<Target>,
 ) {
-    if row.spots.is_empty() || area.width == 0 {
-        return;
-    }
+    // No fast-path guard: an empty spot list pushes nothing through the
+    // inner loop, and width zero yields no wrapped rows, so both sides
+    // behave the same with or without an early return.
     let source: String = row
         .line
         .spans
