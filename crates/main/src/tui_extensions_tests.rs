@@ -1057,6 +1057,11 @@ fn dropping_vm_thread_does_not_wait_for_worker_owned_vm_drop() {
 fn hanging_renderer_misses_its_deadline() {
     const CALLBACK: std::time::Duration = std::time::Duration::from_millis(50);
     const WAIT: std::time::Duration = std::time::Duration::from_millis(100);
+    // Hands the loader's budget read a head start over the advance below.
+    const HEAD_START: std::time::Duration = std::time::Duration::from_millis(10);
+    // Pins prompt preemption of the wall wait by the fake advance: the
+    // losing interleave burns the full 50 ms wall budget and must fail here.
+    const TIGHT: std::time::Duration = std::time::Duration::from_millis(25);
 
     let dir = fakes::TempDir::new("fiber-tui-hanging-renderer");
     let sources = config::Sources {
@@ -1111,6 +1116,19 @@ fn hanging_renderer_misses_its_deadline() {
     )]
     let started = started_rx.recv_timeout(WAIT);
     assert!(started.is_ok(), "the renderer requests its builtin in time");
+    // The loader reads its wall-clock budget right after the builtin
+    // returns, so this bounded receive hands that read a head start: the
+    // read lands before the advance below, forcing the losing interleaving
+    // where the first render burns its full wall budget. A second builtin
+    // call would arrive here; the renderer calls it once.
+    let second_builtin = fakes::Deadline::after(HEAD_START).recv(&started_rx);
+    assert!(
+        matches!(
+            second_builtin,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+        ),
+        "the renderer calls its builtin once: {second_builtin:?}"
+    );
     #[allow(
         clippy::disallowed_methods,
         reason = "the test advances its fake clock only after the renderer requested builtin"
@@ -1118,9 +1136,9 @@ fn hanging_renderer_misses_its_deadline() {
     clock.advance(CALLBACK);
     #[allow(
         clippy::disallowed_methods,
-        reason = "the test bounds a potentially wedged renderer at twice its declared callback deadline"
+        reason = "the test bounds the answer below the full wall budget the losing interleave burns"
     )]
-    let result = result_rx.recv_timeout(CALLBACK + CALLBACK);
+    let result = result_rx.recv_timeout(TIGHT);
     let Ok((decision, notices, second, second_notices)) = result else {
         drop(call);
         panic!("hanging renderer did not answer inside two declared deadlines: {result:?}");
