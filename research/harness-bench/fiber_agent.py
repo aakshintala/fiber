@@ -12,10 +12,7 @@ try:
     from harbor.agents.base import BaseAgent
     from harbor.agents.options import Cli, InstalledAgentOptions
     from pydantic import Field
-except ModuleNotFoundError as error:
-    if error.name != "harbor":
-        raise
-
+except ModuleNotFoundError:
     class BaseAgent:
         options_model: ClassVar[type | None] = None
 
