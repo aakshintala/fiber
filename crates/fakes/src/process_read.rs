@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, mpsc::Receiver, mpsc::Sender};
 use std::time::Duration;
 
-use support::peer::{EffectiveUid, Pid, ProcessRead, ReadError};
+use support::peer::{EffectiveUid, ExitState, Pid, ProcessRead, ReadError};
 
 /// A process reader for tests that need either unrelated or scripted ancestry.
 #[derive(Debug, Default)]
@@ -32,17 +32,26 @@ pub struct ScriptedReads {
     pub parents: HashMap<Pid, Pid>,
     /// Full argument vector by process id; missing entries are unreadable.
     pub argvs: HashMap<Pid, Vec<Vec<u8>>>,
+    /// Exit state by process id; missing entries are unreadable.
+    pub exit_states: HashMap<Pid, ExitState>,
     /// Process ids whose effective uid reads are forced to be unreadable.
     pub unreadable_euid: HashSet<Pid>,
     /// Process ids whose parent reads are forced to be unreadable.
     pub unreadable_parent: HashSet<Pid>,
     /// Process ids whose argument-vector reads are forced to be unreadable.
     pub unreadable_argv: HashSet<Pid>,
+    /// Process ids whose exit-state reads are forced to be unreadable.
+    pub unreadable_exit_state: HashSet<Pid>,
     /// Parent values by process id: the first read returns the first pid and
     /// later reads keep returning the second.
     pub parent_after: HashMap<Pid, (Pid, Pid)>,
+    /// Exit states by process id: the first read returns the first state and
+    /// later reads keep returning the second.
+    pub exit_state_after: HashMap<Pid, (ExitState, ExitState)>,
     /// Shared count of parent reads by process id.
     pub parent_reads: Arc<Mutex<HashMap<Pid, usize>>>,
+    /// Shared count of exit-state reads by process id.
+    pub exit_state_reads: Arc<Mutex<HashMap<Pid, usize>>>,
     /// A one-shot gate for the first parent read: signal `entered`, then wait
     /// for the test-owned release receiver within the supplied bound.
     pub pause_first_parent: Option<(Sender<()>, Mutex<Receiver<()>>, Duration)>,
@@ -58,11 +67,15 @@ impl Default for ScriptedReads {
             euids: HashMap::new(),
             parents: HashMap::new(),
             argvs: HashMap::new(),
+            exit_states: HashMap::new(),
             unreadable_euid: HashSet::new(),
             unreadable_parent: HashSet::new(),
             unreadable_argv: HashSet::new(),
+            unreadable_exit_state: HashSet::new(),
             parent_after: HashMap::new(),
+            exit_state_after: HashMap::new(),
             parent_reads: Arc::new(Mutex::new(HashMap::new())),
+            exit_state_reads: Arc::new(Mutex::new(HashMap::new())),
             pause_first_parent: None,
             pause_first_argv: None,
         }
@@ -145,6 +158,42 @@ impl ProcessRead for ProcessReadScript {
                     .ok_or(ReadError::Unreadable {
                         pid,
                         what: "parent",
+                        error_kind: std::io::ErrorKind::Other,
+                        raw_os_error: None,
+                    })
+            }
+        }
+    }
+
+    fn exit_state(&self, pid: Pid) -> Result<ExitState, ReadError> {
+        match self {
+            Self::Unrelated => Ok(ExitState::Alive),
+            Self::Scripted(reads) => {
+                let read_number = {
+                    let mut counts = support::lock(&reads.exit_state_reads);
+                    let count = counts.entry(pid).or_default();
+                    let read_number = *count;
+                    *count = count.saturating_add(1);
+                    read_number
+                };
+                if reads.unreadable_exit_state.contains(&pid) {
+                    return Err(ReadError::Unreadable {
+                        pid,
+                        what: "stat",
+                        error_kind: std::io::ErrorKind::Other,
+                        raw_os_error: None,
+                    });
+                }
+                if let Some((first, later)) = reads.exit_state_after.get(&pid).copied() {
+                    return Ok(if read_number == 0 { first } else { later });
+                }
+                reads
+                    .exit_states
+                    .get(&pid)
+                    .copied()
+                    .ok_or(ReadError::Unreadable {
+                        pid,
+                        what: "stat",
                         error_kind: std::io::ErrorKind::Other,
                         raw_os_error: None,
                     })

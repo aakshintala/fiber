@@ -28,6 +28,15 @@ pub struct Pid(pub u32);
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct EffectiveUid(pub u32);
 
+/// Whether kernel process state says that a process is exiting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExitState {
+    /// The process has begun exiting but is not yet fully reaped.
+    Exiting,
+    /// The process is not in an exiting state.
+    Alive,
+}
+
 impl std::fmt::Display for Pid {
     // `docs/errors.md` does not promise formatting for internal kernel ids.
     #[cfg_attr(false, mutants::skip)]
@@ -169,6 +178,11 @@ pub trait ProcessRead {
     fn euid(&self, pid: Pid) -> Result<EffectiveUid, ReadError>;
     /// The process's kernel-reported parent pid, `Pid(0)` for PID 1.
     fn parent(&self, pid: Pid) -> Result<Pid, ReadError>;
+    /// Whether kernel process state says that this process is exiting.
+    /// Readers without an exit-state source treat it as alive.
+    fn exit_state(&self, _pid: Pid) -> Result<ExitState, ReadError> {
+        Ok(ExitState::Alive)
+    }
     /// The process's full kernel argument vector, including `argv[0]`.
     fn argv(&self, pid: Pid) -> Result<Vec<Vec<u8>>, ReadError>;
 }

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, mpsc};
 
-use support::peer::{EffectiveUid, Pid, ProcessRead, ReadError};
+use support::peer::{EffectiveUid, ExitState, Pid, ProcessRead, ReadError};
 
 use super::{ProcessReadScript, ScriptedReads};
 
@@ -276,4 +276,35 @@ fn parent_read_counter_is_shared_and_counts_each_pid() {
     let counts = support::lock(&observed);
     assert_eq!(counts.get(&PID), Some(&2));
     assert_eq!(counts.get(&other_pid), Some(&1));
+}
+
+#[test]
+fn scripted_exit_states_return_first_then_repeat_the_later_value() {
+    let sequenced_pid = Pid(43);
+    let missing_pid = Pid(44);
+    let unreadable_pid = Pid(45);
+    let reader = ProcessReadScript::scripted(ScriptedReads {
+        exit_states: [(PID, ExitState::Exiting)].into_iter().collect(),
+        exit_state_after: [(sequenced_pid, (ExitState::Alive, ExitState::Exiting))]
+            .into_iter()
+            .collect(),
+        unreadable_exit_state: [unreadable_pid].into_iter().collect(),
+        ..ScriptedReads::default()
+    });
+
+    assert_eq!(reader.exit_state(PID), Ok(ExitState::Exiting));
+    assert_eq!(reader.exit_state(sequenced_pid), Ok(ExitState::Alive));
+    assert_eq!(reader.exit_state(sequenced_pid), Ok(ExitState::Exiting));
+    assert_eq!(reader.exit_state(sequenced_pid), Ok(ExitState::Exiting));
+    for pid in [missing_pid, unreadable_pid] {
+        assert_eq!(
+            reader.exit_state(pid),
+            Err(ReadError::Unreadable {
+                pid,
+                what: "stat",
+                error_kind: std::io::ErrorKind::Other,
+                raw_os_error: None,
+            })
+        );
+    }
 }
