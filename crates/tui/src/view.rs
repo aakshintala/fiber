@@ -1041,3 +1041,7 @@ mod tool_group_nesting_tests;
 #[cfg(test)]
 #[path = "hook_rewrite_tests.rs"]
 mod hook_rewrite_tests;
+
+#[cfg(test)]
+#[path = "view/read_only_fork_action_tests.rs"]
+mod read_only_fork_action_tests;

@@ -374,6 +374,50 @@ fn fork_picker_walks_to_the_nearest_existing_hub_ancestor() {
 }
 
 #[test]
+fn fork_picker_stops_ancestor_probe_at_the_source_workspace_boundary() {
+    let mut app = read_only_remote("/parent/work/gone");
+    let root = directories_of(&app.home_click(Spot::Workspace));
+    let parent = sent_directories(&app.on_line(accepted(
+        &root[0].0,
+        json!({"directories": ["parent"], "path": "/"}),
+    )));
+    assert_eq!(
+        parent
+            .iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["/parent/"]
+    );
+
+    let work = sent_directories(&app.on_line(accepted(
+        &parent[0].0,
+        json!({"directories": ["work"], "path": "/parent"}),
+    )));
+    assert_eq!(
+        work.iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["/parent/work/"]
+    );
+
+    let next = app.on_line(accepted(
+        &work[0].0,
+        json!({"directories": ["gone"], "path": "/parent/work"}),
+    ));
+    assert!(sent_directories(&next).is_empty());
+    assert_eq!(picker_typed(&app), Some("/parent/work/"));
+    assert_eq!(
+        app.read_only_picker_screen()
+            .unwrap()
+            .typed
+            .unwrap()
+            .completions,
+        ["gone"],
+        "the source workspace name is listed as a completion, not probed as an ancestor"
+    );
+}
+
+#[test]
 fn fork_picker_uses_home_when_root_is_the_only_existing_ancestor() {
     let mut app = read_only_remote("/gone/work");
     let root = directories_of(&app.home_click(Spot::Workspace));
@@ -395,6 +439,20 @@ fn fork_picker_uses_home_when_root_is_the_only_existing_ancestor() {
             .collect::<Vec<_>>(),
         ["~/"]
     );
+}
+
+#[test]
+fn fork_picker_uses_home_for_a_non_absolute_source_path() {
+    let mut app = read_only_remote("relative/work");
+    let home = directories_of(&app.home_click(Spot::Workspace));
+    assert_eq!(picker_typed(&app), Some("~/"));
+    assert_eq!(
+        home.iter()
+            .map(|(_, path)| path.as_str())
+            .collect::<Vec<_>>(),
+        ["~/"]
+    );
+    assert!(app.read_only_picker_screen().unwrap().forking);
 }
 
 #[test]
@@ -492,6 +550,20 @@ fn fork_picker_stops_at_the_nearest_existing_parent_when_a_middle_component_is_m
 fn fork_picker_enter_while_disconnected_is_inert() {
     let mut app = read_only_remote("/parent/gone");
     app.home_click(Spot::Workspace);
+    app.outbox.link = crate::app::outbox::Link::Down;
+    assert_eq!(key(&mut app, Key::Enter), Effect::None);
+    assert!(app.home.chooser.picker().is_some());
+    assert_eq!(app.unwritable(), Some("/parent/gone"));
+}
+
+#[test]
+fn fork_picker_with_recents_stays_open_when_entered_while_disconnected() {
+    let mut app = read_only_remote("/parent/gone");
+    app.on_line(live("s_bbbbbbbbbbbbbbbb", "recent", "/recent"));
+    app.home_click(Spot::Workspace);
+    key(&mut app, Key::Backspace);
+    assert_eq!(picker_typed(&app), Some(""));
+
     app.outbox.link = crate::app::outbox::Link::Down;
     assert_eq!(key(&mut app, Key::Enter), Effect::None);
     assert!(app.home.chooser.picker().is_some());

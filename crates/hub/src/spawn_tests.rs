@@ -964,6 +964,8 @@ fn fork_runs_with_the_published_environment_and_the_point_flags() {
     .unwrap();
     assert_eq!(exit_of(started).message, "recorded");
     let (args, env) = reported(&root);
+    assert!(args.contains(&"--id=s1".to_owned()), "{args:?}");
+    assert!(args.contains(&"--login-shell".to_owned()), "{args:?}");
     assert!(args.contains(&"--forked-from=s0".to_owned()), "{args:?}");
     assert!(args.contains(&"--forked-seq=41".to_owned()), "{args:?}");
     for forbidden in ["--parent", "--delegate-id", "--prompt", "--model"] {
