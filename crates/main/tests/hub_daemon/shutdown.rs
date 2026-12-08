@@ -414,6 +414,25 @@ fn assert_early_line(home: &Path, pid: u32, signal: &str, code: i32) {
     );
 }
 
+/// The held request's session start through its step's open.
+const HELD_ASK_START: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+];
+
+/// The held reply's items with the interrupted completion and the exit.
+const HELD_ASK_END: &[&str] = &[
+    "assistant_message_started",
+    "usage_recorded",
+    "turn_completed",
+    "fiber_exited",
+];
+
 /// `fiber ask` whose model request the fake server holds open, signalled
 /// with `signal` once the request arrived.
 #[track_caller]
@@ -435,21 +454,22 @@ fn held_ask(signal: &'static str, code: i32) {
         &setup,
         &ended,
         code,
-        &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "turn_completed",
-            "fiber_exited",
-        ],
-        None,
+        &[HELD_ASK_START, HELD_ASK_END].concat(),
+        Some(IGNORE_JOB_DELTA_DOC),
         &[],
+    );
+    // No held request runs a job, so the `job_delta` exception above drops
+    // nothing; the session start stays pinned by position, the only order
+    // the exact comparison held that a doc promises.
+    let kinds: Vec<&str> = ended
+        .lines
+        .iter()
+        .map(|line| line["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds.first(),
+        Some(&"session_started"),
+        r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#,
     );
     let completed: Vec<&Value> = ended
         .lines
@@ -481,6 +501,53 @@ fn sigint_mid_request_exits_130_with_the_turn_interrupted() {
 fn sighup_mid_request_exits_129_with_the_turn_interrupted() {
     held_ask("HUP", 129);
 }
+
+/// The background job test's prompt turn through its tool request.
+const BACKGROUND_JOB_PROMPT: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+];
+
+/// The prompt reply's completion with the background job's start.
+const BACKGROUND_JOB_STARTED: &[&str] = &[
+    "usage_recorded",
+    "assistant_message_completed",
+    "permission_resolved",
+    "tool_call_started",
+    "job_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+];
+
+/// The prompt turn's completion with the ending notice turn's open.
+const BACKGROUND_JOB_NOTICE: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "turn_started",
+    "step_started",
+    "jobs_pending_notified",
+    "assistant_message_started",
+];
+
+/// The notice turn's completion with the stopped job and the exit.
+const BACKGROUND_JOB_END: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+    "job_completed",
+    "fiber_exited",
+];
 
 #[test]
 fn a_shutdown_stops_a_background_job_before_fiber_exited() {
@@ -528,38 +595,12 @@ fn a_shutdown_stops_a_background_job_before_fiber_exited() {
         &ended,
         143,
         &[
-            "session_started",
-            "fiber_started",
-            "extensions_loaded",
-            "preamble_built",
-            "opening_message",
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "tool_call_requested",
-            "usage_recorded",
-            "assistant_message_completed",
-            "permission_resolved",
-            "tool_call_started",
-            "job_started",
-            "tool_call_completed",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "turn_started",
-            "step_started",
-            "jobs_pending_notified",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "job_completed",
-            "fiber_exited",
-        ],
+            BACKGROUND_JOB_PROMPT,
+            BACKGROUND_JOB_STARTED,
+            BACKGROUND_JOB_NOTICE,
+            BACKGROUND_JOB_END,
+        ]
+        .concat(),
         Some(IGNORE_JOB_DELTA_DOC),
         &[],
     );
