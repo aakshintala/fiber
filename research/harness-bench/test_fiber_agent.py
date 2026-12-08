@@ -236,17 +236,6 @@ class FakeEnvironment:
             self._ensure_parent(dst)
             self._nodes[dst] = node
             return SimpleNamespace(return_code=0, stdout="", stderr="")
-        if argv[:2] == ["ln", "-sf"] and len(argv) == 4:
-            _, _, src, dst = argv
-            if self._resolve(src) is None or self._resolve(dst) is None:
-                raise AssertionError(f"unexpected link: {src!r} -> {dst!r}")
-            dst_node = self._nodes.get(dst)
-            if dst_node is not None and dst_node["kind"] == "dir":
-                link = dst.rstrip("/") + "/" + Path(src).name
-                self._nodes[link] = {"kind": "symlink", "target": src}
-                return SimpleNamespace(return_code=0, stdout="", stderr="")
-            self._nodes[dst] = {"kind": "symlink", "target": src}
-            return SimpleNamespace(return_code=0, stdout="", stderr="")
         if argv[:2] == ["test", "-f"] and len(argv) == 3:
             if self._resolve(argv[2]) is None:
                 raise AssertionError(f"unexpected container path: {argv[2]!r}")
@@ -626,12 +615,32 @@ class CredentialSetupTest(FakeFiberHomeTest):
                 "chown $(stat -c %u:%g ~/.fiber) "
                 "/tmp/fiber-secrets/codex/default",
                 "chmod 600 /tmp/fiber-secrets/codex/default",
-                "ln -sf /tmp/fiber-secrets/codex/default "
+                "mv /tmp/fiber-secrets/codex/default "
                 "~/.fiber/credentials/codex/default",
                 "chmod 600 ~/.fiber/credentials/codex/default",
                 "test -f ~/.fiber/credentials/codex/default",
             ),
         )
+
+    def test_setup_emits_no_symlink_step(self):
+        self._prepare_trial()
+        environment = FakeEnvironment(return_code=0)
+        self.addCleanup(environment.cleanup)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+
+        async def setup_then_run():
+            agent = ADAPTER.FiberAgent()
+            await agent.setup(environment)
+            agent.options = SimpleNamespace(
+                events_output=str(Path(tmp.name) / "events.jsonl")
+            )
+            await agent.run("fix file; do not run shell", environment, None)
+
+        asyncio.run(setup_then_run())
+        self.assertTrue(environment.commands)
+        for command in environment.commands:
+            self.assertFalse(command.startswith("ln "))
 
     def test_setup_commands_carry_the_phase(self):
         credential = ADAPTER.codex_credential_copy(label="default")
@@ -661,8 +670,8 @@ class CredentialSetupTest(FakeFiberHomeTest):
         asyncio.run(setup_then_run())
 
         self.assertEqual(len(environment.uploads), 4)
-        self.assertEqual(
-            environment.container_mode("/tmp/fiber-secrets/codex/default"), 0o600
+        self.assertIsNone(
+            environment.container_mode("/tmp/fiber-secrets/codex/default")
         )
         self.assertEqual(
             environment.container_mode("~/.fiber/credentials/codex/default"), 0o600
@@ -694,7 +703,7 @@ class CredentialSetupTest(FakeFiberHomeTest):
                 "chown $(stat -c %u:%g ~/.fiber) "
                 "/tmp/fiber-secrets/codex/default",
                 "chmod 600 /tmp/fiber-secrets/codex/default",
-                "ln -sf /tmp/fiber-secrets/codex/default "
+                "mv /tmp/fiber-secrets/codex/default "
                 "~/.fiber/credentials/codex/default",
                 "chmod 600 ~/.fiber/credentials/codex/default",
                 "test -f ~/.fiber/credentials/codex/default",
@@ -781,6 +790,9 @@ class CredentialSetupTest(FakeFiberHomeTest):
         self.assertLess(test_index, ask_index)
         self.assertTrue(
             environment.container_is_file("~/.fiber/credentials/codex/default")
+        )
+        self.assertIsNone(
+            environment.container_mode("/tmp/fiber-secrets/codex/default")
         )
         for command in environment.commands:
             lowered = command.lower()

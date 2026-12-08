@@ -6,8 +6,10 @@ The adapter's :meth:`FiberAgent.setup` moves the host file
 container with ``environment.upload_file`` to the staging path
 ``/tmp/fiber-secrets/codex/<label>``, then (as root, following Harbor's
 built-in codex pattern) chowns the staging copy to the agent uid:gid,
-applies mode 0600, and symlinks the container path
+applies mode 0600, and moves it to the container path
 ``~/.fiber/credentials/codex/<label>`` at which ``fiber ask`` reads it
+(Fiber refuses a symlinked credential, so the destination stays a
+regular file)
 (``docs/model-routing.md`` "Credentials": a stored credential is a file at
 ``credentials/<name>/<label>``; ``docs/state.md``: that file lives in Fiber
 home; ``crates/config/src/credential_file.rs:70-88`` composes the same
@@ -411,7 +413,10 @@ def credential_setup_commands(
     upload target has parents; ``post_upload`` runs after the upload.
     ``chown`` takes the agent uid:gid from the owner of the agent-owned
     ``~/.fiber`` dir, following the codex pattern of chowning the
-    uploaded secret to the agent user.
+    uploaded secret to the agent user. The final step moves the staging
+    copy to the destination instead of symlinking it: Fiber refuses a
+    credential that is a symlink, so the destination must be a regular
+    file.
     """
     dest_dir = _container_credential_dir()
     staging = container_staging_destination(_check_label(copy.source.name))
@@ -420,7 +425,7 @@ def credential_setup_commands(
         f"chmod {CREDENTIAL_DIR_MODE:o} ~/.fiber ~/.fiber/credentials {dest_dir} {STAGING_PARENT_DIR} {STAGING_DIR}",
         f"chown $(stat -c %u:%g ~/.fiber) {staging}",
         f"chmod {copy.mode:o} {staging}",
-        f"ln -sf {staging} {copy.destination}",
+        f"mv {staging} {copy.destination}",
         f"chmod {copy.mode:o} {copy.destination}",
         f"test -f {copy.destination}",
     )
