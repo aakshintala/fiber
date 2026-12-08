@@ -4917,6 +4917,8 @@ fn settings_80x24() {
     let fake = Fake::new(rows());
     let settings = at(&fake, "compaction.tokens");
     let screen = drawn(&settings, Some(180_000), 80, 24);
+    // `docs/tui.md`, "Swapped views": a footer that doesn't fit wraps as an
+    // overlay's does, and its Esc action ends the last row.
     let footer_rows: Vec<_> = screen.lines().rev().take(2).collect();
     assert_eq!(
         footer_rows.len(),

@@ -1693,6 +1693,8 @@ fn swapped_page_uncovered_cells_use_background() {
 
 #[test]
 fn swapped_footer_wraps_up_and_targets_only_the_drawn_esc_cells() {
+    // `docs/tui.md`, "Swapped views": a footer that doesn't fit wraps as an
+    // overlay's does, and its Esc action ends the last row.
     let area = Rect::new(2, 3, 12, 5);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();

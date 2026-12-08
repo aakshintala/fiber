@@ -816,6 +816,7 @@ fn wrapped_footer_reserves_rows_before_drawing_results() {
             .all(|target| { !matches!(target.id, crate::mouse::TargetId::FindResult(_)) })
     );
     let rows: Vec<_> = crate::view::text(&buf).lines().map(str::to_owned).collect();
+    // `docs/tui.md`, "Swapped views": the footer ends with its Esc action.
     assert_eq!(rows.last().map(String::as_str), Some("Esc close"));
     assert!(targets.iter().any(|target| {
         target.id == crate::mouse::TargetId::View(crate::swapped::Spot::Esc)
@@ -823,6 +824,7 @@ fn wrapped_footer_reserves_rows_before_drawing_results() {
     }));
 }
 
+/// An entry with no drawn text pushes no text target: the text guard
 /// needs `>`, since `>=` would push a zero-width target on the match
 /// row (`results.rs`, `render`).
 #[test]

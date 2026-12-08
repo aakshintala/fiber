@@ -672,12 +672,17 @@ fn picker_width_footer(view: &PickerView, width: u16) -> Row {
     overlay::footer_width_row(&footer, overlay::inner(outer))
 }
 
-/// The body rows available for the items with the footer and its gap.
-fn model_fit(view: &PickerView, width: u16, height: u16) -> usize {
+/// The number of footer rows after fitting the wrapped legend to the picker width.
+fn picker_footer_rows(view: &PickerView, width: u16) -> usize {
     let footer = overlay::legend(&view.footer);
     let width_footer = picker_width_footer(view, width);
     let footer_outer = overlay::fit_width(0, PREFER, Some(&width_footer), width);
-    let footer_rows = overlay::footer::rows(&footer, overlay::inner(footer_outer)).len();
+    overlay::footer::rows(&footer, overlay::inner(footer_outer)).len()
+}
+
+/// The body rows available for the items with the footer and its gap.
+fn model_fit(view: &PickerView, width: u16, height: u16) -> usize {
+    let footer_rows = picker_footer_rows(view, width);
     let chrome = CHROME
         .saturating_add(1)
         .saturating_add(u16::try_from(footer_rows).unwrap_or(u16::MAX));
@@ -916,12 +921,7 @@ fn short_model_fit(view: &PickerView, width: u16, height: u16) -> Option<usize> 
                     .iter()
                     .any(|item| matches!(item, Item::LoggedOut(row) if row.at == focused))
             });
-        let width_footer = picker_width_footer(view, width);
-        let footer_outer = overlay::fit_width(0, PREFER, Some(&width_footer), width);
-        let wrapped_footer =
-            overlay::footer::rows(&overlay::legend(&view.footer), overlay::inner(footer_outer))
-                .len()
-                > 1;
+        let wrapped_footer = picker_footer_rows(view, width) > 1;
         let count_only = compact_count_only(view, &items, &display);
         return ((fit == 0 && focused_logged_out) || (fit < 2 && wrapped_footer && count_only))
             .then_some(compact.max(2));
