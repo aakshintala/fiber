@@ -260,6 +260,50 @@ fn tinsel_alpha_free_accepts_its_max_only_thinking_row() {
 }
 
 #[test]
+fn amazon_ergo_accepts_its_full_thinking_row() {
+    let dir = TempDir::new("xtask-models-dev-ergo-thinking");
+    let mut catalog: serde_json::Value = serde_json::from_slice(include_bytes!("models-dev.json"))
+        .expect("the committed models.dev snapshot is valid JSON");
+    // https://models.dev/api.json (fetched 2026-12-08): the live opencode
+    // entry names reasoning options low, medium, high, xhigh and max; the
+    // committed snapshot predates it, so the test adds the entry.
+    catalog["opencode"]["models"]["amazon-ergo-1.0"] = serde_json::json!({
+        "cost": {"cache_read": 0, "input": 0, "output": 0},
+        "limit": {"context": 1048576, "output": 131072},
+        "modalities": {"input": ["text"], "output": ["text"]},
+        "name": "Amazon Ergo 1.0",
+        "tool_call": true
+    });
+    let snapshot = dir.path().join("models-dev.json");
+    std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
+
+    let (code, out) = models_dev(&dir, &["--from", snapshot.to_str().unwrap()]);
+    assert_eq!(
+        code, 0,
+        "the full amazon-ergo thinking row must generate successfully: {out}"
+    );
+
+    let generated: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            dir.path()
+                .join("providers/opencode/providers/opencode-zen.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let ergo = generated["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["id"] == "amazon-ergo-1.0")
+        .expect("the generated Zen catalog includes amazon-ergo-1.0");
+    assert_eq!(
+        ergo["thinking_levels"],
+        serde_json::json!(["low", "medium", "high", "xhigh", "max"])
+    );
+}
+
+#[test]
 fn every_table_entry_matches_a_snapshot_model() {
     let dir = TempDir::new("xtask-models-dev-table-entries");
     let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
