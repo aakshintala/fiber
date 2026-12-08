@@ -1158,7 +1158,7 @@ fn a_drag_over_a_frame_copies_its_rows() {
     let mut app = app();
     let frame = made_frame(&["alpha", "beta", "gamma"], &[], None);
     let area = Rect::new(0, 0, 80, 24);
-    let effect = drag_over(&mut app, &frame, 80, 24, (2, 2), (6, 4));
+    let effect = drag_over(&mut app, &frame, 80, 24, (4, 2), (8, 4));
     assert_eq!(effect, Effect::Copy("alpha\nbeta\ngamma".to_owned()));
     // The drag's highlight sits over the rows it covered.
     assert!(!app.selection_cells(SurfaceId::Swapped, area).is_empty());
@@ -1336,7 +1336,7 @@ fn a_drag_over_a_wrapped_rebind_action_copies_it_whole() {
         &frame,
         80,
         24,
-        (2, top),
+        (4, top),
         (79, top.saturating_add(1)),
     );
     // The two display lines join with the dropped space and no newline.
@@ -1682,7 +1682,7 @@ fn copied_from(frame: &Frame, width: u16, height: u16) -> String {
         frame,
         width,
         height,
-        (2, 2),
+        (4, 2),
         (width - 3, height.saturating_sub(3)),
     );
     assert!(
@@ -1708,9 +1708,10 @@ fn a_drag_copies_an_inline_field_only_from_a_shown_row() {
 
 #[test]
 fn a_drag_copies_the_inline_field_as_drawn_scrolled_to_its_caret() {
-    // Fourteen columns leave six body cells after the field start; the
-    // prompt and caret leave the last three characters visible.
-    let copied = copied_from(&drafting(2, 0, 6, "abcdefghijklmnopqrst", 20), 14, 6);
+    // The drag starts at the guttered body-text x: inset 2 + gutter 2.
+    // At width 16 the inline field begins at x 10 and keeps its four-cell
+    // window after the inset and gutter.
+    let copied = copied_from(&drafting(2, 0, 6, "abcdefghijklmnopqrst", 20), 16, 6);
     assert!(copied.contains("rst"), "{copied:?}");
     assert!(!copied.contains("qrst"), "{copied:?}");
     assert!(!copied.contains("abc"), "{copied:?}");

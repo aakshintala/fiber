@@ -157,7 +157,7 @@ fn replacement_keeps_frame_chrome_targets_and_selection_text() {
     assert_eq!(select(MouseKind::Drag(Button::Left), 23, 4), Effect::None);
     assert_eq!(
         select(MouseKind::Release, 23, 4),
-        Effect::Copy("replacement zero\nclick me\nreplacement two".to_owned())
+        Effect::Copy("replacement\nclic\nreplacement".to_owned())
     );
 }
 
