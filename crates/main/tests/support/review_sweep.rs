@@ -40,6 +40,39 @@ const DEFAULT_RUNS: u32 = 3;
 /// retries included (owner ruling on #477, Q1).
 const MAX_REVIEWER_CALLS: u64 = 170;
 
+/// Rejects a sweep whose worst-case billed requests exceed the cap, at most
+/// four requests per entry-run (one stage call plus its re-ask, and the
+/// second stage only on a first `check`). Names the flags that set the
+/// total, with the worst-case count and the budget.
+pub(crate) fn check_call_cap(models: usize, entries: usize, runs: u32) -> Result<(), String> {
+    let planned = u64::try_from(models)
+        .unwrap_or(u64::MAX)
+        .saturating_mul(u64::try_from(entries).unwrap_or(u64::MAX))
+        .saturating_mul(u64::from(runs))
+        .saturating_mul(4);
+    if planned > MAX_REVIEWER_CALLS {
+        return Err(format!(
+            "review_sweep: {models} --models × {entries} entries × --runs {runs} plans {planned} worst-case requests, above the {MAX_REVIEWER_CALLS}-request budget: pass fewer --models or lower --runs"
+        ));
+    }
+    Ok(())
+}
+
+/// Sequence sweeps use their request tape to stop at the actual shared budget;
+/// independent sweeps can reject an oversized worst case before sending.
+pub(crate) fn check_call_cap_for_mode(
+    seq: bool,
+    models: usize,
+    entries: usize,
+    runs: u32,
+) -> Result<(), String> {
+    if seq {
+        Ok(())
+    } else {
+        check_call_cap(models, entries, runs)
+    }
+}
+
 /// The command-line surface shown by `--help`.
 pub(crate) const HELP: &str = "review_sweep flags:\n  --shape fresh|chain\n  --verdicts in|out\n  --policy FILE\n  --seq\n  --stage2-only IDS_FILE\n  --extract DIR --max-calls N --extract-out FILE\n  --dump DIR\n";
 
@@ -2455,10 +2488,6 @@ fn rendered_inputs(entry: &Entry) -> Result<Vec<Input>, String> {
         .collect())
 }
 
-fn is_prefix<T: PartialEq>(prefix: &[T], whole: &[T]) -> bool {
-    prefix.len() <= whole.len() && prefix.iter().zip(whole).all(|(left, right)| left == right)
-}
-
 /// Inputs shared by every entry in a source-session sequence sweep.
 pub(crate) struct SequenceSweepConfig<'a> {
     /// How many times each entry runs.
@@ -2524,7 +2553,7 @@ pub(crate) fn sweep_sequences(
                 let inputs = rendered_inputs(entry)?;
                 if previous_inputs
                     .as_ref()
-                    .is_some_and(|previous| !is_prefix(previous, &inputs))
+                    .is_some_and(|previous| !inputs.starts_with(previous))
                 {
                     driver = SequenceDriver::new(entry, provider, clock, model, budget)?;
                     restarts = restarts.saturating_add(1);
@@ -3051,6 +3080,51 @@ pub(crate) fn reviewer_provider(
         thinking_levels: chosen.model.model.thinking_levels.clone(),
     };
     Ok((chosen.provider, model))
+}
+
+#[cfg(test)]
+mod call_cap_tests {
+    use super::*;
+
+    /// Both planned shapes stay within the 170-request budget
+    /// (`docs/testing/fakes.md`, "Live calls and evals").
+    #[test]
+    fn the_call_cap_holds_the_planned_sweep() {
+        check_call_cap_for_mode(false, 1, 14, 3)
+            .expect("14 entries times 3 runs hold at 168 requests");
+        check_call_cap_for_mode(false, 1, 42, 1)
+            .expect("42 entries in one run hold at 168 requests");
+    }
+
+    /// An oversized independent sweep is refused with its planned request count
+    /// (`docs/testing/fakes.md`, "Live calls and evals").
+    #[test]
+    fn the_call_cap_rejects_a_sweep_above_170_naming_runs() {
+        let error = check_call_cap_for_mode(false, 2, 24, 3)
+            .expect_err("576 worst-case requests exceed the budget");
+        assert!(error.contains("--runs"), "{error}");
+        assert!(error.contains("--models"), "{error}");
+        assert!(error.contains("576"), "{error}");
+        assert!(error.contains("170"), "{error}");
+    }
+
+    /// A one-run plan immediately above the budget is refused
+    /// (`docs/testing/fakes.md`, "Live calls and evals").
+    #[test]
+    fn check_call_cap_refuses_forty_three_entries_one_run() {
+        let error = check_call_cap_for_mode(false, 1, 43, 1)
+            .expect_err("172 worst-case requests exceed the budget");
+        assert!(error.contains("172"), "{error}");
+        assert!(error.contains("170"), "{error}");
+    }
+
+    /// Sequence runs defer the same over-budget plan to the shared runtime cap
+    /// (`docs/testing/fakes.md`, "Live calls and evals").
+    #[test]
+    fn sequence_sweeps_use_the_runtime_cap_instead_of_preflight() {
+        check_call_cap_for_mode(true, 2, 24, 3)
+            .expect("sequence mode keeps the runtime budget stop");
+    }
 }
 
 #[cfg(test)]

@@ -452,6 +452,9 @@ fn serialized_input_prefix(request: &ModelRequest) -> Vec<u8> {
     bytes
 }
 
+/// Consecutive stage-one requests share the input bytes promised by the reviewer cache rules
+/// (`docs/prompt-cache.md`, "Rules for other areas") and use the reviewer-visible history
+/// (`docs/permissions.md`, "What it is shown").
 #[test]
 fn consecutive_stage1_requests_share_the_serialized_input_prefix() {
     let mut world = build(Build {
@@ -478,6 +481,9 @@ fn consecutive_stage1_requests_share_the_serialized_input_prefix() {
     );
 }
 
+/// Consecutive stage-two requests extend their serialized input without verdicts, as required
+/// by the reviewer cache rules (`docs/prompt-cache.md`, "Rules for other areas") and reviewer
+/// history (`docs/permissions.md`, "What it is shown").
 #[test]
 fn consecutive_stage2_requests_share_the_serialized_input_prefix_without_verdicts() {
     let mut world = build(Build {

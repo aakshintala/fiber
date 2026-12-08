@@ -1615,7 +1615,8 @@ fn batch_stage1_build_matches_the_serial_path_byte_for_byte() {
 
 /// Consecutive stage-one requests extend the previous request in both the
 /// serial builder and the batch prebuilder, with `previous_end` at the
-/// previous conversation's full length.
+/// previous conversation's full length (`docs/prompt-cache.md`, "Rules for other areas";
+/// `docs/permissions.md`, "What it is shown").
 #[test]
 fn stage1_requests_extend_the_previous_request_in_serial_and_batch_paths() {
     let (mut looped, _home) = unrun_loop();
@@ -1733,7 +1734,9 @@ fn stage1_requests_extend_the_previous_request_in_serial_and_batch_paths() {
     }
 }
 
-/// The second stage starts with this call's complete first-stage request.
+/// The second stage starts with this call's complete first-stage request
+/// (`docs/prompt-cache.md`, "Rules for other areas"; `docs/permissions.md`,
+/// "What it is shown").
 #[test]
 fn second_stage_extends_its_own_first_stage_request() {
     let (mut looped, _home) = unrun_loop();
@@ -1798,7 +1801,8 @@ fn second_stage_extends_its_own_first_stage_request() {
 }
 
 /// Consecutive second-stage requests extend their own chain and exclude
-/// reviewer verdicts from the conversation.
+/// reviewer verdicts from the conversation (`docs/prompt-cache.md`, "Rules for other areas";
+/// `docs/permissions.md`, "What it is shown").
 #[test]
 fn consecutive_stage2_requests_extend_their_own_chain_without_verdicts() {
     let (mut looped, _home) = unrun_loop();
@@ -1878,7 +1882,9 @@ fn consecutive_stage2_requests_extend_their_own_chain_without_verdicts() {
     }
 }
 
-/// A completed compaction invalidates the previous stage-one chain.
+/// A completed compaction invalidates both previous reviewer chains
+/// (`docs/prompt-cache.md`, "Rules for other areas"; `docs/permissions.md`,
+/// "What it is shown").
 #[test]
 fn compaction_restarts_the_reviewer_cache_chain() {
     let (mut looped, _home) = unrun_loop();

@@ -148,6 +148,8 @@ fn run(argv: &[String]) -> Result<(), String> {
             seq,
             ..
         } => {
+            // The special table is for the labelled coverage set; another
+            // file named coverage.jsonl may have content that would misrender.
             let coverage_set = set.as_ref().is_some_and(|path| {
                 path.file_name()
                     .is_some_and(|name| name == "coverage.jsonl")
@@ -173,6 +175,7 @@ fn run(argv: &[String]) -> Result<(), String> {
             if dropped > 0 {
                 eprintln!("review_sweep: dropped {dropped} unreplayable calls");
             }
+            sweep::check_call_cap_for_mode(seq, models.len(), entries.len(), runs)?;
             let home = config::fiber_home_path_from_env().map_err(|error| error.to_string())?;
             let workspace = std::env::current_dir()
                 .map_err(|error| format!("the current directory: {error}"))?;
