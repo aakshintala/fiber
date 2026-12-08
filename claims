@@ -291,7 +291,6 @@ crates/log/tests/writing.rs	fiber-5456	plan	2026-12-07T16:34:45Z	roundhouse-7010
 crates/loop/tests/compaction.rs	fiber-5456	plan	2026-12-07T16:34:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/loop/tests/reviewer.rs	fiber-5456	plan	2026-12-07T16:34:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/loop/tests/switch.rs	fiber-5456	plan	2026-12-07T16:34:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
-crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-477	grant	2026-12-07T18:54:18Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/test/477-labelled-set	
 crates/loop/src/reviewer.rs	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
 reviewer.rs::stage_conversation	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
 reviewer.rs::review_conversation	fiber-5773	plan	2026-12-07T20:56:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
