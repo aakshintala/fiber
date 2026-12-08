@@ -64,14 +64,14 @@ fn select_latest_returns_the_session_with_the_newest_last_line() {
     let project = Path::new("/w");
     let sessions = log::candidate_sessions_dirs(home.path(), project)[1].clone();
     std::fs::create_dir_all(&sessions).unwrap();
-    logged(&sessions, "s_old", 200, 200);
-    logged(&sessions, "s_new", 100, 300);
+    logged(&sessions, "s_b7e3a08fa5a71f56", 200, 200);
+    logged(&sessions, "s_ddd87b06a75a007d", 100, 300);
 
     assert_eq!(
         select_latest_project(home.path(), project, &|_| true)
             .unwrap()
             .0,
-        "s_new"
+        "s_ddd87b06a75a007d"
     );
 }
 
@@ -82,8 +82,8 @@ fn latest_and_selector_search_both_derived_project_directories() {
     let candidates = log::candidate_sessions_dirs(home.path(), project);
     std::fs::create_dir_all(&candidates[0]).unwrap();
     std::fs::create_dir_all(&candidates[1]).unwrap();
-    logged(&candidates[0], "s_legacy", 100, 200);
-    logged(&candidates[1], "s_hashed", 100, 300);
+    logged(&candidates[0], "s_7886e8a769fdd537", 100, 200);
+    logged(&candidates[1], "s_4b5bb65d49d25799", 100, 300);
     let identity = |_: &Path| project.to_path_buf();
     let in_project = in_project(project, &identity);
 
@@ -91,26 +91,26 @@ fn latest_and_selector_search_both_derived_project_directories() {
         select_latest_project(home.path(), project, &in_project)
             .unwrap()
             .0,
-        "s_hashed"
+        "s_4b5bb65d49d25799"
     );
     assert_eq!(
-        resolve_project_sessions(home.path(), project, "s_legacy", &in_project)
+        resolve_project_sessions(home.path(), project, "s_7886e8a769fdd537", &in_project)
             .unwrap()
             .0,
-        "s_legacy"
+        "s_7886e8a769fdd537"
     );
 
     // Both physical candidates exist, but a session recorded for another
     // project must not be selected by either resume or continue.
     let wrong = Path::new("/another/project");
-    logged(&candidates[0], "s_wrong", 100, 400);
-    let path = candidates[0].join("s_wrong/events.jsonl");
+    logged(&candidates[0], "s_e6af9dfd55e2b8a6", 100, 400);
+    let path = candidates[0].join("s_e6af9dfd55e2b8a6/events.jsonl");
     let mut contents = std::fs::read_to_string(&path).unwrap();
     contents = contents.replace("\"workspace\":\"/w\"", "\"workspace\":\"/another/project\"");
     std::fs::write(path, contents).unwrap();
     let accepts = |workspace: &str| Path::new(workspace) == project;
     assert_eq!(
-        resolve_project_sessions(home.path(), project, "s_wrong", &accepts)
+        resolve_project_sessions(home.path(), project, "s_e6af9dfd55e2b8a6", &accepts)
             .unwrap_err()
             .code,
         contract::ErrorCode::SessionNotFound
@@ -120,7 +120,7 @@ fn latest_and_selector_search_both_derived_project_directories() {
         select_latest_project(home.path(), project, &accepts)
             .unwrap()
             .0,
-        "s_hashed"
+        "s_4b5bb65d49d25799"
     );
 }
 
@@ -155,7 +155,7 @@ fn resolve_project_sessions_accepts_a_deleted_workspace_from_its_stored_project(
     std::fs::create_dir_all(&workspace).unwrap();
     let sessions = log::candidate_sessions_dirs(home.path(), &project)[1].clone();
     std::fs::create_dir_all(&sessions).unwrap();
-    logged_at(&sessions, "s_deleted", 100, 200, &workspace);
+    logged_at(&sessions, "s_43c62e409f797a36", 100, 200, &workspace);
     std::fs::remove_dir_all(&workspace).unwrap();
     let in_project = in_project(&project, &worktree::project);
 
@@ -174,16 +174,16 @@ fn resolve_project_sessions_accepts_a_deleted_workspace_from_its_stored_project(
     assert!(in_project(workspace.to_str().unwrap()));
     assert!(!in_project(other_workspace.to_str().unwrap()));
     assert_eq!(
-        resolve_project_sessions(home.path(), &project, "s_deleted", &in_project)
+        resolve_project_sessions(home.path(), &project, "s_43c62e409f797a36", &in_project)
             .unwrap()
             .0,
-        "s_deleted"
+        "s_43c62e409f797a36"
     );
     assert_eq!(
         select_latest_project(home.path(), &project, &in_project)
             .unwrap()
             .0,
-        "s_deleted"
+        "s_43c62e409f797a36"
     );
 }
 

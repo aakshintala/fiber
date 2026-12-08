@@ -129,7 +129,7 @@ fn a_session_list_failure_names_the_scope() {
 #[test]
 fn an_unknown_session_id_is_unreachable() {
     let error = SessionMessageError::Unreachable {
-        id: contract::SessionId("abc".to_owned()),
+        id: "abc".to_owned(),
     };
     assert_eq!(error.code(), ErrorCode::Unreachable);
     assert_eq!(error.to_string(), "No running session has the id abc.");
@@ -160,11 +160,14 @@ fn a_rejected_message_forwards_the_target_code_and_drops_retry() {
 #[test]
 fn an_undelivered_message_names_the_session() {
     let error = SessionMessageError::Io {
-        id: contract::SessionId("abc".to_owned()),
+        id: contract::SessionId::parse("s_0000000000000001").expect("valid session ID"),
         message: "refused".to_owned(),
     };
     assert_eq!(error.code(), ErrorCode::ToolError);
-    assert_eq!(error.to_string(), "Could not message session abc: refused");
+    assert_eq!(
+        error.to_string(),
+        "Could not message session s_0000000000000001: refused"
+    );
     let root = ToolError::from(error);
     assert_eq!(root.code(), ErrorCode::ToolError);
 }

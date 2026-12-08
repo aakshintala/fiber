@@ -98,7 +98,8 @@ fn take(inbox: &Receiver<Delivery>, wait: &Deadline) -> String {
             ack.0(Ok(None));
             format!(
                 "message {} {}",
-                message.from_session_id.0, message.command_id.0
+                message.from_session_id.as_str(),
+                message.command_id.0
             )
         }
         Delivery::Reply(reply, ack) => {
@@ -971,7 +972,7 @@ fn tools_give_tokens_from_the_first_request_after_each_preamble() {
                     500,
                     None,
                     None,
-                    Some(SessionId("s_other".into())),
+                    Some(SessionId::parse("s_0000000000000002").expect("valid session ID")),
                 ),
                 None,
                 a1.clone(),
@@ -1156,7 +1157,7 @@ fn history_pages_ancestors_to_each_continuation_point() {
     for seq in 300..305 {
         corrupt(&ancestor, seq);
     }
-    let own = opened.id.0.clone();
+    let own = opened.id.as_str().to_owned();
     opened.run(move |opened, _inbox| {
         let (client, _) = connect_and_subscribe(&opened.socket, "c_sub", "summary", subscribe_ack);
         let a = "s_aaaaaaaaaaaaaaaa";
@@ -1775,7 +1776,8 @@ fn rewind_arrives_as_delivery_and_its_answer_reaches_the_client() {
                     }
                 ));
                 ack.0(Ok(Some(CommandResult::Rewind {
-                    new_session_id: SessionId("s_9e2b0000000000b2".into()),
+                    new_session_id: SessionId::parse("s_9e2b0000000000b2")
+                        .expect("valid session ID"),
                 })));
             }
             Delivery::Prompt(..)
@@ -4420,7 +4422,7 @@ fn close_now_with_a_non_boolean_is_invalid_and_starts_nothing() {
 }
 
 const SENDER: &str = "s_0123456789abcdef";
-const PARENT: &str = "s_parent00000001";
+const PARENT: &str = "s_0000000000000002";
 const MESSAGE_CLOSED: &str = "The session is closing and takes no session message.";
 
 fn message_line(id: &str, from: &str, text: &str) -> String {
@@ -4440,7 +4442,12 @@ fn message_line_with_parent(id: &str, from: &str, parent: &str, text: &str) -> S
 fn named_sender(opened: &Opened, sender: &str, name: Option<&str>) {
     let timed = Arc::clone(&opened.clock);
     let timed: Arc<dyn Clock> = timed;
-    let log = Log::create(&opened.sessions, SessionId(sender.into()), timed).unwrap();
+    let log = Log::create(
+        &opened.sessions,
+        SessionId::parse(sender).expect("valid session ID"),
+        timed,
+    )
+    .unwrap();
     if let Some(name) = name {
         log.append(
             &Event::SessionNamed(SessionNamed {
@@ -4474,7 +4481,7 @@ fn message_is_answered_once_the_loop_takes_it_and_carries_the_senders_name() {
         else {
             panic!("the message is delivered as a message");
         };
-        assert_eq!(message.from_session_id.0, SENDER);
+        assert_eq!(message.from_session_id.as_str(), SENDER);
         assert_eq!(message.command_id.0, "c_m1");
         assert_eq!(message.text, "Tests pass on main.");
         assert_eq!(message.name.as_deref(), Some("builder"));
@@ -4492,7 +4499,7 @@ fn message_is_answered_once_the_loop_takes_it_and_carries_the_senders_name() {
         };
         assert_eq!(child.command_id.0, "c_m2");
         assert_eq!(
-            child.parent_session_id.as_ref().map(|id| id.0.as_str()),
+            child.parent_session_id.as_ref().map(SessionId::as_str),
             Some(PARENT),
             "the sender's parent reaches the take"
         );
@@ -4543,7 +4550,7 @@ fn message_to_itself_reads_its_own_name() {
             None,
         )
         .unwrap();
-    let own = opened.id.0.clone();
+    let own = opened.id.as_str().to_owned();
     opened.run(move |opened, inbox| {
         let (client, _) = connect_and_subscribe(&opened.socket, "c_sub", "full", subscribe_ack);
         send(&client, &message_line("c_m1", &own, "Note to self."));
@@ -4553,7 +4560,7 @@ fn message_to_itself_reads_its_own_name() {
         else {
             panic!("the message is delivered as a message");
         };
-        assert_eq!(message.from_session_id.0, own);
+        assert_eq!(message.from_session_id.as_str(), own);
         assert_eq!(message.name.as_deref(), Some("selfish"));
         ack.0(Ok(None));
         assert_eq!(kind(&response(&client, "c_m1")), "command_accepted");
@@ -4832,7 +4839,7 @@ fn message_before_subscribe_is_not_subscribed_and_without_text_is_invalid_argume
         subscribe(&client, "c_sub", "full");
         send(
             &client,
-            r#"{"id":"c_bad","command":"message","args":{"from_session_id":"s_x"}}"#,
+            r#"{"id":"c_bad","command":"message","args":{"from_session_id":"s_0000000000000001"}}"#,
         );
         let bad = response(&client, "c_bad");
         assert_eq!(rejection(&bad), ("invalid_arguments", UNFIT));
@@ -5629,7 +5636,7 @@ fn propose_notes_reaches_the_inbox_with_its_args_and_session_items() {
         .join("projects")
         .join("p")
         .join("sessions")
-        .join("s_seed00000001");
+        .join("s_0000000000000001");
     fs::create_dir_all(&seed).unwrap();
     let mut log = serde_json::json!({"kind": "session_started",
         "payload": {"workspace": workspace.to_str().unwrap()}})
@@ -5651,7 +5658,7 @@ fn propose_notes_reaches_the_inbox_with_its_args_and_session_items() {
         ),
     ] {
         log.push_str(
-            &serde_json::json!({"kind": kind, "session_id": "s_seed00000001",
+            &serde_json::json!({"kind": kind, "session_id": "s_0000000000000001",
                 "ts": seq, "schema_version": 1, "seq": seq, "payload": payload})
             .to_string(),
         );
@@ -5837,7 +5844,7 @@ fn ro_started(workspace: &Path) -> String {
 
 /// One envelope line for `kind` holding `action_id` and `payload`.
 fn ro_line(kind: &str, action: &str, seq: u64, payload: &serde_json::Value) -> String {
-    let mut line = serde_json::json!({"kind": kind, "session_id": "s_seed00000001",
+    let mut line = serde_json::json!({"kind": kind, "session_id": "s_0000000000000001",
         "ts": seq, "schema_version": 1, "seq": seq, "payload": payload,
         "action_id": action})
     .to_string();
@@ -5884,7 +5891,7 @@ fn ro_seed(home: &Path, workspace: &Path, body: &str) {
         .join("projects")
         .join("p")
         .join("sessions")
-        .join("s_seed00000001");
+        .join("s_0000000000000001");
     fs::create_dir_all(&seed).unwrap();
     let mut log = ro_started(workspace);
     log.push_str(body);
@@ -6553,7 +6560,7 @@ impl OwnedPeer {
         .unwrap();
         let mut child = Command::new(dir.join("fiber"))
             .arg("session")
-            .arg(format!("--id={}", owned.0))
+            .arg(format!("--id={}", owned.as_str()))
             .args(specs.iter().map(ToString::to_string))
             .current_dir(dir)
             .env("OWNED_PROBE", &probe)
@@ -6632,15 +6639,15 @@ fn question_reply_command(id: &str, request: &str) -> Value {
 
 /// A message line from `from`, reusing the harness's own shape.
 fn owned_message_command(id: &str, from: &SessionId) -> Value {
-    serde_json::from_str(&message_line(id, &from.0, "hi")).unwrap()
+    serde_json::from_str(&message_line(id, from.as_str(), "hi")).unwrap()
 }
 
 /// A valid session id that is never `id`: the last hex digit flips.
 fn other_id(id: &SessionId) -> SessionId {
-    let mut other = id.0.clone();
+    let mut other = id.as_str().to_owned();
     let last = other.pop().unwrap();
     other.push(if last == '0' { '1' } else { '0' });
-    SessionId(other)
+    SessionId::parse(&other).expect("valid session ID")
 }
 
 /// The `from_session` sentence for an approval answered from inside a
@@ -6648,7 +6655,7 @@ fn other_id(id: &SessionId) -> SessionId {
 fn refusal_approval_sentence(target: &SessionId) -> String {
     format!(
         "Only a person answers an approval. This connection comes from inside a session, so `reply` to session `{}` is refused.",
-        target.0
+        target.as_str()
     )
 }
 
@@ -6695,7 +6702,7 @@ fn session_owned_message_is_delivered() {
         let wait = Deadline::after(DEADLINE);
         assert_eq!(
             take(&inbox, &wait),
-            format!("message {} c_1", opened.id.0),
+            format!("message {} c_1", opened.id.as_str()),
             "a message from the owning session is delivered"
         );
         let answer = peer.answer();
@@ -6732,7 +6739,7 @@ fn unrelated_session_steer_reply_and_message_are_allowed() {
         assert_eq!(kind(&answer), "command_accepted", "{answer}");
         assert_eq!(
             take(&inbox, &wait),
-            format!("message {} c_3", other.0),
+            format!("message {} c_3", other.as_str()),
             "a message from another session is delivered"
         );
         let answer = peer.answer();

@@ -838,10 +838,10 @@ impl App {
                     let mut folded = Vec::new();
                     for keeper in keepers {
                         let id = keeper.as_str()?;
-                        if !crate::home::valid_session_id(id) {
+                        let Ok(id) = SessionId::parse(id) else {
                             return Some(Vec::new());
-                        }
-                        folded.push(SessionId(id.to_owned()));
+                        };
+                        folded.push(id);
                     }
                     self.home.sessions.keepers = Some(folded);
                     Some(Vec::new())

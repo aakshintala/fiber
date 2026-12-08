@@ -17,14 +17,16 @@ fn setup(name: &str) -> (fakes::TempDir, SessionDiag) {
     let clock = fakes::clock::FakeClock::new();
     let diag = SessionDiag::new(
         home.path(),
-        SessionId("s-1".into()),
+        SessionId::parse("s_6a840baf5d8c3ff2").expect("canonical session ID"),
         clock as Arc<dyn contract::clock::Clock>,
     );
     (home, diag)
 }
 
 fn log_path(home: &fakes::TempDir) -> PathBuf {
-    home.path().join("logs").join("session-s-1.log")
+    home.path()
+        .join("logs")
+        .join("session-s_6a840baf5d8c3ff2.log")
 }
 
 #[test]
@@ -34,7 +36,7 @@ fn the_first_line_writes_the_session_file_with_the_extension_prefix() {
     assert_eq!(
         fs::read_to_string(log_path(&home)).unwrap(),
         "{\"ts\":1700000000000,\"level\":\"info\",\"process\":\"session\",\
-         \"session_id\":\"s-1\",\"code\":\"extension_log\",\
+         \"session_id\":\"s_6a840baf5d8c3ff2\",\"code\":\"extension_log\",\
          \"message\":\"fiber.test/notes: hello\"}\n"
     );
 }
@@ -64,7 +66,7 @@ fn debug_diag(
         clock as std::sync::Arc<dyn contract::clock::Clock>,
     )
     .with_resources(read);
-    diag.attach(&SessionId("s-1".into()));
+    diag.attach(&SessionId::parse("s_6a840baf5d8c3ff2").expect("canonical session ID"));
     std::sync::Arc::new(diag)
 }
 
@@ -87,7 +89,7 @@ fn the_shared_writer_puts_extension_request_and_memory_lines_in_one_file() {
     assert_eq!(second["data"]["disk_write_bytes"], 8192);
     for line in [&first, &second] {
         assert_eq!(line["process"], "session");
-        assert_eq!(line["session_id"], "s-1");
+        assert_eq!(line["session_id"], "s_6a840baf5d8c3ff2");
     }
 }
 
@@ -115,7 +117,7 @@ fn an_info_writer_writes_no_memory_line_and_no_debug_file() {
         log::diag::Level::Info,
         clock as std::sync::Arc<dyn contract::clock::Clock>,
     );
-    diag.attach(&SessionId("s-1".into()));
+    diag.attach(&SessionId::parse("s_6a840baf5d8c3ff2").expect("canonical session ID"));
     let diag = SessionDiag::shared(std::sync::Arc::new(diag));
     diag.resources();
     assert!(

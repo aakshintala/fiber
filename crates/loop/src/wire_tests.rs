@@ -343,7 +343,7 @@ fn turn(world: &mut World) -> Option<TurnOutcome> {
 }
 
 fn kinds(world: &World) -> Vec<EventKind> {
-    log::read(&world.home.path().join("s_test"))
+    log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .iter()
         .map(|line| line.kind())
@@ -583,14 +583,23 @@ fn review_calls_use_the_reviewer_factory_at_the_first_attempt() {
         .iter()
         .map(|request| request.cache_key.clone())
         .collect();
-    assert_eq!(session_keys, vec!["s_test".to_owned(), "s_test".to_owned()]);
+    assert_eq!(
+        session_keys,
+        vec![
+            "s_05c85dd431fb8428".to_owned(),
+            "s_05c85dd431fb8428".to_owned()
+        ]
+    );
     let reviewer = world.reviewer.expect("a reviewer provider");
     let reviewer_keys: Vec<String> = reviewer
         .requests()
         .iter()
         .map(|request| request.cache_key.clone())
         .collect();
-    assert_eq!(reviewer_keys, vec!["s_test:reviewer".to_owned()]);
+    assert_eq!(
+        reviewer_keys,
+        vec!["s_05c85dd431fb8428:reviewer".to_owned()]
+    );
 }
 
 #[test]
@@ -684,7 +693,7 @@ fn a_warming_refresh_honours_a_provider_that_never_warms() {
             log: Arc::new(
                 log::Log::create(
                     world.home.path(),
-                    SessionId("s_cold".into()),
+                    SessionId::parse("s_363ebe7f6a37d323").expect("canonical session ID"),
                     Arc::clone(&world.clock) as Arc<dyn contract::clock::Clock>,
                 )
                 .unwrap(),
@@ -885,7 +894,7 @@ fn minimal_request() -> ModelRequest {
         thinking: None,
         tool_choice: "auto".into(),
         cache_lifetime: CacheLifetime::OneHour,
-        cache_key: "s_test".into(),
+        cache_key: "s_05c85dd431fb8428".into(),
         conversation: (Vec::new()).into(),
         previous_end: None,
         sent_tools: None,

@@ -232,7 +232,7 @@ struct World {
 }
 fn world() -> World {
     let started = crate::test_world::Builder::new(vec![Scripted::text("done")])
-        .session_id("s_reload")
+        .session_id("s_dcf1efa7715a3af0")
         .events_path("events.jsonl")
         .workspace_at_home()
         .rules(Arc::new(EmptyRules))

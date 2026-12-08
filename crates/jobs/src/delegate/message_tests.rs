@@ -262,7 +262,7 @@ fn rig(replies: Vec<SteerReply>) -> Rig {
         finish: crate::support::clean_finish(),
         depth: 0,
         registry: Arc::clone(&registry),
-        parent: SessionId("s_parent".into()),
+        parent: SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
         clock: Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
         bound: BOUND,
         cap: 1024,

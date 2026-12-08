@@ -635,7 +635,7 @@ fn live_and_resumed_conversations_render_the_same_opening() {
     assert!(matches!(&live[0], Input::User { text , ..} if text == &rendered));
     let line = Envelope {
         kind: EventKind::OpeningMessage,
-        session_id: SessionId("s_test".into()),
+        session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
         ts: 0,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,

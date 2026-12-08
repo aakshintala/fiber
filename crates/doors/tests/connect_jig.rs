@@ -191,8 +191,8 @@ fn typed_lines_are_acknowledged_and_it_exits_when_the_socket_closes() {
     let temp = fakes::TempDir::new("fj");
     let home = temp.path();
     let sessions = home.join("projects/p/sessions");
-    let id = SessionId(mint("s_"));
-    let dir = sessions.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let dir = sessions.join(id.as_str());
     let clock: Arc<dyn Clock> = FakeClock::new();
     let log = Arc::new(Log::create(&sessions, id.clone(), Arc::clone(&clock)).unwrap());
     let session = Session::open(
@@ -210,7 +210,7 @@ fn typed_lines_are_acknowledged_and_it_exits_when_the_socket_closes() {
         Box::new(std::io::sink()),
     )
     .unwrap();
-    let socket = home.join("run").join(&id.0);
+    let socket = home.join("run").join(id.as_str());
     let mut jig = Jig::spawn(home, &[socket.to_str().unwrap()]);
     session
         .run(Vec::new(), Arc::new(|| false), |_inbox| {

@@ -284,7 +284,7 @@ fn the_first_request_after_resume_carries_the_earlier_turn_the_fixed_result_and_
     // `assistant_message_started`: the previous request ended after "one".
     assert_eq!(requests[0].previous_end, Some(1));
     // The cache key is the session's own id.
-    assert_eq!(requests[0].cache_key, "s_1");
+    assert_eq!(requests[0].cache_key, "s_77ceec1a9c3f6d4a");
 
     fakes::event_kinds::assert_kinds_multiset(
         &(history.new_kinds()),
@@ -1123,7 +1123,7 @@ fn the_reviewers_first_request_contains_the_earlier_tool_calls() {
     let requests = reviewer_provider.requests();
     assert_eq!(requests.len(), 1);
     // The reviewer's key is the session's id plus `reviewer`.
-    assert_eq!(requests[0].cache_key, "s_1:reviewer");
+    assert_eq!(requests[0].cache_key, "s_77ceec1a9c3f6d4a:reviewer");
     let conversation = &requests[0].conversation;
     assert!(matches!(&conversation[0], Input::User { text , ..} if text == "The person: one"));
     assert!(
@@ -1300,7 +1300,7 @@ fn resumed_returns_the_first_workspace_and_the_last_model() {
     history.write(History::usage("g2", "fake/second", Some(2.0)), Some("a_2"));
 
     let resumed = r#loop::resumed(&history.dir).unwrap();
-    assert_eq!(resumed.session, "s_1");
+    assert_eq!(resumed.session, "s_77ceec1a9c3f6d4a");
     assert_eq!(resumed.workspace, history.workspace);
     assert_eq!(resumed.model.as_deref(), Some("fake/second"));
 }
@@ -1312,7 +1312,8 @@ fn a_delegates_copied_usage_is_not_the_sessions_model() {
     history.write(History::usage("g1", MODEL, Some(1.0)), Some("a_1"));
     let mut copy = History::usage("g2", "other/x", Some(2.0));
     if let Event::UsageRecorded(recorded) = &mut copy {
-        recorded.origin_session_id = Some(SessionId("s_delegate".into()));
+        recorded.origin_session_id =
+            Some(SessionId::parse("s_f125528fc986c5e5").expect("canonical session ID"));
     }
     history.write(copy, Some("a_2"));
     let resumed = r#loop::resumed(&history.dir).unwrap();
@@ -1358,7 +1359,7 @@ fn resumed_returns_no_model_for_a_log_with_none() {
         fakes::event_kinds::COUNT_DOC,
     );
     let resumed = r#loop::resumed(&history.dir).unwrap();
-    assert_eq!(resumed.session, "s_1");
+    assert_eq!(resumed.session, "s_77ceec1a9c3f6d4a");
     assert_eq!(resumed.workspace, history.workspace);
     assert_eq!(resumed.model, None);
 }
@@ -1403,7 +1404,7 @@ fn resumed_fails_log_corrupt_on_a_log_with_no_session_started() {
     let root = fakes::TempDir::new("fiber-resume");
     let log = Log::create(
         root.path(),
-        SessionId("s_9".into()),
+        SessionId::parse("s_cfd7bd2c60431d60").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -1413,7 +1414,7 @@ fn resumed_fails_log_corrupt_on_a_log_with_no_session_started() {
         None,
     )
     .unwrap();
-    let dir = root.path().join("s_9");
+    let dir = log.dir().to_path_buf();
     let lines = log::read(&dir).unwrap();
     fakes::event_kinds::assert_kinds_multiset(
         &(lines.iter().map(|l| l.kind()).collect::<Vec<_>>()),
@@ -1455,7 +1456,7 @@ fn unreadable_reasoning(seq: u64) -> Envelope {
 fn unreadable(kind: &str, seq: u64) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_9".into()),
+        session_id: SessionId::parse("s_cfd7bd2c60431d60").expect("canonical session ID"),
         ts: 1,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: Some(contract::TurnId("t_1".into())),
@@ -1471,7 +1472,12 @@ fn resume_fails_log_corrupt_on_an_unreadable_line_in_its_window() {
     // refuses the resume's fold itself.
     let root = fakes::TempDir::new("fiber-resume");
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let created = Log::create(root.path(), SessionId("s_9".into()), Arc::clone(&clock)).unwrap();
+    let created = Log::create(
+        root.path(),
+        SessionId::parse("s_cfd7bd2c60431d60").expect("canonical session ID"),
+        Arc::clone(&clock),
+    )
+    .unwrap();
     created
         .append(
             &Event::SessionStarted(SessionStarted {
@@ -1498,8 +1504,8 @@ fn resume_fails_log_corrupt_on_an_unreadable_line_in_its_window() {
             None,
         )
         .unwrap();
+    let dir = created.dir().to_path_buf();
     drop(created);
-    let dir = root.path().join("s_9");
     append_raw(&dir, &unreadable_text(2));
     let error = match r#loop::resumed(&dir) {
         Ok(_) => panic!("a fold over an unreadable line resumes"),
@@ -1511,7 +1517,12 @@ fn resume_fails_log_corrupt_on_an_unreadable_line_in_its_window() {
     // it and refuses the resume.
     let root = fakes::TempDir::new("fiber-resume-reasoning");
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let created = Log::create(root.path(), SessionId("s_9".into()), Arc::clone(&clock)).unwrap();
+    let created = Log::create(
+        root.path(),
+        SessionId::parse("s_cfd7bd2c60431d60").expect("canonical session ID"),
+        Arc::clone(&clock),
+    )
+    .unwrap();
     created
         .append(
             &Event::SessionStarted(SessionStarted {
@@ -1538,10 +1549,17 @@ fn resume_fails_log_corrupt_on_an_unreadable_line_in_its_window() {
             None,
         )
         .unwrap();
+    let dir = created.dir().to_path_buf();
     drop(created);
-    let dir = root.path().join("s_9");
     append_raw(&dir, &unreadable_reasoning(2));
-    let log = Arc::new(Log::open(root.path(), SessionId("s_9".into()), clock).unwrap());
+    let log = Arc::new(
+        Log::open(
+            root.path(),
+            SessionId::parse("s_cfd7bd2c60431d60").expect("canonical session ID"),
+            clock,
+        )
+        .unwrap(),
+    );
     let resumed = r#loop::resumed(&dir).unwrap();
     let (_tx, rx) = mpsc::channel();
 
@@ -6289,14 +6307,14 @@ fn usage_copy(id: &str, cost: Option<f64>, origin: &str) -> Event {
     let Event::UsageRecorded(mut line) = History::usage(id, MODEL, cost) else {
         panic!("the test usage is a usage_recorded");
     };
-    line.origin_session_id = Some(SessionId(origin.into()));
+    line.origin_session_id = Some(support::fixture_id(origin));
     Event::UsageRecorded(line)
 }
 
 fn delegate_started(job: &str, session: &str) -> Event {
     Event::DelegateStarted(contract::events::DelegateStarted {
         job_id: contract::JobId(job.into()),
-        delegate_session_id: SessionId(session.into()),
+        delegate_session_id: support::fixture_id(session),
         harness: "fiber".into(),
         model: MODEL.into(),
         workspace: "/w".into(),
@@ -6309,7 +6327,7 @@ fn stage_delegate(history: &History, session: &str) -> Arc<Log> {
     Arc::new(
         Log::create(
             history.root.path(),
-            SessionId(session.into()),
+            support::fixture_id(session),
             Arc::clone(&history.clock) as Arc<dyn contract::clock::Clock>,
         )
         .unwrap(),
@@ -6422,7 +6440,7 @@ fn an_orphaned_delegate_s_records_are_backfilled_after_its_orphan_marking() {
     for line in &found {
         assert!(line.action_id.is_none());
         assert!(line.turn_id.is_none());
-        assert_eq!(line.payload["origin_session_id"], "s_child");
+        assert_eq!(line.payload["origin_session_id"], "s_6368696c64000000");
     }
     assert_eq!(exited_cost(&history, &looped), Some(0.18));
 }
@@ -6458,7 +6476,7 @@ fn a_backfill_skips_the_records_the_parent_already_copied() {
     let found = copies_of(&history.new_lines(), "g_1");
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].payload["cost"], 0.18);
-    assert_eq!(found[0].payload["origin_session_id"], "s_child");
+    assert_eq!(found[0].payload["origin_session_id"], "s_6368696c64000000");
     assert_eq!(exited_cost(&history, &looped), Some(0.18));
 }
 
@@ -6467,7 +6485,7 @@ fn a_backfill_skips_the_records_the_parent_already_copied() {
 fn ephemeral(session: &str, event: &Event) -> Envelope {
     Envelope {
         kind: EventKind::from_name(event.kind()),
-        session_id: SessionId(session.into()),
+        session_id: support::fixture_id(session),
         ts: 1,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,
@@ -6517,7 +6535,10 @@ fn a_backfill_skips_an_ephemeral_line_in_the_delegates_log() {
         .unwrap();
     drop(delegate);
     append_raw(
-        &history.root.path().join("s_child"),
+        &history
+            .root
+            .path()
+            .join(support::fixture_id("s_child").as_str()),
         &ephemeral("s_child", &History::usage("g_2", MODEL, Some(0.50))),
     );
     history.freeze();
@@ -6653,7 +6674,8 @@ fn a_backfill_keeps_generations_and_grandchild_origins_distinct() {
     let Event::UsageRecorded(mut grand) = History::usage("g_3", MODEL, Some(0.125)) else {
         panic!("the test usage is a usage_recorded");
     };
-    grand.origin_session_id = Some(SessionId("s_grand".into()));
+    grand.origin_session_id =
+        Some(SessionId::parse("s_c49aa7853b0ccd37").expect("canonical session ID"));
     delegate
         .append(&Event::UsageRecorded(grand), None, None)
         .unwrap();
@@ -6682,12 +6704,12 @@ fn a_backfill_keeps_generations_and_grandchild_origins_distinct() {
         .filter(|line| line.kind() == EventKind::UsageRecorded)
         .collect();
     assert_eq!(usages[0].payload["generation_id"], "g_2");
-    assert_eq!(usages[0].payload["origin_session_id"], "s_child");
+    assert_eq!(usages[0].payload["origin_session_id"], "s_6368696c64000000");
     assert_eq!(usages[1].payload["generation_id"], "g_1");
     assert_eq!(usages[1].payload["cost"], 0.5);
-    assert_eq!(usages[1].payload["origin_session_id"], "s_child");
+    assert_eq!(usages[1].payload["origin_session_id"], "s_6368696c64000000");
     assert_eq!(usages[2].payload["generation_id"], "g_3");
-    assert_eq!(usages[2].payload["origin_session_id"], "s_grand");
+    assert_eq!(usages[2].payload["origin_session_id"], "s_c49aa7853b0ccd37");
     assert_eq!(exited_cost(&history, &looped), Some(0.75));
 }
 
@@ -7407,7 +7429,7 @@ fn a_resume_waits_out_a_live_writer_and_backfills_its_final_lines() {
     assert_eq!(first[1].payload["cost"], 0.5);
     let second = copies_of(&history.new_lines(), "g_2");
     assert_eq!(second.len(), 1);
-    assert_eq!(second[0].payload["origin_session_id"], "s_child");
+    assert_eq!(second[0].payload["origin_session_id"], "s_6368696c64000000");
     assert_eq!(exited_cost(&history, &looped), Some(0.625));
 }
 
@@ -7461,7 +7483,13 @@ fn a_backfill_copies_the_good_prefix_past_a_corrupt_line() {
     // `log::lines` ends it, but the good prefix still backfills.
     std::fs::OpenOptions::new()
         .append(true)
-        .open(history.root.path().join("s_child").join("events.jsonl"))
+        .open(
+            history
+                .root
+                .path()
+                .join(support::fixture_id("s_child").as_str())
+                .join("events.jsonl"),
+        )
         .unwrap()
         .write_all(b"{not an event line}\n")
         .unwrap();

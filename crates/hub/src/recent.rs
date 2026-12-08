@@ -192,7 +192,7 @@ pub(crate) fn archive_candidates(
     for row in rows {
         if row.archived
             || row.how != Left::Exited
-            || running.contains(&row.session_id.0)
+            || running.contains(row.session_id.as_str())
             || project.is_some_and(|key| row.project != key)
         {
             continue;
@@ -210,7 +210,7 @@ pub(crate) fn archive_candidates(
         if row.archived
             || row.how != Left::Exited
             || row.delegate()
-            || running.contains(&row.session_id.0)
+            || running.contains(row.session_id.as_str())
             || project.is_some_and(|key| row.project != key)
         {
             continue;
@@ -260,19 +260,19 @@ pub(crate) fn page_from_rows(
         Some(before) => {
             listed
                 .iter()
-                .position(|row| row.session_id.0 == before)
+                .position(|row| row.session_id.as_str() == before)
                 .ok_or(PageError::UnknownBefore)?
                 + 1
         }
     };
     let total = listed
         .iter()
-        .filter(|row| !running.contains(&row.session_id.0))
+        .filter(|row| !running.contains(row.session_id.as_str()))
         .count();
     let rows = listed
         .into_iter()
         .skip(start)
-        .filter(|row| !running.contains(&row.session_id.0))
+        .filter(|row| !running.contains(row.session_id.as_str()))
         .take(RECENT_PAGE)
         .collect();
     Ok((rows, total))
@@ -377,8 +377,11 @@ pub fn append_exited(
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default()
     };
+    let Ok(session_id) = SessionId::parse(&name(Some(dir))) else {
+        return Ok(());
+    };
     let row = RecentRow {
-        session_id: SessionId(name(Some(dir))),
+        session_id,
         ts: contract::clock::wall_ms(clock.wall()),
         // `projects/<key>/sessions/<id>`: the key names the grandparent.
         project: name(dir.parent().and_then(Path::parent)),

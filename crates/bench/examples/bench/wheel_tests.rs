@@ -148,7 +148,7 @@ fn conversation_cuts_each_row_to_101_columns() {
 fn envelope(kind: &str, payload: serde_json::Value) -> contract::Envelope {
     contract::Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_test".to_owned()),
+        session_id: SessionId::parse("s_0000000000000001").unwrap(),
         ts: 0,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,

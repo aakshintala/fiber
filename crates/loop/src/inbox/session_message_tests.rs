@@ -46,7 +46,7 @@ use crate::Loop;
 const IDLE: Duration = Duration::from_secs(60);
 
 const FROM: &str = "s_0123456789abcdef";
-const PARENT: &str = "s_parent00000001";
+const PARENT: &str = "s_1488584fef15f5d5";
 const COMMAND: &str = "c_m1";
 const TEXT: &str = "Tests pass on main.";
 const NAMED: &str = "Fiber: a message from session s_0123456789abcdef, named \"builder\". Another session wrote it, not the person.\n\nTests pass on main.";
@@ -250,10 +250,10 @@ impl Hooks for FakeHooks {
         self.seen_ids.lock().unwrap().push((
             message
                 .sender
-                .map(|sender| sender.from_session_id.0.clone()),
+                .map(|sender| sender.from_session_id.as_str().to_owned()),
             message
                 .sender
-                .and_then(|sender| sender.parent_session_id.map(|id| id.0.clone())),
+                .and_then(|sender| sender.parent_session_id.map(|id| id.as_str().to_owned())),
         ));
         if let Some(park) = self.park.lock().unwrap().take() {
             // Parked: the test moves the fake clock past the registered
@@ -1583,7 +1583,8 @@ fn a_session_message_queued_as_a_steer_keeps_the_session_from_idle() {
             content: vec![ContentPart::Text { text: TEXT.into() }],
             sender: From {
                 origin: Origin::Session {
-                    from_session_id: contract::SessionId("s_other".into()),
+                    from_session_id: contract::SessionId::parse("s_cc2de78704840c7a")
+                        .expect("canonical session ID"),
                 },
                 command_id: Some(CommandId(COMMAND.into())),
             },
@@ -1981,7 +1982,7 @@ fn add_directory_while_an_approval_waits_is_written_and_a_later_call_sees_it() {
         Ok(None)
     ));
     // The event reaches the log before the ack runs.
-    let kinds: Vec<EventKind> = log::read(&home.path().join("s_test"))
+    let kinds: Vec<EventKind> = log::read(&home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .map(|line| line.kind())

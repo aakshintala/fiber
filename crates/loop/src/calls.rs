@@ -19,7 +19,7 @@ use contract::jobs::Taken;
 use contract::provider::ToolDefinition;
 use contract::shapes::{ContentPart, DeclaredEffects};
 use contract::tool::{Bound, Cancel, Effects, Output, Tool};
-use contract::{ActionId, RequestId, SessionId, TurnId};
+use contract::{ActionId, RequestId, TurnId};
 use serde_json::{Map, Value, json};
 
 use super::before_tool::Prepared;
@@ -1544,8 +1544,10 @@ impl Loop {
                 answered.grant = Some(grant);
             }
             RememberScope::Project => {
-                let session = SessionId(self.cache_key.clone());
-                match self.rules.remember(tool, &remembered.prefix, &session) {
+                match self
+                    .rules
+                    .remember(tool, &remembered.prefix, &self.cache_key_id)
+                {
                     Ok(()) => {
                         answered.rule = Some(remembered.grant(tool));
                     }

@@ -157,7 +157,7 @@ const OLD: &str = "s_aaaaaaaaaaaaaaaa";
 
 /// A session id that is never the old session, for the self-naming check.
 fn other() -> SessionId {
-    SessionId("s_bbbbbbbbbbbbbbbb".to_owned())
+    SessionId::parse(("s_bbbbbbbbbbbbbbbb".to_owned()).as_str()).expect("canonical session ID")
 }
 
 #[test]
@@ -181,7 +181,7 @@ fn a_start_admitted_before_the_store_binds_then_the_next_is_refused() {
         panic!("the start admitted before the store binds");
     };
     assert!(
-        temp.dir.join("run").join(&session_id.0).exists(),
+        temp.dir.join("run").join(session_id.as_str()).exists(),
         "the admitted start bound its socket"
     );
     hub.sessions_stopping.store(true, Ordering::SeqCst);
@@ -219,7 +219,7 @@ fn a_continues_naming_the_new_session_is_invalid_arguments() {
     };
     assert_eq!(refused.code, ErrorCode::InvalidArguments);
     assert!(
-        refused.message.contains(&new.0),
+        refused.message.contains(new.as_str()),
         "the refusal names the session: {}",
         refused.message
     );
@@ -234,14 +234,20 @@ fn an_accepted_continues_reaches_the_starter() {
     let hub = temp.hub(starter.clone());
     let workspace = temp.workspace();
     crate::testkit::write_log_with_worktree(&temp.dir, OLD, &workspace, &workspace);
-    let outcome = started_with_continues(hub, workspace, Some(SessionId(OLD.to_owned())));
+    let outcome = started_with_continues(
+        hub,
+        workspace,
+        Some(SessionId::parse((OLD.to_owned()).as_str()).expect("canonical session ID")),
+    );
     let Outcome::Accepted { session_id, .. } = outcome else {
         panic!("a known worktree session is continued");
     };
-    assert!(is_hex_id(&session_id.0));
+    assert!(is_hex_id(session_id.as_str()));
     assert_eq!(
         starter.started_continues(),
-        [Some(SessionId(OLD.to_owned()))]
+        [Some(
+            SessionId::parse((OLD.to_owned()).as_str()).expect("canonical session ID")
+        )]
     );
 }
 
@@ -253,7 +259,7 @@ fn a_bad_workspace_answers_before_continues_is_checked() {
     let outcome = started_with_continues(
         hub,
         "relative/path".to_owned(),
-        Some(SessionId(OLD.to_owned())),
+        Some(SessionId::parse((OLD.to_owned()).as_str()).expect("canonical session ID")),
     );
     let Outcome::Rejected(refused) = outcome else {
         panic!("a relative workspace is rejected");
@@ -306,8 +312,8 @@ fn an_accepted_start_mints_a_session_id_and_binds_its_socket() {
         panic!("the start is accepted");
     };
     assert!(first.is_none(), "a start without content holds no prompt");
-    assert!(is_hex_id(&session_id.0));
-    assert!(temp.dir.join("run").join(&session_id.0).exists());
+    assert!(is_hex_id(session_id.as_str()));
+    assert!(temp.dir.join("run").join(session_id.as_str()).exists());
 }
 
 #[test]
@@ -389,7 +395,7 @@ fn a_start_that_times_out_kills_its_starter() {
     assert_eq!(kills.len(), 1, "the timed-out start kills its starter");
     for id in &kills {
         assert!(
-            !temp.dir.join("run").join(&id.0).exists(),
+            !temp.dir.join("run").join(id.as_str()).exists(),
             "the killed starter never binds"
         );
     }
@@ -704,7 +710,7 @@ fn a_rejected_first_prompt_keeps_session_text_out_of_the_log() {
     );
     let content = json!([{"type": "text", "text": SECRET}]);
     let (hub, held) = held(&temp, starter, &content);
-    let session = held.id.0.clone();
+    let session = held.id.as_str().to_owned();
     let Err(Outcome::Rejected(refused)) = prompted(hub, *held) else {
         panic!("the prompt is rejected");
     };
@@ -742,7 +748,7 @@ fn a_session_gone_before_the_first_prompt_logs_io_failed() {
         .find(|line| line.contains("did not take the first prompt of command c_start."))
         .expect("the lost prompt is logged");
     assert!(line.contains("\"code\":\"io_failed\""));
-    assert!(line.contains(&session.0));
+    assert!(line.contains(session.as_str()));
 }
 
 #[test]

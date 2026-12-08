@@ -94,7 +94,9 @@ fn write_hook(dir: &Path, script: &str) {
 
 /// The project key of the repository `dir` is in, as prune computes it.
 fn key_of(dir: &Path) -> String {
-    log::project_key(&worktree::resolve_project(dir).path)
+    config::ProjectKey::for_project(&worktree::resolve_project(dir).path)
+        .as_str()
+        .to_owned()
 }
 
 /// The hook `fmt` the tree at `dir` declares, with its content hash.
@@ -1305,7 +1307,7 @@ fn a_project_whose_directory_is_gone_cannot_be_found() {
     let plain = fs::canonicalize(&plain).unwrap();
     write_hook(&plain, "gone\n");
     let clock = FakeClock::new();
-    let key = log::project_key(&plain);
+    let key = config::ProjectKey::for_project(&plain).as_str().to_owned();
     let hash = approve(&home, &key, &plain, clock.as_ref());
     session(
         &home,
@@ -1335,7 +1337,7 @@ fn a_plain_directory_is_a_project_outside_a_repository() {
     let plain = fs::canonicalize(&plain).unwrap();
     write_hook(&plain, "plain\n");
     let clock = FakeClock::new();
-    let key = log::project_key(&plain);
+    let key = config::ProjectKey::for_project(&plain).as_str().to_owned();
     let hash = approve(&home, &key, &plain, clock.as_ref());
     // The recorded workspace is the tree: it still matches.
     session(

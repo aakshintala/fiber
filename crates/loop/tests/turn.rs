@@ -363,7 +363,7 @@ fn the_conversation_is_kept_in_memory_not_reread_from_the_log() {
     assert_eq!(requests[0].previous_end, None);
     assert_eq!(requests[1].previous_end, Some(2));
     for request in &requests {
-        assert_eq!(request.cache_key, "s_test");
+        assert_eq!(request.cache_key, "s_05c85dd431fb8428");
         assert_eq!(request.tool_choice, "auto");
         assert_eq!(request.cache_lifetime, CacheLifetime::OneHour);
         assert_eq!(request.tools, []);
@@ -1595,7 +1595,7 @@ fn a_turn_that_ends_over_budget_stops_delegates_through_trip_and_end() {
     session
         .inbox
         .send(Delivery::DelegateUsage {
-            session: SessionId("s_child".into()),
+            session: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
             line: UsageRecorded {
                 generation_id: GenerationId("g_cross".into()),
                 model: "fake/m".into(),
@@ -1873,7 +1873,7 @@ fn a_restored_copy_without_a_job_end_counts_once_with_its_origin() {
         child_usage(
             "g_child",
             Some(0.04),
-            Some(SessionId("s_child".into())),
+            Some(SessionId::parse("s_efdc31613ea05900").expect("canonical session ID")),
             None,
         ),
     );
@@ -1894,7 +1894,7 @@ fn a_restored_copy_without_a_job_end_counts_once_with_its_origin() {
         .filter(|l| l.kind() == EventKind::UsageRecorded && l.payload["generation_id"] == "g_child")
         .collect();
     assert_eq!(copies.len(), 1);
-    assert_eq!(copies[0].payload["origin_session_id"], "s_child");
+    assert_eq!(copies[0].payload["origin_session_id"], "s_efdc31613ea05900");
     let exited = all.last().unwrap();
     assert_eq!(exited.payload["usage"]["cost"], 0.04);
     assert_eq!(exited.payload["usage"]["tokens"]["input"], 20);

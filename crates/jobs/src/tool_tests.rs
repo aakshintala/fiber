@@ -284,7 +284,7 @@ fn failed_delegate(registry: &Arc<Registry>, description: &str, output: &str) ->
     let id = crate::registry::mint_job_id();
     let delegate = DelegateStarted {
         job_id: id.clone(),
-        delegate_session_id: SessionId("s_d000000000000001".into()),
+        delegate_session_id: SessionId::parse("s_d000000000000001").expect("canonical session ID"),
         harness: "fiber".into(),
         model: "fiber:fake/m".into(),
         workspace: "/w".into(),
@@ -395,7 +395,8 @@ fn a_running_fiber_delegate_lists_its_prospective_path() {
     let id = crate::registry::mint_job_id();
     let delegate = DelegateStarted {
         job_id: id.clone(),
-        delegate_session_id: SessionId("s_d000000000000002".into()),
+        delegate_session_id: SessionId::parse(("s_d000000000000002".to_owned()).as_str())
+            .expect("canonical session ID"),
         harness: "fiber".into(),
         model: "fiber:fake/m".into(),
         workspace: "/w".into(),
@@ -432,7 +433,8 @@ fn a_completed_fiber_delegate_with_its_log_lists_no_error() {
     let id = crate::registry::mint_job_id();
     let delegate = DelegateStarted {
         job_id: id.clone(),
-        delegate_session_id: SessionId("s_d000000000000003".into()),
+        delegate_session_id: SessionId::parse(("s_d000000000000003".to_owned()).as_str())
+            .expect("canonical session ID"),
         harness: "fiber".into(),
         model: "fiber:fake/m".into(),
         workspace: "/w".into(),

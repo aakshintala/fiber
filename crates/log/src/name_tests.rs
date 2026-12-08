@@ -18,11 +18,21 @@ use super::{session_name, session_parent};
 const SENDER: &str = "s_sender00000001";
 
 fn id(text: &str) -> SessionId {
-    SessionId(text.into())
+    if text.starts_with("s_") {
+        crate::fixtures::fixture_id(text)
+    } else {
+        serde_json::from_value(serde_json::Value::String(text.to_owned()))
+            .expect("SessionId keeps its transparent serde representation")
+    }
 }
 
 /// Writes `lines` as the sender's log under project `project` of `home`.
 fn plant(home: &std::path::Path, project: &str, sender: &str, lines: &[String]) {
+    let sender = if sender.starts_with("s_") {
+        id(sender).as_str().to_owned()
+    } else {
+        sender.to_owned()
+    };
     let dir = home
         .join("projects")
         .join(project)
@@ -80,7 +90,10 @@ fn a_session_never_named_goes_by_its_id_alone() {
 #[test]
 fn a_torn_trailing_name_is_skipped() {
     let home = fakes::TempDir::new("log-name-torn");
-    let dir = home.path().join("projects/-a/sessions").join(SENDER);
+    let dir = home
+        .path()
+        .join("projects/-a/sessions")
+        .join(id(SENDER).as_str());
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("events.jsonl"),
@@ -147,7 +160,12 @@ fn started(parent: Option<serde_json::Value>) -> String {
 }
 
 fn delegated(parent: &str) -> serde_json::Value {
-    json!({"session_id": parent, "delegate_id": "j_1"})
+    let session_id = if parent.starts_with("s_") {
+        id(parent).as_str().to_owned()
+    } else {
+        parent.to_owned()
+    };
+    json!({"session_id": session_id, "delegate_id": "j_1"})
 }
 
 #[test]
@@ -188,7 +206,10 @@ fn a_missing_log_has_no_parent() {
 #[test]
 fn a_torn_first_line_reads_as_no_parent() {
     let home = fakes::TempDir::new("log-parent-torn-first");
-    let dir = home.path().join("projects/-a/sessions").join(SENDER);
+    let dir = home
+        .path()
+        .join("projects/-a/sessions")
+        .join(id(SENDER).as_str());
     fs::create_dir_all(&dir).unwrap();
     // No closing newline: a torn write reads as nothing, so the parent
     // it names is not read.
@@ -229,7 +250,9 @@ fn a_symlinked_session_directory_is_no_session() {
     fs::create_dir_all(home.path().join("projects/-a/sessions")).unwrap();
     std::os::unix::fs::symlink(
         &outside,
-        home.path().join("projects/-a/sessions").join(SENDER),
+        home.path()
+            .join("projects/-a/sessions")
+            .join(id(SENDER).as_str()),
     )
     .unwrap();
     assert_eq!(session_name(home.path(), &id(SENDER)), None);

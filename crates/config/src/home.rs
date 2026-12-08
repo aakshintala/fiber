@@ -85,6 +85,11 @@ pub fn has_project_state(home: &Path) -> bool {
 pub struct ProjectKey(String);
 
 impl ProjectKey {
+    /// Constructs a project key from a project identity whose symlinks are resolved.
+    pub fn for_project(project: &Path) -> Self {
+        Self(support::project_key::project_key(project))
+    }
+
     /// Refuses a key that is not one file name, such as an absolute path or
     /// `..`, which would name a directory outside `projects/`.
     pub fn new(key: impl Into<String>) -> Result<Self, ConfigError> {
@@ -150,3 +155,7 @@ pub(crate) fn parse(file: &Path, bytes: &[u8]) -> Result<Value, ConfigError> {
         column: e.column(),
     })
 }
+
+#[cfg(test)]
+#[path = "home_tests.rs"]
+mod tests;

@@ -254,7 +254,12 @@ fn quota_notice_fold_reads_only_the_sessions_own_log() {
     check_turn(&lines, &["quota_noticed"], Some(LINE));
     let home = session.dir.parent().unwrap().to_path_buf();
     let log = Arc::new(
-        log::Log::create(&home, SessionId("s_child".into()), session.clock.clone()).unwrap(),
+        log::Log::create(
+            &home,
+            SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+            session.clock.clone(),
+        )
+        .unwrap(),
     );
     log.append(
         &Event::SessionStarted(SessionStarted {
@@ -266,7 +271,7 @@ fn quota_notice_fold_reads_only_the_sessions_own_log() {
             },
             parent: None,
             forked_from: Some(Point {
-                session_id: SessionId("s_test".into()),
+                session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: lines.last().unwrap().seq.unwrap(),
                 project: None,
             }),

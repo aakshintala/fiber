@@ -114,7 +114,7 @@ fn accepted(command: &str) -> Vec<u8> {
 fn listen(home: &std::path::Path, id: &SessionId) -> UnixListener {
     let run = home.join("run");
     std::fs::create_dir_all(&run).unwrap();
-    UnixListener::bind(run.join(&id.0)).unwrap()
+    UnixListener::bind(run.join(id.as_str())).unwrap()
 }
 
 #[test]
@@ -228,7 +228,7 @@ fn a_steer_without_a_socket_is_gone_with_no_commit() {
     let queued = Arc::new(AtomicUsize::new(0));
     let (answered, _queued, steered_in) = spawn_steer(
         home,
-        SessionId(mint("s_")),
+        SessionId::parse(&(mint("s_"))).expect("valid session ID"),
         mint("c_"),
         "hi".to_owned(),
         Arc::clone(&calls),
@@ -313,7 +313,7 @@ fn a_steer_sends_its_command_id_and_a_reused_one_is_rejected_duplicate() {
 fn the_steer_wire_is_subscribe_then_steer_then_a_probe() {
     let temp = Temp::new();
     let home = temp.0.join("h");
-    let id = SessionId(mint("s_"));
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
     let listener = listen(&home, &id);
     let command = mint("c_");
     let wired = command.clone();
@@ -372,7 +372,7 @@ fn the_steer_wire_is_subscribe_then_steer_then_a_probe() {
 fn a_line_before_the_probe_answer_does_not_queue_the_steer() {
     let temp = Temp::new();
     let home = temp.0.join("h");
-    let id = SessionId(mint("s_"));
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
     let listener = listen(&home, &id);
     let command = mint("c_");
     let wired = command.clone();
@@ -423,7 +423,7 @@ fn a_line_before_the_probe_answer_does_not_queue_the_steer() {
 fn a_refused_commit_writes_no_steer_line() {
     let temp = Temp::new();
     let home = temp.0.join("h");
-    let id = SessionId(mint("s_"));
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
     let listener = listen(&home, &id);
     let served = thread::spawn(move || {
         let (stream, _) = listener.accept().unwrap();
@@ -474,7 +474,7 @@ fn a_refused_commit_writes_no_steer_line() {
 fn a_blocked_send_holds_no_lock_and_ends_gone_on_close() {
     let temp = Temp::new();
     let home = temp.0.join("h");
-    let id = SessionId(mint("s_"));
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
     let listener = listen(&home, &id);
     let (accepted_tx, accepted_rx) = mpsc::channel::<()>();
     let (release_tx, release_rx) = mpsc::channel::<()>();

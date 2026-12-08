@@ -203,7 +203,7 @@ fn extension_isolation_and_workspace_use_the_shared_creation_path() {
         )]
         move |workspace, id| {
             assert_eq!(workspace, std::path::Path::new("/explicit/repository"));
-            assert!(id.0.starts_with("s_"));
+            assert!(id.as_str().starts_with("s_"));
             counted.fetch_add(1, Ordering::SeqCst);
             Err(crate::JobsError::DelegateWorktree {
                 failure: contract::shapes::Failure {
@@ -245,8 +245,8 @@ fn failed_spawn_releases_the_parent_share_before_finishing_the_creation() {
             let release = Arc::clone(&release);
             Ok((
                 super::EndWorktree {
-                    path: workspace.join(&id.0),
-                    branch: format!("fiber/{}", id.0),
+                    path: workspace.join(id.as_str()),
+                    branch: format!("fiber/{}", id.as_str()),
                     base: Some("base".into()),
                     remove: true,
                 },
@@ -665,7 +665,7 @@ fn a_good_call_returns_its_receipt_with_started_records() {
     assert_eq!(started.description, "scan");
     assert_eq!(delegate.harness, "fiber");
     assert_eq!(delegate.model, "fiber:fake/m");
-    assert!(delegate.delegate_session_id.0.starts_with("s_"));
+    assert!(delegate.delegate_session_id.as_str().starts_with("s_"));
     let text = output.content.iter().map(text_of).collect::<String>();
     assert!(text.contains(&started.job_id.0), "{text}");
     assert!(text.contains(&started.output_path), "{text}");
@@ -678,7 +678,7 @@ fn a_good_call_returns_its_receipt_with_started_records() {
         .expect("the launcher ran");
     assert_eq!(launched.job_id, started.job_id);
     assert_eq!(launched.session_id, delegate.delegate_session_id);
-    assert_eq!(launched.parent.0, "s_parent");
+    assert_eq!(launched.parent.as_str(), "s_99a3db1b18073e61");
     let Start::Fresh(Fresh::Spawn { model, .. }) = &launched.start else {
         panic!("a spawn launches fresh");
     };
@@ -1322,8 +1322,8 @@ fn both_starts_share_the_nine_ten_eleven_boundary_and_release_slots() {
 #[test]
 fn minted_session_ids_differ_from_job_ids() {
     let session = mint_session_id();
-    assert!(session.0.starts_with("s_"));
-    assert_ne!(session.0, crate::registry::mint_job_id().0);
+    assert!(session.as_str().starts_with("s_"));
+    assert_ne!(session.as_str(), crate::registry::mint_job_id().0);
 }
 
 #[test]
@@ -1492,8 +1492,8 @@ fn a_start_held_past_the_sweep_is_refused_closed_with_a_bind_no_job_no_launch() 
         )]
         move |workspace, id| {
             assert_eq!(workspace, repository_for_factory);
-            let path = worktrees_for_factory.join(&id.0);
-            let branch = format!("fiber/{}", id.0);
+            let path = worktrees_for_factory.join(id.as_str());
+            let branch = format!("fiber/{}", id.as_str());
             let path_text = path.to_string_lossy().into_owned();
             let base = fakes::git::git(&repository_for_factory, &["rev-parse", "HEAD"]);
             fakes::git::git(
@@ -1762,11 +1762,12 @@ pub(crate) mod test_rig {
                 host: test_host(Arc::clone(&self.host_actions), Arc::clone(&self.fail_adopt)),
                 depth: 0,
                 registry: Arc::clone(&self.registry),
-                parent: contract::SessionId("s_parent".into()),
+                parent: contract::SessionId::parse("s_99a3db1b18073e61")
+                    .expect("canonical session ID"),
                 workspace: self.sessions.parent().unwrap().to_path_buf(),
                 inherited: Arc::new(Vec::new),
                 sandbox: Arc::new(|| Ok(Vec::new())),
-                events_for: Arc::new(move |_, id| sessions.join(&id.0).join("events.jsonl")),
+                events_for: Arc::new(move |_, id| sessions.join(id.as_str()).join("events.jsonl")),
                 clock: Arc::clone(&self.clock) as Arc<dyn contract::clock::Clock>,
                 bound: Duration::from_secs(5),
                 cap: 1024,

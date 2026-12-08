@@ -389,7 +389,7 @@ fn take(cancel_before: bool, finish_before: bool, window: Window) -> Taken {
     let log = Arc::new(
         log::Log::create(
             home.path(),
-            contract::SessionId("s_test".into()),
+            contract::SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&clock),
         )
         .unwrap(),
@@ -443,7 +443,7 @@ fn take(cancel_before: bool, finish_before: bool, window: Window) -> Taken {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock),
@@ -615,7 +615,7 @@ fn serve(
     let log = Arc::new(
         log::Log::create(
             home.path(),
-            contract::SessionId("s_test".into()),
+            contract::SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&clock),
         )
         .unwrap(),
@@ -654,7 +654,7 @@ fn serve(
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock),

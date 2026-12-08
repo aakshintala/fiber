@@ -42,7 +42,10 @@ fn fake(result: Result<Vec<Running>, ListError>) -> Arc<FakeSessions> {
     })
 }
 fn tool(sessions: Arc<FakeSessions>) -> SessionList {
-    SessionList::new(sessions, SessionId("s_own".into()))
+    SessionList::new(
+        sessions,
+        SessionId::parse("s_0000000000000001").expect("valid session ID"),
+    )
 }
 fn text(output: &Output) -> &str {
     match output.content.as_slice() {
@@ -81,19 +84,21 @@ fn definition_effects_and_defaults_are_constant() {
 fn one_json_array_keeps_order_and_marks_only_itself() {
     let entries = vec![
         Running {
-            id: SessionId("s_own".into()),
+            id: SessionId::parse("s_0000000000000001").expect("valid session ID"),
             status: Some(status(None)),
         },
         Running {
-            id: SessionId("s_other".into()),
+            id: SessionId::parse("s_0000000000000002").expect("valid session ID"),
             status: Some(status(None)),
         },
         Running {
-            id: SessionId("s_child".into()),
-            status: Some(status(Some(SessionId("s_parent".into())))),
+            id: SessionId::parse("s_0000000000000003").expect("valid session ID"),
+            status: Some(status(Some(
+                SessionId::parse("s_0000000000000004").expect("valid session ID"),
+            ))),
         },
         Running {
-            id: SessionId("s_silent".into()),
+            id: SessionId::parse("s_0000000000000005").expect("valid session ID"),
             status: None,
         },
     ];
@@ -104,10 +109,10 @@ fn one_json_array_keeps_order_and_marks_only_itself() {
     assert_eq!(
         serde_json::from_str::<Value>(text(&output)).unwrap(),
         json!([
-            {"answering":true,"id":"s_own","name":"an uncut\nname","workspace":"/w","self":true},
-            {"answering":true,"id":"s_other","name":"an uncut\nname","workspace":"/w"},
-            {"answering":true,"id":"s_child","name":"an uncut\nname","workspace":"/w","parent":"s_parent"},
-            {"answering":false,"id":"s_silent"}
+            {"answering":true,"id":"s_0000000000000001","name":"an uncut\nname","workspace":"/w","self":true},
+            {"answering":true,"id":"s_0000000000000002","name":"an uncut\nname","workspace":"/w"},
+            {"answering":true,"id":"s_0000000000000003","name":"an uncut\nname","workspace":"/w","parent":"s_0000000000000004"},
+            {"answering":false,"id":"s_0000000000000005"}
         ])
     );
     assert_eq!(*sessions.cancellations.lock().unwrap(), [false]);
@@ -115,10 +120,10 @@ fn one_json_array_keeps_order_and_marks_only_itself() {
         (vec![], json!([])),
         (
             vec![Running {
-                id: SessionId("s_own".into()),
+                id: SessionId::parse("s_0000000000000001").expect("valid session ID"),
                 status: None,
             }],
-            json!([{"answering":false,"id":"s_own","self":true}]),
+            json!([{"answering":false,"id":"s_0000000000000001","self":true}]),
         ),
     ] {
         let output =

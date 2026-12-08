@@ -43,7 +43,7 @@ use support::{
     paris, read_until, reply_to, rewind,
 };
 
-const B_ID: &str = "s_rewound00000001";
+const B_ID: &str = "s_7265776f756e6430";
 
 fn assert_last_rewound(lines: &[Envelope]) {
     fakes::event_kinds::assert_kinds_multiset(
@@ -162,7 +162,7 @@ fn start_b_with_summary(
 ) -> (Loop, mpsc::Sender<Delivery>, Arc<ScriptedProvider>, PathBuf) {
     let home = session.dir.parent().unwrap().to_path_buf();
     let clock = session.clock.clone();
-    let log = Arc::new(Log::create(&home, SessionId(id.into()), clock.clone()).unwrap());
+    let log = Arc::new(Log::create(&home, support::fixture_id(id), clock.clone()).unwrap());
     let dir = log.dir().to_path_buf();
     let provider = Arc::new(ScriptedProvider::new(script));
     let (tx, rx) = mpsc::channel();
@@ -255,7 +255,7 @@ fn a_rewound_session_holds_only_its_own_first_line_before_its_prompt() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -274,17 +274,14 @@ fn a_rewound_session_holds_only_its_own_first_line_before_its_prompt() {
     let first = session_started(&lines);
     assert_eq!(
         first.payload["forked_from"],
-        json!({"session_id": "s_test", "seq": at})
+        json!({"session_id": "s_05c85dd431fb8428", "seq": at})
     );
     assert!(first.payload["rewind"].get("jobs").is_none());
     assert_eq!(first.payload["rewind"]["note"], json!(note));
     assert!(first.payload.get("parent").is_none());
     assert!(first.payload["rewind"].get("summary").is_none());
-    assert!(
-        lines
-            .iter()
-            .all(|line| line.session_id == SessionId(B_ID.into()))
-    );
+    assert!(lines.iter().all(|line| line.session_id
+        == SessionId::parse((B_ID.to_owned()).as_str()).expect("canonical session ID")));
 }
 
 #[test]
@@ -317,7 +314,7 @@ fn a_job_the_old_session_left_running_is_no_orphan_in_the_new_one() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -385,7 +382,7 @@ fn a_compaction_started_in_the_new_session_after_a_rewind_names_no_job() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -448,7 +445,7 @@ fn a_rewound_sessions_first_request_matches_the_olds_at_the_point() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -464,7 +461,7 @@ fn a_rewound_sessions_first_request_matches_the_olds_at_the_point() {
     assert_eq!(first.thinking, a_second.thinking);
     assert_eq!(first.tool_choice, a_second.tool_choice);
     assert_eq!(first.cache_lifetime, a_second.cache_lifetime);
-    assert_eq!(first.cache_key, "s_test");
+    assert_eq!(first.cache_key, "s_05c85dd431fb8428");
     assert_eq!(first.previous_end, a_second.previous_end);
     assert_eq!(first.tools, a_second.tools);
     // The sent tools are the logged build, verbatim.
@@ -585,7 +582,7 @@ fn a_summary_follows_history_before_the_note_live_and_resumed() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -617,7 +614,14 @@ fn a_summary_follows_history_before_the_note_live_and_resumed() {
     }
     drop(b);
     let home = dir.parent().unwrap().to_path_buf();
-    let log = Arc::new(Log::open(&home, SessionId(B_ID.into()), session.clock.clone()).unwrap());
+    let log = Arc::new(
+        Log::open(
+            &home,
+            SessionId::parse((B_ID.to_owned()).as_str()).expect("canonical session ID"),
+            session.clock.clone(),
+        )
+        .unwrap(),
+    );
     let resumed_provider = Arc::new(ScriptedProvider::new(vec![Scripted::text("four-done")]));
     let (tx, rx) = mpsc::channel();
     let b = Loop::resume(
@@ -670,7 +674,7 @@ fn a_rewound_session_records_the_worktree_it_is_given() {
     let lines = log::read(&session.dir).unwrap();
     let at = point(&lines);
     let from = || Point {
-        session_id: SessionId("s_test".into()),
+        session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
         seq: Seq(at),
         project: None,
     };
@@ -681,7 +685,7 @@ fn a_rewound_session_records_the_worktree_it_is_given() {
     };
     let (_b, _tx, _provider, dir) = start_b(
         &session,
-        "s_given00000001",
+        "s_676976656e303031",
         from(),
         String::new(),
         Some(worktree.clone()),
@@ -695,7 +699,7 @@ fn a_rewound_session_records_the_worktree_it_is_given() {
     );
     let (_b, _tx, _provider, dir) = start_b(
         &session,
-        "s_given00000002",
+        "s_676976656e303032",
         from(),
         String::new(),
         None,
@@ -719,7 +723,7 @@ fn a_resumed_rewound_session_keeps_its_history_note_and_key() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -731,13 +735,20 @@ fn a_resumed_rewound_session_keeps_its_history_note_and_key() {
     drop(b);
     let first = &provider.requests()[0];
     let folded = r#loop::resumed(&dir).unwrap();
-    assert_eq!(folded.root, "s_test");
+    assert_eq!(folded.root, "s_05c85dd431fb8428");
     assert_eq!(folded.session, B_ID);
     // A fresh loop over the resumed chain sends the history, the note and
     // the turn, under the root's key.
     let home = dir.parent().unwrap().to_path_buf();
     let clock = session.clock.clone();
-    let log = Arc::new(Log::open(&home, SessionId(B_ID.into()), clock.clone()).unwrap());
+    let log = Arc::new(
+        Log::open(
+            &home,
+            SessionId::parse((B_ID.to_owned()).as_str()).expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
+    );
     let next_provider = Arc::new(ScriptedProvider::new(vec![Scripted::text("four-done")]));
     let (tx, rx) = mpsc::channel();
     let clock: Arc<dyn contract::clock::Clock> = clock;
@@ -783,7 +794,7 @@ fn a_resumed_rewound_session_keeps_its_history_note_and_key() {
     .unwrap();
     let _b = run_turn(b, &tx, "four");
     let resumed_first = &next_provider.requests()[0];
-    assert_eq!(resumed_first.cache_key, "s_test");
+    assert_eq!(resumed_first.cache_key, "s_05c85dd431fb8428");
     assert_eq!(
         &resumed_first.conversation[..first.conversation.len()],
         &first.conversation[..]
@@ -801,7 +812,7 @@ fn a_rewind_of_a_rewind_folds_both_points_in_order() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -821,9 +832,9 @@ fn a_rewind_of_a_rewind_folds_both_points_in_order() {
     let note_bc = rewind_note(&b_dir, Seq(b_turn)).unwrap();
     let (c, tx, provider, _dir) = start_b(
         &session,
-        "s_rewound00000002",
+        "s_7265776f756e6432",
         Point {
-            session_id: SessionId(B_ID.into()),
+            session_id: SessionId::parse((B_ID.to_owned()).as_str()).expect("canonical session ID"),
             seq: Seq(b_turn),
             project: None,
         },
@@ -863,7 +874,7 @@ fn a_rewind_through_the_chain_holds_no_line_of_the_middle_session() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -876,9 +887,9 @@ fn a_rewind_through_the_chain_holds_no_line_of_the_middle_session() {
     let note = rewind_note(&session.dir, Seq(at)).unwrap();
     let (c, tx, provider, dir) = start_b(
         &session,
-        "s_rewound00000003",
+        "s_7265776f756e6433",
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -892,7 +903,7 @@ fn a_rewind_through_the_chain_holds_no_line_of_the_middle_session() {
     let started = session_started(&read_c);
     assert_eq!(
         started.payload["forked_from"],
-        json!({"session_id": "s_test", "seq": at})
+        json!({"session_id": "s_05c85dd431fb8428", "seq": at})
     );
     let texts: Vec<&str> = first
         .conversation
@@ -952,7 +963,7 @@ fn an_image_in_the_inherited_history_reads_from_the_session_that_wrote_it() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(start),
             project: None,
         },
@@ -1054,7 +1065,7 @@ fn a_pdf_in_the_inherited_history_reads_from_the_session_that_wrote_it() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -1123,8 +1134,14 @@ fn a_rewind_before_the_first_request_keeps_the_logged_model_and_thinking() {
     let root = fakes::TempDir::new("fiber-rewind-model");
     let home = root.path().to_path_buf();
     let clock = fakes::clock::FakeClock::new();
-    let a =
-        Arc::new(Log::create(&home, SessionId("s_model00000001".into()), clock.clone()).unwrap());
+    let a = Arc::new(
+        Log::create(
+            &home,
+            SessionId::parse("s_e8343e7c109875c5").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
+    );
     let definition = json!({
         "type": "function",
         "name": "get_weather",
@@ -1181,7 +1198,14 @@ fn a_rewind_before_the_first_request_keeps_the_logged_model_and_thinking() {
     drop(a);
     // B starts from that build: its first request sends it verbatim.
     let clock_dyn: Arc<dyn contract::clock::Clock> = clock;
-    let b_log = Arc::new(Log::create(&home, SessionId(B_ID.into()), clock_dyn.clone()).unwrap());
+    let b_log = Arc::new(
+        Log::create(
+            &home,
+            SessionId::parse((B_ID.to_owned()).as_str()).expect("canonical session ID"),
+            clock_dyn.clone(),
+        )
+        .unwrap(),
+    );
     let b_dir = b_log.dir().to_path_buf();
     let provider = Arc::new(ScriptedProvider::new(vec![Scripted::text("done")]));
     let (tx, rx) = mpsc::channel();
@@ -1216,7 +1240,7 @@ fn a_rewind_before_the_first_request_keeps_the_logged_model_and_thinking() {
         Rewound {
             factory: None,
             from: Point {
-                session_id: SessionId("s_model00000001".into()),
+                session_id: SessionId::parse("s_e8343e7c109875c5").expect("canonical session ID"),
                 seq: Seq(1),
                 project: None,
             },
@@ -1251,7 +1275,8 @@ fn args(from: Option<&str>, seq: Option<u64>, summarise: bool, at_end: bool) -> 
         RewindArgs::AtEnd
     } else {
         RewindArgs::Rewind {
-            from_session_id: from.map(|id| SessionId(id.into())),
+            from_session_id: from
+                .map(|id| serde_json::from_value(json!(id)).expect("fixture session id")),
             seq: seq.map(Seq),
             summarise,
         }
@@ -1284,11 +1309,11 @@ fn log_bytes(dir: &std::path::Path) -> Vec<u8> {
 }
 
 fn assert_minted(id: &SessionId) {
-    let hex = id.0.strip_prefix("s_").unwrap_or("");
+    let hex = id.as_str().strip_prefix("s_").unwrap_or("");
     assert!(
         hex.len() == 16 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()),
         "the new session id is minted: {}",
-        id.0
+        id.as_str()
     );
 }
 
@@ -1357,7 +1382,7 @@ fn run_a_with_id(id: &str) -> Session {
         ],
         None,
         tools,
-        SessionId(id.into()),
+        support::fixture_id(id),
     );
     session.inbox.send(delivery("one")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
@@ -1382,7 +1407,7 @@ fn resume_b(
 ) -> (Loop, mpsc::Sender<Delivery>, PathBuf) {
     let home = session.dir.parent().unwrap().to_path_buf();
     let clock = session.clock.clone();
-    let log = Arc::new(Log::create(&home, SessionId(id.into()), clock.clone()).unwrap());
+    let log = Arc::new(Log::create(&home, support::fixture_id(id), clock.clone()).unwrap());
     let dir = log.dir().to_path_buf();
     log.append(
         &contract::events::Event::SessionStarted(SessionStarted {
@@ -1449,7 +1474,7 @@ fn resume_existing(
     let log = if id == "s_test" {
         session.log.clone()
     } else {
-        Arc::new(Log::open(&home, SessionId(id.into()), session.clock.clone()).unwrap())
+        Arc::new(Log::open(&home, support::fixture_id(id), session.clock.clone()).unwrap())
     };
     let dir = log.dir().to_path_buf();
     r#loop::fiber_started(&log, "0.0.1", true).unwrap();
@@ -1500,7 +1525,7 @@ fn an_ancestor_summary_keeps_the_entire_cut_path() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId(A_ID.into()),
+            session_id: SessionId::parse((A_ID.to_owned()).as_str()).expect("canonical session ID"),
             seq: lines.last().unwrap().seq.unwrap(),
             project: None,
         },
@@ -1557,7 +1582,7 @@ fn an_ancestor_summary_starts_its_excerpt_after_the_inherited_last_line() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId(A_ID.into()),
+            session_id: SessionId::parse((A_ID.to_owned()).as_str()).expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -1594,7 +1619,7 @@ fn a_summary_reads_through_a_compaction_without_its_note_request() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -2500,7 +2525,7 @@ fn a_default_rewind_closes_the_session_and_names_the_new_one() {
         "no `fiber_exited` follows `rewound`"
     );
     let last = lines.last().unwrap();
-    assert_eq!(last.payload["new_session_id"], json!(new.0));
+    assert_eq!(last.payload["new_session_id"], json!(new.as_str()));
     assert_eq!(last.payload["seq"], json!(at));
     assert_eq!(session.provider.requests().len(), calls);
     assert!(last.payload.get("summary").is_none());
@@ -2585,7 +2610,7 @@ fn an_at_end_rewind_continues_from_the_admission_time_point() {
         None,
         fakes::event_kinds::COUNT_DOC,
     );
-    assert_eq!(last.payload["new_session_id"], json!(new.0));
+    assert_eq!(last.payload["new_session_id"], json!(new.as_str()));
     assert_eq!(last.payload["seq"], json!(at));
     assert!(last.payload.get("summary").is_none());
     assert!(
@@ -2604,7 +2629,7 @@ fn an_at_end_rewind_continues_from_the_admission_time_point() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -2616,7 +2641,7 @@ fn an_at_end_rewind_continues_from_the_admission_time_point() {
     let first = session_started(&b_lines);
     assert_eq!(
         first.payload["forked_from"],
-        json!({"session_id": "s_test", "seq": at})
+        json!({"session_id": "s_05c85dd431fb8428", "seq": at})
     );
     assert!(first.payload.get("parent").is_none());
     fakes::event_kinds::assert_order(
@@ -3225,7 +3250,8 @@ fn a_rewind_on_a_delegate_is_refused() {
         "s_dddddddddddddddd",
         None,
         Some(Parent {
-            session_id: SessionId("s_eeeeeeeeeeeeeeee".into()),
+            session_id: SessionId::parse(("s_eeeeeeeeeeeeeeee".to_owned()).as_str())
+                .expect("canonical session ID"),
             delegate_id: JobId("j_d".into()),
         }),
     );
@@ -3244,7 +3270,7 @@ fn a_rewind_naming_its_own_session_rewinds() {
     let mut session = run_a();
     let lines = log::read(&session.dir).unwrap();
     let at = point(&lines);
-    let (rw, answered) = rewind(args(Some("s_test"), None, false, false));
+    let (rw, answered) = rewind(args(Some("s_05c85dd431fb8428"), None, false, false));
     let looped = session.looped.take().unwrap();
     let (looped, outcome) = drive(looped, &session.inbox, rw);
     session.looped = Some(looped);
@@ -3320,7 +3346,12 @@ fn a_rewind_naming_a_session_off_the_chain_is_refused() {
     ] {
         let mut session = Session::new(vec![Scripted::text("unused")], None);
         let home = session.dir.parent().unwrap().to_path_buf();
-        let running = Log::create(&home, SessionId(from.into()), session.clock.clone()).unwrap();
+        let running = Log::create(
+            &home,
+            SessionId::parse((from.to_owned()).as_str()).expect("canonical session ID"),
+            session.clock.clone(),
+        )
+        .unwrap();
         if from == "s_eeeeeeeeeeeeeeee" {
             // Missing entirely: no directory.
             drop(running);
@@ -3380,7 +3411,7 @@ fn a_rewind_to_an_ancestor_point_names_that_session() {
         &session,
         B_ID2,
         Some(Point {
-            session_id: SessionId(A_ID.into()),
+            session_id: SessionId::parse((A_ID.to_owned()).as_str()).expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         }),
@@ -3414,7 +3445,7 @@ fn a_seq_past_the_ancestor_bound_is_not_in_this_sessions_history() {
         &session,
         B_ID2,
         Some(Point {
-            session_id: SessionId(A_ID.into()),
+            session_id: SessionId::parse((A_ID.to_owned()).as_str()).expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         }),
@@ -3440,7 +3471,7 @@ fn the_default_point_under_a_bound_is_the_ancestor_turn_before_it() {
         &session,
         B_ID2,
         Some(Point {
-            session_id: SessionId(A_ID.into()),
+            session_id: SessionId::parse((A_ID.to_owned()).as_str()).expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         }),
@@ -3471,7 +3502,7 @@ fn a_summary_checks_jobs_and_the_point_before_starting() {
         &session,
         B_ID2,
         Some(Point {
-            session_id: SessionId(A_ID.into()),
+            session_id: SessionId::parse((A_ID.to_owned()).as_str()).expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         }),
@@ -3491,7 +3522,7 @@ fn a_summary_checks_jobs_and_the_point_before_starting() {
         &session,
         "s_bbbbbbbbbbbbbbb3",
         Some(Point {
-            session_id: SessionId(A_ID.into()),
+            session_id: SessionId::parse((A_ID.to_owned()).as_str()).expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         }),
@@ -3628,7 +3659,7 @@ fn a_rewound_session_after_a_compaction_starts_from_the_compactions_context() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -3644,7 +3675,7 @@ fn a_rewound_session_after_a_compaction_starts_from_the_compactions_context() {
     assert_eq!(first.thinking, a_second.thinking);
     assert_eq!(first.tool_choice, a_second.tool_choice);
     assert_eq!(first.cache_lifetime, a_second.cache_lifetime);
-    assert_eq!(first.cache_key, "s_test");
+    assert_eq!(first.cache_key, "s_05c85dd431fb8428");
     assert_eq!(first.previous_end, a_second.previous_end);
     assert_eq!(first.tools, a_second.tools);
     // The compaction's context, then the rewind note, then the new prompt.
@@ -3706,7 +3737,7 @@ fn a_rewound_session_before_a_compaction_ignores_it() {
         &session,
         B_ID,
         Point {
-            session_id: SessionId("s_test".into()),
+            session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         },
@@ -3762,8 +3793,14 @@ fn known_hosts_rewind_retains_hosts_before_the_point_and_reviews_later_hosts() {
         .unwrap();
     assert_eq!(parent.turn(), Some(TurnOutcome::Completed));
     let home = parent.dir.parent().unwrap().to_path_buf();
-    let child_log =
-        Arc::new(Log::create(&home, SessionId(B_ID.into()), parent.clock.clone()).unwrap());
+    let child_log = Arc::new(
+        Log::create(
+            &home,
+            SessionId::parse((B_ID.to_owned()).as_str()).expect("canonical session ID"),
+            parent.clock.clone(),
+        )
+        .unwrap(),
+    );
     let tools: Vec<_> = ["before", "after"]
         .into_iter()
         .map(|name| {
@@ -3814,7 +3851,7 @@ fn known_hosts_rewind_retains_hosts_before_the_point_and_reviews_later_hosts() {
         Rewound {
             factory: None,
             from: Point {
-                session_id: SessionId("s_test".into()),
+                session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: at,
                 project: None,
             },

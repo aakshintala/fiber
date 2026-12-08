@@ -90,7 +90,11 @@ fn a_resumed_session_runs_session_start_again_with_reason_resume() {
     let workspace = session.workspace.display().to_string();
     assert_eq!(
         hooks.seen(),
-        vec![("Start".to_owned(), "s_test".to_owned(), workspace.clone())]
+        vec![(
+            "Start".to_owned(),
+            "s_05c85dd431fb8428".to_owned(),
+            workspace.clone()
+        )]
     );
 
     session.resume(Vec::new());
@@ -102,7 +106,11 @@ fn a_resumed_session_runs_session_start_again_with_reason_resume() {
     assert_eq!(hooks.calls(), 2);
     assert_eq!(
         hooks.seen()[1],
-        ("Resume".to_owned(), "s_test".to_owned(), workspace)
+        (
+            "Resume".to_owned(),
+            "s_05c85dd431fb8428".to_owned(),
+            workspace
+        )
     );
     drop(session.looped.take());
 
@@ -387,7 +395,7 @@ fn a_rewound_loop_runs_session_start_with_reason_rewind() {
         .map(|line| line.seq.unwrap().0);
     starts.next().unwrap();
     let from = contract::shapes::Point {
-        session_id: SessionId("s_test".into()),
+        session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
         seq: Seq(starts.next().unwrap() - 1),
         project: None,
     };
@@ -396,7 +404,7 @@ fn a_rewound_loop_runs_session_start_with_reason_rewind() {
     let log = Arc::new(
         log::Log::create(
             &home,
-            contract::SessionId("s_rewound".into()),
+            contract::SessionId::parse("s_ce7c8f42d2c86762").expect("canonical session ID"),
             clock.clone(),
         )
         .unwrap(),
@@ -491,7 +499,7 @@ fn a_forked_loop_runs_session_start_with_reason_fork() {
         .map(|line| line.seq.unwrap().0);
     starts.next().unwrap();
     let from = contract::shapes::Point {
-        session_id: SessionId("s_test".into()),
+        session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
         seq: Seq(starts.next().unwrap() - 1),
         project: None,
     };
@@ -500,7 +508,7 @@ fn a_forked_loop_runs_session_start_with_reason_fork() {
     let log = Arc::new(
         log::Log::create(
             &home,
-            contract::SessionId("s_rewound".into()),
+            contract::SessionId::parse("s_ce7c8f42d2c86762").expect("canonical session ID"),
             clock.clone(),
         )
         .unwrap(),
@@ -555,13 +563,16 @@ fn a_forked_loop_runs_session_start_with_reason_fork() {
     assert_eq!(outcome, Some(TurnOutcome::Completed));
     assert_eq!(hooks.calls(), 2);
     assert_eq!(hooks.seen()[1].0, "Fork");
-    let started = log::read(&session.dir.parent().unwrap().join("s_rewound"))
+    let started = log::read(&session.dir.parent().unwrap().join("s_ce7c8f42d2c86762"))
         .unwrap()
         .into_iter()
         .find(|line| line.kind() == EventKind::SessionStarted)
         .unwrap();
     assert!(started.payload.get("parent").is_none());
-    assert_eq!(started.payload["forked_from"]["session_id"], "s_test");
+    assert_eq!(
+        started.payload["forked_from"]["session_id"],
+        "s_05c85dd431fb8428"
+    );
     assert!(started.payload.get("rewind").is_none());
     let requests = provider.requests();
     assert_eq!(requests.len(), 1);

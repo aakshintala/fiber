@@ -1482,7 +1482,7 @@ fn start_rewound(
     let log = Arc::new(
         log::Log::create(
             &home,
-            contract::SessionId("s_rewound1".into()),
+            contract::SessionId::parse("s_249837b78d81e688").expect("canonical session ID"),
             clock.clone(),
         )
         .unwrap(),
@@ -1523,7 +1523,8 @@ fn start_rewound(
         r#loop::Rewound {
             factory: None,
             from: contract::shapes::Point {
-                session_id: contract::SessionId("s_test".into()),
+                session_id: contract::SessionId::parse("s_05c85dd431fb8428")
+                    .expect("canonical session ID"),
                 seq: contract::Seq(at),
                 project: None,
             },

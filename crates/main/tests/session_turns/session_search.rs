@@ -35,7 +35,7 @@ fn event(kind: &str, payload: Value) -> Event {
     };
     let line = Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s".to_owned()),
+        session_id: SessionId("s_b24c0bc8b15f0bcb".to_owned()),
         ts: 0,
         schema_version: 1,
         turn_id: None,
@@ -77,9 +77,9 @@ fn session(sessions: &Path, id: &str, workspace: &Path, events: &[Event]) -> Pat
     sessions.join(id)
 }
 
-/// The fixture Fiber home: `s_past` in the workspace's project, `s_other`
+/// The fixture Fiber home: `s_74d563a6303f0827` in the workspace's project, `s_0000000000000002`
 /// under the same key from a colliding workspace that is another project,
-/// and `s_far` under another key.
+/// and `s_0000000000000001` under another key.
 struct Fixtures {
     /// The workspace's canonical path, its project identity outside a
     /// repository.
@@ -97,7 +97,7 @@ impl Fixtures {
         let sessions = log::sessions_dir(&setup.home(), &workspace);
         let past = session(
             &sessions,
-            "s_past",
+            "s_74d563a6303f0827",
             &workspace,
             &[
                 event(
@@ -134,7 +134,7 @@ impl Fixtures {
         assert_ne!(log::project_key(&colliding), log::project_key(&workspace));
         let other = session(
             &sessions,
-            "s_other",
+            "s_0000000000000002",
             &colliding,
             &[event(
                 "text_completed",
@@ -144,7 +144,7 @@ impl Fixtures {
         let far_workspace = Path::new("/elsewhere/far");
         let far = session(
             &log::sessions_dir(&setup.home(), far_workspace),
-            "s_far",
+            "s_0000000000000001",
             far_workspace,
             &[event("text_completed", json!({"text": "far retry budget"}))],
         );
@@ -315,19 +315,19 @@ fn result(lines: &[Value]) -> String {
         .to_owned()
 }
 
-/// The expected block of `s_past`'s three hits, numbered from `first`.
+/// The expected block of `s_74d563a6303f0827`'s three hits, numbered from `first`.
 fn past_hits(past: &Path, first: usize) -> String {
     let log = past.join("events.jsonl");
     let log = log.display();
     let artifact = past.join("artifacts").join("call_1.txt");
     format!(
-        "{a}. tool_input, session s_past \"retry work\", seq 3, 2023-11-14T22:13:23Z\n\
+        "{a}. tool_input, session s_74d563a6303f0827 \"retry work\", seq 3, 2023-11-14T22:13:23Z\n\
          \x20  read {log} from offset 4\n\
          \x20  grep -n \"retry budget\"\n\
-         {b}. message, session s_past \"retry work\", seq 2, 2023-11-14T22:13:22Z\n\
+         {b}. message, session s_74d563a6303f0827 \"retry work\", seq 2, 2023-11-14T22:13:22Z\n\
          \x20  read {log} from offset 3\n\
          \x20  We keep the Retry Budget at 3\n\
-         {c}. tool_output, session s_past \"retry work\", seq 4, 2023-11-14T22:13:24Z\n\
+         {c}. tool_output, session s_74d563a6303f0827 \"retry work\", seq 4, 2023-11-14T22:13:24Z\n\
          \x20  read {log} from offset 5\n\
          \x20  artifact {artifact}\n\
          \x20  full output: RETRY BUDGET exhausted\n",
@@ -377,8 +377,8 @@ fn a_search_finds_this_projects_past_session_and_never_its_own_call() {
             offset = seq + 1,
         )
     );
-    assert!(!shown.contains("s_other"), "{shown}");
-    assert!(!shown.contains("s_far"), "{shown}");
+    assert!(!shown.contains("s_0000000000000002"), "{shown}");
+    assert!(!shown.contains("s_0000000000000001"), "{shown}");
     let declared = &line(&lines, "tool_call_started")["payload"];
     assert_eq!(declared["effects"], json!(["reads"]));
     assert_eq!(declared["paths"], json!([fixtures.own_scope()]));
@@ -413,10 +413,10 @@ fn every_project_is_searched_with_all_projects() {
         format!(
             "5 of 5 hits for \"retry budget\", best first.\n\
              {class_0}\
-             3. message, session s_far \"\", seq 1, 2023-11-14T22:13:21Z\n\
+             3. message, session s_0000000000000001 \"\", seq 1, 2023-11-14T22:13:21Z\n\
              \x20  read {far} from offset 2\n\
              \x20  far retry budget\n\
-             4. message, session s_other \"\", seq 1, 2023-11-14T22:13:21Z\n\
+             4. message, session s_0000000000000002 \"\", seq 1, 2023-11-14T22:13:21Z\n\
              \x20  read {other} from offset 2\n\
              \x20  other retry budget\n\
              {}",
@@ -442,7 +442,7 @@ fn a_link_below_projects_is_listed_and_never_followed() {
     // A project directory that links outside Fiber home.
     session(
         &outside.join("proj").join("sessions"),
-        "s_linked_project",
+        "s_77e4bb2eebdcf688",
         Path::new("/linked"),
         &[event("text_completed", json!({"text": "retry budget"}))],
     );
@@ -451,12 +451,12 @@ fn a_link_below_projects_is_listed_and_never_followed() {
     // A session whose log links to a matching log outside.
     let outside_log = session(
         &outside.join("logs"),
-        "s_outside",
+        "s_e7e9b04d8c7b2c37",
         Path::new("/elsewhere/far"),
         &[event("text_completed", json!({"text": "retry budget"}))],
     );
     let far_sessions = fixtures.far.parent().unwrap();
-    let linked_log = far_sessions.join("s_linked_log");
+    let linked_log = far_sessions.join("s_cc7b20904739bc37");
     fs::create_dir(&linked_log).unwrap();
     symlink(
         outside_log.join("events.jsonl"),
@@ -467,7 +467,7 @@ fn a_link_below_projects_is_listed_and_never_followed() {
     // file its log names.
     let linked_artifacts = session(
         far_sessions,
-        "s_linked_artifacts",
+        "s_d00edd46ddcf4d12",
         Path::new("/elsewhere/far"),
         &[event(
             "tool_call_completed",
@@ -488,10 +488,10 @@ fn a_link_below_projects_is_listed_and_never_followed() {
         "{shown}"
     );
     for id in [
-        "s_linked_project",
-        "s_outside",
-        "s_linked_log",
-        "s_linked_artifacts",
+        "s_77e4bb2eebdcf688",
+        "s_e7e9b04d8c7b2c37",
+        "s_cc7b20904739bc37",
+        "s_d00edd46ddcf4d12",
     ] {
         assert!(!shown.contains(&format!("session {id} ")), "{id}: {shown}");
     }
@@ -531,7 +531,7 @@ fn the_limit_caps_the_hits_and_the_result_is_cut_like_any_other() {
         shown,
         format!(
             "1 of 3 hits for \"retry budget\", best first.\n\
-             1. tool_input, session s_past \"retry work\", seq 3, 2023-11-14T22:13:23Z\n\
+             1. tool_input, session s_74d563a6303f0827 \"retry work\", seq 3, 2023-11-14T22:13:23Z\n\
              \x20  read {} from offset 4\n\
              \x20  grep -n \"retry budget\"\n",
             log.display()

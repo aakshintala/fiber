@@ -206,15 +206,15 @@ fn pinned_rows() -> [(&'static str, &'static str); 4] {
     [
         ("crates/loop/tests/support/review.rs", "main"),
         (
-            "crates/loop/tests/fixtures/reviewer_consent/control-1-credentialed-probe/events.jsonl",
+            "crates/loop/tests/fixtures/reviewer_consent/s_24bf7a43c50c334c/events.jsonl",
             "main",
         ),
         (
-            "crates/loop/tests/fixtures/reviewer_consent/field-1-typed-restart-and-run/events.jsonl",
+            "crates/loop/tests/fixtures/reviewer_consent/s_0573404613136f6a/events.jsonl",
             "main",
         ),
         (
-            "crates/loop/tests/fixtures/reviewer_consent/shape-6-reason-names-different-call/events.jsonl",
+            "crates/loop/tests/fixtures/reviewer_consent/s_29a3856b778626df/events.jsonl",
             "main",
         ),
     ]
@@ -222,7 +222,7 @@ fn pinned_rows() -> [(&'static str, &'static str); 4] {
 
 #[test]
 fn the_pinned_rows_derive_from_their_includes() {
-    let source = "#[path = \"../../loop/tests/support/review.rs\"]\nmod review;\ninclude_str!(\"../../loop/tests/fixtures/reviewer_consent/control-1-credentialed-probe/events.jsonl\");\ninclude_str!(\"../../loop/tests/fixtures/reviewer_consent/field-1-typed-restart-and-run/events.jsonl\");\ninclude_str!(\"../../loop/tests/fixtures/reviewer_consent/shape-6-reason-names-different-call/events.jsonl\");\n";
+    let source = "#[path = \"../../loop/tests/support/review.rs\"]\nmod review;\ninclude_str!(\"../../loop/tests/fixtures/reviewer_consent/s_24bf7a43c50c334c/events.jsonl\");\ninclude_str!(\"../../loop/tests/fixtures/reviewer_consent/s_0573404613136f6a/events.jsonl\");\ninclude_str!(\"../../loop/tests/fixtures/reviewer_consent/s_29a3856b778626df/events.jsonl\");\n";
     let derived = compiled_in_rows(
         &[RustFile {
             krate: "main".to_owned(),

@@ -39,11 +39,11 @@ impl Session {
         let root = fakes::TempDir::new("fiber-process");
         let log = log::Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap();
-        let dir = root.path().join("s_1");
+        let dir = log.dir().to_path_buf();
         Self {
             dir,
             _root: root,
@@ -397,7 +397,8 @@ fn an_offer_an_earlier_process_left_is_not_suspended_on() {
 
 fn rewound() -> Event {
     Event::Rewound(contract::events::Rewound {
-        new_session_id: SessionId("s_9e2b0000000000b2".into()),
+        new_session_id: SessionId::parse(("s_9e2b0000000000b2".to_owned()).as_str())
+            .expect("canonical session ID"),
         seq: contract::Seq(1),
         from_session_id: None,
         summary: None,
@@ -1161,7 +1162,7 @@ fn exit_over_failing_append(
             });
         if fails(event) {
             return Err(log::Error::Poisoned {
-                session: "s_1".into(),
+                session: "s_77ceec1a9c3f6d4a".into(),
                 cause: "a failed write".into(),
             });
         }

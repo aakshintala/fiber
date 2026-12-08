@@ -72,7 +72,7 @@ fn looped(answerable: bool, woken: bool) -> (Loop, fakes::TempDir) {
     let log = Arc::new(
         Log::create(
             home.path(),
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
         )
         .unwrap(),
@@ -92,7 +92,7 @@ fn looped(answerable: bool, woken: bool) -> (Loop, fakes::TempDir) {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
@@ -118,7 +118,7 @@ fn looped(answerable: bool, woken: bool) -> (Loop, fakes::TempDir) {
 }
 
 fn durable(home: &fakes::TempDir) -> Vec<Envelope> {
-    log::read(&home.path().join("s_test"))
+    log::read(&home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(Envelope::is_durable)

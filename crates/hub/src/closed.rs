@@ -73,10 +73,12 @@ pub(crate) fn on_end(
 /// connection, dropped at once without a line. File checks first, so no
 /// connection is opened for an exited, rewound or moved session.
 pub(crate) fn running(hub: &Hub, session: &str) -> bool {
-    let id = SessionId(session.to_owned());
+    let Ok(id) = SessionId::parse(session) else {
+        return false;
+    };
     !crate::resume::exited(&hub.home, &id)
         && crate::rewind::continued(&hub.home, &id).is_none()
-        && crate::resume::connect_live(hub, &contract::SessionId(session.to_owned())).is_ok()
+        && crate::resume::connect_live(hub, &id).is_ok()
 }
 
 /// The `stream_closed` payload: the session, and nothing else.

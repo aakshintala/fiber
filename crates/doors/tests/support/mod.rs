@@ -220,8 +220,8 @@ impl Opened {
         let temp = Temp::new();
         let home = temp.0.join("h");
         let sessions = home.join("projects/p/sessions");
-        let id = SessionId(mint("s_"));
-        let dir = sessions.join(&id.0);
+        let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+        let dir = sessions.join(id.as_str());
         let clock = FakeClock::new();
         let timed = Arc::clone(&clock);
         let timed: Arc<dyn Clock> = timed;
@@ -237,7 +237,7 @@ impl Opened {
             sessions,
             id: id.clone(),
             dir,
-            socket: home.join("run").join(&id.0),
+            socket: home.join("run").join(id.as_str()),
             out,
             session,
         }

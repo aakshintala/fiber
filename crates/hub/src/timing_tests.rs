@@ -260,7 +260,7 @@ fn resuming(hub: &Arc<Hub>, id: &SessionId) -> mpsc::Receiver<Result<UnixStream,
 }
 
 fn sid() -> SessionId {
-    SessionId(SID.to_owned())
+    SessionId::parse((SID.to_owned()).as_str()).expect("canonical session ID")
 }
 
 /// A starter that fails every launch with its io error text.
@@ -344,7 +344,7 @@ impl crate::Starter for HoldHandshake {
         _continues: Option<&SessionId>,
         _supervised: bool,
     ) -> io::Result<Box<dyn crate::Started>> {
-        let listener = UnixListener::bind(self.home.join("run").join(&id.0))?;
+        let listener = UnixListener::bind(self.home.join("run").join(id.as_str()))?;
         let subscribed = self.subscribed.clone();
         let release = self
             .release
@@ -708,16 +708,17 @@ fn rewinds_resume_entry_writes_one_line() {
     let temp = Temp::new();
     let workspace = temp.workspace();
     let from = sid();
-    let next = SessionId("s_ffffffffffffffff".to_owned());
+    let next =
+        SessionId::parse(("s_ffffffffffffffff".to_owned()).as_str()).expect("canonical session ID");
     temp.recorded_for(SID, &workspace);
     temp.append_line(
         SID,
         &json!({
             "kind": "rewound", "session_id": SID, "ts": 2, "schema_version": 1, "seq": 5,
-            "payload": {"new_session_id": next.0, "seq": 3, "jobs": []},
+            "payload": {"new_session_id": next.as_str(), "seq": 3, "jobs": []},
         }),
     );
-    temp.recorded_for(&next.0, &workspace);
+    temp.recorded_for(next.as_str(), &workspace);
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
     let result = crate::rewind::reach(&hub, &from, &next);

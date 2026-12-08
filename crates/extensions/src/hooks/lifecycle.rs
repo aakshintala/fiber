@@ -226,7 +226,7 @@ fn shown_start(start: &SessionStart<'_>) -> Value {
     shown.insert("reason".into(), Value::String(reason.to_owned()));
     shown.insert(
         "session_id".into(),
-        Value::String(start.session_id.0.clone()),
+        Value::String(start.session_id.as_str().to_owned()),
     );
     shown.insert(
         "workspace".into(),

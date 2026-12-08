@@ -129,7 +129,7 @@ fn declared(paths: Option<&[&str]>) -> DeclaredEffects {
 fn envelope(kind: &str, event: &Event) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_test".into()),
+        session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
         ts: 1,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,

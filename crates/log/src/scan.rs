@@ -47,11 +47,14 @@ pub fn started_sessions_in(sessions: &Path) -> Vec<Started> {
         if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
+        let name = entry.file_name();
+        let Ok(id) = SessionId::parse(&name.to_string_lossy()) else {
+            continue;
+        };
         let dir = entry.path();
         let Some(view) = started_in(&dir) else {
             continue;
         };
-        let id = SessionId(entry.file_name().to_string_lossy().into_owned());
         let forked_from = view.forked_from();
         found.push(Started {
             id,
@@ -61,7 +64,7 @@ pub fn started_sessions_in(sessions: &Path) -> Vec<Started> {
             forked_from,
         });
     }
-    found.sort_by(|a: &Started, b: &Started| a.id.0.cmp(&b.id.0));
+    found.sort_by(|a: &Started, b: &Started| a.id.as_str().cmp(b.id.as_str()));
     found
 }
 
@@ -77,7 +80,7 @@ pub fn started_sessions(home: &Path) -> Vec<Started> {
     for project in projects.flatten() {
         found.extend(started_sessions_in(&project.path().join("sessions")));
     }
-    found.sort_by(|a: &Started, b: &Started| a.id.0.cmp(&b.id.0));
+    found.sort_by(|a: &Started, b: &Started| a.id.as_str().cmp(b.id.as_str()));
     found
 }
 
@@ -133,7 +136,7 @@ impl SessionStarted {
                 .get("parent")
                 .and_then(|parent| parent.get("session_id"))
                 .and_then(Value::as_str)
-                .map(|id| SessionId(id.to_owned())),
+                .and_then(|id| SessionId::parse(id).ok()),
             forked_from: payload.get("forked_from").cloned(),
             worktree_raw: payload.get("worktree").cloned(),
         }
@@ -165,7 +168,7 @@ impl SessionStarted {
             .as_ref()?
             .get("session_id")?
             .as_str()
-            .map(|id| SessionId(id.to_owned()))
+            .and_then(|id| SessionId::parse(id).ok())
     }
 
     /// The recorded worktree: the strict policy the hub and the session
@@ -214,7 +217,7 @@ impl SessionStarted {
             from.get("seq").and_then(Value::as_u64),
         ) {
             (Some(session), Some(seq)) => Ok(Some((
-                SessionId(session.to_owned()),
+                SessionId::parse(session).map_err(|_| MalformedFork)?,
                 Seq(seq),
                 match from.get("project") {
                     None => None,

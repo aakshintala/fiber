@@ -22,7 +22,8 @@ fn start(id: &str) -> Delivery {
         },
         DelegateStarted {
             job_id: JobId(id.into()),
-            delegate_session_id: SessionId("s_child".into()),
+            delegate_session_id: SessionId::parse("s_efdc31613ea05900")
+                .expect("canonical session ID"),
             harness: "fiber".into(),
             model: "fake/model".into(),
             workspace: "/w".into(),
@@ -69,8 +70,12 @@ fn extension_drain_keeps_other_deliveries_in_order() {
 fn message_drain_keeps_other_deliveries_in_order() {
     let (tx, rx) = mpsc::channel();
     let mut queue = Queue::new(rx);
-    let first = || crate::inbox::session_message::for_test("s_from", None, None, "c_1", "first");
-    let second = || crate::inbox::session_message::for_test("s_from", None, None, "c_2", "second");
+    let first = || {
+        crate::inbox::session_message::for_test("s_45aa9f9707909507", None, None, "c_1", "first")
+    };
+    let second = || {
+        crate::inbox::session_message::for_test("s_45aa9f9707909507", None, None, "c_2", "second")
+    };
     tx.send(Delivery::Cancelled).unwrap();
     tx.send(Delivery::Message(first(), Ack(Box::new(|_| {}))))
         .unwrap();
@@ -128,7 +133,9 @@ fn shell_ended(id: &str) -> Delivery {
 fn message_drain_takes_a_shell_start_and_end_with_the_messages_in_arrival_order() {
     let (tx, rx) = mpsc::channel();
     let mut queue = Queue::new(rx);
-    let message = || crate::inbox::session_message::for_test("s_from", None, None, "c_1", "first");
+    let message = || {
+        crate::inbox::session_message::for_test("s_45aa9f9707909507", None, None, "c_1", "first")
+    };
     tx.send(shell_started("c_a")).unwrap();
     tx.send(Delivery::Cancelled).unwrap();
     tx.send(Delivery::Message(message(), Ack(Box::new(|_| {}))))

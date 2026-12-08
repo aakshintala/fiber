@@ -1370,12 +1370,12 @@ fn status_left_and_remove_leave_every_stored_total_untouched() {
 fn keeper_ids_hold_sixteen_lowercase_hex_digits() {
     // `docs/tui.md`, "Quit": the feed names session ids; anything else
     // never lands in the counted set.
-    assert!(crate::home::valid_session_id("s_cccccccccccccccc"));
-    assert!(!crate::home::valid_session_id("s_ccccccccccccccc"));
-    assert!(!crate::home::valid_session_id("s_ccccccccccccccccc"));
-    assert!(!crate::home::valid_session_id("s_CCCCCCCCCCCCCCCC"));
-    assert!(!crate::home::valid_session_id("c_cccccccccccccccc"));
-    assert!(!crate::home::valid_session_id(""));
+    assert!(SessionId::parse("s_cccccccccccccccc").is_ok());
+    assert!(!SessionId::parse("s_ccccccccccccccc").is_ok());
+    assert!(!SessionId::parse("s_ccccccccccccccccc").is_ok());
+    assert!(!SessionId::parse("s_CCCCCCCCCCCCCCCC").is_ok());
+    assert!(!SessionId::parse("c_cccccccccccccccc").is_ok());
+    assert!(!SessionId::parse("").is_ok());
 }
 
 #[test]

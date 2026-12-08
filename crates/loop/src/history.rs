@@ -68,8 +68,8 @@ pub(crate) fn fold(segments: &[Segment]) -> Result<Resumed, Error> {
     let first = segments.first().ok_or(Error::NoSessionStarted)?;
     let last = segments.last().ok_or(Error::NoSessionStarted)?;
     let mut resumed = Resumed {
-        session: last.session_id.0.clone(),
-        root: first.session_id.0.clone(),
+        session: last.session_id.as_str().to_owned(),
+        root: first.session_id.as_str().to_owned(),
         // A placeholder until the own `session_started` below writes
         // the real one: the error returns first, so it never leaves.
         workspace: String::new(),

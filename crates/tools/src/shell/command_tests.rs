@@ -78,7 +78,7 @@ mod sandbox_home;
 #[test]
 fn confined_child_receives_its_explicit_session_id() {
     let dir = fakes::TempDir::new("fiber-confined-session-id");
-    let session_id = contract::SessionId("s_0123456789abcdef".into());
+    let session_id = contract::SessionId::parse("s_0123456789abcdef").expect("valid session ID");
     let ran = super::execute_confined_with_session(
         std::path::Path::new("/bin/sh"),
         "printf '%s\\n' \"$FIBER_SESSION_ID\"",
@@ -109,7 +109,7 @@ fn confined_child_receives_its_explicit_session_id() {
 
 #[test]
 fn session_id_pair_names_the_session_variable() {
-    let id = contract::SessionId("s_0123456789abcdef".into());
+    let id = contract::SessionId::parse("s_0123456789abcdef").expect("valid session ID");
     assert_eq!(
         super::session_id_pair(Some(&id)),
         Some((

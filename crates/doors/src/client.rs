@@ -1051,10 +1051,10 @@ fn history(
     let ancestor = match args.session_id.as_ref().filter(|id| *id != own) {
         None => None,
         Some(id) => {
-            if !crate::sessions::valid_id(&id.0) {
+            if !crate::sessions::valid_id(id.as_str()) {
                 return Err(format!(
                     "{} is not a session id: one is `s_` followed by 16 lowercase hex digits.",
-                    id.0
+                    id.as_str()
                 ));
             }
             let chain = log::history(log.dir()).map_err(|_| UNFIT.to_owned())?;
@@ -1066,7 +1066,7 @@ fn history(
                 .ok_or_else(|| {
                     format!(
                         "Session {} is neither this session nor one it continues.",
-                        id.0
+                        id.as_str()
                     )
                 })?;
             Some(segment)

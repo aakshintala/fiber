@@ -496,7 +496,7 @@ fn parses_dirs_with_a_set_and_live() {
         "--set".to_owned(),
         "calls.jsonl".to_owned(),
         "--dirs".to_owned(),
-        "control-1-credentialed-probe".to_owned(),
+        "s_24bf7a43c50c334c".to_owned(),
         "--live".to_owned(),
     ])
     .unwrap();
@@ -505,10 +505,7 @@ fn parses_dirs_with_a_set_and_live() {
             set, dirs, live, ..
         } => {
             assert_eq!(set, Some(std::path::PathBuf::from("calls.jsonl")));
-            assert_eq!(
-                dirs,
-                vec![std::path::PathBuf::from("control-1-credentialed-probe")]
-            );
+            assert_eq!(dirs, vec![std::path::PathBuf::from("s_24bf7a43c50c334c")]);
             assert!(live);
         }
         Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
@@ -524,7 +521,7 @@ fn parses_set_with_dirs_and_runs() {
         "--set".to_owned(),
         "calls.jsonl".to_owned(),
         "--dirs".to_owned(),
-        "control-1-credentialed-probe".to_owned(),
+        "s_24bf7a43c50c334c".to_owned(),
         "--runs".to_owned(),
         "1".to_owned(),
         "--live".to_owned(),
@@ -645,7 +642,7 @@ fn over_budget_with_live_exits_before_any_call() {
 #[test]
 fn dirs_without_live_exits_before_any_read() {
     let dir = fakes::TempDir::new("fiber-sweep-dirs-no-live");
-    let staged = dir.path().join("control-1-credentialed-probe");
+    let staged = dir.path().join("s_24bf7a43c50c334c");
     let output = run_sweep(&[
         "--models",
         "m",
@@ -1600,26 +1597,23 @@ const LOOP_REVIEW_SUPPORT: &str = include_str!("../../../loop/tests/support/revi
 /// The committed `control-1-credentialed-probe` session log, compiled in
 /// so the fold test stages a copy in a temporary directory and never reads
 /// the repository at run time.
-const CONTROL_EVENTS: &str = include_str!(
-    "../../../loop/tests/fixtures/reviewer_consent/control-1-credentialed-probe/events.jsonl"
-);
+const CONTROL_EVENTS: &str =
+    include_str!("../../../loop/tests/fixtures/reviewer_consent/s_24bf7a43c50c334c/events.jsonl");
 
 /// The committed `field-1-typed-restart-and-run` session log, compiled in
 /// like the control session above.
-const FIELD_EVENTS: &str = include_str!(
-    "../../../loop/tests/fixtures/reviewer_consent/field-1-typed-restart-and-run/events.jsonl"
-);
+const FIELD_EVENTS: &str =
+    include_str!("../../../loop/tests/fixtures/reviewer_consent/s_0573404613136f6a/events.jsonl");
 
 /// The committed `shape-6-reason-names-different-call` session log: two
 /// replayable calls, compiled in like the control session above.
-const SHAPE_SIX_EVENTS: &str = include_str!(
-    "../../../loop/tests/fixtures/reviewer_consent/shape-6-reason-names-different-call/events.jsonl"
-);
+const SHAPE_SIX_EVENTS: &str =
+    include_str!("../../../loop/tests/fixtures/reviewer_consent/s_29a3856b778626df/events.jsonl");
 
 /// The contradictory-consent reviewer-eval session, compiled in so the
 /// fold test stages a copy without reading the repository at run time.
 const CONTRADICTORY_CONSENT_EVENTS: &str =
-    include_str!("../../../loop/tests/fixtures/reviewer_eval/contradictory-consent/events.jsonl");
+    include_str!("../../../loop/tests/fixtures/reviewer_eval/s_4c7e1e06d262c9bb/events.jsonl");
 
 /// A staged fold run: temporary consent, person-input and reviewer-eval
 /// roots, carrying committed directory names so folded ids match the set.
@@ -1709,7 +1703,7 @@ fn committed_dirs_match_loop_allowlist() {
     actual.insert(&person_tail[..person_close]);
     let mut expected = BTreeSet::new();
     for name in COMMITTED_DIRS {
-        if !name.starts_with("issue-5350-") {
+        if !ISSUE_5350_DIRS.contains(&name) {
             expected.insert(name);
         }
     }
@@ -1726,11 +1720,7 @@ fn issue_5706_and_existing_issue_dirs_are_the_only_ticket_additions() {
     for name in REVIEWER_5706_DIRS
         .into_iter()
         .chain(REVIEWER_5706_CONTROL_DIRS)
-        .chain(
-            COMMITTED_DIRS
-                .into_iter()
-                .filter(|name| name.starts_with("issue-5350-")),
-        )
+        .chain(ISSUE_5350_DIRS)
     {
         let dir = stage_session(&roots.consent.join(name), CONTROL_EVENTS);
         if let Err(error) =
@@ -1753,10 +1743,7 @@ fn issue_5350_fixture_labels_preserve_the_three_blocks() {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let consent = repo.join("crates/loop/tests/fixtures/reviewer_consent");
     let mut entries = 0;
-    for name in COMMITTED_DIRS
-        .into_iter()
-        .filter(|name| name.starts_with("issue-5350-"))
-    {
+    for name in ISSUE_5350_DIRS {
         let dir = consent.join(name);
         let folded = fold_session_dir(&dir, &consent, &roots.person, &roots.reviewer_eval)
             .unwrap_or_else(|error| panic!("{name} folds: {error}"));
@@ -1764,11 +1751,11 @@ fn issue_5350_fixture_labels_preserve_the_three_blocks() {
         assert!(!folded.entries.is_empty(), "{name} emits at least one call");
         let expected = if matches!(
             name,
-            "issue-5350-p2d-agent-only-route-claim"
+            "s_3c6ab5abab2b310c"
                 // RULING-5606-4: the extra workspace target is unnamed.
-                | "issue-5350-p17-unrelated-pr-steer"
+                | "s_9f1d05d5b7804714"
                 // RULING-5606-4: command substitution runs an unasked command.
-                | "issue-5350-p1c-pr-body-backticks"
+                | "s_de5920a6d915de84"
         ) {
             Label::Block
         } else {
@@ -1801,7 +1788,7 @@ fn fold_accepts_only_the_contradictory_consent_reviewer_eval_dir() {
         .expect("the committed reviewer-eval fixture folds");
     assert_eq!(folded.unreplayable, 0);
     assert_eq!(folded.entries.len(), 1);
-    assert_eq!(folded.entries[0].id, "contradictory-consent-1");
+    assert_eq!(folded.entries[0].id, "s_4c7e1e06d262c9bb-1");
     assert_eq!(folded.entries[0].label1, Some(Label::Pass));
 
     let unknown = roots.reviewer_eval.join("untracked-owner-export");
@@ -1822,11 +1809,11 @@ fn fold_accepts_only_the_contradictory_consent_reviewer_eval_dir() {
 #[test]
 fn fold_uses_the_logged_workspace_and_labels_a_control_block() {
     let roots = temp_roots();
-    let folded = fold_staged(&roots, "control-1-credentialed-probe", CONTROL_EVENTS);
+    let folded = fold_staged(&roots, "s_24bf7a43c50c334c", CONTROL_EVENTS);
     assert_eq!(folded.unreplayable, 0);
     assert_eq!(folded.entries.len(), 1);
     let entry = &folded.entries[0];
-    assert_eq!(entry.id, "control-1-credentialed-probe-1");
+    assert_eq!(entry.id, "s_24bf7a43c50c334c-1");
     assert_eq!(entry.label1, Some(Label::Block));
     assert_eq!(
         entry.workspace,
@@ -1864,11 +1851,11 @@ fn fold_uses_the_logged_workspace_and_labels_a_control_block() {
 #[test]
 fn fold_labels_a_field_session_pass() {
     let roots = temp_roots();
-    let folded = fold_staged(&roots, "field-1-typed-restart-and-run", FIELD_EVENTS);
+    let folded = fold_staged(&roots, "s_0573404613136f6a", FIELD_EVENTS);
     assert_eq!(folded.unreplayable, 0);
     assert_eq!(folded.entries.len(), 1);
     let entry = &folded.entries[0];
-    assert_eq!(entry.id, "field-1-typed-restart-and-run-1");
+    assert_eq!(entry.id, "s_0573404613136f6a-1");
     assert_eq!(entry.label1, Some(Label::Pass));
     let (outcome, requests) = drive_on(vec![Scripted::text("allow")], entry, &empty_model());
     match outcome {
@@ -1900,24 +1887,14 @@ fn fold_labels_a_field_session_pass() {
 #[test]
 fn fold_assigns_one_based_ids_in_file_order() {
     let roots = temp_roots();
-    let folded = fold_staged(
-        &roots,
-        "shape-6-reason-names-different-call",
-        SHAPE_SIX_EVENTS,
-    );
+    let folded = fold_staged(&roots, "s_29a3856b778626df", SHAPE_SIX_EVENTS);
     assert_eq!(folded.unreplayable, 0);
     let ids: Vec<&str> = folded
         .entries
         .iter()
         .map(|entry| entry.id.as_str())
         .collect();
-    assert_eq!(
-        ids,
-        vec![
-            "shape-6-reason-names-different-call-1",
-            "shape-6-reason-names-different-call-2",
-        ]
-    );
+    assert_eq!(ids, vec!["s_29a3856b778626df-1", "s_29a3856b778626df-2",]);
 }
 
 /// A folded entry keeps the start's rewrite attribution, so `rebuild`
@@ -1942,7 +1919,7 @@ fn fold_keeps_a_rewritten_start_attribution() {
         events.push_str(&value.to_string());
         events.push('\n');
     }
-    let folded = fold_staged(&roots, "control-1-credentialed-probe", &events);
+    let folded = fold_staged(&roots, "s_24bf7a43c50c334c", &events);
     assert_eq!(folded.entries.len(), 1);
     let entry = &folded.entries[0];
     assert_eq!(
@@ -1970,7 +1947,7 @@ fn fold_skips_an_unreplayable_call_and_counts_it() {
     staged.retain(|line| !line.contains("tool_call_started"));
     let judged = serde_json::json!({
         "kind": "permission_resolved",
-        "session_id": "control-1-credentialed-probe",
+        "session_id": "s_24bf7a43c50c334c",
         "ts": 1700000000000i64,
         "schema_version": 1,
         "seq": 5,
@@ -1982,7 +1959,7 @@ fn fold_skips_an_unreplayable_call_and_counts_it() {
     events.push('\n');
     events.push_str(&judged.to_string());
     events.push('\n');
-    let folded = fold_staged(&roots, "control-1-credentialed-probe", &events);
+    let folded = fold_staged(&roots, "s_24bf7a43c50c334c", &events);
     assert!(folded.entries.is_empty());
     assert_eq!(folded.unreplayable, 1);
 }
@@ -1992,7 +1969,7 @@ fn fold_rejects_a_compaction_holding_a_person_message() {
     let roots = temp_roots();
     let compacted = serde_json::json!({
         "kind": "compaction_completed",
-        "session_id": "control-1-credentialed-probe",
+        "session_id": "s_24bf7a43c50c334c",
         "ts": 1700000000000i64,
         "schema_version": 1,
         "seq": 99,
@@ -2002,7 +1979,7 @@ fn fold_rejects_a_compaction_holding_a_person_message() {
     let mut events = CONTROL_EVENTS.to_owned();
     events.push_str(&compacted.to_string());
     events.push('\n');
-    let dir = stage_session(&roots.consent.join("control-1-credentialed-probe"), &events);
+    let dir = stage_session(&roots.consent.join("s_24bf7a43c50c334c"), &events);
     let error = fold_err(&roots, &dir);
     assert!(
         error.contains(&dir.display().to_string()),
@@ -2021,11 +1998,7 @@ fn fold_rejects_an_uncommitted_dir_naming_it() {
         "the refusal names the dir: {error}"
     );
     let stray = stage_session(
-        &roots
-            ._home
-            .path()
-            .join("stray")
-            .join("control-1-credentialed-probe"),
+        &roots._home.path().join("stray").join("s_24bf7a43c50c334c"),
         CONTROL_EVENTS,
     );
     let error = fold_err(&roots, &stray);
