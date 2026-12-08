@@ -2459,18 +2459,37 @@ fn is_prefix<T: PartialEq>(prefix: &[T], whole: &[T]) -> bool {
     prefix.len() <= whole.len() && prefix.iter().zip(whole).all(|(left, right)| left == right)
 }
 
+/// Inputs shared by every entry in a source-session sequence sweep.
+pub(crate) struct SequenceSweepConfig<'a> {
+    /// How many times each entry runs.
+    pub(crate) runs: u32,
+    /// Whether the reviewer may be driven.
+    pub(crate) live: bool,
+    /// Provider used for reviewer requests.
+    pub(crate) provider: &'a Arc<dyn Provider>,
+    /// Clock used for the reviewer loop.
+    pub(crate) clock: &'a Arc<dyn Clock>,
+    /// Resolved reviewer model metadata.
+    pub(crate) model: &'a SweepModel,
+    /// Budget shared by the sweep's reviewer requests.
+    pub(crate) budget: &'a Arc<RequestBudget>,
+}
+
 /// Drives each source-session group in one reusable reviewer loop. The budget
 /// check reserves the maximum four requests one entry can make before it starts.
 pub(crate) fn sweep_sequences(
     entries: &[Entry],
-    runs: u32,
-    live: bool,
-    provider: &Arc<dyn Provider>,
-    clock: &Arc<dyn Clock>,
-    model: &SweepModel,
-    budget: &Arc<RequestBudget>,
+    config: SequenceSweepConfig<'_>,
     mut before_entry: impl FnMut(),
 ) -> Result<(Vec<EntryTally>, Vec<Outcome>, bool, usize), String> {
+    let SequenceSweepConfig {
+        runs,
+        live,
+        provider,
+        clock,
+        model,
+        budget,
+    } = config;
     if !live {
         return Ok((Vec::new(), Vec::new(), false, 0));
     }

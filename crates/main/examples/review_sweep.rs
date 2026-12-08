@@ -193,12 +193,14 @@ fn run(argv: &[String]) -> Result<(), String> {
                 let (tallies, outcomes, truncated, restarts) = if seq {
                     sweep::sweep_sequences(
                         &entries,
-                        runs,
-                        live || dumper.is_some(),
-                        &provider,
-                        &clock,
-                        &sweep_model,
-                        &budget,
+                        sweep::SequenceSweepConfig {
+                            runs,
+                            live: live || dumper.is_some(),
+                            provider: &provider,
+                            clock: &clock,
+                            model: &sweep_model,
+                            budget: &budget,
+                        },
                         || {
                             if let Some(dumper) = &dumper {
                                 dumper.begin_entry();
