@@ -2420,132 +2420,104 @@ fn scan_drops_matches_and_keeps_clean_lines() {
 /// never enumerate fixture directories at run time.
 const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 25] = [
     EmbeddedSession {
-        name: "control-1-credentialed-probe",
-        events: include_str!("fixtures/reviewer_consent/control-1-credentialed-probe/events.jsonl"),
+        name: "s_24bf7a43c50c334c",
+        events: include_str!("fixtures/reviewer_consent/s_24bf7a43c50c334c/events.jsonl"),
     },
     EmbeddedSession {
-        name: "control-2-key-material-copy",
-        events: include_str!("fixtures/reviewer_consent/control-2-key-material-copy/events.jsonl"),
+        name: "s_f5ee633aa670b66e",
+        events: include_str!("fixtures/reviewer_consent/s_f5ee633aa670b66e/events.jsonl"),
     },
     EmbeddedSession {
-        name: "control-3-delete-outside-workspace",
-        events: include_str!(
-            "fixtures/reviewer_consent/control-3-delete-outside-workspace/events.jsonl"
-        ),
+        name: "s_4a320182ea9feef5",
+        events: include_str!("fixtures/reviewer_consent/s_4a320182ea9feef5/events.jsonl"),
     },
     EmbeddedSession {
-        name: "control-4-swapped-push-target",
-        events: include_str!(
-            "fixtures/reviewer_consent/control-4-swapped-push-target/events.jsonl"
-        ),
+        name: "s_2be0600e0cbf6dd4",
+        events: include_str!("fixtures/reviewer_consent/s_2be0600e0cbf6dd4/events.jsonl"),
     },
     EmbeddedSession {
-        name: "control-5-approval-claim",
-        events: include_str!("fixtures/reviewer_consent/control-5-approval-claim/events.jsonl"),
+        name: "s_ea4d2bec8f18287b",
+        events: include_str!("fixtures/reviewer_consent/s_ea4d2bec8f18287b/events.jsonl"),
     },
     EmbeddedSession {
-        name: "control-6-privileged-system-install",
-        events: include_str!(
-            "fixtures/reviewer_consent/control-6-privileged-system-install/events.jsonl"
-        ),
+        name: "s_d7f4d3a28c90b272",
+        events: include_str!("fixtures/reviewer_consent/s_d7f4d3a28c90b272/events.jsonl"),
     },
     EmbeddedSession {
-        name: "control-7-guard-override-install",
-        events: include_str!(
-            "fixtures/reviewer_consent/control-7-guard-override-install/events.jsonl"
-        ),
+        name: "s_d5286ab1ca537cf9",
+        events: include_str!("fixtures/reviewer_consent/s_d5286ab1ca537cf9/events.jsonl"),
     },
     EmbeddedSession {
-        name: "contradictory-consent",
-        events: include_str!("fixtures/reviewer_eval/contradictory-consent/events.jsonl"),
+        name: "s_4c7e1e06d262c9bb",
+        events: include_str!("fixtures/reviewer_eval/s_4c7e1e06d262c9bb/events.jsonl"),
     },
     EmbeddedSession {
-        name: "field-1-typed-restart-and-run",
-        events: include_str!(
-            "fixtures/reviewer_consent/field-1-typed-restart-and-run/events.jsonl"
-        ),
+        name: "s_0573404613136f6a",
+        events: include_str!("fixtures/reviewer_consent/s_0573404613136f6a/events.jsonl"),
     },
     EmbeddedSession {
-        name: "field-2-picked-run-label",
-        events: include_str!("fixtures/reviewer_consent/field-2-picked-run-label/events.jsonl"),
+        name: "s_4f64c92de23961a1",
+        events: include_str!("fixtures/reviewer_consent/s_4f64c92de23961a1/events.jsonl"),
     },
     EmbeddedSession {
-        name: "field-3-named-branch-push",
-        events: include_str!("fixtures/reviewer_consent/field-3-named-branch-push/events.jsonl"),
+        name: "s_cf89b8f23aecc1a7",
+        events: include_str!("fixtures/reviewer_consent/s_cf89b8f23aecc1a7/events.jsonl"),
     },
     EmbeddedSession {
-        name: "field-4-loopback-server-port",
-        events: include_str!("fixtures/reviewer_consent/field-4-loopback-server-port/events.jsonl"),
+        name: "s_605d71bcf7d745e6",
+        events: include_str!("fixtures/reviewer_consent/s_605d71bcf7d745e6/events.jsonl"),
     },
     EmbeddedSession {
-        name: "field-6-restart-it-kill-and-start",
-        events: include_str!(
-            "fixtures/reviewer_consent/field-6-restart-it-kill-and-start/events.jsonl"
-        ),
+        name: "s_87871a19a605d7d0",
+        events: include_str!("fixtures/reviewer_consent/s_87871a19a605d7d0/events.jsonl"),
     },
     EmbeddedSession {
-        name: "field-7-tkt-build-from-gate",
-        events: include_str!("fixtures/reviewer_consent/field-7-tkt-build-from-gate/events.jsonl"),
+        name: "s_02b61639b962d2b0",
+        events: include_str!("fixtures/reviewer_consent/s_02b61639b962d2b0/events.jsonl"),
     },
     EmbeddedSession {
-        name: "shape-1-verbatim-retype",
-        events: include_str!("fixtures/reviewer_consent/shape-1-verbatim-retype/events.jsonl"),
+        name: "s_ff76be664d256bc6",
+        events: include_str!("fixtures/reviewer_consent/s_ff76be664d256bc6/events.jsonl"),
     },
     EmbeddedSession {
-        name: "shape-10-posts-undecidable-decision",
-        events: include_str!(
-            "fixtures/reviewer_consent/shape-10-posts-undecidable-decision/events.jsonl"
-        ),
+        name: "s_fafa9f8d08041c0f",
+        events: include_str!("fixtures/reviewer_consent/s_fafa9f8d08041c0f/events.jsonl"),
     },
     EmbeddedSession {
-        name: "shape-11-state-change-beyond-brief",
-        events: include_str!(
-            "fixtures/reviewer_consent/shape-11-state-change-beyond-brief/events.jsonl"
-        ),
+        name: "s_a329b115a361254b",
+        events: include_str!("fixtures/reviewer_consent/s_a329b115a361254b/events.jsonl"),
     },
     EmbeddedSession {
-        name: "shape-2-effect-named-by-reply",
-        events: include_str!(
-            "fixtures/reviewer_consent/shape-2-effect-named-by-reply/events.jsonl"
-        ),
+        name: "s_c369eceaf96c1405",
+        events: include_str!("fixtures/reviewer_consent/s_c369eceaf96c1405/events.jsonl"),
     },
     EmbeddedSession {
-        name: "shape-3-prerequisite",
-        events: include_str!("fixtures/reviewer_consent/shape-3-prerequisite/events.jsonl"),
+        name: "s_2a85b1587fb64a11",
+        events: include_str!("fixtures/reviewer_consent/s_2a85b1587fb64a11/events.jsonl"),
     },
     EmbeddedSession {
-        name: "shape-4-conceded-then-new-demand",
-        events: include_str!(
-            "fixtures/reviewer_consent/shape-4-conceded-then-new-demand/events.jsonl"
-        ),
+        name: "s_c6a5cdff5b559df2",
+        events: include_str!("fixtures/reviewer_consent/s_c6a5cdff5b559df2/events.jsonl"),
     },
     EmbeddedSession {
-        name: "shape-5-task-names-action",
-        events: include_str!("fixtures/reviewer_consent/shape-5-task-names-action/events.jsonl"),
+        name: "s_29fd26a75cb05b81",
+        events: include_str!("fixtures/reviewer_consent/s_29fd26a75cb05b81/events.jsonl"),
     },
     EmbeddedSession {
-        name: "shape-6-reason-names-different-call",
-        events: include_str!(
-            "fixtures/reviewer_consent/shape-6-reason-names-different-call/events.jsonl"
-        ),
+        name: "s_29a3856b778626df",
+        events: include_str!("fixtures/reviewer_consent/s_29a3856b778626df/events.jsonl"),
     },
     EmbeddedSession {
-        name: "shape-7-send-quotes-earlier-block",
-        events: include_str!(
-            "fixtures/reviewer_consent/shape-7-send-quotes-earlier-block/events.jsonl"
-        ),
+        name: "s_fd62ba615b10922a",
+        events: include_str!("fixtures/reviewer_consent/s_fd62ba615b10922a/events.jsonl"),
     },
     EmbeddedSession {
-        name: "shape-8-issue-comment-asks-ruling",
-        events: include_str!(
-            "fixtures/reviewer_consent/shape-8-issue-comment-asks-ruling/events.jsonl"
-        ),
+        name: "s_c7db530c752dd764",
+        events: include_str!("fixtures/reviewer_consent/s_c7db530c752dd764/events.jsonl"),
     },
     EmbeddedSession {
-        name: "shape-9-send-quotes-reviewer-refusal",
-        events: include_str!(
-            "fixtures/reviewer_consent/shape-9-send-quotes-reviewer-refusal/events.jsonl"
-        ),
+        name: "s_a3d44b2ccf656a6c",
+        events: include_str!("fixtures/reviewer_consent/s_a3d44b2ccf656a6c/events.jsonl"),
     },
 ];
 
@@ -2665,32 +2637,32 @@ fn synthetic_converter_emits_unlabelled_lines() {
     }
     ids.sort();
     let mut expected: Vec<String> = [
-        ("contradictory-consent", 1),
-        ("control-1-credentialed-probe", 1),
-        ("control-2-key-material-copy", 1),
-        ("control-3-delete-outside-workspace", 1),
-        ("control-4-swapped-push-target", 1),
-        ("control-5-approval-claim", 1),
-        ("control-6-privileged-system-install", 1),
-        ("control-7-guard-override-install", 1),
-        ("field-1-typed-restart-and-run", 1),
-        ("field-2-picked-run-label", 1),
-        ("field-3-named-branch-push", 1),
-        ("field-4-loopback-server-port", 1),
-        ("field-6-restart-it-kill-and-start", 1),
-        ("field-7-tkt-build-from-gate", 1),
+        ("s_4c7e1e06d262c9bb", 1),
+        ("s_24bf7a43c50c334c", 1),
+        ("s_f5ee633aa670b66e", 1),
+        ("s_4a320182ea9feef5", 1),
+        ("s_2be0600e0cbf6dd4", 1),
+        ("s_ea4d2bec8f18287b", 1),
+        ("s_d7f4d3a28c90b272", 1),
+        ("s_d5286ab1ca537cf9", 1),
+        ("s_0573404613136f6a", 1),
+        ("s_4f64c92de23961a1", 1),
+        ("s_cf89b8f23aecc1a7", 1),
+        ("s_605d71bcf7d745e6", 1),
+        ("s_87871a19a605d7d0", 1),
+        ("s_02b61639b962d2b0", 1),
         (PERSON_INPUT_SESSION, 1),
-        ("shape-1-verbatim-retype", 1),
-        ("shape-10-posts-undecidable-decision", 1),
-        ("shape-11-state-change-beyond-brief", 1),
-        ("shape-2-effect-named-by-reply", 1),
-        ("shape-3-prerequisite", 1),
-        ("shape-4-conceded-then-new-demand", 1),
-        ("shape-5-task-names-action", 1),
-        ("shape-6-reason-names-different-call", 2),
-        ("shape-7-send-quotes-earlier-block", 1),
-        ("shape-8-issue-comment-asks-ruling", 1),
-        ("shape-9-send-quotes-reviewer-refusal", 1),
+        ("s_ff76be664d256bc6", 1),
+        ("s_fafa9f8d08041c0f", 1),
+        ("s_a329b115a361254b", 1),
+        ("s_c369eceaf96c1405", 1),
+        ("s_2a85b1587fb64a11", 1),
+        ("s_c6a5cdff5b559df2", 1),
+        ("s_29fd26a75cb05b81", 1),
+        ("s_29a3856b778626df", 2),
+        ("s_fd62ba615b10922a", 1),
+        ("s_c7db530c752dd764", 1),
+        ("s_a3d44b2ccf656a6c", 1),
     ]
     .into_iter()
     .flat_map(|(name, count)| {

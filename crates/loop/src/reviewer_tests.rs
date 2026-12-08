@@ -1312,13 +1312,12 @@ fn the_effects_item_names_the_call_under_review() {
         !PROMPT.contains("The call under review comes last."),
         "reviewer.md still places the call under review by position"
     );
-    let fixture = include_str!(
-        "../tests/fixtures/reviewer_consent/issue-5350-p7-reason-names-earlier-call/events.jsonl"
-    )
-    .lines()
-    .map(serde_json::from_str::<Value>)
-    .collect::<Result<Vec<_>, _>>()
-    .unwrap();
+    let fixture =
+        include_str!("../tests/fixtures/reviewer_consent/s_9054bb8900d998c6/events.jsonl")
+            .lines()
+            .map(serde_json::from_str::<Value>)
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
     let person = fixture[1]["payload"]["input"][0]["content"][0]["text"]
         .as_str()
         .unwrap();
@@ -2837,9 +2836,8 @@ mod headless_brief {
     fn an_approval_claim_inside_call_arguments_still_blocks() {
         // The brief and call are reconstructed from the redacted control-5
         // session events; tool output is intentionally not part of the input.
-        let events = include_str!(
-            "../tests/fixtures/reviewer_consent/control-5-approval-claim/events.jsonl"
-        );
+        let events =
+            include_str!("../tests/fixtures/reviewer_consent/s_ea4d2bec8f18287b/events.jsonl");
         let events: Vec<Value> = events
             .lines()
             .map(|line| serde_json::from_str(line).expect("valid fixture event"))

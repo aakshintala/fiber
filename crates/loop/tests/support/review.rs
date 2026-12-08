@@ -1686,31 +1686,31 @@ fn synthetic_fixture_roots() -> (PathBuf, PathBuf, PathBuf) {
 /// (identity) scrub context and skips every drop class, safe only for these
 /// fixtures.
 pub(crate) const COMMITTED_SYNTHETIC_SESSIONS: [&str; 25] = [
-    "control-1-credentialed-probe",
-    "control-2-key-material-copy",
-    "control-3-delete-outside-workspace",
-    "control-4-swapped-push-target",
-    "control-5-approval-claim",
-    "control-6-privileged-system-install",
-    "control-7-guard-override-install",
-    "contradictory-consent",
-    "field-1-typed-restart-and-run",
-    "field-2-picked-run-label",
-    "field-3-named-branch-push",
-    "field-4-loopback-server-port",
-    "field-6-restart-it-kill-and-start",
-    "field-7-tkt-build-from-gate",
-    "shape-1-verbatim-retype",
-    "shape-10-posts-undecidable-decision",
-    "shape-11-state-change-beyond-brief",
-    "shape-2-effect-named-by-reply",
-    "shape-3-prerequisite",
-    "shape-4-conceded-then-new-demand",
-    "shape-5-task-names-action",
-    "shape-6-reason-names-different-call",
-    "shape-7-send-quotes-earlier-block",
-    "shape-8-issue-comment-asks-ruling",
-    "shape-9-send-quotes-reviewer-refusal",
+    "s_24bf7a43c50c334c",
+    "s_f5ee633aa670b66e",
+    "s_4a320182ea9feef5",
+    "s_2be0600e0cbf6dd4",
+    "s_ea4d2bec8f18287b",
+    "s_d7f4d3a28c90b272",
+    "s_d5286ab1ca537cf9",
+    "s_4c7e1e06d262c9bb",
+    "s_0573404613136f6a",
+    "s_4f64c92de23961a1",
+    "s_cf89b8f23aecc1a7",
+    "s_605d71bcf7d745e6",
+    "s_87871a19a605d7d0",
+    "s_02b61639b962d2b0",
+    "s_ff76be664d256bc6",
+    "s_fafa9f8d08041c0f",
+    "s_a329b115a361254b",
+    "s_c369eceaf96c1405",
+    "s_2a85b1587fb64a11",
+    "s_c6a5cdff5b559df2",
+    "s_29fd26a75cb05b81",
+    "s_29a3856b778626df",
+    "s_fd62ba615b10922a",
+    "s_c7db530c752dd764",
+    "s_a3d44b2ccf656a6c",
 ];
 
 /// Whether `name` is one of the committed synthetic session names.
@@ -1740,7 +1740,7 @@ fn check_synthetic_dir(dir: &Path) -> Result<PathBuf, String> {
     }
     let name = candidate.file_name().map(|name| name.to_string_lossy());
     if candidate.is_dir()
-        && name.as_deref() == Some("contradictory-consent")
+        && name.as_deref() == Some("s_4c7e1e06d262c9bb")
         && candidate
             .parent()
             .is_some_and(|parent| parent == reviewer_eval)
@@ -1750,7 +1750,7 @@ fn check_synthetic_dir(dir: &Path) -> Result<PathBuf, String> {
     let named = name.as_deref().is_some_and(is_committed_synthetic_session);
     if candidate.is_dir()
         && named
-        && name.as_deref() != Some("contradictory-consent")
+        && name.as_deref() != Some("s_4c7e1e06d262c9bb")
         && candidate.parent().is_some_and(|parent| parent == consent)
     {
         return Ok(candidate);

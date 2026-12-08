@@ -1143,23 +1143,23 @@ fn write_typed_log(sessions: &std::path::Path, session: &str, lines: &[contract:
 #[test]
 fn the_reader_folds_additions_after_wiring() {
     let root = fakes::TempDir::new("fiber-inherited-roots");
-    let delegates = delegates_for(&root, "s_parent");
+    let delegates = delegates_for(&root, "s_cddbea8a971458c5");
     let sessions = root.path().join("sessions");
     let inherited = delegates.tool().wiring.inherited;
     write_typed_log(
         &sessions,
-        "s_parent",
-        &[log_envelope("s_parent", 0, &started("/w", None))],
+        "s_cddbea8a971458c5",
+        &[log_envelope("s_cddbea8a971458c5", 0, &started("/w", None))],
     );
     assert!(inherited().is_empty());
     // Written after the wiring was built: the launch-time read folds
     // the current tail, so the late addition is captured.
     write_typed_log(
         &sessions,
-        "s_parent",
+        "s_cddbea8a971458c5",
         &[
-            log_envelope("s_parent", 0, &started("/w", None)),
-            log_envelope("s_parent", 1, &added_dir("/shared")),
+            log_envelope("s_cddbea8a971458c5", 0, &started("/w", None)),
+            log_envelope("s_cddbea8a971458c5", 1, &added_dir("/shared")),
         ],
     );
     assert_eq!(inherited(), [std::path::PathBuf::from("/shared")]);
@@ -1168,16 +1168,16 @@ fn the_reader_folds_additions_after_wiring() {
 #[test]
 fn the_reader_folds_a_fork_from_the_launch_tail_not_its_selected_point() {
     let root = fakes::TempDir::new("fiber-inherited-point");
-    let delegates = delegates_for(&root, "s_parent");
+    let delegates = delegates_for(&root, "s_cddbea8a971458c5");
     let sessions = root.path().join("sessions");
     let inherited = delegates.tool().wiring.inherited;
     write_typed_log(
         &sessions,
-        "s_parent",
+        "s_cddbea8a971458c5",
         &[
-            log_envelope("s_parent", 0, &started("/w", None)),
-            log_envelope("s_parent", 1, &added_dir("/shared")),
-            log_envelope("s_parent", 2, &added_dir("/later")),
+            log_envelope("s_cddbea8a971458c5", 0, &started("/w", None)),
+            log_envelope("s_cddbea8a971458c5", 1, &added_dir("/shared")),
+            log_envelope("s_cddbea8a971458c5", 2, &added_dir("/later")),
         ],
     );
     // The delegate's conversation point precedes `/later`, but its
@@ -1195,7 +1195,7 @@ fn the_reader_folds_a_fork_from_the_launch_tail_not_its_selected_point() {
 #[test]
 fn a_descendant_launch_folds_the_childs_own_log() {
     let root = fakes::TempDir::new("fiber-inherited-descendant");
-    let delegates = delegates_for(&root, "s_child");
+    let delegates = delegates_for(&root, "s_53c9085371d7d9a7");
     let sessions = root.path().join("sessions");
     let inherited = delegates.tool().wiring.inherited;
     // What a spawn child wrote: its `session_started` naming its parent,
@@ -1204,20 +1204,20 @@ fn a_descendant_launch_folds_the_childs_own_log() {
     // ancestor-log walk is needed.
     write_typed_log(
         &sessions,
-        "s_child",
+        "s_53c9085371d7d9a7",
         &[
             log_envelope(
-                "s_child",
+                "s_53c9085371d7d9a7",
                 0,
                 &started(
                     "/w",
                     Some(contract::events::Parent {
-                        session_id: SessionId("s_parent".into()),
+                        session_id: SessionId("s_cddbea8a971458c5".into()),
                         delegate_id: contract::JobId("j_1".into()),
                     }),
                 ),
             ),
-            log_envelope("s_child", 1, &added_dir("/shared")),
+            log_envelope("s_53c9085371d7d9a7", 1, &added_dir("/shared")),
         ],
     );
     assert_eq!(inherited(), [std::path::PathBuf::from("/shared")]);

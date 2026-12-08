@@ -36,7 +36,7 @@ fn event(kind: &str, payload: Value) -> Event {
     };
     let line = Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s".to_owned()),
+        session_id: SessionId("s_b24c0bc8b15f0bcb".to_owned()),
         ts: 0,
         schema_version: 1,
         turn_id: None,
@@ -100,8 +100,8 @@ fn git_without_flags(deadline: Deadline, dir: &Path, args: &[&str]) {
 }
 
 /// The fixture layout: a repository `r` with a linked worktree `rw`, and a
-/// plain directory `o`. `s_main` and `s_wt` are the repository's project,
-/// recorded in `r` and `rw`; `s_out` is another project, recorded in `o`.
+/// plain directory `o`. `s_1000000000000001` and `s_3000000000000003` are the repository's project,
+/// recorded in `r` and `rw`; `s_2000000000000002` is another project, recorded in `o`.
 struct Layout {
     home: PathBuf,
     r: PathBuf,
@@ -146,7 +146,7 @@ impl Layout {
         let sessions = log::sessions_dir(&home, &r.join(".git"));
         let past = session(
             &sessions,
-            "s_main",
+            "s_1000000000000001",
             &r,
             &[
                 event(
@@ -174,13 +174,13 @@ impl Layout {
         .unwrap();
         session(
             &sessions,
-            "s_wt",
+            "s_3000000000000003",
             &rw,
             &[event("text_completed", json!({"text": "wt retry budget"}))],
         );
         session(
             &log::sessions_dir(&home, &o),
-            "s_out",
+            "s_2000000000000002",
             &o,
             &[event("text_completed", json!({"text": "out retry budget"}))],
         );
@@ -220,17 +220,34 @@ fn the_scope_is_the_terminal_session_list_scope() {
     // From the worktree, the repository's project: both its sessions.
     assert_eq!(
         hit_ids(&search_in(&setup, &layout.rw, &["--json", QUERY])),
-        ["s_main", "s_main", "s_wt", "s_main"]
+        [
+            "s_1000000000000001",
+            "s_1000000000000001",
+            "s_3000000000000003",
+            "s_1000000000000001"
+        ]
     );
     // With `--all`, every project anywhere.
     assert_eq!(
         hit_ids(&search_in(&setup, &layout.r, &["--all", "--json", QUERY])),
-        ["s_main", "s_main", "s_out", "s_wt", "s_main"]
+        [
+            "s_1000000000000001",
+            "s_1000000000000001",
+            "s_2000000000000002",
+            "s_3000000000000003",
+            "s_1000000000000001"
+        ]
     );
     // Outside a repository, every project.
     assert_eq!(
         hit_ids(&search_in(&setup, &layout.o, &["--json", QUERY])),
-        ["s_main", "s_main", "s_out", "s_wt", "s_main"]
+        [
+            "s_1000000000000001",
+            "s_1000000000000001",
+            "s_2000000000000002",
+            "s_3000000000000003",
+            "s_1000000000000001"
+        ]
     );
 }
 
@@ -287,7 +304,7 @@ fn text_prints_a_header_then_one_block_per_hit() {
     let mut blocks = out.split("  ");
     assert_eq!(
         blocks.next().unwrap(),
-        "4 of 4 hits for \"retry budget\", best first.\n1. tool_input, session s_main \"retry work\", seq 3, 2023-11-14T22:13:23Z\n",
+        "4 of 4 hits for \"retry budget\", best first.\n1. tool_input, session s_1000000000000001 \"retry work\", seq 3, 2023-11-14T22:13:23Z\n",
     );
     assert_eq!(blocks.count(), 5);
     assert_eq!(out.lines().count(), 1 + 2 + 2 + 2 + 3);

@@ -72,7 +72,7 @@ impl Session {
         let credentials = home.path().join("credentials");
         std::fs::create_dir_all(&credentials).unwrap();
         let clock: Arc<dyn Clock> = fakes::clock::FakeClock::new();
-        let id = SessionId("s_test".into());
+        let id = SessionId("s_95220d1905b19273".into());
         let log = Arc::new(Log::create(home.path(), id.clone(), Arc::clone(&clock)).unwrap());
         let lines = Some(log.watch());
         let (inbox, rx) = mpsc::channel();
