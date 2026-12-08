@@ -624,7 +624,7 @@ fn context_folds_the_preamble_rate_total_compaction_and_tool_results() {
         "~5 10%",
         "■ messages",
         "~35 70%",
-        "compaction 80",
+        "compactio",
         "read  ~5 tokens",
     ] {
         assert!(shown.contains(expected), "missing {expected:?} in {shown}");

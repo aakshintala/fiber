@@ -207,22 +207,22 @@ fn long_bullet_has_the_accent_prefix_and_hanging_continuations() {
 
 #[test]
 fn bullet_body_wraps_in_the_width_left_after_its_prefix() {
-    // The body fits exactly in 48 - 2: one row, then the blank line.
-    let line = format!("- {}", "b".repeat(46));
+    // The body is 44 columns after the frame inset, leaving 42 after the bullet.
+    let line = format!("- {}", "b".repeat(42));
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let one = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(
         text_rows(&one),
-        vec![format!("• {}", "b".repeat(46)), String::new()]
+        vec![format!("• {}", "b".repeat(42)), String::new()]
     );
     // One cell more wraps: the two-column prefix is counted.
-    let line = format!("- {}", "b".repeat(47));
+    let line = format!("- {}", "b".repeat(43));
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let two = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(
         text_rows(&two),
         vec![
-            format!("• {}", "b".repeat(46)),
+            format!("• {}", "b".repeat(42)),
             format!("  {}", "b"),
             String::new()
         ]
@@ -230,17 +230,17 @@ fn bullet_body_wraps_in_the_width_left_after_its_prefix() {
 }
 
 #[test]
-fn ordinary_line_wraps_at_the_full_width() {
-    let line = "c".repeat(48);
+fn ordinary_line_wraps_at_the_body_width() {
+    let line = "c".repeat(44);
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let one = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(text_rows(&one), vec![line, String::new()]);
-    let line = "d".repeat(49);
+    let line = "d".repeat(45);
     let source = format!("# Changelog\n\n## {VERSION}\n{line}\n");
     let two = frame(&source, VERSION, List::default(), 48, 100);
     assert_eq!(
         text_rows(&two),
-        vec!["d".repeat(48), "d".to_owned(), String::new()]
+        vec!["d".repeat(44), "d".to_owned(), String::new()]
     );
 }
 
@@ -535,4 +535,28 @@ fn resize_keeps_the_tail_and_clamps_a_stale_selection() {
     let narrowed = app.session_view_screen(0).unwrap();
     assert!(narrowed.list.selected() < narrowed.rows.len());
     assert!(screen(&app, 50, 14).0.contains("Release notes"));
+}
+
+#[test]
+fn a_tall_window_does_not_clamp_a_mid_list_selection_to_the_tail() {
+    let source = "# Changelog\n\n## 0.0.1\nzero\none\ntwo\nthree\nfour";
+    let mut list = List::default();
+    // Scrolling in a one-row viewport leaves row 2 at the top.
+    list.select(2, 5, 1);
+    assert_eq!((list.selected(), list.top()), (2, 2));
+
+    // All five physical rows fit in the 17-row body, whose full top is
+    // row 0. A mid-list selection with top 2 is stale but must stay put.
+    let shown = frame(source, VERSION, list, 80, 20);
+    let visible = crate::swapped::rows_height(&shown, 20);
+    assert_eq!(shown.rows.len(), 5);
+    assert!(visible > shown.rows.len());
+    let full = shown
+        .rows
+        .len()
+        .saturating_sub(1)
+        .saturating_sub(visible.saturating_sub(1));
+    assert!(shown.list.top() > full);
+    assert_eq!(shown.list.selected(), 2);
+    assert_eq!(shown.list.top(), 2);
 }

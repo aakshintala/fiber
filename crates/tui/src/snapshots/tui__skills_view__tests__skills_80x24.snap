@@ -3,10 +3,11 @@ source: crates/tui/src/skills_view_tests.rs
 expression: "text.join(\"\\n\")"
 ---
  Skills  /skills
-  tdd · Test … · repo · seen · this project [on] · everywhere [on] · shadows …
-› tdd · Mine. · personal · hidden · this project [on] · everywhere [on]
-  recall · Remember. · memory · hidden · this project [on] · everywhere [on]
-  built · Built in. · built in · hidden · this project [on] · everywhere [off]
+
+    tdd · T… · repo · seen · this project [on] · everywhere [on] · shadows …
+  › tdd · Mine. · personal · hidden · this project [on] · everywhere [on]
+    recall · Rememb… · memory · hidden · this project [on] · everywhere [on]
+    built · Built… · built in · hidden · this project [on] · everywhere [off]
 
 
 
@@ -22,7 +23,6 @@ expression: "text.join(\"\\n\")"
 
 
 
-
-Mine.
-shadowed by /w/.fiber/skills/tdd/SKILL.md
+  Mine.
+  shadowed by /w/.fiber/skills/tdd/SKILL.md
 ↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G open · Esc close

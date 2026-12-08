@@ -753,7 +753,7 @@ fn file_row(
     let name_ink = if focused {
         Ink::Bold(crate::theme::Role::Accent)
     } else {
-        Ink::Heading
+        Ink::Strong
     };
     let (added, removed) = display_figures(figures, changes, path);
     vec![
@@ -836,18 +836,19 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
             Vec::new(),
         ),
     };
-    // Right-align the target to the view width (`issue-4592.md:75`):
-    // the gap pads the path row to the width, with at least two spaces
-    // so a zero width (a metrics call, not a draw) keeps the old gap.
+    // Right-align the target to the body width (`issue-4592.md:75`):
+    // the gap pads the path row to the body's right edge, with at least two
+    // spaces so a zero width (a metrics call, not a draw) keeps the old gap.
     let target = "Open in editor ›";
     let gap = {
         let gap_w = usize::from(width)
+            .saturating_sub(4)
             .saturating_sub(crate::text::width(&safe_line(path)) + crate::text::width(target))
             .max(2);
         " ".repeat(gap_w)
     };
     let mut framed = vec![vec![
-        (safe_line(path), None, Ink::Heading),
+        (safe_line(path), None, Ink::Strong),
         (gap, None, Ink::Plain),
         (
             target.to_owned(),

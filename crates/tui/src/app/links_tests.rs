@@ -1182,7 +1182,7 @@ fn a_swapped_view_on_home_tints_the_focused_row_and_lifts_the_hovered_row() {
         .map(|x| buf[(x, focus_rect.y)].symbol().to_owned())
         .collect();
     assert!(
-        first.starts_with("› "),
+        first.starts_with("  › "),
         "gutter mark on the focused first line: {first:?}"
     );
     let second: String = (0..area.width)

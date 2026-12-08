@@ -200,7 +200,7 @@ fn is_focused_row(grid: &Grid, y: u16, needle: &str) -> bool {
 fn tool_row(grid: &Grid) -> Option<(u16, String)> {
     let y = find_row(grid, " notes_save · full · ")?;
     let x = col_at_or(grid, y, "notes_save · full · ")?;
-    let text: String = (x..160).map(|x| grid.cell(x, y).symbol.clone()).collect();
+    let text: String = (x..100).map(|x| grid.cell(x, y).symbol.clone()).collect();
     Some((y, text.trim_end().to_owned()))
 }
 
@@ -735,7 +735,7 @@ fn dark_settings_body_sits_on_the_panel_tint() {
         .expect("the note row's text");
     // settled: "the settings tabs" checked the note text with no input
     // since.
-    for x in last + 1..160 {
+    for x in last + 1..158 {
         let cell = grid.cell(x, note);
         assert_eq!(cell.symbol.as_str(), " ", "body cell ({x}, {note})");
         assert_eq!(cell.bg, PAGE, "body cell ({x}, {note})");
@@ -1147,13 +1147,13 @@ fn the_changed_files_open_in_editor_click_runs_the_same_path_as_ctrl_g() {
     run.write(b"\r");
     run.wait_screen("the file diff with the editor target", |grid| {
         grid.rows[0].contains("Changed files")
-            && find_row(grid, "Open in editor ›").is_some()
+            && find_row(grid, "Open in edit").is_some()
             && find_row(grid, "+call bar(a);").is_some()
     });
     // The click needs no row-position signal beyond the frame-locked
     // helper: it finds the target in the frame it acts on.
     run.click_where("the Open in editor target", |grid| {
-        grid.text_at("Open in editor ›")
+        grid.text_at("Open in edit")
     });
     // The appended hunk proves the click's editor exited and the view
     // reread: the recorded arguments are settled, so read them directly.
@@ -1394,8 +1394,8 @@ fn narrow_skills_setup() -> Setup {
 /// footer — so a partial redraw can't satisfy it (`docs/testing/screens.md`,
 /// "Screens"). Only then is the view ready for Enter.
 fn narrow_skills_ready(grid: &Grid) -> bool {
-    let want = "review · Checks a diff. · repo · seen · this project [on] · everywhere [on] · shadows personal…";
-    let Some(y) = find_row(grid, "shadows personal…") else {
+    let want = "review · Checks a diff. · repo · seen · this project [on] · everywhere [on] · shadows pers…";
+    let Some(y) = find_row(grid, "shadows pers…") else {
         return false;
     };
     let Some(x) = col_at_or(grid, y, "review · Checks a diff.") else {

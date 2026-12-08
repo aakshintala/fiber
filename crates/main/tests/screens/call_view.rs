@@ -384,26 +384,28 @@ fn snapshot_text(setup: &Setup, grid: &Grid, extra: &[String]) -> String {
 /// The wait checks each asserted row property before the grid read
 /// (`docs/testing/screens.md`, grid-read rule).
 fn settled_call_view(rows: &[String]) -> bool {
-    rows.get(1)
+    rows.get(2)
         .is_some_and(|row| row.contains("── the model's view resumes ──"))
-        && rows.get(38).is_some_and(|row| row.contains("TAIL"))
+        && rows.get(39).is_some_and(|row| row.contains("TAIL"))
 }
 
 #[test]
 fn settled_call_view_rejects_unsettled_and_accepts_settled_rows() {
-    let mut unsettled = vec![String::new(); 39];
+    let mut unsettled = vec![String::new(); 40];
     unsettled[0] = "Shell awk".to_owned();
-    unsettled[1] = "463 output".to_owned();
-    unsettled[2] = "── the model's view resumes ──".to_owned();
-    unsettled[38] = "TAIL output".to_owned();
-    let mut settled = vec![String::new(); 39];
+    unsettled[1] = String::new();
+    unsettled[2] = "463 output".to_owned();
+    unsettled[3] = "── the model's view resumes ──".to_owned();
+    unsettled[39] = "TAIL output".to_owned();
+    let mut settled = vec![String::new(); 40];
     settled[0] = "Shell awk".to_owned();
-    settled[1] = "── the model's view resumes ──".to_owned();
-    settled[37] = "499 output".to_owned();
-    settled[38] = "TAIL output".to_owned();
+    settled[1] = String::new();
+    settled[2] = "── the model's view resumes ──".to_owned();
+    settled[38] = "499 output".to_owned();
+    settled[39] = "TAIL output".to_owned();
     let mut misplaced_tail = settled.clone();
-    misplaced_tail[37] = "TAIL output".to_owned();
-    misplaced_tail[38] = "499 output".to_owned();
+    misplaced_tail[38] = "TAIL output".to_owned();
+    misplaced_tail[39] = "499 output".to_owned();
     assert!(
         unsettled
             .iter()

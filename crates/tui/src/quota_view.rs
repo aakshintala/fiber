@@ -102,7 +102,7 @@ fn bar_row(share: f64, low: bool, width: usize) -> Row {
 /// One entry's header: the provider bold, its credential label dim.
 fn entry_header(rows: &mut Vec<Row>, info: &QuotaInfo) {
     rows.push(vec![
-        cell(info.provider.clone(), Ink::Heading),
+        cell(info.provider.clone(), Ink::Strong),
         cell(format!(" · {}", info.credential), Ink::Muted),
     ]);
 }

@@ -1744,11 +1744,11 @@ fn pager_queue_skips_the_request_on_the_wire_but_takes_a_new_offset() {
 fn shown_height_leaves_top_notice_and_footer_rows() {
     use crate::app::call_view_rows::{shown_height, window};
     use crate::swapped::List;
-    assert_eq!(shown_height(24, 0), 22);
-    assert_eq!(shown_height(24, 1), 21);
+    assert_eq!(shown_height(24, 0), 21);
+    assert_eq!(shown_height(24, 1), 20);
     let rows: Vec<crate::app::call_view_rows::Row> = Vec::new();
     let list = List::default();
-    assert_eq!(window(&rows, &list, 0, 24), (0, 22));
+    assert_eq!(window(&rows, &list, 0, 24), (0, 21));
 }
 
 #[test]
@@ -2884,9 +2884,9 @@ fn a_message_call_with_an_artifact_pages_after_its_recipient_and_text() {
 #[test]
 fn a_message_wraps_at_the_width_of_the_view() {
     let mut app = attached(80, 24);
-    // A word-spaced paragraph exactly the view's width: the view has no
-    // scroll-bar column, so it stays on one row.
-    let total = usize::from(app.column_width());
+    // A word-spaced paragraph exactly the call view's body width: the
+    // view has no scroll-bar column, so it stays on one row.
+    let total = usize::from(app.column_width().saturating_sub(4));
     let half = (total - 1) / 2;
     let paragraph = format!("{} {}", "a".repeat(half), "b".repeat(total - 1 - half));
     assert_eq!(paragraph.len(), total);
@@ -3069,7 +3069,10 @@ fn a_call_view_rebuilds_only_when_the_column_width_changes() {
     // One column narrower lays the rows out again.
     app.set_size(99, 24);
     assert!(has_message(&app), "a one-column change did not rebuild");
-    assert_eq!(app.call_view().expect("open").width, app.column_width());
+    assert_eq!(
+        app.call_view().expect("open").width,
+        app.column_width().saturating_sub(4)
+    );
 }
 
 #[test]
