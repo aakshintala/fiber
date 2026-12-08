@@ -417,3 +417,6 @@ docs/extensions.md	fiber-5637	grant	2026-12-08T04:08:45Z	roundhouse-7010-plus-1:
 crates/main/src/tui_extensions_tests.rs	fiber-5780	grant	2026-12-08T04:11:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5780-focus-timeout-flake	
 crates/main/src/tui_vm_thread.rs	fiber-5780	grant	2026-12-08T04:11:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5780-focus-timeout-flake	
 crates/extensions/src/lua/schedule_tests.rs	fiber-5705	grant	2026-12-08T04:11:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5705-schedule-hub-lock-cause	
+research/harness-bench/fiber_agent.py	fiber-4695	grant	2026-12-08T04:23:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-setup-fixes	
+research/harness-bench/test_fiber_agent.py	fiber-4695	grant	2026-12-08T04:23:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-setup-fixes	
+research/harness-bench/results-2026-12-08.md	fiber-4695	grant	2026-12-08T04:23:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-setup-fixes	
