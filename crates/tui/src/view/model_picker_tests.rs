@@ -586,6 +586,7 @@ fn scoped_all() {
     assert_eq!(app.on_key(Key::Tab, now), Effect::None);
     let text = screen(&app, 160, 48);
     insta::assert_snapshot!("scoped-all", text);
+    // `docs/tui.md`, "The model picker": Esc is the final footer action.
     let (_, footer) = find_row(&text, "Esc close");
     assert!(footer.trim_end().ends_with("Esc close"), "{footer}");
 }
