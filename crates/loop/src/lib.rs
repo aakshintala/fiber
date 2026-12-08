@@ -334,7 +334,18 @@ pub struct Loop {
     /// How much of `reviewed` the previous reviewer request sent. A
     /// completed compaction resets it, as a resume and a model switch do:
     /// `None` means no earlier prefix may be reused.
+    /// The cursor covers the history in the most recent stage-one request;
+    /// `reviewer_chain` holds that request's full conversation.
     reviewer_sent: Option<usize>,
+    /// The most recent stage-one request's complete conversation. It is
+    /// valid only while `reviewer_sent` is `Some`.
+    reviewer_chain: Vec<Input>,
+    /// How much of the stage-one conversation the previous stage-two request
+    /// covered. `None` starts a new stage-two cache chain.
+    reviewer_stage2_sent: Option<usize>,
+    /// The most recent stage-two request's complete conversation, excluding
+    /// every reviewer reply.
+    reviewer_stage2_chain: Vec<Input>,
     /// `permission_resolved` lines phase A of a concurrent batch buffered
     /// instead of appending: phase C drains each call's lines in request
     /// order at write-back. `None` outside phase A, when `decided` appends.
@@ -806,6 +817,9 @@ impl Loop {
             reviewed,
             pending_asks: carry.pending_asks.clone(),
             reviewer_sent: None,
+            reviewer_chain: Vec::new(),
+            reviewer_stage2_sent: None,
+            reviewer_stage2_chain: Vec::new(),
             decision_buffer: None,
             consecutive,
             session_blocks,

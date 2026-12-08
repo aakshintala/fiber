@@ -337,9 +337,11 @@ fn a_rewritten_call_is_reviewed_as_the_call_that_will_run() {
     assert_eq!(requests.len(), 2);
     let first = &requests[0].conversation;
     let second = &requests[1].conversation;
-    assert_eq!(first.len(), second.len());
-    // Both stages send the same bytes up to the stage instruction.
-    assert_eq!(&first[..first.len() - 1], &second[..second.len() - 1]);
+    // Stage two extends the complete first-stage request with its own instruction.
+    assert_eq!(first.len(), 4);
+    assert_eq!(second.len(), 5);
+    assert_eq!(&second[..first.len()], &first[..]);
+    assert_eq!(requests[1].previous_end, Some(first.len()));
 
     let users = user_inputs(first);
     // The call's item is the model sent it.
@@ -599,12 +601,23 @@ fn a_second_review_renders_the_first_call_as_its_own_review_did() {
 
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 2);
-    let first = user_inputs(&requests[0].conversation);
-    let second = user_inputs(&requests[1].conversation);
-    // The second review's item for the first call is byte-identical to
-    // that item in the first call's own review, with no rewrite line.
-    assert_eq!(second[second.len() - 4], first[first.len() - 3]);
-    assert!(!user_text(second[second.len() - 4]).contains("rewrote"));
+    let first_request = &requests[0].conversation;
+    let second_request = &requests[1].conversation;
+    // The second request extends the first whole request with one new history
+    // item, the new call's effects, and the first-pass instruction.
+    assert_eq!(first_request.len(), 4);
+    assert_eq!(second_request.len(), 7);
+    assert_eq!(
+        &second_request[..first_request.len()],
+        &requests[0].conversation[..]
+    );
+    assert_eq!(requests[1].previous_end, Some(first_request.len()));
+
+    let first = user_inputs(first_request);
+    let second = user_inputs(second_request);
+    // The first call's item stays exactly where its own review put it.
+    assert_eq!(second[1], first[1]);
+    assert!(!user_text(second[1]).contains("rewrote"));
     let event_lines = session.lines();
     let event_kinds = support::kinds(&event_lines);
     fakes::event_kinds::assert_kinds_multiset(

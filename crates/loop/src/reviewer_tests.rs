@@ -1278,14 +1278,10 @@ fn staged_second_stage_requests_use_the_reviewers_selected_thinking_level() {
     );
     let endpoint = looped.review_endpoint().expect("reviewer endpoint");
     let prompt = sections();
-    let item = Input::User {
-        text: "Call under review: shell.".into(),
-        images: Vec::new(),
-    };
 
     for note in [None, Some("The previous reply could not be read.")] {
         looped
-            .send_stage2(&endpoint, &prompt, &item, 0, note)
+            .send_stage2(&endpoint, &prompt, &[], note)
             .expect("the staged request sends");
     }
 
@@ -1393,6 +1389,7 @@ fn the_effects_item_names_the_call_under_review() {
         review_when_confined: false,
         hosts: None,
     };
+    let mut previous: Option<Vec<Input>> = None;
     for prepared in [
         crate::before_tool::Prepared {
             tool: Arc::clone(&tool),
@@ -1413,8 +1410,16 @@ fn the_effects_item_names_the_call_under_review() {
             turn: &turn,
             prepared: &prepared,
         };
-        let (conversation, _) = looped.review_conversation(&under, "## first-pass", None);
-        assert_eq!(conversation.len(), 6);
+        let (conversation, previous_end) =
+            looped.review_conversation(&under, "## first-pass", None);
+        assert_eq!(previous_end, previous.as_ref().map(|request| request.len()));
+        // A later request keeps the whole earlier stage-one request, then
+        // adds this call's effects item and stage instruction.
+        let expected_len = previous.as_ref().map_or(6, |request| request.len() + 2);
+        assert_eq!(conversation.len(), expected_len);
+        if let Some(previous) = &previous {
+            assert!(conversation.starts_with(previous));
+        }
         let Input::User {
             text: person_item, ..
         } = &conversation[0]
@@ -1441,7 +1446,8 @@ fn the_effects_item_names_the_call_under_review() {
             current_call.contains("command -v cargo; printf"),
             "{current_call:?}"
         );
-        let effects = match &conversation[4] {
+        let effects_index = conversation.len() - 2;
+        let effects = match &conversation[effects_index] {
             Input::User { text, .. } => text.clone(),
             Input::Assistant { .. }
             | Input::Reasoning { .. }
@@ -1456,6 +1462,7 @@ fn the_effects_item_names_the_call_under_review() {
             effects.starts_with("Call under review: the last tool call above, shell."),
             "{effects:?}"
         );
+        previous = Some(conversation);
     }
 }
 
@@ -1530,10 +1537,12 @@ fn batch_stage1_build_matches_the_serial_path_byte_for_byte() {
         })
         .collect::<Vec<_>>();
     let mut sent = None;
+    let mut chain = Vec::new();
     let mut built = Vec::new();
     for under in &unders {
-        let one = looped.build_stage1(under, &endpoint, shared, stage, None, sent);
+        let one = looped.build_stage1(under, &endpoint, shared, stage, None, sent, &chain);
         sent = Some(one.cut);
+        chain = one.request.conversation.to_vec();
         built.push(one);
     }
     // The serial path chains from the start: the batch build moved no
@@ -1595,11 +1604,397 @@ fn batch_stage1_build_matches_the_serial_path_byte_for_byte() {
         );
     }
     assert_eq!(
-        built
-            .iter()
-            .map(|one| one.request.previous_end)
-            .collect::<Vec<_>>(),
-        [None, Some(1), Some(2)],
+        built[1].request.previous_end,
+        Some(built[0].request.conversation.len())
+    );
+    assert_eq!(
+        built[2].request.previous_end,
+        Some(built[1].request.conversation.len())
+    );
+}
+
+/// Consecutive stage-one requests extend the previous request in both the
+/// serial builder and the batch prebuilder, with `previous_end` at the
+/// previous conversation's full length (`docs/prompt-cache.md`, "Rules for other areas";
+/// `docs/permissions.md`, "What it is shown").
+#[test]
+fn stage1_requests_extend_the_previous_request_in_serial_and_batch_paths() {
+    let (mut looped, _home) = unrun_loop();
+    let ids = [
+        ActionId("a_1".into()),
+        ActionId("a_2".into()),
+        ActionId("a_3".into()),
+    ];
+    for (id, seq) in ids.iter().zip([Seq(1), Seq(2), Seq(3)]) {
+        render_reviewed(
+            &mut looped.reviewed,
+            &Event::ToolCallRequested(call("shell")),
+            Some(id),
+            Some(seq),
+            &mut PendingAsks::default(),
+        );
+    }
+    let turn = TurnId("t_test".into());
+    let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
+    let prepareds = ["Paris", "London", "Rome"]
+        .iter()
+        .map(|city| {
+            let mut arguments = Map::new();
+            arguments.insert("city".into(), Value::String((*city).into()));
+            crate::before_tool::Prepared {
+                tool: Arc::clone(&tool),
+                arguments,
+                effects: contract::tool::Effects {
+                    declared: contract::shapes::DeclaredEffects {
+                        effects: vec![contract::shapes::Effect::Executes],
+                        reversible: true,
+                        paths: None,
+                        confined: false,
+                    },
+                    subject: None,
+                    prefix: None,
+                    always_reviewed: false,
+                    review_when_confined: false,
+                    hosts: None,
+                },
+                rewritten: None,
+            }
+        })
+        .collect::<Vec<_>>();
+    let under_call = call("shell");
+    let endpoint = super::ReviewEndpoint {
+        provider: Arc::new(fakes::ScriptedProvider::new(Vec::new())) as Arc<dyn Provider>,
+        reference: "fake/reviewer".into(),
+        cost: None,
+        subscription: false,
+        cache_lifetime: CacheLifetime::OneHour,
+        thinking: Some(contract::ThinkingLevel::Minimal),
+        second_thinking: Some(contract::ThinkingLevel::Medium),
+    };
+    let unders = ids
+        .iter()
+        .zip(&prepareds)
+        .map(|(id, prepared)| super::UnderReview {
+            call: &under_call,
+            id,
+            turn: &turn,
+            prepared,
+        })
+        .collect::<Vec<_>>();
+    let mut serial = Vec::new();
+    for under in &unders {
+        serial.push(looped.review_conversation(under, "first-pass", None));
+    }
+    assert_eq!(serial[0].1, None);
+    for index in 1..serial.len() {
+        let previous = &serial[index - 1].0;
+        let current = &serial[index].0;
+        assert!(
+            current.starts_with(previous),
+            "serial call {} starts with the previous full stage-one request",
+            index + 1
+        );
+        assert_eq!(
+            serial[index].1,
+            Some(previous.len()),
+            "serial call {} marks the previous full request end",
+            index + 1
+        );
+    }
+
+    // The batch starts from a fresh reviewer cache and carries its local
+    // cursor across the fixed three-call snapshot.
+    looped.reviewer_sent = None;
+    let mut sent = None;
+    let mut chain = Vec::new();
+    let mut batch = Vec::new();
+    for under in &unders {
+        let built =
+            looped.build_stage1(under, &endpoint, "shared", "first-pass", None, sent, &chain);
+        sent = Some(built.cut);
+        chain = built.request.conversation.to_vec();
+        batch.push(built.request);
+    }
+    assert_eq!(batch.len(), 3);
+    assert_eq!(batch[0].previous_end, None);
+    for index in 1..batch.len() {
+        let previous = &batch[index - 1].conversation;
+        let current = &batch[index].conversation;
+        assert!(
+            current.starts_with(previous),
+            "batch call {} starts with the previous full stage-one request",
+            index + 1
+        );
+        assert_eq!(
+            batch[index].previous_end,
+            Some(previous.len()),
+            "batch call {} marks the previous full request end",
+            index + 1
+        );
+    }
+}
+
+/// The second stage starts with this call's complete first-stage request
+/// (`docs/prompt-cache.md`, "Rules for other areas"; `docs/permissions.md`,
+/// "What it is shown").
+#[test]
+fn second_stage_extends_its_own_first_stage_request() {
+    let (mut looped, _home) = unrun_loop();
+    let id = ActionId("a_1".into());
+    let turn = TurnId("t_test".into());
+    render_reviewed(
+        &mut looped.reviewed,
+        &Event::ToolCallRequested(call("shell")),
+        Some(&id),
+        Some(Seq(1)),
+        &mut PendingAsks::default(),
+    );
+    let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
+    let prepared = crate::before_tool::Prepared {
+        tool,
+        arguments: Map::new(),
+        effects: contract::tool::Effects {
+            declared: contract::shapes::DeclaredEffects {
+                effects: vec![contract::shapes::Effect::Executes],
+                reversible: true,
+                paths: None,
+                confined: false,
+            },
+            subject: None,
+            prefix: None,
+            always_reviewed: false,
+            review_when_confined: false,
+            hosts: None,
+        },
+        rewritten: None,
+    };
+    let under_call = call("shell");
+    let under = super::UnderReview {
+        call: &under_call,
+        id: &id,
+        turn: &turn,
+        prepared: &prepared,
+    };
+    let (first_stage, _) = looped.review_conversation(&under, "first-pass", None);
+    let provider = Arc::new(fakes::ScriptedProvider::new(vec![fakes::Scripted::text(
+        "reason\\nallow",
+    )]));
+    let endpoint = super::ReviewEndpoint {
+        provider: Arc::clone(&provider) as Arc<dyn Provider>,
+        reference: "fake/reviewer".into(),
+        cost: None,
+        subscription: false,
+        cache_lifetime: CacheLifetime::OneHour,
+        thinking: Some(contract::ThinkingLevel::Minimal),
+        second_thinking: Some(contract::ThinkingLevel::Medium),
+    };
+    let prompt = sections();
+    looped
+        .send_stage2(&endpoint, &prompt, &first_stage, None)
+        .expect("the second-stage request sends");
+    let second_stage = provider.requests().pop().expect("the second-stage request");
+    assert!(
+        second_stage.conversation.starts_with(&first_stage),
+        "stage two starts with this call's complete stage-one request"
+    );
+    assert_eq!(second_stage.previous_end, Some(first_stage.len()));
+}
+
+/// Consecutive second-stage requests extend their own chain and exclude
+/// reviewer verdicts from the conversation (`docs/prompt-cache.md`, "Rules for other areas";
+/// `docs/permissions.md`, "What it is shown").
+#[test]
+fn consecutive_stage2_requests_extend_their_own_chain_without_verdicts() {
+    let (mut looped, _home) = unrun_loop();
+    let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
+    let prepared = crate::before_tool::Prepared {
+        tool,
+        arguments: Map::new(),
+        effects: contract::tool::Effects {
+            declared: contract::shapes::DeclaredEffects {
+                effects: vec![contract::shapes::Effect::Executes],
+                reversible: true,
+                paths: None,
+                confined: false,
+            },
+            subject: None,
+            prefix: None,
+            always_reviewed: false,
+            review_when_confined: false,
+            hosts: None,
+        },
+        rewritten: None,
+    };
+    let turn = TurnId("t_test".into());
+    let provider = Arc::new(fakes::ScriptedProvider::new(vec![
+        fakes::Scripted::text("STAGE2_VERDICT_ONE\nallow"),
+        fakes::Scripted::text("STAGE2_VERDICT_TWO\nallow"),
+    ]));
+    let endpoint = super::ReviewEndpoint {
+        provider: Arc::clone(&provider) as Arc<dyn Provider>,
+        reference: "fake/reviewer".into(),
+        cost: None,
+        subscription: false,
+        cache_lifetime: CacheLifetime::OneHour,
+        thinking: Some(contract::ThinkingLevel::Minimal),
+        second_thinking: Some(contract::ThinkingLevel::Medium),
+    };
+    let prompt = sections();
+
+    for (id, city, seq) in [
+        (ActionId("a_1".into()), "Paris", Seq(1)),
+        (ActionId("a_2".into()), "Rome", Seq(2)),
+    ] {
+        let mut current_call = call("shell");
+        current_call.arguments = json!({"city": city});
+        render_reviewed(
+            &mut looped.reviewed,
+            &Event::ToolCallRequested(current_call.clone()),
+            Some(&id),
+            Some(seq),
+            &mut PendingAsks::default(),
+        );
+        let under = super::UnderReview {
+            call: &current_call,
+            id: &id,
+            turn: &turn,
+            prepared: &prepared,
+        };
+        let (first_stage, _) = looped.review_conversation(&under, "first-pass", None);
+        looped
+            .send_stage2(&endpoint, &prompt, &first_stage, None)
+            .expect("the second-stage request sends");
+    }
+
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    let first = &requests[0];
+    let second = &requests[1];
+    assert!(
+        second.conversation.starts_with(&first.conversation),
+        "each second-stage request extends the previous full second-stage request"
+    );
+    assert_eq!(second.previous_end, Some(first.conversation.len()));
+    for request in &requests {
+        let encoded = serde_json::to_string(request.conversation.as_ref()).unwrap();
+        assert!(!encoded.contains("STAGE2_VERDICT_ONE"));
+        assert!(!encoded.contains("STAGE2_VERDICT_TWO"));
+    }
+}
+
+/// A completed compaction invalidates both previous reviewer chains
+/// (`docs/prompt-cache.md`, "Rules for other areas"; `docs/permissions.md`,
+/// "What it is shown").
+#[test]
+fn compaction_restarts_the_reviewer_cache_chain() {
+    let (mut looped, _home) = unrun_loop();
+    let turn = TurnId("t_test".into());
+    let first_id = ActionId("a_1".into());
+    let first_call = call("shell");
+    looped
+        .write(
+            &Event::ToolCallRequested(first_call.clone()),
+            Some(&turn),
+            Some(&first_id),
+        )
+        .unwrap();
+    let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
+    let prepared = crate::before_tool::Prepared {
+        tool,
+        arguments: Map::new(),
+        effects: contract::tool::Effects {
+            declared: contract::shapes::DeclaredEffects {
+                effects: vec![contract::shapes::Effect::Executes],
+                reversible: true,
+                paths: None,
+                confined: false,
+            },
+            subject: None,
+            prefix: None,
+            always_reviewed: false,
+            review_when_confined: false,
+            hosts: None,
+        },
+        rewritten: None,
+    };
+    let under = super::UnderReview {
+        call: &first_call,
+        id: &first_id,
+        turn: &turn,
+        prepared: &prepared,
+    };
+    let (first_stage, previous) = looped.review_conversation(&under, "first-pass", None);
+    assert_eq!(previous, None);
+    let provider = Arc::new(fakes::ScriptedProvider::new(vec![
+        fakes::Scripted::text("FIRST_STAGE2_VERDICT\nallow"),
+        fakes::Scripted::text("AFTER_COMPACTION_VERDICT\nallow"),
+    ]));
+    let endpoint = super::ReviewEndpoint {
+        provider: Arc::clone(&provider) as Arc<dyn Provider>,
+        reference: "fake/reviewer".into(),
+        cost: None,
+        subscription: false,
+        cache_lifetime: CacheLifetime::OneHour,
+        thinking: Some(contract::ThinkingLevel::Minimal),
+        second_thinking: Some(contract::ThinkingLevel::Medium),
+    };
+    let prompt = sections();
+    looped
+        .send_stage2(&endpoint, &prompt, &first_stage, None)
+        .expect("the first second-stage request sends");
+    let first_stage2 = provider
+        .requests()
+        .pop()
+        .expect("the first request was captured");
+    looped
+        .write(
+            &Event::CompactionCompleted(contract::events::CompactionCompleted {
+                outcome: contract::events::Outcome::Completed,
+                error: None,
+                note: None,
+                tokens_before: 1000,
+                instructions: None,
+            }),
+            Some(&turn),
+            None,
+        )
+        .unwrap();
+    assert_eq!(looped.reviewer_sent, None);
+
+    let next_id = ActionId("a_2".into());
+    let mut next_call = call("shell");
+    next_call.arguments = json!({"city": "Rome"});
+    looped
+        .write(
+            &Event::ToolCallRequested(next_call.clone()),
+            Some(&turn),
+            Some(&next_id),
+        )
+        .unwrap();
+    let next_under = super::UnderReview {
+        call: &next_call,
+        id: &next_id,
+        turn: &turn,
+        prepared: &prepared,
+    };
+    let (next_stage, previous) = looped.review_conversation(&next_under, "first-pass", None);
+    assert_eq!(previous, None);
+    assert!(
+        !next_stage.starts_with(&first_stage),
+        "the next stage-one request starts a fresh chain after compaction"
+    );
+    looped
+        .send_stage2(&endpoint, &prompt, &next_stage, None)
+        .expect("the post-compaction second-stage request sends");
+    let requests = provider.requests();
+    let next_stage2 = &requests[1];
+    assert!(next_stage2.conversation.starts_with(&next_stage));
+    assert_eq!(next_stage2.previous_end, Some(next_stage.len()));
+    assert!(
+        !next_stage2
+            .conversation
+            .starts_with(&first_stage2.conversation),
+        "the second-stage cache chain restarts after compaction"
     );
 }
 

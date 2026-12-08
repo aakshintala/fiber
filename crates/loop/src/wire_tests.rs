@@ -119,6 +119,34 @@ fn tool_reply(name: &str, arguments: Value) -> Scripted {
     }
 }
 
+fn tool_reply_pair(name: &str, first: Value, second: Value) -> Scripted {
+    let mut end = fakes::reply("");
+    let mut deltas = Vec::with_capacity(2);
+    for (index, arguments) in [first, second].into_iter().enumerate() {
+        end.actions.push(contract::provider::ReplyAction::ToolCall(
+            ToolCallRequested {
+                name: name.into(),
+                arguments: arguments.clone(),
+                provider_id: None,
+                repair: None,
+                ran_by: None,
+                provider_item: None,
+            },
+        ));
+        deltas.push(Delta::ToolCallArguments(
+            contract::events::ToolCallArgumentsDelta {
+                index: u32::try_from(index).unwrap(),
+                name: Some(name.into()),
+                text: arguments.to_string(),
+            },
+        ));
+    }
+    Scripted {
+        deltas,
+        end: Ok(end),
+    }
+}
+
 fn no_wait() -> crate::Retry {
     crate::Retry {
         attempts: 3,
@@ -409,6 +437,91 @@ fn a_cancel_during_the_backoff_invents_no_further_construction() {
         assert_eq!(outcome, Some(TurnOutcome::Interrupted));
     });
     assert_eq!(*world.attempts.lock().unwrap(), vec![1]);
+}
+
+/// Encodes the request's input array up to its closing bracket, so a later
+/// array that appends inputs can still share this byte prefix.
+fn serialized_input_prefix(request: &ModelRequest) -> Vec<u8> {
+    let mut bytes = vec![b'['];
+    for (index, input) in request.conversation.iter().enumerate() {
+        if index > 0 {
+            bytes.push(b',');
+        }
+        bytes.extend(serde_json::to_vec(input).unwrap());
+    }
+    bytes
+}
+
+/// Consecutive stage-one requests share the input bytes promised by the reviewer cache rules
+/// (`docs/prompt-cache.md`, "Rules for other areas") and use the reviewer-visible history
+/// (`docs/permissions.md`, "What it is shown").
+#[test]
+fn consecutive_stage1_requests_share_the_serialized_input_prefix() {
+    let mut world = build(Build {
+        script: vec![
+            tool_reply("shell", json!({"city": "Paris"})),
+            tool_reply("shell", json!({"city": "Rome"})),
+            Scripted::text("Done."),
+        ],
+        tools: vec![Arc::new(ExecTool)],
+        reviewer_script: Some(vec![Scripted::text("allow"), Scripted::text("allow")]),
+        ..plain_build()
+    });
+    prompt(&world, "go");
+    assert_eq!(turn(&mut world), Some(TurnOutcome::Completed));
+
+    let reviewer = world.reviewer.expect("a reviewer provider");
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2, "two calls were reviewed in this session");
+    let first = serialized_input_prefix(&requests[0]);
+    let second = serialized_input_prefix(&requests[1]);
+    assert!(
+        second.starts_with(&first),
+        "the second stage-one input array starts with the first request's full input"
+    );
+}
+
+/// Consecutive stage-two requests extend their serialized input without verdicts, as required
+/// by the reviewer cache rules (`docs/prompt-cache.md`, "Rules for other areas") and reviewer
+/// history (`docs/permissions.md`, "What it is shown").
+#[test]
+fn consecutive_stage2_requests_share_the_serialized_input_prefix_without_verdicts() {
+    let mut world = build(Build {
+        script: vec![
+            tool_reply_pair("shell", json!({"city": "Paris"}), json!({"city": "Rome"})),
+            Scripted::text("Done."),
+        ],
+        tools: vec![Arc::new(ExecTool)],
+        reviewer_script: Some(vec![
+            Scripted::text("check"),
+            Scripted::text("check"),
+            Scripted::text("STAGE2_VERDICT_ONE\nallow"),
+            Scripted::text("STAGE2_VERDICT_TWO\nallow"),
+        ]),
+        ..plain_build()
+    });
+    prompt(&world, "go");
+    assert_eq!(turn(&mut world), Some(TurnOutcome::Completed));
+
+    let reviewer = world.reviewer.expect("a reviewer provider");
+    let requests = reviewer.requests();
+    assert_eq!(
+        requests.len(),
+        4,
+        "two batched calls use both reviewer stages"
+    );
+    let first = &requests[2];
+    let second = &requests[3];
+    let first_input = serialized_input_prefix(first);
+    let second_input = serialized_input_prefix(second);
+    assert!(
+        second_input.starts_with(&first_input),
+        "the second stage-two Responses input starts with the first full input"
+    );
+    assert_eq!(second.previous_end, Some(first.conversation.len()));
+    let second_input = String::from_utf8(second_input).unwrap();
+    assert!(!second_input.contains("STAGE2_VERDICT_ONE"));
+    assert!(!second_input.contains("STAGE2_VERDICT_TWO"));
 }
 
 #[test]
