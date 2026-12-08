@@ -147,7 +147,7 @@ impl Loop {
                 turn,
                 None,
             )?;
-            self.reviewer_sent = None;
+            self.reset_reviewer_chains();
             return Ok(());
         }
         let prompt = sections();
@@ -257,7 +257,7 @@ impl Loop {
             turn,
             None,
         )?;
-        self.reviewer_sent = None;
+        self.reset_reviewer_chains();
         Ok(())
     }
 
@@ -334,7 +334,7 @@ impl Loop {
             turn,
             None,
         )?;
-        self.reviewer_sent = None;
+        self.reset_reviewer_chains();
         Ok(())
     }
 }

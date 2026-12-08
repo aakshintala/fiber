@@ -1051,12 +1051,13 @@ impl Loop {
 
     /// Phase C1 of a concurrent batch: pre-sends every second stage the
     /// fanned-out first stages asked for, in request order, before any
-    /// call applies. Requests build from the fixed `reviewed` vec exactly
-    /// as the serial path builds them, so the bytes match; nothing
+    /// call applies. It stays serial because each send advances the shared
+    /// stage-two cache chain. Requests build from the fixed `reviewed` vec
+    /// exactly as the serial path builds them, so the bytes match; nothing
     /// records here. Write-back records every send's usage, in request
-    /// order, even for a call a cancel decides without applying. A grant installed
-    /// while an earlier call applies
-    /// moots an already sent reply instead of preventing its send.
+    /// order, even for a call a cancel decides without applying. A grant
+    /// installed while an earlier call applies moots an already sent reply
+    /// instead of preventing its send.
     fn prefetch_seconds(
         &mut self,
         pending: &[PendingCall],

@@ -119,6 +119,34 @@ fn tool_reply(name: &str, arguments: Value) -> Scripted {
     }
 }
 
+fn tool_reply_pair(name: &str, first: Value, second: Value) -> Scripted {
+    let mut end = fakes::reply("");
+    let mut deltas = Vec::with_capacity(2);
+    for (index, arguments) in [first, second].into_iter().enumerate() {
+        end.actions.push(contract::provider::ReplyAction::ToolCall(
+            ToolCallRequested {
+                name: name.into(),
+                arguments: arguments.clone(),
+                provider_id: None,
+                repair: None,
+                ran_by: None,
+                provider_item: None,
+            },
+        ));
+        deltas.push(Delta::ToolCallArguments(
+            contract::events::ToolCallArgumentsDelta {
+                index: u32::try_from(index).unwrap(),
+                name: Some(name.into()),
+                text: arguments.to_string(),
+            },
+        ));
+    }
+    Scripted {
+        deltas,
+        end: Ok(end),
+    }
+}
+
 fn no_wait() -> crate::Retry {
     crate::Retry {
         attempts: 3,
@@ -454,15 +482,14 @@ fn consecutive_stage1_requests_share_the_serialized_input_prefix() {
 fn consecutive_stage2_requests_share_the_serialized_input_prefix_without_verdicts() {
     let mut world = build(Build {
         script: vec![
-            tool_reply("shell", json!({"city": "Paris"})),
-            tool_reply("shell", json!({"city": "Rome"})),
+            tool_reply_pair("shell", json!({"city": "Paris"}), json!({"city": "Rome"})),
             Scripted::text("Done."),
         ],
         tools: vec![Arc::new(ExecTool)],
         reviewer_script: Some(vec![
             Scripted::text("check"),
-            Scripted::text("STAGE2_VERDICT_ONE\nallow"),
             Scripted::text("check"),
+            Scripted::text("STAGE2_VERDICT_ONE\nallow"),
             Scripted::text("STAGE2_VERDICT_TWO\nallow"),
         ]),
         ..plain_build()
@@ -472,8 +499,12 @@ fn consecutive_stage2_requests_share_the_serialized_input_prefix_without_verdict
 
     let reviewer = world.reviewer.expect("a reviewer provider");
     let requests = reviewer.requests();
-    assert_eq!(requests.len(), 4, "two calls use two reviewer stages each");
-    let first = &requests[1];
+    assert_eq!(
+        requests.len(),
+        4,
+        "two batched calls use both reviewer stages"
+    );
+    let first = &requests[2];
     let second = &requests[3];
     let first_input = serialized_input_prefix(first);
     let second_input = serialized_input_prefix(second);

@@ -706,20 +706,65 @@ impl Loop {
         (conversation, previous)
     }
 
-    /// The second stage extends its own stage-one request, without changing
-    /// the stage-one chain used by the next reviewed call.
+    /// Clears both reviewer cache chains when their shared instructions or
+    /// visible history restart.
+    pub(crate) fn reset_reviewer_chains(&mut self) {
+        self.reviewer_sent = None;
+        self.reviewer_chain.clear();
+        self.reviewer_stage2_sent = None;
+        self.reviewer_stage2_chain.clear();
+    }
+
+    /// Builds the serial second-stage request from the latest complete
+    /// stage-one request, or extends the second-stage chain after one exists.
     fn second_stage_conversation(
-        &self,
+        &mut self,
         stage: &str,
         note: Option<&str>,
     ) -> (Vec<Input>, Option<usize>) {
         let chain = if self.reviewer_sent.is_some() {
-            self.reviewer_chain.as_slice()
+            self.reviewer_chain.clone()
         } else {
-            &[]
+            Vec::new()
         };
-        let previous = self.reviewer_sent.map(|_| chain.len());
-        (stage2_conversation(chain, stage, note), previous)
+        self.build_stage2_conversation(&chain, stage, note)
+    }
+
+    /// Extends the stage-two request from its own prior request. The first
+    /// request starts with the complete stage-one chain; later requests add
+    /// only stage-one material not already covered, then the second-stage
+    /// instruction. Model replies never enter either chain.
+    fn build_stage2_conversation(
+        &mut self,
+        first_stage: &[Input],
+        stage: &str,
+        note: Option<&str>,
+    ) -> (Vec<Input>, Option<usize>) {
+        let previous_end = self
+            .reviewer_stage2_sent
+            .map(|_| self.reviewer_stage2_chain.len())
+            .or_else(|| (!first_stage.is_empty()).then_some(first_stage.len()));
+        let mut conversation = if let Some(sent) = self.reviewer_stage2_sent {
+            let mut conversation = self.reviewer_stage2_chain.clone();
+            let start = sent.min(first_stage.len());
+            conversation.extend_from_slice(&first_stage[start..]);
+            conversation
+        } else {
+            first_stage.to_vec()
+        };
+        conversation.push(Input::User {
+            text: stage.to_owned(),
+            images: Vec::new(),
+        });
+        if let Some(note) = note {
+            conversation.push(Input::User {
+                text: note.to_owned(),
+                images: Vec::new(),
+            });
+        }
+        self.reviewer_stage2_sent = Some(first_stage.len());
+        self.reviewer_stage2_chain.clone_from(&conversation);
+        (conversation, previous_end)
     }
 
     /// Builds one first-stage request without moving the shared cursor:
@@ -1077,13 +1122,14 @@ impl Loop {
         chain: &[Input],
         note: Option<&str>,
     ) -> Result<Reply, CallError> {
-        let conversation = stage2_conversation(chain, &prompt.second, note);
+        let (conversation, previous_end) =
+            self.build_stage2_conversation(chain, &prompt.second, note);
         let request = self.review_request(
             endpoint,
             endpoint.second_thinking,
             &prompt.shared,
             conversation,
-            (!chain.is_empty()).then_some(chain.len()),
+            previous_end,
             None,
         );
         self.send_only(endpoint, request)
@@ -1415,23 +1461,6 @@ fn stage_conversation(
             .map(|item| item.input.clone()),
     );
     conversation.push(item);
-    conversation.push(Input::User {
-        text: stage.to_owned(),
-        images: Vec::new(),
-    });
-    if let Some(note) = note {
-        conversation.push(Input::User {
-            text: note.to_owned(),
-            images: Vec::new(),
-        });
-    }
-    conversation
-}
-
-/// A second-stage request reuses its own full first-stage request and adds
-/// only the second-stage instruction and any re-ask note.
-fn stage2_conversation(chain: &[Input], stage: &str, note: Option<&str>) -> Vec<Input> {
-    let mut conversation = chain.to_vec();
     conversation.push(Input::User {
         text: stage.to_owned(),
         images: Vec::new(),

@@ -343,13 +343,16 @@ A cache entry also expires after its lifetime with no request.
   Every later stage-one request starts with the previous stage-one request in
   full, then appends newly kept history, the new call and its declared effects,
   and the stage-one instruction. Earlier call items and stage-one instructions
-  stay as inert history; no reviewer reply enters the chain. The leading bytes
-  therefore match on every protocol. Responses needs no explicit cache marker:
-  its serialized input starts with the same bytes. Stage two starts with this
-  call's complete stage-one request, then adds the second-stage instruction; it
-  does not enter the stage-one chain. The `reviewer_sent` cursor moves past the
-  whole batch once, so the next review reuses the cache the concurrent requests
-  wrote. At a compaction the chain restarts from the kept messages
+  stay as inert history; no reviewer reply enters the stage-one chain. The
+  leading bytes therefore match on every protocol. Responses needs no explicit
+  cache marker: its serialized input starts with the same bytes. The first
+  stage-two request starts with that call's complete stage-one request, then
+  adds the second-stage instruction. Every later stage-two request starts with
+  the previous stage-two request in full, then appends new material from the
+  latest stage-one request and the second-stage instruction. Neither chain
+  contains reviewer replies. The stage-one cursor moves past the whole batch
+  once, while stage-two requests extend their own chain serially in request
+  order. At compaction both chains restart from the kept messages
   (`docs/permissions.md`, "At a compaction"), so the reviewer misses the cache
   once, as the model does. A call must render identically when it later appears
   in history, because the chain depends on it. Where a provider routes by key,

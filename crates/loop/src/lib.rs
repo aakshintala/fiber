@@ -340,6 +340,12 @@ pub struct Loop {
     /// The most recent stage-one request's complete conversation. It is
     /// valid only while `reviewer_sent` is `Some`.
     reviewer_chain: Vec<Input>,
+    /// How much of the stage-one conversation the previous stage-two request
+    /// covered. `None` starts a new stage-two cache chain.
+    reviewer_stage2_sent: Option<usize>,
+    /// The most recent stage-two request's complete conversation, excluding
+    /// every reviewer reply.
+    reviewer_stage2_chain: Vec<Input>,
     /// `permission_resolved` lines phase A of a concurrent batch buffered
     /// instead of appending: phase C drains each call's lines in request
     /// order at write-back. `None` outside phase A, when `decided` appends.
@@ -812,6 +818,8 @@ impl Loop {
             pending_asks: carry.pending_asks.clone(),
             reviewer_sent: None,
             reviewer_chain: Vec::new(),
+            reviewer_stage2_sent: None,
+            reviewer_stage2_chain: Vec::new(),
             decision_buffer: None,
             consecutive,
             session_blocks,
