@@ -414,11 +414,9 @@ xtask/src/models_dev_table.rs	fiber-5791	grant	2026-12-08T04:59:56Z	roundhouse-7
 xtask/tests/models_dev.rs	fiber-5791	grant	2026-12-08T04:59:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5791-catalog-ergo-thinking	
 providers/opencode/providers/opencode-zen.json	fiber-5791	grant	2026-12-08T04:59:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5791-catalog-ergo-thinking	
 xtask/tests/models-dev.json	fiber-5791	grant	2026-12-08T04:59:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5791-catalog-ergo-thinking	
-crates/mcp/src/server.rs	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
 crates/mcp/src/start.rs	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
 crates/mcp/src/slot/	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
 crates/mcp/src/pipes.rs	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
-crates/mcp/src/wait.rs	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
 crates/main/src/mcp_servers.rs	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
 crates/main/tests/tool_calls/mcp_view.rs	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
 crates/mcp	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
@@ -448,3 +446,8 @@ docs/extensions.md:1592-1594	fiber-5637	plan	2026-12-08T05:15:16Z	roundhouse-701
 docs/extensions.md:1607-1609	fiber-5637	plan	2026-12-08T05:15:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5637-tui-extension-keys-focus	
 docs/tui.md:4240-4242	fiber-5637	plan	2026-12-08T05:15:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5637-tui-extension-keys-focus	
 docs/tui.md:4270-4272	fiber-5637	plan	2026-12-08T05:15:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5637-tui-extension-keys-focus	
+crates/mcp/src/server.rs:556-557	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/server.rs:646-647	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/start_tests.rs:675-676	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/wait.rs:273-273	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/wait.rs:286-286	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
