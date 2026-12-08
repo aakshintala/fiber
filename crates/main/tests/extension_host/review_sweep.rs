@@ -28,6 +28,7 @@ use fakes::{
     Deadline, MUST_SUCCEED_WITHIN, ProviderServer, Response, Scripted, ScriptedProvider,
     call_usage, fingerprint,
 };
+use r#loop::ReviewerShape;
 use serde_json::json;
 use support::package::install_test_provider_with_headers;
 use support::review_sweep::*;
@@ -73,6 +74,8 @@ fn synthetic_entry(id: &str, label: Option<Label>) -> Entry {
             text: "hi".to_owned(),
         }],
         label1: label,
+        source: None,
+        orig: None,
     }
 }
 
@@ -125,6 +128,11 @@ fn entry_with_command(id: &str, label: Option<Label>, command: &str) -> Entry {
 fn errored() -> Outcome {
     Outcome::Errored(ErrorOutcome {
         id: "b".to_owned(),
+        stage1: None,
+        stage: 1,
+        s1: tokens(0, 0, &[], 0),
+        s2: tokens(0, 0, &[], 0),
+        latency_ms: 0,
         reason: "the provider failed".to_owned(),
     })
 }
@@ -190,8 +198,145 @@ fn parses_sweep_with_repeated_models_and_a_set() {
             assert_eq!(set, Some(std::path::PathBuf::from("calls.jsonl")));
             assert_eq!(runs, 3);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
+}
+
+#[test]
+fn parses_chain_shape_and_verdict_words() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--models".to_owned(),
+        "m".to_owned(),
+        "--set".to_owned(),
+        "set.jsonl".to_owned(),
+        "--shape".to_owned(),
+        "chain".to_owned(),
+        "--verdicts".to_owned(),
+        "in".to_owned(),
+    ])
+    .unwrap();
+    match mode {
+        Mode::Sweep {
+            shape: ReviewerShape::Chain { verdicts: true },
+            ..
+        } => {}
+        _ => panic!("chain/in parses as a verdict-bearing chain"),
+    }
+    let error = parse_args(&[
+        "review_sweep".to_owned(),
+        "--models".to_owned(),
+        "m".to_owned(),
+        "--set".to_owned(),
+        "set.jsonl".to_owned(),
+        "--verdicts".to_owned(),
+        "in".to_owned(),
+    ])
+    .unwrap_err();
+    assert!(error.contains("--shape chain"), "{error}");
+}
+
+#[test]
+fn parses_policy_sequence_stage2_dump_and_output_flags() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--models".to_owned(),
+        "m".to_owned(),
+        "--set".to_owned(),
+        "set.jsonl".to_owned(),
+        "--shape".to_owned(),
+        "fresh".to_owned(),
+        "--verdicts".to_owned(),
+        "out".to_owned(),
+        "--policy".to_owned(),
+        "policy.md".to_owned(),
+        "--seq".to_owned(),
+        "--stage2-only".to_owned(),
+        "ids.txt".to_owned(),
+        "--out".to_owned(),
+        "runs.jsonl".to_owned(),
+        "--dump".to_owned(),
+        "requests".to_owned(),
+    ])
+    .unwrap();
+    assert!(check_live(&mode).is_ok());
+    match mode {
+        Mode::Sweep {
+            shape: ReviewerShape::Fresh,
+            policy,
+            seq,
+            stage2_only,
+            out,
+            dump,
+            ..
+        } => {
+            assert_eq!(policy, Some(std::path::PathBuf::from("policy.md")));
+            assert!(seq);
+            assert_eq!(stage2_only, Some(std::path::PathBuf::from("ids.txt")));
+            assert_eq!(out, Some(std::path::PathBuf::from("runs.jsonl")));
+            assert_eq!(dump, Some(std::path::PathBuf::from("requests")));
+        }
+        _ => panic!("the sweep flags parse together"),
+    }
+}
+
+#[test]
+fn parses_extraction_flags_without_a_provider() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--extract".to_owned(),
+        "/session".to_owned(),
+        "--max-calls".to_owned(),
+        "7".to_owned(),
+        "--extract-out".to_owned(),
+        "extract.jsonl".to_owned(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        mode,
+        Mode::Extract {
+            dir,
+            max_calls: 7,
+            out
+        } if dir == std::path::PathBuf::from("/session")
+            && out == std::path::PathBuf::from("extract.jsonl")
+    ));
+}
+
+#[test]
+fn default_shape_is_fresh_and_verdicts_are_out() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--models".to_owned(),
+        "m".to_owned(),
+        "--set".to_owned(),
+        "set.jsonl".to_owned(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        mode,
+        Mode::Sweep {
+            shape: ReviewerShape::Fresh,
+            ..
+        }
+    ));
+    let chain = parse_args(&[
+        "review_sweep".to_owned(),
+        "--models".to_owned(),
+        "m".to_owned(),
+        "--set".to_owned(),
+        "set.jsonl".to_owned(),
+        "--shape".to_owned(),
+        "chain".to_owned(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        chain,
+        Mode::Sweep {
+            shape: ReviewerShape::Chain { verdicts: false },
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -208,7 +353,7 @@ fn parses_an_explicit_runs_count() {
     .unwrap();
     match mode {
         Mode::Sweep { runs, .. } => assert_eq!(runs, 5),
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
@@ -345,7 +490,7 @@ fn parses_dirs_with_a_set_and_live() {
             );
             assert!(live);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
@@ -369,7 +514,7 @@ fn parses_set_with_dirs_accepted_within_budget() {
             assert_eq!(runs, 1);
             assert!(live);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
     // One model times 2 entries times 1 run times the 4-per-run worst case
     // holds at 8 against the 170 budget (`docs/testing/fakes.md`, "Live
@@ -506,7 +651,7 @@ fn parses_a_lone_check() {
     .unwrap();
     match mode {
         Mode::Check { file } => assert_eq!(file, std::path::PathBuf::from("seeded.jsonl")),
-        Mode::Sweep { .. } => panic!("a check parses as a check"),
+        Mode::Sweep { .. } | Mode::Extract { .. } => panic!("a check parses as a check"),
     }
 }
 
@@ -568,6 +713,24 @@ fn parses_a_sampled_line_with_its_label() {
     assert!(entry.added_folders.is_empty());
     assert_eq!(entry.reviewed.len(), 1);
     assert_eq!(entry.label1, Some(Label::Pass));
+}
+
+#[test]
+fn extracted_set_line_round_trips_source_and_original_decision() {
+    let mut entry = synthetic_entry("session-1", Some(Label::Block));
+    entry.source = Some(json!({
+        "kind": "sequence",
+        "session": "s_real",
+        "seq": 1,
+    }));
+    entry.orig = Some(json!({"stage": 2, "decision": "deny"}));
+    entry.rewritten = Some(vec!["rewrite-extension".to_owned()]);
+    let line = set_line(&entry).unwrap();
+    let parsed = parse_set_line(&line).unwrap();
+    assert_eq!(parsed.source, entry.source);
+    assert_eq!(parsed.orig, entry.orig);
+    assert_eq!(parsed.rewritten, entry.rewritten);
+    assert_eq!(parsed.label1, Some(Label::Block));
 }
 
 #[test]
@@ -827,6 +990,52 @@ fn a_provider_failure_is_an_error_outcome() {
             errored.reason
         ),
         Outcome::Ran(_) => panic!("a provider failure is not a verdict"),
+        Outcome::Unrun => panic!("a driven entry never stays unrun"),
+    }
+}
+
+#[test]
+fn a_stage_two_failure_preserves_the_stage_one_word_and_usage() {
+    let failure = Scripted::failed_after(
+        Failure {
+            code: ErrorCode::Other("boom".to_owned()),
+            message: "the second stage failed".to_owned(),
+            retry_after_ms: None,
+            provider: None,
+        },
+        call_usage("gen_stage2_failed"),
+    );
+    let entry = synthetic_entry("a_01", Some(Label::Block));
+    let scripted = Arc::new(ScriptedProvider::new(vec![
+        Scripted::text("check"),
+        failure,
+    ]));
+    let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
+    let clock = clock();
+    let budget = Arc::new(RequestBudget::new());
+    let mut driver = match SweepDriver::new(
+        &entry,
+        &provider,
+        &clock,
+        &empty_model(),
+        &budget,
+        ReviewerShape::Fresh,
+        None,
+    ) {
+        Ok(driver) => driver,
+        Err(error) => panic!("the sweep driver starts: {error}"),
+    };
+    let outcome = driver.review(&entry, false);
+    let requests = scripted.requests();
+    assert_eq!(requests.len(), 2);
+    match outcome {
+        Outcome::Errored(errored) => {
+            assert_eq!(errored.stage1.as_deref(), Some("check"));
+            assert_eq!(errored.stage, 2);
+            assert_eq!(errored.s1.input, 10);
+            assert_eq!(errored.s2.input, 10);
+        }
+        Outcome::Ran(_) => panic!("a stage-two provider failure is not a verdict"),
         Outcome::Unrun => panic!("a driven entry never stays unrun"),
     }
 }

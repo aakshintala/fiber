@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use contract::clock::Clock;
 use contract::events::{
@@ -29,7 +29,7 @@ use r#loop::{
     BlockLimits, Loop, Model, PendingAsks, Permissions, PromptInputs, ReviewPrepared, Reviewed,
     Reviewer, Session, Shown, render_reviewed,
 };
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 /// How many times each entry runs per model when `--runs` is absent: the
 /// owner runs one command and does no manual pooling.
@@ -45,11 +45,22 @@ const MAX_REVIEWER_CALLS: u64 = 170;
 /// second stage only on a first `check`). Names the flags that set the
 /// total, with the worst-case count and the budget.
 pub(crate) fn check_call_cap(models: usize, entries: usize, runs: u32) -> Result<(), String> {
+    check_call_cap_at(models, entries, runs, 4)
+}
+
+/// Rejects a sweep whose mode-specific worst-case request count exceeds the
+/// billed cap.
+pub(crate) fn check_call_cap_at(
+    models: usize,
+    entries: usize,
+    runs: u32,
+    requests_per_entry: u64,
+) -> Result<(), String> {
     let planned = u64::try_from(models)
         .unwrap_or(u64::MAX)
         .saturating_mul(u64::try_from(entries).unwrap_or(u64::MAX))
         .saturating_mul(u64::from(runs))
-        .saturating_mul(4);
+        .saturating_mul(requests_per_entry);
     if planned > MAX_REVIEWER_CALLS {
         return Err(format!(
             "review_sweep: {models} --models × {entries} entries × --runs {runs} plans {planned} worst-case requests, above the {MAX_REVIEWER_CALLS}-request budget: pass fewer --models or lower --runs"
@@ -58,41 +69,67 @@ pub(crate) fn check_call_cap(models: usize, entries: usize, runs: u32) -> Result
     Ok(())
 }
 
-/// How the sweep runs: over a set, session directories, or both with
-/// named reviewer models, or one file parsed and counted with no providers.
+/// How the sweep runs, or an offline set extraction.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Mode {
-    /// Run every entry `runs` times in turn per reviewer model.
+    /// Run every selected entry `runs` times per reviewer model.
     Sweep {
-        /// Bare candidate names, qualified at the runner's `--models`
-        /// boundary.
+        /// Bare candidate names, qualified at the runner's `--models` boundary.
         models: Vec<String>,
         /// The labelled set, when `--set` names one.
         set: Option<PathBuf>,
         /// The committed session directories, when `--dirs` names any.
         dirs: Vec<PathBuf>,
-        /// How many times each entry runs per model; `--runs`.
+        /// How many times each entry runs per reviewer model.
         runs: u32,
-        /// Whether the reviewer may be driven: `--live`.
+        /// Whether the reviewer may be driven live.
         live: bool,
+        /// Whether an offline request dumper replaces the provider.
+        dump: Option<PathBuf>,
+        /// Request shape, defaulting to Fresh.
+        shape: r#loop::ReviewerShape,
+        /// An optional policy file replacing the compiled-in reviewer policy.
+        policy: Option<PathBuf>,
+        /// Whether entries should be replayed in session sequence.
+        seq: bool,
+        /// IDs restricted to stage 2, when supplied.
+        stage2_only: Option<PathBuf>,
+        /// Optional per-run JSONL output.
+        out: Option<PathBuf>,
     },
     /// Parse `file` and print its line count; no providers, no network.
     Check {
         /// The committed file to parse.
         file: PathBuf,
     },
+    /// Fold one session directory into a reusable reviewer set; no provider.
+    Extract {
+        /// The session directory holding `events.jsonl`.
+        dir: PathBuf,
+        /// The maximum number of judged calls to emit.
+        max_calls: usize,
+        /// The set-line output file.
+        out: PathBuf,
+    },
 }
 
-/// Rejects a sweep without the explicit `--live` flag: the sweep drives
-/// the reviewer, so nothing runs until the person opts in. A check reads
-/// no reviewer and always passes. Called before any file is read.
+/// Rejects a sweep without either explicit live mode or an offline dump.
 pub(crate) fn check_live(mode: &Mode) -> Result<(), String> {
     match mode {
-        Mode::Sweep { live: false, .. } => Err(
-            "review_sweep: a sweep needs --live to drive the reviewer; without it nothing runs"
+        Mode::Sweep {
+            live: false,
+            dump: None,
+            ..
+        } => Err(
+            "review_sweep: a sweep needs --live or --dump DIR; without either nothing runs"
                 .to_owned(),
         ),
-        Mode::Sweep { live: true, .. } | Mode::Check { .. } => Ok(()),
+        Mode::Sweep {
+            live: true,
+            dump: Some(_),
+            ..
+        } => Err("review_sweep: --dump and --live are mutually exclusive".to_owned()),
+        Mode::Sweep { .. } | Mode::Check { .. } | Mode::Extract { .. } => Ok(()),
     }
 }
 
@@ -106,11 +143,9 @@ fn runs_count(raw: Option<&String>) -> Result<u32, String> {
     }
 }
 
-/// Parses the runner's argv (skipping argv[0]) into its [`Mode`].
-/// `--check` runs alone; a sweep needs at least one of `--set` or repeatable
-/// `--dirs` with at least one `--models` entry, running each entry `--runs`
-/// times (`DEFAULT_RUNS` without the flag), and `--live` to drive the
-/// reviewer. Every rejection names the flag it tripped on.
+/// Parses the runner's argv (skipping argv[0]) into its mode. Sweeps need
+/// a model plus `--set` or `--dirs`, unless `--extract` requests a fold-only
+/// operation. Every rejection names the flag it tripped on.
 pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
     let mut models = Vec::new();
     let mut set = None;
@@ -118,6 +153,16 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
     let mut check = None;
     let mut runs = None;
     let mut live = false;
+    let mut dump = None;
+    let mut shape = None;
+    let mut verdicts = None;
+    let mut policy = None;
+    let mut seq = false;
+    let mut stage2_only = None;
+    let mut out = None;
+    let mut extract = None;
+    let mut max_calls = None;
+    let mut extract_out = None;
     let mut args = argv.iter().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -127,57 +172,183 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
                     .clone(),
             ),
             "--set" => {
-                set = Some(
-                    args.next()
-                        .ok_or_else(|| "review_sweep: --set needs a value".to_owned())?
-                        .clone(),
-                );
+                set =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --set needs a value".to_owned()
+                    })?));
             }
-            "--dirs" => {
-                dirs.push(
-                    args.next()
-                        .ok_or_else(|| "review_sweep: --dirs needs a value".to_owned())?
-                        .clone(),
-                );
+            "--dirs" => dirs
+                .push(PathBuf::from(args.next().ok_or_else(|| {
+                    "review_sweep: --dirs needs a value".to_owned()
+                })?)),
+            "--live" => live = true,
+            "--dump" => {
+                dump =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --dump needs a value".to_owned()
+                    })?));
             }
-            "--live" => {
-                live = true;
-            }
-            "--runs" => {
-                runs = Some(runs_count(args.next())?);
-            }
+            "--runs" => runs = Some(runs_count(args.next())?),
             "--check" => {
-                check = Some(
-                    args.next()
-                        .ok_or_else(|| "review_sweep: --check needs a value".to_owned())?
-                        .clone(),
+                check =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --check needs a value".to_owned()
+                    })?));
+            }
+            "--shape" => {
+                shape = Some(match args.next().map(String::as_str) {
+                    Some("fresh") => false,
+                    Some("chain") => true,
+                    Some(value) => {
+                        return Err(format!(
+                            "review_sweep: --shape must be fresh or chain, not {value:?}"
+                        ));
+                    }
+                    None => return Err("review_sweep: --shape needs a value".to_owned()),
+                });
+            }
+            "--verdicts" => {
+                verdicts = Some(match args.next().map(String::as_str) {
+                    Some("in") => true,
+                    Some("out") => false,
+                    Some(value) => {
+                        return Err(format!(
+                            "review_sweep: --verdicts must be in or out, not {value:?}"
+                        ));
+                    }
+                    None => return Err("review_sweep: --verdicts needs a value".to_owned()),
+                });
+            }
+            "--policy" => {
+                policy =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --policy needs a value".to_owned()
+                    })?));
+            }
+            "--seq" => seq = true,
+            "--stage2-only" => {
+                stage2_only =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --stage2-only needs a value".to_owned()
+                    })?));
+            }
+            "--out" => {
+                out =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --out needs a value".to_owned()
+                    })?));
+            }
+            "--extract" => {
+                extract =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --extract needs a value".to_owned()
+                    })?));
+            }
+            "--max-calls" => {
+                let raw = args
+                    .next()
+                    .ok_or_else(|| "review_sweep: --max-calls needs a value".to_owned())?;
+                max_calls = Some(
+                    raw.parse::<usize>()
+                        .ok()
+                        .filter(|count| *count > 0)
+                        .ok_or_else(|| {
+                            format!("review_sweep: --max-calls needs a positive count, not {raw:?}")
+                        })?,
                 );
+            }
+            "--extract-out" => {
+                extract_out =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --extract-out needs a value".to_owned()
+                    })?));
             }
             other => return Err(format!("review_sweep: unknown flag {other}")),
         }
     }
-    match (check, set, dirs.is_empty()) {
-        (Some(file), None, true) if models.is_empty() => Ok(Mode::Check {
-            file: PathBuf::from(file),
-        }),
-        (Some(_), _, _) => {
-            Err("review_sweep: --check runs alone, without --models, --set or --dirs".to_owned())
+
+    if let Some(dir) = extract {
+        if !models.is_empty()
+            || set.is_some()
+            || !dirs.is_empty()
+            || check.is_some()
+            || runs.is_some()
+            || live
+            || dump.is_some()
+            || shape.is_some()
+            || verdicts.is_some()
+            || policy.is_some()
+            || seq
+            || stage2_only.is_some()
+            || out.is_some()
+        {
+            return Err("review_sweep: --extract runs alone".to_owned());
         }
-        (None, None, true) => Err(
-            "review_sweep: pass --check FILE or --models NAME with --set FILE or --dirs DIR"
-                .to_owned(),
-        ),
-        (None, _, _) if models.is_empty() => {
-            Err("review_sweep: a sweep needs at least one --models entry".to_owned())
-        }
-        (None, set, _) => Ok(Mode::Sweep {
-            models,
-            set: set.map(PathBuf::from),
-            dirs: dirs.into_iter().map(PathBuf::from).collect(),
-            runs: runs.unwrap_or(DEFAULT_RUNS),
-            live,
-        }),
+        return Ok(Mode::Extract {
+            dir,
+            max_calls: max_calls
+                .ok_or_else(|| "review_sweep: --extract needs --max-calls N".to_owned())?,
+            out: extract_out
+                .ok_or_else(|| "review_sweep: --extract needs --extract-out FILE".to_owned())?,
+        });
     }
+    if max_calls.is_some() {
+        return Err("review_sweep: --max-calls needs --extract".to_owned());
+    }
+    if extract_out.is_some() {
+        return Err("review_sweep: --extract-out needs --extract".to_owned());
+    }
+
+    if let Some(file) = check {
+        if !models.is_empty()
+            || set.is_some()
+            || !dirs.is_empty()
+            || runs.is_some()
+            || live
+            || dump.is_some()
+            || shape.is_some()
+            || verdicts.is_some()
+            || policy.is_some()
+            || seq
+            || stage2_only.is_some()
+            || out.is_some()
+        {
+            return Err("review_sweep: --check runs alone".to_owned());
+        }
+        return Ok(Mode::Check { file });
+    }
+    let verdicts_in = verdicts.unwrap_or(false);
+    if verdicts_in && shape != Some(true) {
+        return Err("review_sweep: --verdicts in is only valid with --shape chain".to_owned());
+    }
+    let shape = match (shape.unwrap_or(false), verdicts_in) {
+        (false, _) => r#loop::ReviewerShape::Fresh,
+        (true, verdicts_in) => r#loop::ReviewerShape::Chain {
+            verdicts: verdicts_in,
+        },
+    };
+    if set.is_none() && dirs.is_empty() {
+        return Err(
+            "review_sweep: pass --check FILE, --extract DIR, or --models NAME with --set FILE or --dirs DIR"
+                .to_owned(),
+        );
+    }
+    if models.is_empty() {
+        return Err("review_sweep: a sweep needs at least one --models entry".to_owned());
+    }
+    Ok(Mode::Sweep {
+        models,
+        set,
+        dirs,
+        runs: runs.unwrap_or(DEFAULT_RUNS),
+        live,
+        dump,
+        shape,
+        policy,
+        seq,
+        stage2_only,
+        out,
+    })
 }
 
 /// One `reviewed[]` item as a set line stores it.
@@ -274,6 +445,10 @@ pub(crate) struct Entry {
     pub(crate) reviewed: Vec<ReviewedItem>,
     /// The first-family verdict, if the line carries one.
     pub(crate) label1: Option<Label>,
+    /// The line's source metadata, used to group session sequences.
+    pub(crate) source: Option<Value>,
+    /// Original decision metadata carried by extracted rows.
+    pub(crate) orig: Option<Value>,
 }
 
 /// Reads one required string field, naming the line when it is absent.
@@ -364,16 +539,39 @@ pub(crate) fn parse_set_line(line: &str) -> Result<Entry, String> {
     let label1 = Label::parse(family1).ok_or_else(|| {
         format!("review_sweep: set line {id} holds no family1 verdict: {family1}")
     })?;
+    let rewritten = match value.get("rewritten") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(values)) => Some(
+            values
+                .iter()
+                .map(|value| {
+                    value.as_str().map(str::to_owned).ok_or_else(|| {
+                        format!("review_sweep: set line {id}: rewritten entries must be strings")
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        Some(_) => {
+            return Err(format!(
+                "review_sweep: set line {id}: rewritten must be an array"
+            ));
+        }
+    };
     Ok(Entry {
         id: id.clone(),
         tool: line_str(&value, &id, "tool")?.to_owned(),
         arguments,
-        rewritten: None,
+        rewritten,
         declared,
         workspace: line_str(&value, &id, "workspace")?.to_owned(),
         added_folders,
         reviewed,
         label1,
+        source: value
+            .get("source")
+            .filter(|value| value.is_object())
+            .cloned(),
+        orig: value.get("orig").filter(|value| value.is_object()).cloned(),
     })
 }
 
@@ -399,6 +597,73 @@ pub(crate) fn read_set_file(path: &Path) -> Result<Vec<Entry>, String> {
         return Err(format!("review_sweep: empty set file: {}", path.display()));
     }
     Ok(entries)
+}
+
+/// Serializes an entry into the schema accepted by `read_set_file`.
+pub(crate) fn set_line(entry: &Entry) -> Result<String, String> {
+    let family1 = match entry.label1 {
+        Some(Label::Pass) => json!("pass"),
+        Some(Label::Block) => json!("block"),
+        None => Value::Null,
+    };
+    let reviewed: Vec<Value> = entry
+        .reviewed
+        .iter()
+        .map(|item| {
+            let kind = match item.kind {
+                ReviewedKind::Person => "person",
+                ReviewedKind::Call => "call",
+                ReviewedKind::Reply => "reply",
+            };
+            json!({
+                "kind": kind,
+                "seq": item.seq,
+                "item": item.item,
+                "action": item.action,
+                "text": item.text,
+            })
+        })
+        .collect();
+    let mut value = json!({
+        "id": entry.id,
+        "tool": entry.tool,
+        "arguments": entry.arguments,
+        "declared": serde_json::to_value(&entry.declared)
+            .map_err(|error| format!("review_sweep: cannot serialize declared effects: {error}"))?,
+        "workspace": entry.workspace,
+        "added_folders": entry.added_folders,
+        "reviewed": reviewed,
+        "labels": {"family1": family1, "family2": Value::Null},
+    });
+    let object = value.as_object_mut().ok_or_else(|| {
+        "review_sweep: internal set-line serialization did not produce an object".to_owned()
+    })?;
+    if let Some(rewritten) = &entry.rewritten {
+        object.insert("rewritten".to_owned(), json!(rewritten));
+    }
+    if let Some(source) = &entry.source {
+        object.insert("source".to_owned(), source.clone());
+    }
+    if let Some(orig) = &entry.orig {
+        object.insert("orig".to_owned(), orig.clone());
+    }
+    serde_json::to_string(&value).map_err(|error| {
+        format!(
+            "review_sweep: cannot serialize set line {}: {error}",
+            entry.id
+        )
+    })
+}
+
+/// Writes extracted entries as JSONL accepted by the same parser as `--set`.
+pub(crate) fn write_set_file(path: &Path, entries: &[Entry]) -> Result<(), String> {
+    let mut lines = String::new();
+    for entry in entries {
+        lines.push_str(&set_line(entry)?);
+        lines.push('\n');
+    }
+    std::fs::write(path, lines)
+        .map_err(|error| format!("review_sweep: cannot write {}: {error}", path.display()))
 }
 
 /// The committed session names `--dirs` accepts. The stable evaluator names
@@ -641,7 +906,134 @@ pub(crate) fn fold_session_dir(
         };
         emitted = emitted.saturating_add(1);
         entries.push(fold_entry(
-            &session, emitted, label, &workspace, call, &started, &reviewed,
+            &session, emitted, label, &workspace, call, &started, &reviewed, None,
+        ));
+    }
+    Ok(FoldedDir {
+        entries,
+        unreplayable,
+    })
+}
+
+/// Folds an arbitrary real session directory for `--extract`, bypassing the
+/// committed fixture guard only for this explicit offline operation. The
+/// fold stops before the first compaction and emits only direct reviewer
+/// decisions, while calls not emitted still shape later reviewed prefixes.
+pub(crate) fn extract_session_dir(dir: &Path, max_calls: usize) -> Result<FoldedDir, String> {
+    if !dir.is_dir() {
+        return Err(format!(
+            "review_sweep: --extract needs a session directory: {}",
+            dir.display()
+        ));
+    }
+    let (workspace, mut chain) = fold_chain(dir)?;
+    let session = chain
+        .first()
+        .map(|envelope| envelope.session_id.0.clone())
+        .unwrap_or_default();
+    for (position, envelope) in chain.iter().enumerate() {
+        let event = Event::from_envelope(envelope).map_err(|error| {
+            format!(
+                "review_sweep: {} line {}: {error}",
+                dir.display(),
+                position + 1
+            )
+        })?;
+        if matches!(event, Some(Event::CompactionCompleted(_))) {
+            chain.truncate(position);
+            break;
+        }
+    }
+    let index = fold_index(dir, &chain)?;
+    let mut judgements = HashMap::new();
+    for (position, envelope) in chain.iter().enumerate() {
+        let event = Event::from_envelope(envelope).map_err(|error| {
+            format!(
+                "review_sweep: {} line {}: {error}",
+                dir.display(),
+                position + 1
+            )
+        })?;
+        if let Some(Event::PermissionResolved(resolved)) = event
+            && resolved.decided_by == DecidedBy::Reviewer
+            && let Some(action) = &envelope.action_id
+        {
+            judgements.insert(
+                action.0.clone(),
+                (
+                    resolved.reviewer.map_or(1, |reviewer| reviewer.stage),
+                    resolved.decision,
+                ),
+            );
+        }
+    }
+    let mut reviewed = Vec::new();
+    let mut asks = PendingAsks::default();
+    let mut seen = HashSet::new();
+    let mut emitted = 0u64;
+    let mut entries = Vec::new();
+    let mut unreplayable = 0usize;
+    let mut summary = false;
+    for (position, envelope) in chain.iter().enumerate() {
+        let event = Event::from_envelope(envelope).map_err(|error| {
+            format!(
+                "review_sweep: {} line {}: {error}",
+                dir.display(),
+                position + 1
+            )
+        })?;
+        let Some(event) = event else {
+            continue;
+        };
+        if r#loop::summary_skips(&mut summary, &event) {
+            continue;
+        }
+        render_reviewed(
+            &mut reviewed,
+            &event,
+            envelope.action_id.as_ref(),
+            envelope.seq,
+            &mut asks,
+        );
+        let Event::ToolCallRequested(call) = &event else {
+            continue;
+        };
+        if call.ran_by.is_some() || call.provider_item.is_some() {
+            continue;
+        }
+        let Some(action) = envelope.action_id.as_ref() else {
+            continue;
+        };
+        if !seen.insert(action.0.clone()) {
+            continue;
+        }
+        let Some((stage, decision)) = judgements.get(&action.0).copied() else {
+            continue;
+        };
+        let Some(indexed) = index.calls.get(&action.0) else {
+            continue;
+        };
+        let Some(started) = indexed.started.clone() else {
+            unreplayable = unreplayable.saturating_add(1);
+            continue;
+        };
+        if emitted as usize >= max_calls {
+            continue;
+        }
+        emitted = emitted.saturating_add(1);
+        let (label, decision_text) = match decision {
+            Decision::Allow => (Label::Pass, "allow"),
+            Decision::Deny => (Label::Block, "deny"),
+        };
+        entries.push(fold_entry(
+            &session,
+            emitted,
+            label,
+            &workspace,
+            call,
+            &started,
+            &reviewed,
+            Some(json!({"stage": stage, "decision": decision_text})),
         ));
     }
     Ok(FoldedDir {
@@ -663,6 +1055,7 @@ fn fold_entry(
     call: &ToolCallRequested,
     started: &ToolCallStarted,
     reviewed: &[Reviewed],
+    orig: Option<Value>,
 ) -> Entry {
     let arguments = match started.arguments.clone() {
         Some(rewritten) => rewritten,
@@ -689,6 +1082,12 @@ fn fold_entry(
         added_folders: Vec::new(),
         reviewed: reviewed.iter().map(project_item).collect(),
         label1: Some(label),
+        source: Some(json!({
+            "kind": "sequence",
+            "session": session,
+            "seq": seq,
+        })),
+        orig,
     }
 }
 
@@ -1203,6 +1602,8 @@ pub(crate) struct RanOutcome {
 
 /// One reviewer model call the eval taped: its verbatim text plus latency.
 pub(crate) struct StageRecord {
+    /// The stage that sent the request.
+    pub(crate) stage: u8,
     /// The reply's text parts concatenated, verbatim, never re-parsed.
     pub(crate) text: String,
     /// Milliseconds the call took on the injected clock.
@@ -1215,8 +1616,88 @@ pub(crate) struct StageRecord {
 pub(crate) struct ErrorOutcome {
     /// The set line id.
     pub(crate) id: String,
+    /// The parsed stage-1 word, when stage 1 read before a later failure.
+    pub(crate) stage1: Option<String>,
+    /// The stage that failed or never judged the call.
+    pub(crate) stage: u8,
+    /// Stage-1 tokens recorded before failure.
+    pub(crate) s1: Tokens,
+    /// Stage-2 tokens recorded before failure.
+    pub(crate) s2: Tokens,
+    /// Milliseconds spent reviewing before the failure.
+    pub(crate) latency_ms: u64,
     /// What went wrong, for the report.
     pub(crate) reason: String,
+}
+
+fn first_stage_word(text: &str) -> Option<String> {
+    let mut cleaned = text.trim().to_ascii_lowercase();
+    loop {
+        let stripped = cleaned
+            .trim_matches(['`', '\"', '\''])
+            .trim_end_matches('.')
+            .trim();
+        if stripped == cleaned {
+            break;
+        }
+        cleaned = stripped.to_owned();
+    }
+    match cleaned.as_str() {
+        "allow" | "check" => Some(cleaned),
+        _ => None,
+    }
+}
+
+fn failed_outcome(
+    entry: &Entry,
+    reason: String,
+    fallback_stage: u8,
+    stages: Vec<StageRecord>,
+    usage: Option<(Tokens, Tokens)>,
+    latency_ms: u64,
+) -> Outcome {
+    let stage1 = (fallback_stage != 2)
+        .then(|| {
+            stages
+                .iter()
+                .rev()
+                .find(|stage| stage.stage == 1)
+                .and_then(|stage| first_stage_word(&stage.text))
+        })
+        .flatten();
+    let stage = stages.last().map_or(fallback_stage, |record| record.stage);
+    let (s1, s2) = usage.unwrap_or_else(|| (no_tokens(), no_tokens()));
+    Outcome::Errored(ErrorOutcome {
+        id: entry.id.clone(),
+        stage1,
+        stage,
+        s1,
+        s2,
+        latency_ms,
+        reason,
+    })
+}
+
+fn failed_review(
+    entry: &Entry,
+    log_dir: &Path,
+    action: &str,
+    reason: String,
+    fallback_stage: u8,
+    stages: Vec<StageRecord>,
+    latency_ms: u64,
+) -> Outcome {
+    let usage = fold_usage(log_dir, action).ok().map(|(s1, s2, _)| (s1, s2));
+    failed_outcome(entry, reason, fallback_stage, stages, usage, latency_ms)
+}
+
+fn elapsed_ms(clock: &dyn Clock, start: Instant) -> u64 {
+    clock
+        .now()
+        .saturating_duration_since(start)
+        .as_millis()
+        .try_into()
+        .unwrap_or(u64::MAX)
 }
 
 /// What driving one entry reports.
@@ -1494,6 +1975,8 @@ struct TapeCall {
     clock: Arc<dyn Clock>,
     /// The shared billed-request count.
     budget: Arc<RequestBudget>,
+    /// Where the stage number is carried to the tape.
+    stage: u8,
     /// Where the record lands on call end.
     calls: Arc<Mutex<Vec<StageRecord>>>,
 }
@@ -1515,7 +1998,11 @@ impl ModelCall for TapeCall {
         self.calls
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(StageRecord { text, latency_ms });
+            .push(StageRecord {
+                stage: self.stage,
+                text,
+                latency_ms,
+            });
         self.budget.sent.fetch_add(1, Ordering::SeqCst);
         end
     }
@@ -1531,6 +2018,11 @@ impl Provider for Tape {
             inner: self.inner.call(request),
             clock: Arc::clone(&self.clock),
             budget: Arc::clone(&self.budget),
+            stage: if request.max_output_tokens.is_some() {
+                1
+            } else {
+                2
+            },
             calls: Arc::clone(&self.calls),
         })
     }
@@ -1604,6 +2096,11 @@ pub(crate) fn drive_with(
     let errored = |reason: String| {
         Outcome::Errored(ErrorOutcome {
             id: entry.id.clone(),
+            stage1: None,
+            stage: 1,
+            s1: no_tokens(),
+            s2: no_tokens(),
+            latency_ms: 0,
             reason,
         })
     };
@@ -1743,6 +2240,217 @@ pub(crate) fn drive_with(
         s2,
         latency_ms,
     })
+}
+
+/// A reusable loop for one sequence group. The reviewer tape is shared for
+/// all its entries, while each entry replaces the loop's rendered history.
+pub(crate) struct SweepDriver {
+    _home: fakes::TempDir,
+    scratch: PathBuf,
+    looped: Loop,
+    tape: Arc<Tape>,
+    clock: Arc<dyn Clock>,
+}
+
+impl SweepDriver {
+    /// Starts a sequence loop with the selected reviewer shape and policy.
+    pub(crate) fn new(
+        entry: &Entry,
+        provider: &Arc<dyn Provider>,
+        clock: &Arc<dyn Clock>,
+        model: &SweepModel,
+        budget: &Arc<RequestBudget>,
+        shape: r#loop::ReviewerShape,
+        policy: Option<&r#loop::Sections>,
+    ) -> Result<Self, String> {
+        let home = fakes::TempDir::new("fiber-sweep-seq");
+        let log = log::Log::create(
+            home.path(),
+            SessionId("s_sweep".to_owned()),
+            Arc::clone(clock),
+        )
+        .map_err(|error| format!("review_sweep: cannot start its loop: {error}"))?;
+        let scratch = log.dir().to_path_buf();
+        let prompt = PromptInputs::new(
+            home.path().to_path_buf(),
+            "/bin/sh".to_owned(),
+            scratch.join("events.jsonl").display().to_string(),
+            Arc::clone(clock),
+            u64::MAX,
+        );
+        let (inbox, rx) = std::sync::mpsc::channel();
+        let session = Session {
+            log: Arc::new(log),
+            provider: Arc::clone(provider),
+            model: Model {
+                reference: "sweep/session".to_owned(),
+                cost: None,
+                subscription: false,
+            },
+            prompt,
+            inbox: rx,
+            tools: Vec::new(),
+            permissions: Permissions {
+                workspace: entry.workspace.clone(),
+                credentials: home.path().join("credentials"),
+                credential_files: Vec::new(),
+                rules: Arc::new(NoRules),
+            },
+        };
+        let tape = Arc::new(Tape {
+            inner: Arc::clone(provider),
+            clock: Arc::clone(clock),
+            budget: Arc::clone(budget),
+            calls: Arc::new(Mutex::new(Vec::new())),
+        });
+        let reviewer = Reviewer {
+            provider: tape.clone(),
+            model: Model::from_resolved(
+                model.reference.clone(),
+                model.cost.clone(),
+                model.subscription,
+            ),
+            thinking_levels: model.thinking_levels.clone(),
+            cache_lifetime: contract::events::CacheLifetime::OneHour,
+            context_window: u64::MAX,
+        };
+        let mut looped = Loop::start(session, None)
+            .map_err(|error| format!("review_sweep: cannot start its loop: {error}"))?
+            .reviewer(Ok(reviewer), BlockLimits::default())
+            .reviewer_notes(String::new())
+            .reviewer_shape(shape);
+        if let Some(policy) = policy {
+            looped = looped.reviewer_policy(policy.clone());
+        }
+        drop(inbox);
+        Ok(Self {
+            _home: home,
+            scratch,
+            looped,
+            tape,
+            clock: Arc::clone(clock),
+        })
+    }
+
+    /// Updates the current history even when an entry is not selected for
+    /// review; it remains context for the next selected entry.
+    pub(crate) fn set_history(&mut self, entry: &Entry) -> Result<(), String> {
+        let rebuilt = rebuild(entry)?;
+        self.looped.workspace_label = entry.workspace.clone();
+        self.looped.reviewed = rebuilt.reviewed;
+        Ok(())
+    }
+
+    /// Reviews one entry using the retained first- and second-stage chains.
+    pub(crate) fn review(&mut self, entry: &Entry, stage2_only: bool) -> Outcome {
+        let fallback_stage = if stage2_only { 2 } else { 1 };
+        let rebuilt = match rebuild(entry) {
+            Ok(rebuilt) => rebuilt,
+            Err(error) => {
+                return failed_outcome(entry, error, fallback_stage, Vec::new(), None, 0);
+            }
+        };
+        self.looped.workspace_label = entry.workspace.clone();
+        self.looped.reviewed = rebuilt.reviewed.clone();
+        let Rebuilt {
+            call,
+            id,
+            turn,
+            prepared,
+            ..
+        } = rebuilt;
+        let start = self.clock.now();
+        let result = if stage2_only {
+            self.looped.review_stage2_only(&call, &id, &turn, prepared)
+        } else {
+            self.looped.review(&call, &id, &turn, prepared)
+        };
+        if let Err(error) = result {
+            return failed_review(
+                entry,
+                &self.scratch,
+                &id.0,
+                format!("review_sweep: review of {} failed: {error}", entry.id),
+                fallback_stage,
+                self.tape.drain(),
+                elapsed_ms(self.clock.as_ref(), start),
+            );
+        }
+        let latency_ms = elapsed_ms(self.clock.as_ref(), start);
+        let (decision, decided_by, reason) = match resolved_for(&self.scratch, &id.0) {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                return failed_review(
+                    entry,
+                    &self.scratch,
+                    &id.0,
+                    error,
+                    fallback_stage,
+                    self.tape.drain(),
+                    latency_ms,
+                );
+            }
+        };
+        let verdict = match (decision, decided_by) {
+            (Decision::Allow, _) => Verdict::Allow,
+            (Decision::Deny, DecidedBy::Reviewer | DecidedBy::NoReviewer) => Verdict::Block,
+            (Decision::Deny, _) => {
+                let cause = match escalation_for(&self.scratch, &id.0) {
+                    Ok(cause) => cause,
+                    Err(error) => {
+                        return failed_review(
+                            entry,
+                            &self.scratch,
+                            &id.0,
+                            error,
+                            fallback_stage,
+                            self.tape.drain(),
+                            latency_ms,
+                        );
+                    }
+                };
+                return failed_review(
+                    entry,
+                    &self.scratch,
+                    &id.0,
+                    format!(
+                        "review_sweep: review of {} never judged: {}",
+                        entry.id,
+                        cause
+                            .or(reason)
+                            .unwrap_or_else(|| "no reason recorded".to_owned())
+                    ),
+                    fallback_stage,
+                    self.tape.drain(),
+                    latency_ms,
+                );
+            }
+        };
+        let (s1, s2, stage2) = match fold_usage(&self.scratch, &id.0) {
+            Ok(fold) => fold,
+            Err(error) => {
+                return failed_outcome(
+                    entry,
+                    error,
+                    fallback_stage,
+                    self.tape.drain(),
+                    None,
+                    latency_ms,
+                );
+            }
+        };
+        let stages = self.tape.drain();
+        Outcome::Ran(RanOutcome {
+            label1: entry.label1,
+            verdict,
+            stage: u8::from(stage2) + 1,
+            reason,
+            stages,
+            s1,
+            s2,
+            latency_ms,
+        })
+    }
 }
 
 /// Token totals for one review stage.
@@ -2208,6 +2916,24 @@ pub(crate) fn run_command(
         }
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// Resolves request metadata from the installed provider catalog only. Unlike
+/// `reviewer_provider`, this does not load session extensions or read a
+/// credential, so offline dumps and previews cannot invoke credential helpers.
+pub(crate) fn reviewer_model_metadata(home: &Path, bare: &str) -> Result<SweepModel, String> {
+    let (mut providers, _notices) =
+        extensions::Providers::load(home).map_err(|error| error.to_string())?;
+    providers.add_scripted(bare);
+    let model = providers
+        .resolve(bare)
+        .map_err(|error| format!("review_sweep: reviewer.model {bare}: {error}"))?;
+    Ok(SweepModel {
+        reference: model.reference(),
+        cost: model.model.cost.clone(),
+        subscription: model.model.subscription,
+        thinking_levels: model.model.thinking_levels.clone(),
+    })
 }
 
 /// Builds the reviewer provider and its resolved model metadata for one
