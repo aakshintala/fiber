@@ -188,7 +188,7 @@ impl Skills {
     /// row, so the count is the skills'.
     fn rows_len(&self, width: usize) -> usize {
         match &self.text {
-            Some(text) => wrap(&text.raw, width).len(),
+            Some(text) => wrap(&text.raw, body_width(width)).len(),
             None => self.infos.len(),
         }
     }
@@ -245,7 +245,8 @@ impl Skills {
         // scrolling counts the lines at this key's width.
         let shown = self.shown(ctx);
         if let Some(text) = &mut self.text {
-            text.list.key(key, wrap(&text.raw, ctx.width).len(), shown);
+            text.list
+                .key(key, wrap(&text.raw, body_width(ctx.width)).len(), shown);
         }
         Act::Stay
     }
@@ -323,7 +324,7 @@ impl Skills {
                 let shown = self.shown(ctx);
                 if let Some(text) = &mut self.text {
                     text.list
-                        .select(at, wrap(&text.raw, ctx.width).len(), shown);
+                        .select(at, wrap(&text.raw, body_width(ctx.width)).len(), shown);
                 } else {
                     self.list.select(at, self.rows_len(ctx.width), shown);
                     self.focus = SkillsFocus::Row;
@@ -449,8 +450,11 @@ impl Skills {
         let shown = rows_height(&self.frame(ctx.width, ctx.height), ctx.height);
         if let Some(text) = &mut self.text {
             let selected = text.list.selected();
-            text.list
-                .select(selected, wrap(&text.raw, ctx.width).len(), shown);
+            text.list.select(
+                selected,
+                wrap(&text.raw, body_width(ctx.width)).len(),
+                shown,
+            );
         } else {
             let selected = self.list.selected();
             self.list.select(selected, self.rows_len(ctx.width), shown);
@@ -511,7 +515,7 @@ impl Skills {
                 chrome: None,
                 title: format!("Skill {}", text.name),
                 command: "/skills".to_owned(),
-                rows: wrap(&text.raw, width)
+                rows: wrap(&text.raw, body_width(width))
                     .iter()
                     .map(|line| vec![(line.clone(), None, Ink::Plain)])
                     .collect(),
@@ -523,16 +527,18 @@ impl Skills {
                 footer_action: true,
             };
         }
+        let body_width = body_width(width);
+        let row_width = body_width.saturating_sub(GUTTER);
         let rows = self
             .infos
             .iter()
             .enumerate()
-            .map(|(index, info)| self.skill_cells(index, info, width))
+            .map(|(index, info)| self.skill_cells(index, info, row_width))
             .collect();
         let room = height.saturating_sub(3);
         let message = usize::from(!self.said.is_empty()).min(room);
         let budget = DETAILS.min(room.saturating_sub(message));
-        let mut below: Vec<String> = self.details(width).into_iter().take(budget).collect();
+        let mut below: Vec<String> = self.details(body_width).into_iter().take(budget).collect();
         below.extend(self.said.iter().take(message).cloned());
         if self.awaiting.is_some() {
             below.insert(0, "Reading the skills…".to_owned());
@@ -603,10 +609,9 @@ impl Skills {
         // Each switch follows a column holding the focus mark, in the
         // place of the space before it, as on `/tools`.
         let widest = format!("{project} {WIDEST_SWITCH}{everywhere} {WIDEST_SWITCH}");
-        // The separators around the variable fields, the visibility, the
-        // gutter and both switches at their widest never give.
-        let fixed =
-            GUTTER + 3 * text::width(" · ") + text::width(visibility) + text::width(&widest);
+        // The fixed fields exclude the renderer's gutter; `width` is the
+        // text area after that gutter.
+        let fixed = 3 * text::width(" · ") + text::width(visibility) + text::width(&widest);
         // The clause stays when the fixed fields and both switches leave
         // at least its shortest form; else the fields take that room.
         let keep = !full.is_empty() && width.saturating_sub(fixed) >= text::width(SHADOWS_MIN);
@@ -625,7 +630,7 @@ impl Skills {
         let head = format!("{name} · {description} · {source} · {visibility}");
         // Past the switches the clause shows what fits, tail-cut.
         let shadows = if keep {
-            let leftover = width.saturating_sub(GUTTER + text::width(&head) + text::width(&widest));
+            let leftover = width.saturating_sub(text::width(&head) + text::width(&widest));
             text::cut(&full, leftover, "…")
         } else {
             String::new()
@@ -685,6 +690,11 @@ fn pane_text(info: &SkillInfo, infos: &[SkillInfo], text: &str) -> String {
     } else {
         block.join("\n") + "\n\n" + text
     }
+}
+
+/// The shared frame's body width after its two-column inset on each side.
+fn body_width(width: usize) -> usize {
+    width.saturating_sub(4)
 }
 
 #[cfg(test)]
