@@ -361,3 +361,8 @@ crates/main/tests/extension_host/review_sweep.rs	fiber-5773	plan	2026-12-08T02:0
 crates/loop/tests/fixtures/reviewer_eval/coverage.jsonl	fiber-5773	plan	2026-12-08T02:07:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
 crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5773	plan	2026-12-08T02:07:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
 crates/loop/tests/reviewer_eval.rs	fiber-5773	plan	2026-12-08T02:07:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
+research/harness-bench/fiber_agent.py	fiber-4695	grant	2026-12-08T02:39:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-setup-fixes	
+research/harness-bench/test_fiber_agent.py	fiber-4695	grant	2026-12-08T02:39:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-setup-fixes	
+research/harness-bench/README.md	fiber-4695	grant	2026-12-08T02:39:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-setup-fixes	
+research/harness-bench/run_trials.sh	fiber-4695	grant	2026-12-08T02:39:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-setup-fixes	
+research/harness-bench/codex_agent.py	fiber-4695	grant	2026-12-08T02:39:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-fiber-setup-fixes	
