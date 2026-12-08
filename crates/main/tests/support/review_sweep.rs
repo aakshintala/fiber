@@ -2506,10 +2506,7 @@ impl Provider for DumpProvider {
                 path.display()
             ));
         }
-        // debt: stage-1 inferred from max_output_tokens because ModelRequest carries
-        // no stage signal (stage 1 sends Some(FIRST_STAGE_OUTPUT_TOKENS), stage 2
-        // None, reviewer.rs:384/394); replace with an explicit stage signal when one
-        // lands on ModelRequest or stage 2 gains an output cap — the #5783 seams.
+        // debt: ceiling — dump verdicts stay correct only while stage 2 sends max_output_tokens None; upgrade trigger — a stage signal on ModelRequest or a stage-2 output cap (expected with the #5783 seams): pass the stage explicitly instead of inferring it (stage 1 sends Some(FIRST_STAGE_OUTPUT_TOKENS), stage 2 None, reviewer.rs:384/394).
         let stage1 = request.max_output_tokens.is_some();
         let ordinal = self.reviewed.load(Ordering::SeqCst);
         let text = if stage1 {
