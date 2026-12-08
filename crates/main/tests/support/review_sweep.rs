@@ -123,7 +123,7 @@ pub(crate) fn check_live(mode: &Mode) -> Result<(), String> {
             dump: None,
             ..
         } => Err(
-            "review_sweep: a sweep needs --live to drive the reviewer; without it nothing runs"
+            "review_sweep: a sweep needs --live to call a live reviewer, or --dump to run offline"
                 .to_owned(),
         ),
         Mode::Sweep { .. } | Mode::Check { .. } | Mode::Extract { .. } => Ok(()),

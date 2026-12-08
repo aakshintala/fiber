@@ -461,6 +461,7 @@ fn check_live_names_the_flag_for_a_sweep() {
         Ok(()) => panic!("a sweep without --live refuses"),
     };
     assert!(error.contains("--live"), "{error}");
+    assert!(error.contains("--dump"), "{error}");
 }
 
 #[test]
