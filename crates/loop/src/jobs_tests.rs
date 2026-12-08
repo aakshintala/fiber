@@ -9,7 +9,7 @@
 )]
 
 use std::collections::{BTreeMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -6344,13 +6344,15 @@ fn a_pre_existing_sibling_symlink_never_redirects_the_redaction_write() {
 #[test]
 #[cfg(unix)]
 fn a_socket_at_the_output_path_is_replaced_without_blocking() {
+    let socket_dir = fakes::TempDir::under(Path::new("/tmp"), "fiber-output-socket");
+    let socket_path = socket_dir.path().join("out.log");
+    let output_path = socket_path.display().to_string();
     let hooks = Arc::new(RecordingHooks::default());
     hooks.set_chain(&[("redactor", true)]);
     let mut world = World::new(vec![Scripted::text("Seen.")], Vec::new(), |_| Vec::new())
         .hooked(Arc::clone(&hooks));
-    write_started_at(&mut world, JOB, Some("shell"), OUT);
-    std::fs::create_dir_all(world.dir.join("artifacts")).unwrap();
-    let _socket = std::os::unix::net::UnixListener::bind(world.dir.join(OUT)).unwrap();
+    write_started_at(&mut world, JOB, Some("shell"), &output_path);
+    let _socket = std::os::unix::net::UnixListener::bind(&socket_path).unwrap();
     world.send(held(JOB));
     assert_eq!(world.turn(), Some(TurnOutcome::Completed));
     let calls = hooks.calls();
@@ -6359,13 +6361,13 @@ fn a_socket_at_the_output_path_is_replaced_without_blocking() {
     assert_eq!(calls[0].content, "");
     assert_eq!(calls[1].delivery, Some(JobDelivery::Completion));
     assert!(
-        std::fs::symlink_metadata(world.dir.join(OUT))
+        std::fs::symlink_metadata(&socket_path)
             .unwrap()
             .file_type()
             .is_file()
     );
     assert_eq!(
-        output_bytes(&world, OUT),
+        output_bytes(&world, &output_path),
         format!("{}\n", withheld_line()).into_bytes()
     );
 }
