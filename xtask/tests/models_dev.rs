@@ -304,6 +304,50 @@ fn amazon_ergo_accepts_its_full_thinking_row() {
 }
 
 #[test]
+fn deepseek_v4_1_flash_ultra_fast_accepts_its_low_high_max_thinking_row() {
+    let dir = TempDir::new("xtask-models-dev-ultra-fast-thinking");
+    let mut catalog: serde_json::Value = serde_json::from_slice(include_bytes!("models-dev.json"))
+        .expect("the committed models.dev snapshot is valid JSON");
+    // https://models.dev/api.json (fetched 2026-12-08): the live opencode
+    // entry carries a reasoning toggle plus effort options low, high and
+    // max; the committed snapshot predates it, so the test adds the entry.
+    catalog["opencode"]["models"]["deepseek-v4.1-flash-ultra-fast"] = serde_json::json!({
+        "cost": {"cache_read": 0, "input": 0, "output": 0},
+        "limit": {"context": 1000000, "output": 384000},
+        "modalities": {"input": ["text", "image"], "output": ["text"]},
+        "name": "DeepSeek V4.1 Flash Ultra Fast",
+        "tool_call": true
+    });
+    let snapshot = dir.path().join("models-dev.json");
+    std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
+
+    let (code, out) = models_dev(&dir, &["--from", snapshot.to_str().unwrap()]);
+    assert_eq!(
+        code, 0,
+        "the low-high-max ultra-fast thinking row must generate successfully: {out}"
+    );
+
+    let generated: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            dir.path()
+                .join("providers/opencode/providers/opencode-zen.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let ultra_fast = generated["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|model| model["id"] == "deepseek-v4.1-flash-ultra-fast")
+        .expect("the generated Zen catalog includes deepseek-v4.1-flash-ultra-fast");
+    assert_eq!(
+        ultra_fast["thinking_levels"],
+        serde_json::json!(["low", "high", "max"])
+    );
+}
+
+#[test]
 fn every_table_entry_matches_a_snapshot_model() {
     let dir = TempDir::new("xtask-models-dev-table-entries");
     let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
