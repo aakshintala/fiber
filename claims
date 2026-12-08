@@ -588,3 +588,4 @@ crates/main/tests/hub_daemon/hub_resume.rs	fiber-5297	plan	2026-12-08T21:09:36Z	
 crates/main/tests/hub_daemon/hub_start_worktree.rs	fiber-5297	plan	2026-12-08T21:09:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 docs/events.md	fiber-5297	plan	2026-12-08T21:09:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 docs/invocation.md	fiber-5297	plan	2026-12-08T21:09:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
+crates/worktree/tests/fixtures/fake-git-hang/git	fiber-5297	grant	2026-12-08T21:53:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
