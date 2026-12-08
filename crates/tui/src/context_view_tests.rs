@@ -158,10 +158,10 @@ fn the_doc_numbers_draw_bold_sizes_a_role_bar_and_an_attention_label() {
     assert_eq!(
         runs,
         [
-            (19, Ink::Role(Role::Accent)),
-            (10, Ink::Role(Role::Info)),
-            (23, Ink::Role(Role::Error)),
-            (25, Ink::Role(Role::Rule)),
+            (18, Ink::Role(Role::Accent)),
+            (9, Ink::Role(Role::Info)),
+            (22, Ink::Role(Role::Error)),
+            (24, Ink::Role(Role::Rule)),
             (1, Ink::Role(Role::Attention)),
         ]
     );
@@ -173,10 +173,10 @@ fn the_doc_numbers_draw_bold_sizes_a_role_bar_and_an_attention_label() {
         bar,
         format!(
             "  {}{}{}{}│",
-            "█".repeat(19),
-            "█".repeat(10),
-            "█".repeat(23),
-            "▁".repeat(25)
+            "█".repeat(18),
+            "█".repeat(9),
+            "█".repeat(22),
+            "▁".repeat(24)
         )
     );
     // The label ends under the marker, in attention.
@@ -185,7 +185,7 @@ fn the_doc_numbers_draw_bold_sizes_a_role_bar_and_an_attention_label() {
             .iter()
             .map(|(text, _, _)| text.as_str())
             .collect::<String>(),
-        format!("{}compaction 400k", " ".repeat(65))
+        format!("{}compaction 400k", " ".repeat(61))
     );
     assert_eq!(
         frame.rows[2].last(),
@@ -580,7 +580,7 @@ fn without_a_rate_the_view_draws_one_fill_and_says_when_to_break_down() {
                 .iter()
                 .map(|(text, _, _)| text.as_str())
                 .collect::<String>()),
-        Some("  ██▁▁▁▁▁▁▁│".to_owned())
+        Some("  █▁▁▁▁│".to_owned())
     );
     assert_eq!(frame.below, ["Breakdown after a request without images."]);
     assert!(
