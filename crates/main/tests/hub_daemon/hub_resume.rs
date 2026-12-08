@@ -1236,7 +1236,10 @@ fn a_hub_prompt_into_a_different_repository_is_refused_io_failed() {
     // Swap the workspace for an unrelated repository at the same path.
     fs::remove_dir_all(&workspace).unwrap();
     fs::create_dir_all(&workspace).unwrap();
-    init_repo(&workspace);
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("other.txt"), "other").unwrap();
+    fakes::git::git(&workspace, &["add", "."]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "other"]);
     assert_ne!(
         support::git_roots(&workspace),
         roots,
