@@ -356,3 +356,4 @@ crates/main/tests/support/review_sweep.rs	fiber-5456	plan	2026-12-07T22:25:26Z	r
 xtask/src/select/compiled_in_tests.rs	fiber-5456	plan	2026-12-07T22:25:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 scripts/check-docs	fiber-5456	plan	2026-12-07T22:25:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/fakes/src/hold_tests.rs,crates/fakes/src/hold.rs	fiber-5752	grant	2026-12-08T01:22:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5752-hold-stand-down-flake	
+crates/main/src/keeper_child_tests.rs	fiber-5770	grant	2026-12-08T01:49:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5770-keeper-lock-wait-flake	
