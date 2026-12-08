@@ -618,3 +618,7 @@ crates/main/tests/extension_host/review_sweep.rs:693-694	fiber-5785	plan	2026-12
 crates/main/tests/support/review_sweep.rs:30-30	fiber-5785	plan	2026-12-08T00:03:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5785-sweep-shows-call	
 crates/main/tests/support/review_sweep.rs:1084-1084	fiber-5785	plan	2026-12-08T00:03:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5785-sweep-shows-call	
 crates/main/tests/support/review_sweep.rs:1142-1143	fiber-5785	plan	2026-12-08T00:03:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5785-sweep-shows-call	
+research/harness-bench/fiber_agent.py	fiber-4695	grant	2026-12-08T00:22:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-trial-allowlist	
+research/harness-bench/test_fiber_agent.py	fiber-4695	grant	2026-12-08T00:22:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-trial-allowlist	
+research/harness-bench/run_trials.sh	fiber-4695	grant	2026-12-08T00:22:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-trial-allowlist	
+research/harness-bench/README.md	fiber-4695	grant	2026-12-08T00:22:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-trial-allowlist	
