@@ -260,6 +260,8 @@ impl Mcp {
         Frame {
             footer_action: false,
             joins: Vec::new(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
             title: "MCP servers".to_owned(),
             command: "/mcp".to_owned(),

@@ -397,6 +397,8 @@ fn draw_extension_view(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Ve
         field: None,
         footer: "Esc close".to_owned(),
         footer_action: false,
+        split_body: None,
+        title_accessory: None,
         chrome: None,
     };
     let bound = notice_rows::frame_bound(app);

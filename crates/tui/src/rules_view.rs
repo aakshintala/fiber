@@ -270,6 +270,8 @@ impl Rules {
         Frame {
             footer_action: true,
             joins: Vec::new(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
             title: "Rules".to_owned(),
             command: "/rules".to_owned(),

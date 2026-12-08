@@ -64,6 +64,8 @@ impl Doctor {
         Frame {
             footer_action: true,
             joins: Vec::new(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
             title: "Doctor".to_owned(),
             command: "/doctor".to_owned(),

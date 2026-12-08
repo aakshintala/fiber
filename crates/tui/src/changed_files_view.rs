@@ -687,6 +687,8 @@ pub(crate) fn frame(
     Frame {
         footer_action: false,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: Some(Chrome {
             top: Vec::new(),
             draft: None,
@@ -860,6 +862,8 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
     Frame {
         footer_action: false,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: format!("Changed files › {} · diff against HEAD", safe_line(path)),
         command: "diff against HEAD".to_owned(),

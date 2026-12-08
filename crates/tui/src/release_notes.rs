@@ -70,6 +70,8 @@ pub(crate) fn frame(
     let mut frame = Frame {
         footer_action: false,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: "Release notes".to_owned(),
         command: "/release-notes".to_owned(),

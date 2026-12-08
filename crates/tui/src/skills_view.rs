@@ -512,6 +512,8 @@ impl Skills {
         if let Some(text) = &self.text {
             return Frame {
                 joins: Vec::new(),
+                split_body: None,
+                title_accessory: None,
                 chrome: None,
                 title: format!("Skill {}", text.name),
                 command: "/skills".to_owned(),
@@ -545,6 +547,8 @@ impl Skills {
         }
         Frame {
             joins: Vec::new(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
             title: "Skills".to_owned(),
             command: "/skills".to_owned(),

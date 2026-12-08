@@ -6,8 +6,8 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
 use super::{
-    Chrome, Frame, Ink, Inline, List, Spot, about, compact, draw_footer, render, rows_height,
-    step_target, wheel_targets_window, wheel_window, wrap_cursor, wrap_step,
+    Chrome, Frame, Ink, Inline, List, SplitBody, Spot, TitleAccessory, about, compact, draw_footer,
+    render, rows_height, step_target, wheel_targets_window, wheel_window, wrap_cursor, wrap_step,
 };
 use crate::keys::Key;
 use crate::mouse::TargetId;
@@ -315,6 +315,8 @@ fn frame(rows: usize) -> Frame {
         below: vec!["below".to_owned()],
         field: None,
         footer: "keys".to_owned(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
     }
 }
@@ -514,6 +516,8 @@ fn top_row(title: &str, command: &'static str, width: u16) -> Buffer {
         below: Vec::new(),
         field: None,
         footer: String::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
     };
     render(&frame, area, &mut buf, &mut Vec::new());
@@ -619,6 +623,8 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
         below: Vec::new(),
         field: None,
         footer: "keys".to_owned(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
     };
     let area = Rect::new(0, 0, 20, 6);
@@ -668,6 +674,8 @@ fn a_role_cell_draws_its_role_and_a_muted_cell_is_faint() {
         below: Vec::new(),
         field: None,
         footer: String::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
     };
     let area = Rect::new(0, 0, 20, 5);
@@ -1144,6 +1152,8 @@ fn made_frame(rows: &[&str], below: &[&str], field: Option<(&str, usize)>) -> Fr
         below: below.iter().map(|line| (*line).to_owned()).collect(),
         field: field.map(|(text, caret)| (text.to_owned(), caret)),
         footer: "move".to_owned(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
     }
 }
@@ -1784,6 +1794,112 @@ fn a_wrapped_footer_skips_rows_above_a_one_row_area() {
             id: TargetId::View(Spot::Esc),
             rect: Rect::new(area.x, area.y, area.width, 1),
         }]
+    );
+}
+
+#[test]
+fn split_renderer_uses_panes_and_falls_back_below_its_minimum_width() {
+    let area = Rect::new(0, 0, 100, 7);
+    let mut split = frame(1);
+    split.below.clear();
+    split.rows = vec![vec![("skill".to_owned(), Some(Spot::Row(0)), Ink::Plain)]];
+    split.list = List::default().gutter_surface();
+    split.split_body = Some(SplitBody {
+        minimum_width: 80,
+        right_header: vec![vec![("Details".to_owned(), None, Style::default())]],
+        right_body: ["first", "second", "third"]
+            .into_iter()
+            .map(|line| vec![(line.to_owned(), None, Style::default())])
+            .collect(),
+        right_scroll: 1,
+    });
+    split.title_accessory = Some(TitleAccessory {
+        text: "2 skills · 1 off".to_owned(),
+        style: Ink::Muted.style(),
+    });
+
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&split, area, &mut buf, &mut targets);
+
+    assert!(text(&buf, 2).contains("› skill"));
+    assert_eq!(buf[(4, 2)].symbol(), "s");
+    assert_eq!(buf[(52, 2)].symbol(), "D");
+    assert_eq!(buf[(52, 3)].symbol(), "s");
+    assert!(!text(&buf, 3).contains("first"));
+    let action = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Row(0)))
+        .expect("the drawn action cell has a click target");
+    assert_eq!(action.rect, Rect::new(4, 2, 5, 1));
+    assert_eq!(text(&buf, 0).find("2 skills · 1 off"), Some(83));
+    assert_eq!(buf[(83, 0)].fg, Role::Muted.color());
+
+    let narrow = Rect::new(0, 0, 79, 7);
+    let mut fallback = Buffer::empty(narrow);
+    let mut fallback_targets = Vec::new();
+    render(&split, narrow, &mut fallback, &mut fallback_targets);
+    assert!(text(&fallback, 2).contains("skill"));
+    assert_eq!(fallback[(4, 2)].symbol(), "s");
+    assert!(!text(&fallback, 2).contains("Details"));
+}
+
+#[test]
+fn split_renderer_never_focuses_or_targets_a_row_without_an_action() {
+    let area = Rect::new(0, 0, 100, 7);
+    let mut split = frame(1);
+    split.below.clear();
+    split.rows = vec![vec![("Repo".to_owned(), None, Ink::Heading)]];
+    split.list = List::default().gutter_surface();
+    split.split_body = Some(SplitBody {
+        minimum_width: 80,
+        right_header: Vec::new(),
+        right_body: Vec::new(),
+        right_scroll: 0,
+    });
+
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&split, area, &mut buf, &mut targets);
+
+    assert_eq!(text(&buf, 2), "    Repo");
+    assert!(
+        !targets
+            .iter()
+            .any(|target| target.id == TargetId::View(Spot::Row(0)))
+    );
+    assert!(!buf[(2, 2)].modifier.contains(Modifier::BOLD));
+    assert_ne!(buf[(2, 2)].bg, Role::Surface.color());
+}
+
+#[test]
+fn a_default_frame_keeps_its_existing_screen_and_targets() {
+    let area = Rect::new(0, 0, 30, 7);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+
+    render(&frame(1), area, &mut buf, &mut targets);
+
+    assert_eq!(text(&buf, 0), " Settings  /settings");
+    assert_eq!(text(&buf, 1), "");
+    assert_eq!(text(&buf, 2), "  row 0");
+    assert_eq!(text(&buf, 3), "");
+    assert_eq!(text(&buf, 4), "");
+    assert_eq!(text(&buf, 5), "  below");
+    assert_eq!(text(&buf, 6), "keys · Esc close");
+    assert!(buf[(2, 2)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(
+        targets,
+        [
+            crate::mouse::Target {
+                id: TargetId::View(Spot::Row(0)),
+                rect: Rect::new(2, 2, 26, 1),
+            },
+            crate::mouse::Target {
+                id: TargetId::View(Spot::Esc),
+                rect: Rect::new(7, 6, 9, 1),
+            },
+        ]
     );
 }
 

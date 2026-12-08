@@ -2481,6 +2481,8 @@ impl Settings {
             below,
             field: None,
             footer,
+            split_body: None,
+            title_accessory: None,
             chrome: Some(Chrome {
                 top: Vec::new(),
                 draft: None,
@@ -3137,6 +3139,8 @@ impl Settings {
                 below: self.said.clone(),
                 field: None,
                 footer: "↑↓/PgUp/PgDn move · Enter/Space choose · Esc back".to_owned(),
+                split_body: None,
+                title_accessory: None,
                 chrome: None,
             },
             Mode::Rows | Mode::Field(_) => self.rows_frame(width, height, usage, suffix_width),
@@ -3236,6 +3240,8 @@ impl Settings {
             below: layout.below,
             field: None,
             footer: plain,
+            split_body: None,
+            title_accessory: None,
             chrome: Some(Chrome {
                 top: layout.top,
                 draft,
@@ -3509,6 +3515,8 @@ impl Settings {
             below,
             field: None,
             footer: plain,
+            split_body: None,
+            title_accessory: None,
             chrome: Some(Chrome {
                 top: Vec::new(),
                 draft,
@@ -3574,6 +3582,8 @@ impl Settings {
             below,
             field: None,
             footer: plain,
+            split_body: None,
+            title_accessory: None,
             chrome: Some(Chrome {
                 top: Vec::new(),
                 draft: None,
