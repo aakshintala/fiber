@@ -5212,10 +5212,6 @@ fn focus_without_registration_is_silent() {
 }
 
 #[test]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "no code under test waits on the clock (ruling 6179403686): the provider thread only moves the fake past the deadline the post-perform check reads"
-)]
 fn focus_timeout_switches_off_with_one_notice() {
     let dir = fakes::TempDir::new("fiber-tui-focus-timeout");
     let sources = config::Sources {
@@ -5226,19 +5222,15 @@ fn focus_timeout_switches_off_with_one_notice() {
     };
     std::fs::create_dir_all(&sources.home).unwrap();
     std::fs::create_dir_all(&sources.workspace).unwrap();
-    let clock = FakeClock::new();
-    let server = fakes::ProviderServer::start_responding({
-        let clock = clock.clone();
-        move |_| {
-            // On request arrival the provider moves the fake past the
-            // deadline; the instant answer keeps the test off the wall clock.
-            clock.advance(std::time::Duration::from_millis(150));
-            fakes::Response::status(200, "x")
-        }
-    })
-    .expect("the server starts");
+    // The worker-side clock jumps past the focus deadline while the
+    // terminal stays at the origin, so the VM queues its timeout answer
+    // before the terminal's own deadline fires: the notice is
+    // deterministic under load.
+    let clock = std::sync::Arc::new(WorkerDeadlineClock::new(FakeClock::new().now()));
+    let server = fakes::ProviderServer::start_responding(|_| fakes::Response::status(200, "x"))
+        .expect("the server starts");
     let url = server.url();
-    let loader = Loader::new(sources, clock);
+    let loader = Loader::new(sources, clock.clone());
     package(
         &loader,
         "slow",
@@ -5249,6 +5241,11 @@ fn focus_timeout_switches_off_with_one_notice() {
     );
     let (renderer, notices) = loader.load();
     assert!(notices.is_empty(), "{notices:?}");
+    // Arm the worker-side jump after load, as in
+    // `focused_key_timeout_switches_off_the_extension`: the worker is past
+    // its load reads, so the next worker read already runs past the focus
+    // deadline while the terminal still waits at the origin.
+    clock.advance();
     renderer.on_focus(&ctx(None));
     let pending = renderer.take_pending();
     // `docs/tui.md`, "When an extension fails": a timeout switches the extension off until `/reload`, with one notice.
