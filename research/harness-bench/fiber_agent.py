@@ -17,8 +17,11 @@ a secret: setup reads it from the host's global ``config.json``
 value. Setup also uploads the branch-built static ``fiber`` and
 ``fiber-keeper`` binaries from the ``FIBER_BIN_DIR`` dir to
 ``/tmp/fiber-bin/`` (mode 0755 each) and calls that container path, so
-the trial tests this branch's tree with no image
-change. ``run()`` redirects the ``fiber ask`` event stream to
+the trial tests this branch's tree with no image change. Setup also
+uploads this tree's ``providers/codex`` dir from
+``FIBER_CODEX_EXTENSION_SRC`` to ``/tmp/fiber-ext/codex`` and installs
+it with the uploaded binary, keeping the provider version matched to
+the binary. ``run()`` redirects the ``fiber ask`` event stream to
 ``/tmp/fiber-events/events.jsonl`` and downloads it to the host path in
 ``FiberOptions.events_output``, where ``read_usage.py`` reads it. ``run()``
 opens with the allowlist probe through the uploaded binary and bash
@@ -96,6 +99,10 @@ FIBER_KEEPER_NAME = "fiber-keeper"
 CONTAINER_BINARY_DIR = "/tmp/fiber-bin"
 CONTAINER_BINARY_PATH = "/tmp/fiber-bin/fiber"
 CONTAINER_KEEPER_PATH = "/tmp/fiber-bin/fiber-keeper"
+# The trial names this tree's provider source through the environment.
+FIBER_CODEX_EXTENSION_SRC_ENV = "FIBER_CODEX_EXTENSION_SRC"
+CONTAINER_EXTENSION_DIR = "/tmp/fiber-ext"
+CONTAINER_EXTENSION_PATH = "/tmp/fiber-ext/codex"
 EVENTS_CONTAINER_DIR = "/tmp/fiber-events"
 EVENTS_CONTAINER_PATH = "/tmp/fiber-events/events.jsonl"
 DEFAULT_EVENTS_OUTPUT = "events.jsonl"
@@ -271,6 +278,30 @@ def keeper_copy() -> DeclaredTransfer:
     )
 
 
+def codex_extension_src() -> Path:
+    """The host dir holding this tree's codex provider source."""
+    raw = os.environ.get(FIBER_CODEX_EXTENSION_SRC_ENV)
+    if not raw or not Path(raw).is_absolute():
+        raise RuntimeError(
+            f"fiber codex extension source must be an absolute path: "
+            f"set {FIBER_CODEX_EXTENSION_SRC_ENV} to this tree's "
+            "providers/codex dir"
+        )
+    path = Path(raw)
+    if not path.is_dir():
+        raise RuntimeError(
+            f"fiber codex extension source is not a directory: "
+            f"set {FIBER_CODEX_EXTENSION_SRC_ENV} to this tree's "
+            "providers/codex dir"
+        )
+    return path
+
+
+def extension_install_command() -> str:
+    """The container command installing the uploaded provider extension."""
+    return f"{CONTAINER_BINARY_PATH} extension install {CONTAINER_EXTENSION_PATH}"
+
+
 def binary_setup_commands(
     fiber: DeclaredTransfer,
     keeper: DeclaredTransfer,
@@ -437,9 +468,12 @@ class FiberAgent(BaseAgent):
         self._ensure_host_binary_file(binary, leaf=FIBER_BINARY_NAME)
         keeper = keeper_copy()
         self._ensure_host_binary_file(keeper, leaf=FIBER_KEEPER_NAME)
+        extension_src = codex_extension_src()
         credential_pre, credential_post = credential_setup_commands(credential)
         binary_pre, binary_post = binary_setup_commands(binary, keeper)
-        pre_upload = credential_pre + binary_pre
+        pre_upload = (
+            credential_pre + binary_pre + (f"mkdir -p {CONTAINER_EXTENSION_DIR}",)
+        )
         post_upload = credential_post + binary_post
         for command in pre_upload:
             result = await environment.exec(command=command)
@@ -470,6 +504,13 @@ class FiberAgent(BaseAgent):
                 "fiber keeper upload failed "
                 f"for {keeper.source}: {type(error).__name__}"
             ) from error
+        try:
+            await environment.upload_dir(extension_src, CONTAINER_EXTENSION_PATH)
+        except Exception as error:
+            raise RuntimeError(
+                "fiber provider upload failed "
+                f"for {extension_src}: {type(error).__name__}"
+            ) from error
         for command in post_upload:
             result = await environment.exec(command=command)
             if result.return_code != 0:
@@ -477,6 +518,13 @@ class FiberAgent(BaseAgent):
                     "fiber container setup failed "
                     f"with status {result.return_code}: {command}"
                 )
+        install_command = extension_install_command()
+        install_result = await environment.exec(command=install_command)
+        if install_result.return_code != 0:
+            raise RuntimeError(
+                "fiber extension install failed "
+                f"with status {install_result.return_code}: {install_command}"
+            )
         return None
 
     async def check_allowlist(self, environment: BaseEnvironment) -> None:

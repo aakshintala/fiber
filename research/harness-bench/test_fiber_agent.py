@@ -76,6 +76,7 @@ class FakeEnvironment:
         self.control_reply = control_reply
         self.commands = []
         self.uploads = []
+        self.dir_uploads = []
         self.downloads = []
         self._tmp = tempfile.TemporaryDirectory()
         self.container_home = Path(self._tmp.name)
@@ -165,6 +166,19 @@ class FakeEnvironment:
         # Create wider so the test proves the adapter hardens to 0600.
         self._nodes[key] = {"kind": "file", "mode": 0o644}
 
+    async def upload_dir(self, source_path, target_path):
+        self.dir_uploads.append((Path(source_path), target_path))
+        if self.fail_upload:
+            raise OSError("fake upload refused")
+        src = Path(source_path)
+        if not src.is_dir():
+            raise FileNotFoundError(f"missing host dir: {src}")
+        key = self._resolve(target_path)
+        if key is None:
+            raise AssertionError(f"unexpected upload target: {target_path!r}")
+        self._ensure_parent(key)
+        self._nodes[key] = {"kind": "dir", "mode": 0o755}
+
     async def download_file(self, source_path, target_path):
         self.downloads.append((source_path, Path(target_path)))
         if self.fail_download:
@@ -239,6 +253,15 @@ class FakeEnvironment:
         if len(argv) == 2 and argv[1] == "--version":
             if self._resolve(argv[0]) is None:
                 raise AssertionError(f"unexpected version target: {argv[0]!r}")
+            return SimpleNamespace(return_code=0, stdout="", stderr="")
+        if len(argv) == 4 and argv[1:3] == ["extension", "install"]:
+            if self._resolve(argv[0]) is None:
+                raise AssertionError(f"unexpected binary: {argv[0]!r}")
+            if self._resolve(argv[3]) is None:
+                raise AssertionError(f"unexpected extension dir: {argv[3]!r}")
+            real = self._follow(argv[3])
+            if real is None or self._nodes.get(real, {}).get("kind") != "dir":
+                return SimpleNamespace(return_code=1, stdout="", stderr="")
             return SimpleNamespace(return_code=0, stdout="", stderr="")
         if "fiber ask " in command:
             if "/tmp/fiber-events/events.jsonl" in command:
@@ -461,13 +484,26 @@ class FakeFiberHomeTest(unittest.TestCase):
             "FIBER_BIN_DIR", None if bindir is None else str(bindir)
         )
 
+    def _write_fake_extension_src(self):
+        src = self.fake_home / "providers" / "codex"
+        src.mkdir(parents=True, mode=0o700, exist_ok=True)
+        return src
+
+    def _patch_extension_src_env(self, src):
+        self._patch_env(
+            "FIBER_CODEX_EXTENSION_SRC",
+            None if src is None else str(src),
+        )
+
     def _prepare_trial(self, label="default"):
         """The fake host state a passing setup needs: credential, config,
-        bin dir, and the trial environment pointing at the bin dir."""
+        bin dir, provider source, and the trial environment pointing at
+        the bin dir and provider source."""
         host_entry = self._write_fake_host_credential(label)
         self._write_fake_config(label)
         bindir = self._write_fake_host_bin_dir()
         self._patch_bin_dir_env(bindir)
+        self._patch_extension_src_env(self._write_fake_extension_src())
         return host_entry, bindir
 
     def _run_setup(self, environment):
@@ -637,6 +673,7 @@ class CredentialSetupTest(FakeFiberHomeTest):
             [
                 "mkdir -p /tmp/fiber-secrets/codex ~/.fiber/credentials/codex",
                 "mkdir -p /tmp/fiber-bin /tmp/fiber-events",
+                "mkdir -p /tmp/fiber-ext",
                 "chmod 700 ~/.fiber ~/.fiber/credentials "
                 "~/.fiber/credentials/codex "
                 "/tmp/fiber-secrets /tmp/fiber-secrets/codex",
@@ -651,6 +688,7 @@ class CredentialSetupTest(FakeFiberHomeTest):
                 "test -f /tmp/fiber-bin/fiber",
                 "chmod 755 /tmp/fiber-bin/fiber-keeper",
                 "test -f /tmp/fiber-bin/fiber-keeper",
+                "/tmp/fiber-bin/fiber extension install /tmp/fiber-ext/codex",
                 "command -v bash",
                 "/tmp/fiber-bin/fiber --version",
                 ADAPTER.probe_commands()[2],
@@ -1026,6 +1064,95 @@ class KeeperSetupTest(FakeFiberHomeTest):
         self.assertIn("fiber-keeper", message)
         self.assertEqual(environment.commands, [])
         self.assertEqual(environment.uploads, [])
+
+
+class ProviderInstallTest(FakeFiberHomeTest):
+    def test_extension_src_contract(self):
+        src = self._write_fake_extension_src()
+        self._patch_extension_src_env(src)
+        self.assertEqual(ADAPTER.codex_extension_src(), src)
+
+    def test_extension_src_refuses_a_bad_source(self):
+        self._prepare_trial()
+        not_a_dir = self.fake_home / "not-a-dir"
+        not_a_dir.write_bytes(b"fake")
+        for bad in (
+            None,
+            "",
+            "relative/path",
+            not_a_dir,
+            self.fake_home / "missing",
+        ):
+            with self.subTest(value=str(bad)):
+                self._patch_extension_src_env(bad)
+                with self.assertRaises(RuntimeError) as caught:
+                    ADAPTER.codex_extension_src()
+                message = str(caught.exception)
+                self.assertIn("FIBER_CODEX_EXTENSION_SRC", message)
+                self.assertNotIn(str(self.fake_home), message)
+
+    def test_setup_uploads_provider_dir(self):
+        self._prepare_trial()
+        src = ADAPTER.codex_extension_src()
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        self._run_setup(environment)
+        self.assertEqual(
+            environment.dir_uploads, [(src, "/tmp/fiber-ext/codex")]
+        )
+        self.assertIn("mkdir -p /tmp/fiber-ext", environment.commands)
+
+    def test_setup_installs_extension_after_binary_test(self):
+        self._prepare_trial()
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        self._run_setup(environment)
+        install = "/tmp/fiber-bin/fiber extension install /tmp/fiber-ext/codex"
+        self.assertEqual(environment.commands.count(install), 1)
+        self.assertLess(
+            environment.commands.index("test -f /tmp/fiber-bin/fiber-keeper"),
+            environment.commands.index(install),
+        )
+
+    def test_setup_install_failure_refuses_fiber_ask(self):
+        self._prepare_trial()
+        environment = FakeEnvironment(
+            fail_prefixes=("/tmp/fiber-bin/fiber extension install",)
+        )
+        self.addCleanup(environment.cleanup)
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_setup(environment)
+        message = str(caught.exception)
+        self.assertIn("fiber extension install failed", message)
+        self.assertIn("with status 1", message)
+        self.assertIn(
+            "/tmp/fiber-bin/fiber extension install /tmp/fiber-ext/codex",
+            message,
+        )
+        self.assertFalse(
+            any("fiber ask " in command for command in environment.commands)
+        )
+
+    def test_setup_refuses_a_bad_extension_src_before_any_change(self):
+        self._write_fake_host_credential("work")
+        self._write_fake_config("work")
+        bindir = self._write_fake_host_bin_dir()
+        self._patch_bin_dir_env(bindir)
+        not_a_dir = self.fake_home / "not-a-dir"
+        not_a_dir.write_bytes(b"fake")
+        for bad in (None, not_a_dir):
+            with self.subTest(value=str(bad)):
+                self._patch_extension_src_env(bad)
+                environment = FakeEnvironment()
+                self.addCleanup(environment.cleanup)
+                with self.assertRaises(RuntimeError) as caught:
+                    self._run_setup(environment)
+                self.assertIn(
+                    "FIBER_CODEX_EXTENSION_SRC", str(caught.exception)
+                )
+                self.assertEqual(environment.commands, [])
+                self.assertEqual(environment.uploads, [])
+                self.assertEqual(environment.dir_uploads, [])
 
 
 class EventsDownloadTest(FakeFiberHomeTest):
