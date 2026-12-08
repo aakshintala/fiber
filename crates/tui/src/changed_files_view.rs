@@ -753,7 +753,7 @@ fn file_row(
     let name_ink = if focused {
         Ink::Bold(crate::theme::Role::Accent)
     } else {
-        Ink::Heading
+        Ink::Strong
     };
     let (added, removed) = display_figures(figures, changes, path);
     vec![
@@ -847,7 +847,7 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
         " ".repeat(gap_w)
     };
     let mut framed = vec![vec![
-        (safe_line(path), None, Ink::Heading),
+        (safe_line(path), None, Ink::Strong),
         (gap, None, Ink::Plain),
         (
             target.to_owned(),

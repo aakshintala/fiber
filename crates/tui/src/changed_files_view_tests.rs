@@ -308,7 +308,7 @@ fn a_file_row_shows_its_letter_name_and_right_aligned_figures() {
         [
             ("    ".to_owned(), None, Ink::Plain),
             ("M  ".to_owned(), None, Ink::Role(Role::Attention)),
-            ("a.rs".to_owned(), None, Ink::Heading),
+            ("a.rs".to_owned(), None, Ink::Strong),
             ("  ".to_owned(), None, Ink::Plain),
             ("+4".to_owned(), None, Ink::Role(Role::Added)),
             (" ".to_owned(), None, Ink::Plain),
@@ -421,23 +421,26 @@ fn the_focused_name_draws_bold_accent_with_an_accent_gutter_mark() {
     let mut list = List::gutter_accent();
     list.select(2, 4, 24);
     let accented = frame(&card, None, None, list, &BTreeSet::new(), None, None, 0);
-    // The unfocused file row keeps its heading name.
-    assert_eq!(accented.rows[1][2].2, Ink::Heading);
+    // The unfocused file row keeps the non-accent strong ink.
+    assert_eq!(accented.rows[1][2].2, Ink::Strong);
     assert_eq!(accented.rows[2][2].2, Ink::Bold(Role::Accent));
     let area = Rect::new(0, 0, 40, 10);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&accented, area, &mut buf, &mut Vec::new());
-    assert_eq!(buf[(0, 3)].symbol(), "›");
-    assert_eq!(buf[(0, 3)].fg, Role::Accent.color());
+    let body_x = area.x + 2;
+    let body_top = area.y + 2;
+    let selected_y = body_top + 2;
+    assert_eq!(buf[(body_x, selected_y)].symbol(), "›");
+    assert_eq!(buf[(body_x, selected_y)].fg, Role::Accent.color());
     // A plain gutter list keeps the uncoloured mark on the same row.
     let mut plain = List::gutter();
     plain.select(2, 4, 24);
     let unaccented = frame(&card, None, None, plain, &BTreeSet::new(), None, None, 0);
-    assert_eq!(unaccented.rows[2][2].2, Ink::Heading);
+    assert_eq!(unaccented.rows[2][2].2, Ink::Strong);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&unaccented, area, &mut buf, &mut Vec::new());
-    assert_eq!(buf[(0, 3)].symbol(), "›");
-    assert_eq!(buf[(0, 3)].fg, ratatui::style::Color::Reset);
+    assert_eq!(buf[(body_x, selected_y)].symbol(), "›");
+    assert_eq!(buf[(body_x, selected_y)].fg, ratatui::style::Color::Reset);
 }
 
 #[test]
@@ -454,7 +457,7 @@ fn a_blurred_accent_list_draws_no_accent_name_or_mark() {
         None,
         0,
     );
-    assert_eq!(frame.rows[1][2].2, Ink::Heading);
+    assert_eq!(frame.rows[1][2].2, Ink::Strong);
     let area = Rect::new(0, 0, 40, 8);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&frame, area, &mut buf, &mut Vec::new());
@@ -606,8 +609,10 @@ fn a_no_diff_row_stays_dim_with_no_changes_where_the_figures_go() {
     let area = Rect::new(0, 0, 40, 8);
     let mut buf = Buffer::empty(area);
     crate::swapped::render(&focused, area, &mut buf, &mut Vec::new());
-    assert_eq!(buf[(0, 2)].symbol(), "›");
-    assert_eq!(buf[(0, 2)].fg, Role::Accent.color());
+    let mark_x = area.x + 2;
+    let mark_y = area.y + 2 + 1;
+    assert_eq!(buf[(mark_x, mark_y)].symbol(), "›");
+    assert_eq!(buf[(mark_x, mark_y)].fg, Role::Accent.color());
 }
 
 #[test]
@@ -1303,7 +1308,7 @@ fn the_diff_frame_shows_the_path_with_an_open_in_editor_target() {
     assert_eq!(
         frame.rows[0],
         [
-            ("src/a.rs".to_owned(), None, Ink::Heading),
+            ("src/a.rs".to_owned(), None, Ink::Strong),
             ("  ".to_owned(), None, Ink::Plain),
             (
                 "Open in editor ›".to_owned(),
@@ -1418,7 +1423,7 @@ fn answered_rows_show_git_figures_and_the_untracked_row_form() {
         [
             ("    ".to_owned(), None, Ink::Plain),
             ("A  ".to_owned(), None, Ink::Role(Role::Added)),
-            ("new.txt".to_owned(), None, Ink::Heading),
+            ("new.txt".to_owned(), None, Ink::Strong),
             ("  ".to_owned(), None, Ink::Plain),
             ("+3".to_owned(), None, Ink::Role(Role::Added)),
             (" ".to_owned(), None, Ink::Plain),
