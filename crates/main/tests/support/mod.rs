@@ -2767,8 +2767,9 @@ pub(crate) const DURABLE_TEXT_REPLY: &[&str] = &[
     "turn_completed",
 ];
 
-/// The event kinds of a turn answered by [`hello`].
-pub(crate) const HELLO_KINDS: [&str; 15] = [
+/// The session start of a turn answered by [`hello`] through the streamed
+/// reply fragments.
+const HELLO_OPEN: [&str; 10] = [
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -2779,12 +2780,32 @@ pub(crate) const HELLO_KINDS: [&str; 15] = [
     "assistant_message_started",
     "assistant_message_delta",
     "assistant_message_delta",
+];
+
+/// The reply's completion through the process exit.
+const HELLO_CLOSE: [&str; 5] = [
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
 ];
+
+/// The event kinds of a turn answered by [`hello`].
+pub(crate) const HELLO_KINDS: [&str; 15] = {
+    let mut kinds = [""; 15];
+    let mut i = 0;
+    while i < HELLO_OPEN.len() {
+        kinds[i] = HELLO_OPEN[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < HELLO_CLOSE.len() {
+        kinds[HELLO_OPEN.len() + j] = HELLO_CLOSE[j];
+        j += 1;
+    }
+    kinds
+};
 
 /// A 1x1 PNG, 69 bytes: within every cap, so the image child stores it byte
 /// for byte (as in `tests/tool_calls/tools.rs`).
@@ -2812,7 +2833,8 @@ pub(crate) const ROOT: &str = "s_00000000000000d1";
 pub(crate) const SENT: &str =
     "The questions went to the driver. The answers arrive as the next prompt.";
 
-pub(crate) const SESSION_KINDS: &[&str] = &[
+/// The session start of a text-only turn through the reply's open.
+const SESSION_OPEN: [&str; 8] = [
     "session_started",
     "fiber_started",
     "extensions_loaded",
@@ -2821,12 +2843,34 @@ pub(crate) const SESSION_KINDS: &[&str] = &[
     "turn_started",
     "step_started",
     "assistant_message_started",
+];
+
+/// The reply's completion through the process exit.
+const SESSION_CLOSE: [&str; 5] = [
     "text_completed",
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
     "fiber_exited",
 ];
+
+/// The session kinds spelled as one array, so the slice below keeps its value.
+const SESSION_ALL: [&str; 13] = {
+    let mut kinds = [""; 13];
+    let mut i = 0;
+    while i < SESSION_OPEN.len() {
+        kinds[i] = SESSION_OPEN[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < SESSION_CLOSE.len() {
+        kinds[SESSION_OPEN.len() + j] = SESSION_CLOSE[j];
+        j += 1;
+    }
+    kinds
+};
+
+pub(crate) const SESSION_KINDS: &[&str] = &SESSION_ALL;
 
 /// Truecolour env for the layout runs.
 pub(crate) const TRUECOLOUR: [(&str, &str); 3] = [
@@ -3149,27 +3193,35 @@ pub(crate) const TOOL_NAMES: [&str; 18] = [
     "write",
 ];
 
+/// The session start of a reads-only tool turn through the first reply's
+/// requested call and its usage.
+const READ_REQUEST: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+];
+
+/// The first reply's completion, its call's run, and the second reply's open.
+const READ_CALL_REPLY: &[&str] = &[
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "step_started",
+    "assistant_message_started",
+];
+
 /// The event kinds of a turn whose first reply calls one reads-only tool
 /// and whose second is [`hello`]: no `permission_` line is written, as for
 /// a reads-only workspace call (`docs/permissions.md`, "Fast paths").
 pub(crate) fn read_kinds() -> Vec<&'static str> {
-    let mut kinds = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "tool_call_requested",
-        "usage_recorded",
-        "assistant_message_completed",
-        "tool_call_started",
-        "tool_call_completed",
-        "step_started",
-        "assistant_message_started",
-    ];
+    let mut kinds = [READ_REQUEST, READ_CALL_REPLY].concat();
     kinds.extend(["assistant_message_delta"; 2]);
     kinds.extend([
         "text_completed",
