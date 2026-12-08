@@ -535,3 +535,4 @@ docs/events.md:364-365	fiber-5297	plan	2026-12-08T12:08:42Z	roundhouse-7010-plus
 docs/invocation.md:779-780	fiber-5297	plan	2026-12-08T12:08:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-other-repo	
 crates/tui/src/quota_view_tests.rs	fiber-5682	plan	2026-12-08T12:25:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
 crates/tui/src/scope_switches_tests.rs	fiber-5682	plan	2026-12-08T12:29:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
+crates/tui/src/changed_files_view.rs:756,850	fiber-5682	plan	2026-12-08T12:52:00Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
