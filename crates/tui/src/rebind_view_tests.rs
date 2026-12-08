@@ -307,6 +307,7 @@ fn browse_footer_names_paging_and_both_unbind_keys() {
         frame.footer,
         "↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
     );
+    // `docs/tui.md`, "Swapped views": every swapped view footer ends with Esc.
     assert!(frame.footer.ends_with("Esc close"));
 }
 
