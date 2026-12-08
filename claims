@@ -418,3 +418,5 @@ crates/tui/src/release_notes.rs	fiber-5682	grant	2026-12-08T07:37:08Z	roundhouse
 crates/main/tests/providers/quota_fetch_session.rs	fiber-5682	grant	2026-12-08T07:37:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
 crates/main/tests/screen_looks/swapped_panels_look.rs	fiber-5682	grant	2026-12-08T07:37:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
 Cargo.lock	fiber-5800	grant	2026-12-08T08:50:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/build/5800-serde-json-advisory	
+crates/tui/src/settings_view_tests.rs	fiber-5682	plan	2026-12-08T09:47:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
+crates/tui/src/rules_view_tests.rs	fiber-5682	plan	2026-12-08T09:47:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
