@@ -439,24 +439,36 @@ class FakeFiberHomeTest(unittest.TestCase):
         )
         return config
 
-    def _write_fake_host_binary(self, name="fiber"):
-        binary = self.fake_home / name
-        binary.write_bytes(b"fake-fiber-binary-for-4695")
-        return binary
+    def _write_fake_host_bin_dir(self, *, missing=(), symlinked=()):
+        bindir = self.fake_home / "bin"
+        bindir.mkdir(parents=True, mode=0o700, exist_ok=True)
+        for name in ("fiber", "fiber-keeper"):
+            if name in missing:
+                continue
+            leaf = bindir / name
+            if leaf.is_symlink() or leaf.exists():
+                leaf.unlink()
+            if name in symlinked:
+                target = self.fake_home / f"real-{name}"
+                target.write_bytes(b"fake-fiber-binary-for-4695")
+                leaf.symlink_to(target)
+            else:
+                leaf.write_bytes(b"fake-fiber-binary-for-4695")
+        return bindir
 
-    def _patch_binary_env(self, binary):
+    def _patch_bin_dir_env(self, bindir):
         self._patch_env(
-            "FIBER_BINARY", None if binary is None else str(binary)
+            "FIBER_BIN_DIR", None if bindir is None else str(bindir)
         )
 
     def _prepare_trial(self, label="default"):
         """The fake host state a passing setup needs: credential, config,
-        binary, and the trial environment pointing at the binary."""
+        bin dir, and the trial environment pointing at the bin dir."""
         host_entry = self._write_fake_host_credential(label)
         self._write_fake_config(label)
-        binary = self._write_fake_host_binary()
-        self._patch_binary_env(binary)
-        return host_entry, binary
+        bindir = self._write_fake_host_bin_dir()
+        self._patch_bin_dir_env(bindir)
+        return host_entry, bindir
 
     def _run_setup(self, environment):
         async def setup():
@@ -584,7 +596,7 @@ class CredentialSetupTest(FakeFiberHomeTest):
         self.assertEqual(len(credential_post), 6)
 
     def test_setup_hardens_permissions_before_fiber_ask(self):
-        host_entry, binary = self._prepare_trial()
+        host_entry, bindir = self._prepare_trial()
         environment = FakeEnvironment(return_code=0)
         self.addCleanup(environment.cleanup)
         tmp = tempfile.TemporaryDirectory()
@@ -599,7 +611,7 @@ class CredentialSetupTest(FakeFiberHomeTest):
 
         asyncio.run(setup_then_run())
 
-        self.assertEqual(len(environment.uploads), 2)
+        self.assertEqual(len(environment.uploads), 3)
         self.assertEqual(
             environment.container_mode("/tmp/fiber-secrets/codex/default"), 0o600
         )
@@ -608,6 +620,9 @@ class CredentialSetupTest(FakeFiberHomeTest):
         )
         self.assertEqual(
             environment.container_mode("/tmp/fiber-bin/fiber"), 0o755
+        )
+        self.assertEqual(
+            environment.container_mode("/tmp/fiber-bin/fiber-keeper"), 0o755
         )
         for ancestor in (
             "~/.fiber",
@@ -634,6 +649,8 @@ class CredentialSetupTest(FakeFiberHomeTest):
                 "test -f ~/.fiber/credentials/codex/default",
                 "chmod 755 /tmp/fiber-bin/fiber",
                 "test -f /tmp/fiber-bin/fiber",
+                "chmod 755 /tmp/fiber-bin/fiber-keeper",
+                "test -f /tmp/fiber-bin/fiber-keeper",
                 "command -v bash",
                 "/tmp/fiber-bin/fiber --version",
                 ADAPTER.probe_commands()[2],
@@ -651,10 +668,10 @@ class CredentialSetupTest(FakeFiberHomeTest):
             self.assertNotIn(FAKE_CREDENTIAL_CONTENT, command)
             self.assertNotIn(str(self.fake_home), command)
             self.assertNotIn(str(host_entry), command)
-            self.assertNotIn(str(binary), command)
+            self.assertNotIn(str(bindir), command)
 
     def test_setup_upload_is_the_producer(self):
-        host_entry, binary = self._prepare_trial()
+        host_entry, bindir = self._prepare_trial()
         environment = FakeEnvironment(return_code=0)
         self.addCleanup(environment.cleanup)
         tmp = tempfile.TemporaryDirectory()
@@ -670,13 +687,16 @@ class CredentialSetupTest(FakeFiberHomeTest):
 
         asyncio.run(setup_then_run())
 
-        self.assertEqual(len(environment.uploads), 2)
+        self.assertEqual(len(environment.uploads), 3)
         source, target = environment.uploads[0]
         self.assertEqual(source, host_entry)
         self.assertEqual(target, "/tmp/fiber-secrets/codex/default")
         binary_source, binary_target = environment.uploads[1]
-        self.assertEqual(binary_source, binary)
+        self.assertEqual(binary_source, bindir / "fiber")
         self.assertEqual(binary_target, "/tmp/fiber-bin/fiber")
+        keeper_source, keeper_target = environment.uploads[2]
+        self.assertEqual(keeper_source, bindir / "fiber-keeper")
+        self.assertEqual(keeper_target, "/tmp/fiber-bin/fiber-keeper")
         chown_commands = [
             command
             for command in environment.commands
@@ -850,21 +870,39 @@ class LabelResolutionTest(FakeFiberHomeTest):
 
 
 class BinarySetupTest(FakeFiberHomeTest):
-    def test_binary_copy_contract(self):
-        _host_entry, binary = self._prepare_trial(label="work")
+    def test_bin_dir_copy_contract(self):
+        _host_entry, bindir = self._prepare_trial(label="work")
+        self.assertEqual(ADAPTER.fiber_bin_dir(), bindir)
         copy = ADAPTER.fiber_binary_copy()
-        self.assertEqual(copy.source, binary)
+        self.assertEqual(copy.source, bindir / "fiber")
         self.assertEqual(copy.destination, "/tmp/fiber-bin/fiber")
         self.assertEqual(copy.mode, 0o755)
         self.assertEqual(oct(copy.mode), "0o755")
 
+    def test_bin_dir_must_be_absolute(self):
+        self._prepare_trial(label="work")
+        for bad in (None, "", "relative/path"):
+            with self.subTest(value=bad):
+                self._patch_bin_dir_env(bad)
+                with self.assertRaises(RuntimeError) as caught:
+                    ADAPTER.fiber_bin_dir()
+                self.assertIn("FIBER_BIN_DIR", str(caught.exception))
+
+    def test_file_binary_option_is_gone(self):
+        source = Path(__file__).with_name("fiber_agent.py").read_text()
+        self.assertFalse(hasattr(ADAPTER, "FIBER_BINARY_ENV"))
+        self.assertFalse(hasattr(ADAPTER, "fiber_binary_source"))
+        self.assertNotIn("FIBER_BINARY_ENV", source)
+        self.assertNotIn("fiber_binary_source", source)
+        self.assertNotIn('"FIBER_BINARY"', source)
+
     def test_setup_uploads_binary_with_mode_755(self):
-        _host_entry, binary = self._prepare_trial(label="work")
+        _host_entry, bindir = self._prepare_trial(label="work")
         environment = FakeEnvironment()
         self.addCleanup(environment.cleanup)
         self._run_setup(environment)
         self.assertIn(
-            (binary, "/tmp/fiber-bin/fiber"),
+            (bindir / "fiber", "/tmp/fiber-bin/fiber"),
             [(source, target) for source, target in environment.uploads],
         )
         self.assertEqual(
@@ -876,8 +914,9 @@ class BinarySetupTest(FakeFiberHomeTest):
 
     def test_binary_setup_commands_carry_the_phase(self):
         self._prepare_trial(label="work")
-        copy = ADAPTER.fiber_binary_copy()
-        pre_upload, post_upload = ADAPTER.binary_setup_commands(copy)
+        fiber = ADAPTER.fiber_binary_copy()
+        keeper = ADAPTER.keeper_copy()
+        pre_upload, post_upload = ADAPTER.binary_setup_commands(fiber, keeper)
         self.assertEqual(
             pre_upload, ("mkdir -p /tmp/fiber-bin /tmp/fiber-events",)
         )
@@ -886,43 +925,105 @@ class BinarySetupTest(FakeFiberHomeTest):
             (
                 "chmod 755 /tmp/fiber-bin/fiber",
                 "test -f /tmp/fiber-bin/fiber",
+                "chmod 755 /tmp/fiber-bin/fiber-keeper",
+                "test -f /tmp/fiber-bin/fiber-keeper",
             ),
         )
 
-    def test_both_copies_share_one_transfer_shape(self):
+    def test_all_copies_share_one_transfer_shape(self):
         self._prepare_trial(label="work")
         credential = ADAPTER.codex_credential_copy(label="work")
         binary = ADAPTER.fiber_binary_copy()
+        keeper = ADAPTER.keeper_copy()
         self.assertIs(type(credential), type(binary))
-        for copy in (credential, binary):
+        self.assertIs(type(credential), type(keeper))
+        for copy in (credential, binary, keeper):
             self.assertIsInstance(copy.source, Path)
             self.assertIsInstance(copy.destination, str)
             self.assertIsInstance(copy.mode, int)
 
-    def test_setup_refuses_an_unset_binary(self):
+    def test_setup_refuses_an_unset_bin_dir(self):
         self._write_fake_host_credential("work")
         self._write_fake_config("work")
-        self._patch_binary_env(None)
+        self._patch_bin_dir_env(None)
         environment = FakeEnvironment()
         self.addCleanup(environment.cleanup)
         with self.assertRaises(RuntimeError) as caught:
             self._run_setup(environment)
-        self.assertIn("FIBER_BINARY", str(caught.exception))
+        self.assertIn("FIBER_BIN_DIR", str(caught.exception))
         self.assertEqual(environment.commands, [])
         self.assertEqual(environment.uploads, [])
 
     def test_setup_refuses_a_symlinked_binary(self):
         self._write_fake_host_credential("work")
         self._write_fake_config("work")
-        target = self.fake_home / "real-fiber-binary"
-        target.write_bytes(b"fake-fiber-binary-for-4695")
-        link = self.fake_home / "fiber"
-        link.symlink_to(target)
-        self._patch_binary_env(link)
+        bindir = self._write_fake_host_bin_dir(symlinked=("fiber",))
+        self._patch_bin_dir_env(bindir)
         environment = FakeEnvironment()
         self.addCleanup(environment.cleanup)
-        with self.assertRaises(RuntimeError):
+        with self.assertRaises(RuntimeError) as caught:
             self._run_setup(environment)
+        message = str(caught.exception)
+        self.assertIn("fiber", message)
+        self.assertEqual(environment.commands, [])
+        self.assertEqual(environment.uploads, [])
+
+
+class KeeperSetupTest(FakeFiberHomeTest):
+    def test_keeper_copy_contract(self):
+        _host_entry, bindir = self._prepare_trial(label="work")
+        copy = ADAPTER.keeper_copy()
+        self.assertEqual(copy.source, bindir / "fiber-keeper")
+        self.assertEqual(copy.destination, "/tmp/fiber-bin/fiber-keeper")
+        self.assertEqual(copy.mode, 0o755)
+        self.assertEqual(oct(copy.mode), "0o755")
+
+    def test_setup_uploads_keeper_with_mode_755(self):
+        _host_entry, bindir = self._prepare_trial(label="work")
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        self._run_setup(environment)
+        self.assertIn(
+            (bindir / "fiber-keeper", "/tmp/fiber-bin/fiber-keeper"),
+            [(source, target) for source, target in environment.uploads],
+        )
+        self.assertEqual(
+            environment.container_mode("/tmp/fiber-bin/fiber-keeper"), 0o755
+        )
+        self.assertIn(
+            "chmod 755 /tmp/fiber-bin/fiber-keeper", environment.commands
+        )
+        self.assertIn(
+            "test -f /tmp/fiber-bin/fiber-keeper", environment.commands
+        )
+
+    def test_setup_refuses_a_missing_keeper(self):
+        self._write_fake_host_credential("work")
+        self._write_fake_config("work")
+        bindir = self._write_fake_host_bin_dir(missing=("fiber-keeper",))
+        self._patch_bin_dir_env(bindir)
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_setup(environment)
+        message = str(caught.exception)
+        self.assertIn(str(bindir), message)
+        self.assertIn("fiber-keeper", message)
+        self.assertEqual(environment.commands, [])
+        self.assertEqual(environment.uploads, [])
+
+    def test_setup_refuses_a_symlinked_keeper(self):
+        self._write_fake_host_credential("work")
+        self._write_fake_config("work")
+        bindir = self._write_fake_host_bin_dir(symlinked=("fiber-keeper",))
+        self._patch_bin_dir_env(bindir)
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_setup(environment)
+        message = str(caught.exception)
+        self.assertIn(str(bindir), message)
+        self.assertIn("fiber-keeper", message)
         self.assertEqual(environment.commands, [])
         self.assertEqual(environment.uploads, [])
 

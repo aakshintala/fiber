@@ -14,9 +14,10 @@ home; ``crates/config/src/credential_file.rs:70-88`` composes the same
 ``credentials/<provider>/<label>`` path). The label is configuration, not
 a secret: setup reads it from the host's global ``config.json``
 (``providers."codex".credential``) and never prints, logs, or commits its
-value. Setup also uploads the branch-built static fiber binary named by
-``FIBER_BINARY`` to ``/tmp/fiber-bin/fiber`` (mode 0755) and calls that
-container path, so the trial tests this branch's tree with no image
+value. Setup also uploads the branch-built static ``fiber`` and
+``fiber-keeper`` binaries from the ``FIBER_BIN_DIR`` dir to
+``/tmp/fiber-bin/`` (mode 0755 each) and calls that container path, so
+the trial tests this branch's tree with no image
 change. ``run()`` redirects the ``fiber ask`` event stream to
 ``/tmp/fiber-events/events.jsonl`` and downloads it to the host path in
 ``FiberOptions.events_output``, where ``read_usage.py`` reads it. ``run()``
@@ -86,12 +87,15 @@ CREDENTIAL_DIR_MODE = 0o700
 # following Harbor's built-in codex pattern (`/tmp/codex-secrets`).
 STAGING_DIR = "/tmp/fiber-secrets/codex"
 STAGING_PARENT_DIR = "/tmp/fiber-secrets"
-# The trial names the branch-built static binary through the environment,
-# so Harbor builds the agent with no kwargs.
-FIBER_BINARY_ENV = "FIBER_BINARY"
+# The trial names the dir holding the branch-built static binaries through
+# the environment, so Harbor builds the agent with no kwargs.
+FIBER_BIN_DIR_ENV = "FIBER_BIN_DIR"
 BINARY_MODE = 0o755
+FIBER_BINARY_NAME = "fiber"
+FIBER_KEEPER_NAME = "fiber-keeper"
 CONTAINER_BINARY_DIR = "/tmp/fiber-bin"
 CONTAINER_BINARY_PATH = "/tmp/fiber-bin/fiber"
+CONTAINER_KEEPER_PATH = "/tmp/fiber-bin/fiber-keeper"
 EVENTS_CONTAINER_DIR = "/tmp/fiber-events"
 EVENTS_CONTAINER_PATH = "/tmp/fiber-events/events.jsonl"
 DEFAULT_EVENTS_OUTPUT = "events.jsonl"
@@ -106,8 +110,9 @@ class DeclaredTransfer:
 
     ``source`` is the host path; ``destination`` is the container path;
     ``mode`` is the exact permission bits of the container copy. The
-    stored codex entry and the branch-built fiber binary each travel as
-    one of these, so both factories build this one shape.
+    stored codex entry, the branch-built fiber binary, and the
+    branch-built fiber-keeper each travel as one of these, so all three
+    factories build this one shape.
     """
 
     source: Path
@@ -229,13 +234,14 @@ def resolve_credential_label(
         ) from error
 
 
-def fiber_binary_source() -> Path:
-    """The host path of the branch-built static fiber binary."""
-    raw = os.environ.get(FIBER_BINARY_ENV)
+def fiber_bin_dir() -> Path:
+    """The host dir holding the branch-built static binaries."""
+    raw = os.environ.get(FIBER_BIN_DIR_ENV)
     if not raw or not Path(raw).is_absolute():
         raise RuntimeError(
-            f"fiber binary path must be an absolute path: "
-            f"set {FIBER_BINARY_ENV} to the branch-built static fiber binary"
+            f"fiber binary dir must be an absolute path: "
+            f"set {FIBER_BIN_DIR_ENV} to the dir holding the branch-built "
+            "static fiber and fiber-keeper"
         )
     return Path(raw)
 
@@ -243,26 +249,45 @@ def fiber_binary_source() -> Path:
 def fiber_binary_copy() -> DeclaredTransfer:
     """The declared per-trial transfer of the branch-built fiber binary."""
     return DeclaredTransfer(
-        source=fiber_binary_source(),
+        source=fiber_bin_dir() / FIBER_BINARY_NAME,
         destination=CONTAINER_BINARY_PATH,
         mode=BINARY_MODE,
     )
 
 
+def keeper_copy() -> DeclaredTransfer:
+    """The declared per-trial transfer of the branch-built fiber-keeper.
+
+    The keeper lands beside the uploaded fiber binary: Fiber resolves the
+    keeper from its own exe path (``crates/main/src/keeper.rs::session``
+    joins ``fiber-keeper`` onto the running binary's file name), so the
+    container copy must sit in the same directory as the container copy
+    of ``fiber``.
+    """
+    return DeclaredTransfer(
+        source=fiber_bin_dir() / FIBER_KEEPER_NAME,
+        destination=CONTAINER_KEEPER_PATH,
+        mode=BINARY_MODE,
+    )
+
+
 def binary_setup_commands(
-    copy: DeclaredTransfer,
+    fiber: DeclaredTransfer,
+    keeper: DeclaredTransfer,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """Runtime container commands that prepare and verify the binary copy.
+    """Runtime container commands that prepare and verify the binary copies.
 
     Returns ``(pre_upload, post_upload)``: ``pre_upload`` runs before
-    ``upload_file`` so the upload target has parents; ``post_upload``
-    runs after. Mode 0755 leaves the copy executable by the agent user
+    ``upload_file`` so the upload targets have parents; ``post_upload``
+    runs after. Mode 0755 leaves each copy executable by the agent user
     with no ownership change.
     """
     pre_upload = (f"mkdir -p {CONTAINER_BINARY_DIR} {EVENTS_CONTAINER_DIR}",)
     post_upload = (
-        f"chmod {copy.mode:o} {copy.destination}",
-        f"test -f {copy.destination}",
+        f"chmod {fiber.mode:o} {fiber.destination}",
+        f"test -f {fiber.destination}",
+        f"chmod {keeper.mode:o} {keeper.destination}",
+        f"test -f {keeper.destination}",
     )
     return pre_upload, post_upload
 
@@ -388,12 +413,13 @@ class FiberAgent(BaseAgent):
             )
 
     @staticmethod
-    def _ensure_host_binary(copy: DeclaredTransfer) -> None:
+    def _ensure_host_binary_file(copy: DeclaredTransfer, *, leaf: str) -> None:
         source = copy.source
         if source.is_symlink() or not source.is_file():
             raise RuntimeError(
-                f"fiber binary is not stored at {source}; "
-                f"set {FIBER_BINARY_ENV} to the branch-built static fiber binary"
+                f"fiber {leaf} is not stored in {source.parent}; "
+                f"set {FIBER_BIN_DIR_ENV} to the dir holding the "
+                "branch-built static fiber and fiber-keeper"
             )
 
     def _events_output(self) -> str:
@@ -408,9 +434,11 @@ class FiberAgent(BaseAgent):
         credential = codex_credential_copy(label=label)
         self._ensure_host_credential(credential)
         binary = fiber_binary_copy()
-        self._ensure_host_binary(binary)
+        self._ensure_host_binary_file(binary, leaf=FIBER_BINARY_NAME)
+        keeper = keeper_copy()
+        self._ensure_host_binary_file(keeper, leaf=FIBER_KEEPER_NAME)
         credential_pre, credential_post = credential_setup_commands(credential)
-        binary_pre, binary_post = binary_setup_commands(binary)
+        binary_pre, binary_post = binary_setup_commands(binary, keeper)
         pre_upload = credential_pre + binary_pre
         post_upload = credential_post + binary_post
         for command in pre_upload:
@@ -434,6 +462,13 @@ class FiberAgent(BaseAgent):
             raise RuntimeError(
                 "fiber binary upload failed "
                 f"for {binary.source}: {type(error).__name__}"
+            ) from error
+        try:
+            await environment.upload_file(keeper.source, keeper.destination)
+        except Exception as error:
+            raise RuntimeError(
+                "fiber keeper upload failed "
+                f"for {keeper.source}: {type(error).__name__}"
             ) from error
         for command in post_upload:
             result = await environment.exec(command=command)
