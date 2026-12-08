@@ -92,9 +92,11 @@ struct Inner {
     /// registered afterwards starts closed.
     ended: bool,
     /// Set when a `moved`, `rewound` or `fiber_exited` line is appended:
-    /// terminal lines stay last, so nothing appends after them. A
-    /// background identity write landing after one would break every
-    /// last-line read.
+    /// a background `workspace_identified` write landing after one would
+    /// break every last-line read, so that one event is refused once the
+    /// flag is set. Every other writer keeps its append semantics: a later
+    /// process restarts after `fiber_exited`, and compaction turns finish
+    /// there too.
     terminal_written: bool,
 }
 
@@ -254,10 +256,11 @@ impl Log {
                 session: inner.session_id.0.clone(),
             });
         }
-        if inner.terminal_written {
-            // A `moved`, `rewound` or `fiber_exited` line is already the
-            // log's last line: terminal lines stay last, so nothing
-            // appends after them.
+        if inner.terminal_written && matches!(event, Event::WorkspaceIdentified(_)) {
+            // A `moved`, `rewound` or `fiber_exited` line is already on the
+            // log: a late background identity write is dropped, so the
+            // terminal line stays last for every last-line read. Other
+            // events keep their append semantics.
             return Err(Error::Ended {
                 session: inner.session_id.0.clone(),
             });
@@ -298,8 +301,8 @@ impl Log {
                     event,
                     Event::Moved(_) | Event::Rewound(_) | Event::FiberExited(_)
                 ) {
-                    // Terminal lines stay last: mark the log so a racing
-                    // background write cannot land after one.
+                    // Mark the log so a racing background identity write is
+                    // dropped and cannot land after a terminal line.
                     inner.terminal_written = true;
                 }
             }

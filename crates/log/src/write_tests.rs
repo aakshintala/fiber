@@ -1818,7 +1818,7 @@ fn refused_after_terminal(log: &Log) {
 }
 
 #[test]
-fn nothing_appends_after_a_moved_line() {
+fn workspace_identified_is_refused_after_a_moved_line() {
     let (sessions, log) = offer_log();
     log.append(&identified_event(), None, None).unwrap();
     log.append(&moved_event(), None, None).unwrap();
@@ -1829,15 +1829,36 @@ fn nothing_appends_after_a_moved_line() {
 }
 
 #[test]
-fn nothing_appends_after_a_rewound_line() {
+fn workspace_identified_is_refused_after_a_rewound_line() {
     let (_sessions, log) = offer_log();
     log.append(&rewound_event(), None, None).unwrap();
     refused_after_terminal(&log);
 }
 
 #[test]
-fn nothing_appends_after_a_fiber_exited_line() {
+fn workspace_identified_is_refused_after_a_fiber_exited_line() {
     let (_sessions, log) = offer_log();
     log.append(&exited_event(), None, None).unwrap();
     refused_after_terminal(&log);
+}
+
+#[test]
+fn other_events_still_append_after_a_terminal_line() {
+    // A later process restarts after `fiber_exited`, and a compaction turn
+    // can finish there too (`loop`'s
+    // `a_compaction_turn_finished_in_a_later_process_starts_at_its_turn`):
+    // only the background identity is dropped after a terminal line.
+    let (sessions, log) = offer_log();
+    log.append(&exited_event(), None, None).unwrap();
+    log.append(&started(), None, None).unwrap();
+    let lines = crate::read(&sessions.path().join("s_1")).unwrap();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[1].kind(), EventKind::FiberStarted);
+    // A `moved` line likewise drops only the background identity.
+    let (sessions, log) = offer_log();
+    log.append(&moved_event(), None, None).unwrap();
+    log.append(&started(), None, None).unwrap();
+    let lines = crate::read(&sessions.path().join("s_1")).unwrap();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[1].kind(), EventKind::FiberStarted);
 }
