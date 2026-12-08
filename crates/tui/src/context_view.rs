@@ -102,6 +102,7 @@ impl ContextFold {
                 self.largest.clear();
                 self.names.clear();
             }
+            EventKind::WorkspaceIdentified => {}
             EventKind::FiberStarted
             | EventKind::FiberExited
             | EventKind::Rewound

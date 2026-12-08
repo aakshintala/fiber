@@ -347,6 +347,7 @@ pub(crate) fn classify_output(kind: &EventKind) -> OutputKind {
         EventKind::Unknown(_) => OutputKind::Other,
         EventKind::FiberStarted
         | EventKind::SessionStarted
+        | EventKind::WorkspaceIdentified
         | EventKind::Rewound
         | EventKind::Moved
         | EventKind::StepStarted

@@ -98,6 +98,33 @@ fn session_log_path(setup: &Setup, id: &str) -> PathBuf {
 }
 
 /// The `seq` of every `turn_started` in `lines`.
+fn await_workspace_identity(client: &Socket, setup: &Setup, session: &str, roots: &[String]) {
+    let identified = until(client, "the session's workspace identity", |line| {
+        line["session_id"] == session && line["kind"] == "workspace_identified"
+    });
+    assert_eq!(
+        identified.last().unwrap()["payload"]["root_commits"],
+        json!(roots),
+        "the fresh session records its own repository roots"
+    );
+    let log = session_log(setup, session);
+    let identified: Vec<_> = log
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line["kind"] == "workspace_identified")
+        .collect();
+    assert_eq!(identified.len(), 1, "one identity event: {log:?}");
+    let started = log
+        .iter()
+        .position(|line| line["kind"] == "session_started")
+        .unwrap();
+    assert!(
+        started < identified[0].0,
+        "identity follows session_started"
+    );
+    assert_eq!(identified[0].1["payload"]["root_commits"], json!(roots));
+}
+
 fn turn_starts(lines: &[Value]) -> Vec<u64> {
     lines
         .iter()
@@ -1950,5 +1977,65 @@ fn a_rewind_rebuilds_seen_files_up_to_its_point() {
         b"replaced\n"
     );
     hubbed.close("c_read_close", &after, None);
+    hubbed.finish();
+}
+
+#[test]
+fn rewound_and_forked_sessions_record_their_own_workspace_roots() {
+    let setup = Setup::new();
+    let workspace = setup.workspace();
+    support::git(setup.deadline, &workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("root.txt"), "root").unwrap();
+    support::git(setup.deadline, &workspace, &["add", "root.txt"]);
+    support::git(
+        setup.deadline,
+        &workspace,
+        &["commit", "--quiet", "-m", "root"],
+    );
+    let roots: Vec<String> = support::git(
+        setup.deadline,
+        &workspace,
+        &["rev-list", "--max-parents=0", "HEAD"],
+    )
+    .lines()
+    .map(str::to_owned)
+    .collect();
+    let server = ProviderServer::start([hello(), hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let hubbed = Hubbed::new(&setup);
+    let (old, _) = hubbed.start("c_identity_start", "c_identity_sub", "one");
+    hubbed.prompt("c_identity_second", &old, "two");
+
+    let rewound = rewind_latest(&hubbed, "c_identity_rewind", &old);
+    await_workspace_identity(hubbed.client(), &setup, &rewound, &roots);
+    hubbed.prompt("c_identity_third", &rewound, "three");
+
+    let rewound_log = session_log(&setup, &rewound);
+    let first_turn = rewound_log
+        .iter()
+        .find(|line| line["kind"] == "turn_started")
+        .unwrap()["seq"]
+        .as_u64()
+        .unwrap();
+    let point = first_turn - 1;
+    hubbed
+        .client()
+        .send(&rewind("c_identity_fork", &rewound, json!({"seq": point})));
+    let ack = until_ack(hubbed.client(), "the point-based fork", "c_identity_fork");
+    let forked = ack.last().unwrap()["payload"]["result"]["new_session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    until(hubbed.client(), "the fork's session_started", |line| {
+        line["session_id"] == forked && line["kind"] == "session_started"
+    });
+    await_workspace_identity(hubbed.client(), &setup, &forked, &roots);
+    let forked_log = session_log(&setup, &forked);
+    assert_eq!(
+        forked_log[0]["payload"]["forked_from"]["session_id"],
+        rewound
+    );
+
+    hubbed.close("c_identity_close", &forked, None);
     hubbed.finish();
 }

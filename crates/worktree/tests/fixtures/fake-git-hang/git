@@ -38,6 +38,15 @@ stall() {
     exec sleep 600
 }
 
+if [ -n "${FIBER_FAKE_GIT_REAL:-}" ]; then
+    if [ "$command:$subcommand" = "rev-list:--max-parents=0" ] \
+        && [ -n "${FIBER_FAKE_GIT_ROOTS_PID_FILE:-}" ]; then
+        printf '%s\n' "$$" > "$FIBER_FAKE_GIT_ROOTS_PID_FILE"
+        exec sleep 600
+    fi
+    exec "$FIBER_FAKE_GIT_REAL" "$@"
+fi
+
 case "$command:$subcommand" in
     rev-parse:*) exec git "$@" ;;
     status:*)

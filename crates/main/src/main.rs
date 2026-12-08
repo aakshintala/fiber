@@ -997,6 +997,7 @@ fn run_turn(
     cancel: Arc<r#loop::TurnCancel>,
     diag: &Arc<log::diag::Diag>,
     current: &Arc<session_extensions::Current>,
+    identity_write: Option<Arc<session_command::WorkspaceIdentityWrite>>,
     run: impl FnOnce(
         Receiver<Delivery>,
         Arc<r#loop::TurnCancel>,
@@ -1068,10 +1069,16 @@ fn run_turn(
     // Nothing was written to the session log for this process: the commit found a recorded
     // signal, so the log stays as it was and the code is the exit code.
     if let Some(code) = committed {
+        if let Some(identity_write) = &identity_write {
+            identity_write.finish();
+        }
         return code;
     }
     // `fiber_exited` is the last line: nothing on the door side follows it.
     session.quiesce();
+    if let Some(identity_write) = &identity_write {
+        identity_write.finish();
+    }
     let written = write_state_at_exit(log, dir, &current.get());
     let ran = ran.and(written.map_err(|error| failed(error.code(), error)));
     // The exit line belongs to the session-end drain, not the live fan-out:

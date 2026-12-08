@@ -174,6 +174,7 @@ impl Offer {
                     self.held = None;
                 }
             }
+            EventKind::WorkspaceIdentified => {}
             EventKind::FiberStarted
             | EventKind::FiberExited
             | EventKind::SessionStarted

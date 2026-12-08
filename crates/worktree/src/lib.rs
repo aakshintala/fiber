@@ -641,7 +641,6 @@ pub fn check_identity(path: &Path, recorded: &[String]) -> Result<(), IdentityEr
 }
 
 /// The clock- and program-injected identity check, for bounded-read tests.
-#[cfg(test)]
 fn check_identity_with(
     program: &str,
     clock: &dyn Clock,
