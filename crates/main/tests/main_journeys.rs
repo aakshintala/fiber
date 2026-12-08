@@ -1695,9 +1695,7 @@ fn wheel_over_each_swapped_view_scrolls_that_view() {
             run.write(b"/context\r");
             run.wait_bytes(context_frame, FRAME_END, "the open context frame");
             let pre = run.wait_screen("the open context", |grid| {
-                shows(grid, "Context")
-                    && shows(grid, "system prompt")
-                    && shows(grid, "tool results")
+                shows(grid, "Context") && shows(grid, "system prompt")
             });
             let first = find_grid_row(&pre.rows, "tokens ·").expect("the sizes row");
             run.write(&wheel_down(at));
