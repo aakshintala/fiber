@@ -91,6 +91,13 @@ struct Inner {
     /// Set by [`Log::end_watchers`]: nothing more is written, and a watcher
     /// registered afterwards starts closed.
     ended: bool,
+    /// Set when a `moved` or `rewound` line is appended: a background
+    /// `workspace_identified` write from the old process landing after one
+    /// would break every last-line read (`continued`, `prompted`, the
+    /// rewind entry's dispatch), so that one event is refused once the flag
+    /// is set. `fiber_exited` needs no flag: teardown joins the identity
+    /// write before it lands, and a resume spawns none.
+    terminal_written: bool,
 }
 
 impl Log {
@@ -249,6 +256,18 @@ impl Log {
                 session: inner.session_id.0.clone(),
             });
         }
+        if inner.terminal_written && matches!(event, Event::WorkspaceIdentified(_)) {
+            // A `moved` or `rewound` line is already on the log: the old
+            // process's background identity write landing after one would
+            // break every last-line read, so that one event is dropped and
+            // the terminal line stays last. Teardown joins the write before
+            // `fiber_exited` lands and resumes spawn none, so the refusal
+            // covers only these mid-life lines; every other event keeps its
+            // append semantics.
+            return Err(Error::Ended {
+                session: inner.session_id.0.clone(),
+            });
+        }
         let sync = fsyncs(event, action_id.is_some());
         let mut line = Envelope {
             kind: EventKind::from_name(event.kind()),
@@ -280,6 +299,13 @@ impl Log {
                 if let Err(e) = inner.write(&bytes, sync, installed, &mut spans) {
                     inner.stop(&e);
                     return Err(e);
+                }
+                if matches!(event, Event::Moved(_) | Event::Rewound(_)) {
+                    // Mark the log so a racing background identity write
+                    // from this process is dropped and cannot land after a
+                    // mid-life terminal line. `fiber_exited` is covered by
+                    // the teardown join instead.
+                    inner.terminal_written = true;
                 }
             }
             Class::Ephemeral => {}
@@ -653,6 +679,7 @@ impl Inner {
             latest: BTreeMap::new(),
             failed: None,
             ended: false,
+            terminal_written: false,
         }
     }
 

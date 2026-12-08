@@ -1782,6 +1782,21 @@ fn open_replays_the_rate_and_appends_leave_it() {
     assert_eq!(opened.replayed_rate().rate().tokens(12), Some(11));
 }
 
+fn identified_event() -> Event {
+    Event::WorkspaceIdentified(contract::events::WorkspaceIdentified {
+        root_commits: vec!["abc".to_owned()],
+    })
+}
+
+fn rewound_event() -> Event {
+    Event::Rewound(contract::events::Rewound {
+        new_session_id: SessionId("s_new".into()),
+        seq: Seq(3),
+        from_session_id: None,
+        summary: None,
+    })
+}
+
 fn exited_event() -> Event {
     Event::FiberExited(contract::events::FiberExited {
         exit_code: 0,
@@ -1793,21 +1808,62 @@ fn exited_event() -> Event {
     })
 }
 
+fn refused_after_terminal(log: &Log) {
+    let refused = log.append(&identified_event(), None, None);
+    assert!(
+        matches!(&refused, Err(crate::Error::Ended { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(refused.unwrap_err().code(), ErrorCode::Closing);
+}
+
+#[test]
+fn workspace_identified_is_refused_after_a_moved_line() {
+    let (sessions, log) = offer_log();
+    log.append(&identified_event(), None, None).unwrap();
+    log.append(&moved_event(), None, None).unwrap();
+    refused_after_terminal(&log);
+    let lines = crate::read(&sessions.path().join("s_1")).unwrap();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[1].kind(), EventKind::Moved);
+}
+
+#[test]
+fn workspace_identified_is_refused_after_a_rewound_line() {
+    let (_sessions, log) = offer_log();
+    log.append(&rewound_event(), None, None).unwrap();
+    refused_after_terminal(&log);
+}
+
+#[test]
+fn workspace_identified_appends_after_a_fiber_exited_line() {
+    // Teardown joins the background identity write before the terminal
+    // line lands, and a resume spawns none: the log refuses the identity
+    // only after the mid-life `moved` and `rewound` lines, never after
+    // `fiber_exited`.
+    let (sessions, log) = offer_log();
+    log.append(&exited_event(), None, None).unwrap();
+    log.append(&identified_event(), None, None).unwrap();
+    let lines = crate::read(&sessions.path().join("s_1")).unwrap();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[1].kind(), EventKind::WorkspaceIdentified);
+}
+
 #[test]
 fn other_events_still_append_after_a_terminal_line() {
     // A later process restarts after `fiber_exited`, and a compaction turn
     // can finish there too (`loop`'s
     // `a_compaction_turn_finished_in_a_later_process_starts_at_its_turn`):
-    // teardown joins the background identity write before the terminal
-    // line lands, so no refusal stands in its way and every later event
-    // keeps its append semantics.
+    // every event keeps its append semantics after `fiber_exited`, and
+    // every event but the background identity after `moved`.
     let (sessions, log) = offer_log();
     log.append(&exited_event(), None, None).unwrap();
     log.append(&started(), None, None).unwrap();
     let lines = crate::read(&sessions.path().join("s_1")).unwrap();
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[1].kind(), EventKind::FiberStarted);
-    // A `moved` line likewise keeps every later append.
+    // A `moved` line likewise keeps every later append but the background
+    // identity.
     let (sessions, log) = offer_log();
     log.append(&moved_event(), None, None).unwrap();
     log.append(&started(), None, None).unwrap();

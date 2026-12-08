@@ -1901,6 +1901,10 @@ pub(crate) fn assemble_session(
         &diag,
         &current,
         |inbox, cancel, slot| {
+            // A resume continues its log and writes no identity of its own:
+            // only a fresh session (new, forked, rewound or moved)
+            // identifies its workspace here.
+            let identify = !matches!(&seed, Seed::Resume { .. });
             // The turn runs the resume's fold or the fresh start's variants.
             let loop_session = r#loop::Session {
                 log: Arc::clone(&log),
@@ -1970,8 +1974,9 @@ pub(crate) fn assemble_session(
             // The background identity write joins before the terminal line
             // lands: cancel a pending read (killing its git child) and wait
             // it out, so no write lands late and no child pins the
-            // workspace while its dir or worktree is removed.
-            let identification = spawn_workspace_identification(&log, &workspace);
+            // workspace while its dir or worktree is removed. A resume
+            // spawns no write to join.
+            let identification = identify.then(|| spawn_workspace_identification(&log, &workspace));
             let finished = finish(
                 started.map(|looped| {
                     let looped =
@@ -2019,7 +2024,9 @@ pub(crate) fn assemble_session(
                 cancel,
                 slot,
             );
-            identification.shutdown();
+            if let Some(identification) = identification {
+                identification.shutdown();
+            }
             finished.map(|()| None)
         },
     );
