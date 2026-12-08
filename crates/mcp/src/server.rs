@@ -554,6 +554,29 @@ impl Server {
         lock(&self.inner.shared.inner).gone
     }
 
+    /// Whether the child process exited, even when its output pipe stays
+    /// open through a grandchild that outlives it. The reader sets `gone`
+    /// only on EOF, so an exit with a held stdout would otherwise wait out
+    /// the deadline instead of reading as a death. A `try_wait` that reaps
+    /// leaves the later `reap` to kill the group and ignore its second
+    /// wait, so the child is still reaped exactly once.
+    fn child_exited(&self) -> bool {
+        match &self.inner.peer {
+            Peer::Remote(_) => false,
+            Peer::Child(child) => {
+                let mut guard = lock(child);
+                match guard.as_mut() {
+                    None => true,
+                    Some((child, _)) => match child.try_wait() {
+                        Ok(Some(_)) => true,
+                        Ok(None) => false,
+                        Err(_) => false,
+                    },
+                }
+            }
+        }
+    }
+
     /// Whether the remote server ended its session.
     pub(crate) fn is_expired(&self) -> bool {
         lock(&self.inner.shared.inner).expired
@@ -642,6 +665,13 @@ impl Server {
                 break Err(CallError::Expired);
             }
             if view.gone {
+                break Err(CallError::Gone);
+            }
+            // A child that exited while a grandchild holds its stdout open
+            // never delivers EOF, so the reader never marks `gone`. The
+            // exit itself still ends the call as a death, without waiting
+            // out the deadline.
+            if self.child_exited() {
                 break Err(CallError::Gone);
             }
             if view.cancelled {
