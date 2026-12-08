@@ -647,11 +647,11 @@ impl Loop {
                 Ok(reply) => {
                     let text = reply.text();
                     let parsed = parse(&text);
-                    if let (Some(chain), Some(cut)) = (chain, cut) {
-                        let word = parsed
-                            .as_ref()
-                            .ok()
-                            .and_then(|_| parsed_verdict(stage_kind, &text));
+                    // Only a reply that reads extends the chain: an unread
+                    // reply leaves it as it was, so the re-ask rebuilds from
+                    // the same base and never repeats the item and tail.
+                    if let (Some(chain), Some(cut), true) = (chain, cut, parsed.is_ok()) {
+                        let word = parsed_verdict(stage_kind, &text);
                         self.remember_reviewer_chain(stage_kind, chain, cut, endpoint, word);
                     }
                     match parsed {

@@ -1539,6 +1539,28 @@ pub(crate) fn rebuild(entry: &Entry) -> Result<Rebuilt, String> {
         };
         reviewed.push(Reviewed { shown, input });
     }
+    // The call under review is the last item shown, rendered exactly as
+    // `shown.rs` records a `ToolCallRequested`; set lines list only the
+    // earlier calls, so the entry's own call is appended unless present.
+    let own = ActionId(entry.id.clone());
+    if !reviewed
+        .iter()
+        .any(|item| matches!(&item.shown, Shown::Call(call) if call == &own))
+    {
+        let arguments = Value::Object(entry.arguments.clone());
+        let rendered = format!(
+            "{{\"tool\":{},\"arguments\":{}}}",
+            serde_json::to_string(&entry.tool).unwrap_or_default(),
+            serde_json::to_string(&arguments).unwrap_or_default(),
+        );
+        reviewed.push(Reviewed {
+            shown: Shown::Call(own),
+            input: Input::User {
+                text: format!("Tool call: {rendered}"),
+                images: Vec::new(),
+            },
+        });
+    }
     let declared = entry.declared.clone();
     Ok(Rebuilt {
         call: contract::events::ToolCallRequested {
@@ -1568,6 +1590,18 @@ pub(crate) fn rebuild(entry: &Entry) -> Result<Rebuilt, String> {
         },
         reviewed,
     })
+}
+
+/// A session id unique to this loop, so its reviewer cache key
+/// (`<session>:reviewer`) never meets an earlier run's or configuration's
+/// cache: one loop per entry, or per sequence group with `--seq`.
+fn sweep_session_id() -> String {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let salt = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |at| at.as_nanos());
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!("s_sweep_{salt:x}_{}_{n}", std::process::id())
 }
 
 /// What one driven entry reported.
@@ -2111,7 +2145,7 @@ pub(crate) fn drive_with(
     let home = fakes::TempDir::new("fiber-sweep");
     let log = match log::Log::create(
         home.path(),
-        SessionId("s_sweep".to_owned()),
+        SessionId(sweep_session_id()),
         Arc::clone(clock),
     ) {
         Ok(log) => log,
@@ -2266,7 +2300,7 @@ impl SweepDriver {
         let home = fakes::TempDir::new("fiber-sweep-seq");
         let log = log::Log::create(
             home.path(),
-            SessionId("s_sweep".to_owned()),
+            SessionId(sweep_session_id()),
             Arc::clone(clock),
         )
         .map_err(|error| format!("review_sweep: cannot start its loop: {error}"))?;
