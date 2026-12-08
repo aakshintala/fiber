@@ -3,7 +3,8 @@ source: crates/tui/src/settings_view_tests.rs
 expression: screen(&settings)
 ---
  Repository extensions  /settings
-› nested
+
+  › nested
 
 
 
@@ -23,6 +24,5 @@ expression: screen(&settings)
 
 
 
-
-extensions
+  extensions
 ↑↓/PgUp/PgDn move · → open · ← up · Enter pick · Esc cancel

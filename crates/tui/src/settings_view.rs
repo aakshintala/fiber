@@ -1011,10 +1011,10 @@ impl Settings {
         // The controls keep their room: a short frame drops the
         // description, then the detail line, and keeps what was said.
         let room = height
-            .saturating_sub(2 + top.len() + MIN_BODY)
+            .saturating_sub(3 + top.len() + MIN_BODY)
             .min(details.len());
         let below = details.split_off(details.len().saturating_sub(room));
-        let body = height.saturating_sub(2 + top.len() + below.len());
+        let body = height.saturating_sub(3 + top.len() + below.len());
         let spaced = !items.is_empty() && items.len().saturating_mul(2).saturating_sub(1) <= body;
         let mut lines = Vec::new();
         let mut takes = Vec::new();
@@ -2437,7 +2437,7 @@ impl Settings {
                 vec![(
                     text::cut(
                         &path.file_name().unwrap_or_default().to_string_lossy(),
-                        width.saturating_sub(GUTTER),
+                        width.saturating_sub(4 + GUTTER),
                         "…",
                     ),
                     None,
@@ -3377,7 +3377,7 @@ impl Settings {
         let suffix_room = suffix.as_ref().map_or(0, |suffix| text::width(suffix));
         let room = width
             .saturating_sub(
-                GUTTER + layout.label_col + GAP + tag_room + annotation_room + suffix_room,
+                GUTTER + 4 + layout.label_col + GAP + tag_room + annotation_room + suffix_room,
             )
             .max(1);
         let shown = text::cut(&value, room, "…");
@@ -3395,7 +3395,7 @@ impl Settings {
             ));
         }
         if let Some(name) = annotation {
-            let gap = width.saturating_sub(used + text::width(&name));
+            let gap = width.saturating_sub(4 + used + text::width(&name));
             cells.push((format!("{}{name}", " ".repeat(gap)), None, Ink::Muted));
         }
         cells
@@ -3462,7 +3462,7 @@ impl Settings {
             text: field.draft.expand(),
             caret: field.draft.position(),
         });
-        let room = height.saturating_sub(2 + MIN_BODY);
+        let room = height.saturating_sub(3 + MIN_BODY);
         let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
         let (plain, spans) = if draft.is_some() {
             footer(&[
@@ -3493,7 +3493,7 @@ impl Settings {
         list.select(
             page.list.selected(),
             rows.len(),
-            height.saturating_sub(2 + below.len()),
+            height.saturating_sub(3 + below.len()),
         );
         Frame {
             footer_action: false,
@@ -3534,7 +3534,7 @@ impl Settings {
                 if !row.known() {
                     text.push_str(" (not installed)");
                 }
-                let text = text::cut(&text, width.saturating_sub(GUTTER), "…");
+                let text = text::cut(&text, width.saturating_sub(4 + GUTTER), "…");
                 // The focused row's mark draws in `accent`, bold.
                 let ink = if at == cards.list.selected() {
                     Ink::Bold(Role::Accent)
@@ -3546,7 +3546,7 @@ impl Settings {
                 vec![(text, None, ink)]
             })
             .collect();
-        let room = height.saturating_sub(2 + MIN_BODY);
+        let room = height.saturating_sub(3 + MIN_BODY);
         let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
         let (plain, spans) = footer(&[
             ("↑↓/PgUp/PgDn", " move · "),
@@ -3558,7 +3558,7 @@ impl Settings {
         list.select(
             cards.list.selected(),
             rows_data.len(),
-            height.saturating_sub(2 + below.len()),
+            height.saturating_sub(3 + below.len()),
         );
         Frame {
             footer_action: false,

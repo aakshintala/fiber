@@ -3,8 +3,8 @@ source: crates/tui/src/settings_view_tests.rs
 expression: screen(&settings)
 ---
  Allowed origins  /settings
-› https://fiber.example.ts.net
 
+  › https://fiber.example.ts.net
 
 
 
