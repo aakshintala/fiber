@@ -19,17 +19,19 @@ value. Setup also uploads the branch-built static fiber binary named by
 container path, so the trial tests this branch's tree with no image
 change. ``run()`` redirects the ``fiber ask`` event stream to
 ``/tmp/fiber-events/events.jsonl`` and downloads it to the host path in
-``FiberOptions.events_output``, where ``read_usage.py`` reads it. Setup
-ends with an allowlist probe through the uploaded binary and bash
+``FiberOptions.events_output``, where ``read_usage.py`` reads it. ``run()``
+opens with the allowlist probe through the uploaded binary and bash
 ``/dev/tcp`` connects: the regex-log image ships no scripting runtime or
 download tools, so the probe uses only the already-present binary plus
-bash. The copies
+bash. Only at the start of ``run()`` does the probe test the agent's real
+network. The copies
 die with their disposable task container. Credential bytes never enter a
 shell command, a log line, or an error: ``upload_file`` moves the bytes;
 every ``exec`` command and every raised error names paths only. Setup
 hardens the container directory modes, re-applies the destination modes,
 and refuses to let ``fiber ask`` start until both entries are present as
-regular files and the probe passes.
+regular files; the ``run()``-start probe refuses the model call unless the
+trial network is isolated to ``chatgpt.com``.
 """
 
 from __future__ import annotations
@@ -423,7 +425,6 @@ class FiberAgent(BaseAgent):
                     "fiber container setup failed "
                     f"with status {result.return_code}: {command}"
                 )
-        await self.check_allowlist(environment)
         return None
 
     async def check_allowlist(self, environment: BaseEnvironment) -> None:
@@ -463,6 +464,7 @@ class FiberAgent(BaseAgent):
         environment: BaseEnvironment,
         context: AgentContext,
     ) -> None:
+        await self.check_allowlist(environment)
         result = await environment.exec(command=self.command_for(instruction))
         if result.return_code != 0:
             raise RuntimeError(f"fiber ask exited with status {result.return_code}")
