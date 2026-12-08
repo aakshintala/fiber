@@ -3358,6 +3358,29 @@ fn widgets_ctx(fake: &Fake, width: usize, height: usize) -> Ctx<'_> {
 }
 
 #[test]
+fn panel_cards_truncation_keeps_ellipsis_at_the_shared_body_edge() {
+    let saved = "a-very-long-custom-card-name-that-must-be-cut";
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(&format!("[\"{saved}\"]")),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let settings = cards_settings(&fake);
+    let screen = drawn(&settings, None, 24, 6);
+    let row = screen.lines().find(|line| line.contains("[x]")).unwrap();
+
+    assert!(row.contains("…"), "the cut marker remains visible: {row}");
+    assert!(
+        row.starts_with("  › "),
+        "the row starts after the shared inset: {row}"
+    );
+}
+
+#[test]
 fn panel_cards_checklist_screen_names_esc_back_in_the_footer() {
     let fake = Fake::new(row_on(
         "tui.panel.cards",
