@@ -1,7 +1,7 @@
 //! Which sessions prune deletes (Ruling 6): the scope filter, the graph,
 //! cycles and selection, all over `log::started_sessions`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -78,8 +78,6 @@ pub(crate) struct Selected {
     pub(crate) rows: Vec<SessionRow>,
     /// The hub calls, in send order.
     pub(crate) deletes: Vec<Delete>,
-    /// Session IDs keyed by their text form for hub cascade expectations.
-    pub(crate) ids: BTreeMap<String, SessionId>,
 }
 
 /// An old exited in-scope session with its age and size.
@@ -126,7 +124,6 @@ pub(crate) fn select_scoped(
         return Selected {
             rows: Vec::new(),
             deletes: Vec::new(),
-            ids: BTreeMap::new(),
         };
     };
     let mut by_id: HashMap<SessionId, (PathBuf, Option<SessionId>)> = HashMap::new();
@@ -234,17 +231,12 @@ pub(crate) fn select_scoped(
         }
         members.into_iter().collect()
     };
-    let ids = all
-        .iter()
-        .map(|started| (started.id.as_str().to_owned(), started.id.clone()))
-        .collect();
     if cascade {
         select_cascade(
             &candidates,
             &depend_sets,
             &by_id,
             &unreadable,
-            ids,
             closure_has_cycle,
             cycle_members,
             now_ms,
@@ -255,7 +247,6 @@ pub(crate) fn select_scoped(
             &in_c,
             &depend_sets,
             &unreadable,
-            ids,
             closure_has_cycle,
             cycle_members,
         )
@@ -269,7 +260,6 @@ fn select_plain(
     in_c: &BTreeSet<SessionId>,
     depend_sets: &HashMap<SessionId, BTreeSet<SessionId>>,
     unreadable: &[SessionId],
-    ids: BTreeMap<String, SessionId>,
     closure_has_cycle: impl Fn(&SessionId) -> bool,
     cycle_members: impl Fn(&SessionId) -> Vec<SessionId>,
 ) -> Selected {
@@ -323,7 +313,7 @@ fn select_plain(
         rows.push(SessionRow::Unreadable { id: id.clone() });
     }
     rows.sort_by(row_id_cmp);
-    Selected { rows, deletes, ids }
+    Selected { rows, deletes }
 }
 
 /// Selection with `--cascade`: the roots get one `cascade` delete each,
@@ -337,7 +327,6 @@ fn select_cascade(
     depend_sets: &HashMap<SessionId, BTreeSet<SessionId>>,
     by_id: &HashMap<SessionId, (PathBuf, Option<SessionId>)>,
     unreadable: &[SessionId],
-    ids: BTreeMap<String, SessionId>,
     closure_has_cycle: impl Fn(&SessionId) -> bool,
     cycle_members: impl Fn(&SessionId) -> Vec<SessionId>,
     now_ms: u64,
@@ -414,7 +403,7 @@ fn select_cascade(
         }
     }
     rows.sort_by(row_id_cmp);
-    Selected { rows, deletes, ids }
+    Selected { rows, deletes }
 }
 
 /// Sorts session rows by id.
