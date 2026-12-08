@@ -213,7 +213,7 @@ fn parses_native_shape_and_offline_dump_flag() {
             verdicts: false,
             dump: Some(path),
             ..
-        } if path == std::path::PathBuf::from("requests")
+        } if path == std::path::Path::new("requests")
     ));
 }
 
@@ -270,8 +270,8 @@ fn parses_extraction_flags_without_a_provider() {
     assert!(matches!(
         mode,
         Mode::Extract { dir, max_calls: 7, out }
-            if dir == std::path::PathBuf::from("fixture")
-                && out == std::path::PathBuf::from("set.jsonl")
+            if dir == std::path::Path::new("fixture")
+                && out == std::path::Path::new("set.jsonl")
     ));
 }
 
