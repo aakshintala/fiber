@@ -50,6 +50,137 @@ fn show(rows: &[QuotaInfo], fetching: bool) -> crate::swapped::Frame {
     frame(rows, NOTICE_AT, fetching, List::default(), 160, NOW_MS)
 }
 
+fn timed_frame(
+    used: f64,
+    window_ms: Option<u64>,
+    resets_at: Option<u64>,
+    width: u16,
+) -> crate::swapped::Frame {
+    let mut timed = json!({"name": "weekly", "percent_used": used});
+    if let Some(window_ms) = window_ms {
+        timed["window_ms"] = json!(window_ms);
+    }
+    if let Some(resets_at) = resets_at {
+        timed["resets_at"] = json!(resets_at);
+    }
+    let rows = quota(json!([{
+        "provider": "codex",
+        "credential": "work",
+        "windows": [timed],
+    }]));
+    frame(&rows, NOTICE_AT, false, List::default(), width, NOW_MS)
+}
+
+fn frame_row<'a>(
+    frame: &'a crate::swapped::Frame,
+    contains: &str,
+) -> &'a [(String, Option<crate::swapped::Spot>, Ink)] {
+    frame
+        .rows
+        .iter()
+        .find(|row| row.iter().any(|(text, _, _)| text.contains(contains)))
+        .map(Vec::as_slice)
+        .unwrap()
+}
+
+fn joined(row: &[(String, Option<crate::swapped::Spot>, Ink)]) -> String {
+    row.iter().map(|(text, _, _)| text.as_str()).collect()
+}
+
+#[test]
+fn pace_arithmetic_handles_zero_used_all_used_and_a_past_reset() {
+    for (used, reset_at, expected) in [
+        (0.0, NOW_MS + 900_000, "100% left"),
+        (100.0, NOW_MS + 900_000, "0% left"),
+        (20.0, NOW_MS - 1, "80% left"),
+    ] {
+        let frame = timed_frame(used, Some(1_000_000), Some(reset_at), 160);
+        let row = frame_row(&frame, "weekly");
+        let line = joined(row);
+        assert!(line.contains(expected), "{line}");
+        assert!(line.contains("┃"), "{line}");
+        assert!(
+            line.contains(if used == 100.0 {
+                "over pace, out in ~0m"
+            } else {
+                "under pace"
+            }),
+            "{line}"
+        );
+        if reset_at < NOW_MS {
+            assert!(line.contains("resets in 0m"), "{line}");
+        }
+    }
+}
+
+#[test]
+fn pace_arithmetic_handles_elapsed_rate_equality_and_zero_elapsed_time() {
+    let usable = timed_frame(50.0, Some(1_000_000), Some(NOW_MS + 750_000), 160);
+    let usable_line = joined(frame_row(&usable, "weekly"));
+    assert!(
+        usable_line.contains("over pace, out in ~4m"),
+        "{usable_line}"
+    );
+
+    let exhausted = timed_frame(50.0, Some(1_000_000), Some(NOW_MS + 1_000_000), 160);
+    let exhausted_line = joined(frame_row(&exhausted, "weekly"));
+    assert!(exhausted_line.contains("over pace"), "{exhausted_line}");
+    assert!(!exhausted_line.contains("out in"), "{exhausted_line}");
+
+    let equal = timed_frame(50.0, Some(1_000_000), Some(NOW_MS + 500_000), 160);
+    let equal_line = joined(frame_row(&equal, "weekly"));
+    assert!(equal_line.contains("under pace"), "{equal_line}");
+    assert!(!equal_line.contains("over pace"), "{equal_line}");
+}
+
+#[test]
+fn pace_requires_both_window_length_and_reset_time() {
+    for (window_ms, resets_at) in [
+        (None, Some(NOW_MS + 500_000)),
+        (Some(0), Some(NOW_MS + 500_000)),
+        (Some(1_000_000), None),
+    ] {
+        let frame = timed_frame(50.0, window_ms, resets_at, 160);
+        let line = joined(frame_row(&frame, "weekly"));
+        assert!(!line.contains("┃"), "{line}");
+        assert!(!line.contains("pace"), "{line}");
+    }
+}
+
+#[test]
+fn view_bar_colors_use_exact_remaining_share_tiers() {
+    for (used, expected) in [
+        (75.0, Ink::Role(Role::Accent)),
+        (75.1, Ink::Role(Role::Warning)),
+        (90.0, Ink::Role(Role::Warning)),
+        (90.1, Ink::Role(Role::Error)),
+    ] {
+        let frame = timed_frame(used, None, None, 160);
+        let row = frame_row(&frame, "▆");
+        let fill = row
+            .iter()
+            .find(|(text, _, ink)| text.contains('▆') && *ink != Ink::Role(Role::Rule))
+            .unwrap();
+        assert_eq!(fill.2, expected, "{used}% used: {}", joined(row));
+    }
+}
+
+#[test]
+fn pace_mark_is_bold_text_at_half_the_window() {
+    let frame = timed_frame(50.0, Some(1_000_000), Some(NOW_MS + 500_000), 160);
+    let row = frame_row(&frame, "weekly");
+    let mark = row.iter().find(|(text, _, _)| text.contains('┃')).unwrap();
+    assert_eq!(mark.2, Ink::Bold(Role::Text));
+    let bar = row
+        .iter()
+        .flat_map(|(text, _, _)| text.chars())
+        .filter(|ch| *ch == '▆' || *ch == '┃')
+        .collect::<String>();
+    assert_eq!(bar.chars().count(), 24);
+    assert_eq!(bar.chars().filter(|ch| *ch == '┃').count(), 1);
+    assert_eq!(bar.chars().nth(12), Some('┃'));
+}
+
 #[test]
 fn the_reset_time_rounds_minutes_down() {
     assert_eq!(resets_in(59), "59m");
@@ -101,32 +232,28 @@ fn entries_read_provider_then_credential_with_their_windows() {
         .iter()
         .position(|line| line == "codex · default")
         .unwrap();
-    assert_eq!(frame.rows[codex][0].2, Ink::Strong);
+    assert_eq!(frame.rows[codex][0].2, Ink::Heading);
     assert_eq!(frame.rows[codex][1].2, Ink::Muted);
-    // The figures are the remaining shares, as the panel card draws them.
-    assert_eq!(lines[codex + 1], "5h  62%");
-    assert!(lines[codex + 3].contains("resets in 3h12m"), "{lines:?}");
-    assert_eq!(lines[codex + 4], "weekly  31%");
-    assert!(lines[codex + 6].contains("resets in 2d4h"), "{lines:?}");
-    // Each reset time reads on the row after its window's bar.
-    assert!(lines[codex + 2].contains('▆'), "{lines:?}");
-    assert!(lines[codex + 5].contains('▆'), "{lines:?}");
-    // Entries are separated by one blank row.
+    let five = frame_row(&frame, "5h");
+    assert!(joined(five).contains("62% left"), "{five:?}");
+    assert!(joined(five).contains("resets in 3h12m"), "{five:?}");
+    assert!(joined(five).contains('▆'), "{five:?}");
+    assert!(five.iter().any(|(_, _, ink)| *ink == Ink::Bold(Role::Text)));
+    let weekly = frame_row(&frame, "weekly");
+    assert!(joined(weekly).contains("31% left"), "{weekly:?}");
+    assert!(joined(weekly).contains("resets in 2d4h"), "{weekly:?}");
+    assert!(joined(weekly).contains('▆'), "{weekly:?}");
     let claude = lines
         .iter()
         .position(|line| line == "claude · default")
         .unwrap();
     assert_eq!(lines[claude - 1], "");
-    // An unreachable entry shows its last value and the mark in error.
     let mark = lines
         .iter()
         .position(|line| line.contains("unreachable"))
         .unwrap();
-    assert_eq!(lines[mark], "65% · unreachable");
-    assert_eq!(frame.rows[mark][0].2, Ink::Plain);
-    assert_eq!(frame.rows[mark][1].2, Ink::Muted);
-    assert_eq!(frame.rows[mark][2].2, Ink::Role(Role::Error));
-    // An unreachable entry with no last value shows the mark alone.
+    assert!(lines[mark].contains("65% left"), "{lines:?}");
+    assert_eq!(frame.rows[mark].last().unwrap().2, Ink::Role(Role::Error));
     let gone = lines
         .iter()
         .position(|line| line == "gone · default")
@@ -142,24 +269,24 @@ fn little_left_reads_in_error() {
             "windows": [window("weekly", 95.0, 0)]},
     ]));
     let frame = show(&rows, false);
-    let lines = text(&frame);
-    assert_eq!(lines[1], "weekly  5%");
-    assert_eq!(frame.rows[1][1].2, Ink::Role(Role::Error));
-    assert_eq!(frame.rows[2][0].2, Ink::Role(Role::Error));
+    let row = frame_row(&frame, "weekly");
+    assert!(joined(row).contains("5% left"), "{row:?}");
+    assert!(
+        row.iter()
+            .any(|(text, _, ink)| { text.contains("5%") && *ink == Ink::Bold(Role::Error) })
+    );
+    assert!(
+        row.iter()
+            .any(|(text, _, ink)| text.contains('▆') && *ink == Ink::Role(Role::Error))
+    );
 }
 
 #[test]
-fn the_bar_caps_at_forty_cells() {
-    let rows = quota(json!([
-        {"provider": "codex", "credential": "default",
-            "windows": [window("weekly", 38.0, 0)]},
-    ]));
-    for (width, cells) in [(160u16, 40), (100, 40), (20, 20)] {
-        let frame = frame(&rows, NOTICE_AT, false, List::default(), width, NOW_MS);
-        let bar = &frame.rows[2];
-        let drawn: String = bar.iter().map(|(text, _, _)| text.as_str()).collect();
+fn the_bar_caps_at_24_cells() {
+    for (width, cells) in [(23, 23), (24, 24), (25, 24)] {
+        let row = super::bar_row(100.0, None, width);
+        let drawn = joined(&row);
         assert_eq!(drawn.chars().count(), cells, "width {width}");
-        assert_eq!(bar.len(), 2);
     }
 }
 
@@ -170,33 +297,46 @@ fn a_reset_window_reads_reset_with_a_full_bar() {
             "windows": [{"name": "weekly", "reset": true}]},
     ]));
     let frame = show(&rows, false);
-    let lines = text(&frame);
-    assert_eq!(lines[1], "weekly  reset");
-    assert_eq!(lines[2].chars().count(), 40);
-    assert!(!lines[2].contains(' '), "{lines:?}");
+    let row = frame_row(&frame, "weekly");
+    let line = joined(row);
+    assert!(line.contains("reset"), "{line}");
+    assert_eq!(
+        line.chars().filter(|ch| *ch == '▆' || *ch == '┃').count(),
+        24
+    );
+    assert!(!line.contains("resets in"), "{line}");
 }
 
 #[test]
-fn credit_reads_its_figure_and_bar() {
+fn credit_reads_its_amount_and_bar_on_one_row() {
     let rows = quota(json!([
         {"provider": "codex", "credential": "default",
-            "credit": {"remaining": 4.2, "limit": 10.0}},
+            "credit": {"remaining": 12.4, "limit": 20.0}},
     ]));
     let frame = show(&rows, false);
-    let lines = text(&frame);
-    assert_eq!(lines[1], "credit  42%");
-    assert!(lines[2].contains('▆'), "{lines:?}");
+    let row = frame_row(&frame, "credit");
+    let line = joined(row);
+    assert!(line.contains("$12.40 left of $20.00"), "{line}");
+    assert!(line.contains('▆'), "{line}");
+    assert_eq!(frame.rows.len(), 2);
 }
 
 #[test]
-fn a_zero_credit_limit_reads_no_share_and_no_bar() {
+fn a_zero_credit_limit_reads_amount_and_no_bar() {
     let rows = quota(json!([
         {"provider": "codex", "credential": "default",
             "credit": {"remaining": 4.2, "limit": 0.0}},
     ]));
     let frame = show(&rows, false);
-    assert_eq!(text(&frame), ["codex · default", "credit  4.20"]);
-    assert_eq!(frame.rows[1][1].2, Ink::Plain);
+    let lines = text(&frame);
+    assert_eq!(lines.len(), 2);
+    assert!(lines[1].contains("$4.20 left of $0.00"), "{lines:?}");
+    assert!(!lines[1].contains('▆'), "{lines:?}");
+    assert!(
+        frame.rows[1]
+            .iter()
+            .any(|(_, _, ink)| *ink == Ink::Bold(Role::Text))
+    );
 }
 
 #[test]
@@ -207,9 +347,16 @@ fn credit_low_reads_error_at_the_notice_line() {
             "credit": {"remaining": 5.0, "limit": 10.0}},
     ]));
     let frame = frame(&rows, 50.0, false, List::default(), 160, NOW_MS);
-    assert_eq!(text(&frame)[1], "credit  50%");
-    assert_eq!(frame.rows[1][1].2, Ink::Role(Role::Error));
-    assert_eq!(frame.rows[2][0].2, Ink::Role(Role::Error));
+    let row = frame_row(&frame, "credit");
+    assert!(joined(row).contains("$5.00 left of $10.00"));
+    assert!(
+        row.iter()
+            .any(|(text, _, ink)| text.contains("$5.00") && *ink == Ink::Bold(Role::Error))
+    );
+    assert!(
+        row.iter()
+            .any(|(text, _, ink)| text.contains('▆') && *ink == Ink::Role(Role::Accent))
+    );
 }
 
 #[test]
@@ -220,9 +367,16 @@ fn credit_with_most_left_reads_plain() {
             "credit": {"remaining": 9.5, "limit": 10.0}},
     ]));
     let frame = show(&rows, false);
-    assert_eq!(text(&frame)[1], "credit  95%");
-    assert_eq!(frame.rows[1][1].2, Ink::Plain);
-    assert_eq!(frame.rows[2][0].2, Ink::Role(Role::Accent));
+    let row = frame_row(&frame, "credit");
+    assert!(joined(row).contains("$9.50 left of $10.00"));
+    assert!(
+        row.iter()
+            .any(|(text, _, ink)| text.contains("$9.50") && *ink == Ink::Bold(Role::Text))
+    );
+    assert!(
+        row.iter()
+            .any(|(text, _, ink)| text.contains('▆') && *ink == Ink::Role(Role::Accent))
+    );
 }
 
 #[test]
@@ -234,9 +388,16 @@ fn credit_half_used_reads_error_above_a_low_line() {
             "credit": {"remaining": 5.0, "limit": 10.0}},
     ]));
     let frame = frame(&rows, 40.0, false, List::default(), 160, NOW_MS);
-    assert_eq!(text(&frame)[1], "credit  50%");
-    assert_eq!(frame.rows[1][1].2, Ink::Role(Role::Error));
-    assert_eq!(frame.rows[2][0].2, Ink::Role(Role::Error));
+    let row = frame_row(&frame, "credit");
+    assert!(joined(row).contains("$5.00 left of $10.00"));
+    assert!(
+        row.iter()
+            .any(|(text, _, ink)| text.contains("$5.00") && *ink == Ink::Bold(Role::Error))
+    );
+    assert!(
+        row.iter()
+            .any(|(text, _, ink)| text.contains('▆') && *ink == Ink::Role(Role::Accent))
+    );
 }
 
 #[test]
@@ -248,5 +409,8 @@ fn a_past_reset_time_reads_zero_minutes_not_negative() {
         ]},
     ]));
     let lines = text(&show(&rows, false));
-    assert!(lines.iter().any(|line| line == "resets in 0m"), "{lines:?}");
+    assert!(
+        lines.iter().any(|line| line.contains("resets in 0m")),
+        "{lines:?}"
+    );
 }
