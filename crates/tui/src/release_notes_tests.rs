@@ -536,3 +536,27 @@ fn resize_keeps_the_tail_and_clamps_a_stale_selection() {
     assert!(narrowed.list.selected() < narrowed.rows.len());
     assert!(screen(&app, 50, 14).0.contains("Release notes"));
 }
+
+#[test]
+fn a_tall_window_does_not_clamp_a_mid_list_selection_to_the_tail() {
+    let source = "# Changelog\n\n## 0.0.1\nzero\none\ntwo\nthree\nfour";
+    let mut list = List::default();
+    // Scrolling in a one-row viewport leaves row 2 at the top.
+    list.select(2, 5, 1);
+    assert_eq!((list.selected(), list.top()), (2, 2));
+
+    // All five physical rows fit in the 17-row body, whose full top is
+    // row 0. A mid-list selection with top 2 is stale but must stay put.
+    let shown = frame(source, VERSION, list, 80, 20);
+    let visible = crate::swapped::rows_height(&shown, 20);
+    assert_eq!(shown.rows.len(), 5);
+    assert!(visible > shown.rows.len());
+    let full = shown
+        .rows
+        .len()
+        .saturating_sub(1)
+        .saturating_sub(visible.saturating_sub(1));
+    assert!(shown.list.top() > full);
+    assert_eq!(shown.list.selected(), 2);
+    assert_eq!(shown.list.top(), 2);
+}

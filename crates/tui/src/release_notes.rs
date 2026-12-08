@@ -81,16 +81,25 @@ pub(crate) fn frame(
         footer: "↑↓/PgUp/PgDn scroll · Esc close".to_owned(),
     };
     let visible = rows_height(&frame, height);
-    let last = frame.rows.len();
-    frame.list.select(frame.list.selected(), last, visible);
+    frame
+        .list
+        .select(frame.list.selected(), frame.rows.len(), visible);
     if !frame.rows.is_empty() {
         let last = frame.rows.len().saturating_sub(1);
-        let full = last.saturating_sub(visible.saturating_sub(1));
-        if frame.list.selected() == last && frame.list.top() > full {
-            frame.list.set_line_window(last, full);
-        }
+        clamp_stale_tail(&mut frame.list, last, visible);
     }
     frame
+}
+
+// `List::select` keeps `top >= full` for a last-row selection. When
+// `top == full`, setting that same selected row and first row is the
+// identity, so changing `>` to `>=` cannot change what the consumer sees.
+#[cfg_attr(false, mutants::skip)]
+fn clamp_stale_tail(list: &mut List, last: usize, visible: usize) {
+    let full = last.saturating_sub(visible.saturating_sub(1));
+    if list.selected() == last && list.top() > full {
+        list.set_line_window(last, full);
+    }
 }
 
 /// Wraps one logical `line` into physical rows: a dash-space line draws

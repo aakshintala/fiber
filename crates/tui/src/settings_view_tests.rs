@@ -3389,6 +3389,79 @@ fn panel_cards_truncation_keeps_ellipsis_at_the_shared_body_edge() {
 }
 
 #[test]
+fn panel_cards_truncation_keeps_the_s2_cut_from_card_geometry() {
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(r#"["session"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let settings = cards_settings(&fake);
+    let frame = settings.frame(14, 24, None, 14);
+
+    // The seven-cell card name falls between the six-cell mutant cut and
+    // the eight-cell S2 cut: four checkbox cells and the two-cell gutter
+    // leave eight of the fourteen columns for the card text.
+    assert_eq!(frame.rows[0][0].0, "[x] ses…");
+}
+
+#[test]
+fn panel_cards_keeps_the_said_lines_left_by_three_fixed_rows_and_minimum_body() {
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(r#"["session"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let mut settings = cards_settings(&fake);
+    settings.said = (0..5).map(|at| format!("said {at}")).collect();
+
+    // Ten rows less the title, blank row, footer and three minimum body
+    // rows leave four lines for what was said; the mutant leaves one.
+    let frame = settings.frame(80, 10, None, 80);
+    assert_eq!(frame.below, ["said 1", "said 2", "said 3", "said 4"]);
+}
+
+#[test]
+fn panel_cards_selection_uses_the_height_left_below_nonempty_said_lines() {
+    let saved = (0..9).map(|at| format!("custom-{at}")).collect::<Vec<_>>();
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(&serde_json::to_string(&saved).expect("encode saved cards")),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let mut settings = cards_settings(&fake);
+    settings.said = vec!["first".to_owned(), "second".to_owned()];
+    // This selection is valid in an eight-row window and starts at row 0.
+    settings
+        .cards
+        .as_mut()
+        .expect("the open checklist")
+        .list
+        .select(7, 9, 8);
+
+    // Eight rows less the title, blank row, footer and two lines below
+    // leave a three-row selection window, which must scroll to row 5.
+    let frame = settings.frame(80, 8, None, 80);
+    let visible = 8usize.saturating_sub(3 + frame.below.len());
+    let selected = frame.list.selected();
+    assert_eq!(selected, 7);
+    assert_eq!(visible, 3);
+    assert_eq!(frame.list.top(), selected + 1 - visible);
+    assert!(frame.list.top() <= selected && selected < frame.list.top() + visible);
+}
+
+#[test]
 fn panel_cards_checklist_screen_names_esc_back_in_the_footer() {
     let fake = Fake::new(row_on(
         "tui.panel.cards",
