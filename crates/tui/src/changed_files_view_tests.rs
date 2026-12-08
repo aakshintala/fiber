@@ -1225,11 +1225,11 @@ fn frames_cover_list_reading_diff_empty_and_failed_answers() {
 }
 
 #[test]
-fn open_in_editor_target_right_aligns_to_the_view_width() {
+fn open_in_editor_target_right_aligns_to_the_body_width() {
     // `docs/tui.md`, "Swapped views" Changed files Hunks promises the
-    // editor target right-aligned. With a view width the gap pads the
-    // path row to that width; a fixed two-space gap leaves it short.
-    // Flipping back to the fixed gap fails here.
+    // editor target right-aligned. The shared frame leaves a two-column
+    // margin on each side, so the target aligns to the body's right edge.
+    // Flipping back to the view width leaves it four columns too far right.
     let changes = changes(&[("src/a.rs", 4, 2)]);
     let diff = Diff::Lines {
         lines: vec!["+new".to_owned()],
@@ -1246,11 +1246,29 @@ fn open_in_editor_target_right_aligns_to_the_view_width() {
         40,
     );
     let top = row(&wide, 0);
-    assert_eq!(crate::text::width(&top), 40);
+    assert_eq!(crate::text::width(&top), 36);
     assert!(top.starts_with("src/a.rs"));
     assert!(top.ends_with("Open in editor ›"));
-    // A metrics width (0) keeps the old two-space gap.
-    let narrow = frame(
+
+    for (width, gap) in [(29, 2), (30, 2), (31, 3)] {
+        let frame = frame(
+            &changes,
+            None,
+            Some(("src/a.rs", &diff)),
+            List::default(),
+            &BTreeSet::new(),
+            None,
+            None,
+            width,
+        );
+        assert_eq!(
+            row(&frame, 0),
+            format!("src/a.rs{}Open in editor ›", " ".repeat(gap))
+        );
+    }
+
+    // A metrics width (0) retains the at-least-two-space floor.
+    let metrics = frame(
         &changes,
         None,
         Some(("src/a.rs", &diff)),
@@ -1260,7 +1278,7 @@ fn open_in_editor_target_right_aligns_to_the_view_width() {
         None,
         0,
     );
-    assert_eq!(row(&narrow, 0), "src/a.rs  Open in editor ›");
+    assert_eq!(row(&metrics, 0), "src/a.rs  Open in editor ›");
 }
 
 #[test]
