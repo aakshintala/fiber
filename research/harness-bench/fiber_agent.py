@@ -395,6 +395,7 @@ async def run_guarded_git_identity(environment: BaseEnvironment) -> None:
     probe, set_name, set_email = git_identity_commands()
     probe_result = await environment.exec(command=probe)
     if probe_result.return_code != 0:
+        print("fiber git identity: skipped (no work tree in exec cwd)")
         return None
     for command in (set_name, set_email):
         result = await environment.exec(command=command)
@@ -403,6 +404,10 @@ async def run_guarded_git_identity(environment: BaseEnvironment) -> None:
                 "fiber git identity setup failed "
                 f"with status {result.return_code}: {command}"
             )
+    print(
+        "fiber git identity: set repo-local user.name bench, "
+        "user.email bench@example.invalid"
+    )
     return None
 
 
