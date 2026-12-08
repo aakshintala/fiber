@@ -1876,26 +1876,45 @@ fn log_kind_projection_keeps_complete_lines_and_unparsed_diagnostics() {
     );
 }
 
+/// The seed session's start through its first turn's streamed open.
+const OPENED_START_KINDS: &[&str] = &[
+    "session_started",
+    "fiber_started",
+    "extensions_loaded",
+    "preamble_built",
+    "opening_message",
+    "turn_started",
+    "step_started",
+    "assistant_message_started",
+];
+
+/// The seed turn's completion.
+const OPENED_END_KINDS: &[&str] = &[
+    "text_completed",
+    "usage_recorded",
+    "assistant_message_completed",
+    "turn_completed",
+];
+
+/// An exited seed's resume startup: the new process's start through the
+/// switched preamble.
+const RESUMED_SWITCH_STARTUP_KINDS: &[&str] = &[
+    "fiber_started",
+    "extensions_loaded",
+    "model_changed",
+    "preamble_built",
+];
+
+/// A live session's queued switch ahead of the next turn.
+const RESUMED_QUEUED_SWITCH_KINDS: &[&str] = &["model_changed", "preamble_built"];
+
 /// The kinds of the session every credential-resume test starts from:
 /// one open and one finished turn. An exited seed appends the ask
 /// process's `fiber_exited`; a live terminal's session has none yet.
 /// A resumed session never repeats `session_started` or
 /// `opening_message`.
 fn opened_kinds(exited: bool) -> Vec<&'static str> {
-    let mut kinds = vec![
-        "session_started",
-        "fiber_started",
-        "extensions_loaded",
-        "preamble_built",
-        "opening_message",
-        "turn_started",
-        "step_started",
-        "assistant_message_started",
-        "text_completed",
-        "usage_recorded",
-        "assistant_message_completed",
-        "turn_completed",
-    ];
+    let mut kinds = [OPENED_START_KINDS, OPENED_END_KINDS].concat();
     if exited {
         kinds.push("fiber_exited");
     }
@@ -2046,19 +2065,33 @@ fn resume_with_a_credential_switches_an_exited_session_to_the_asked_label() {
     assert_fingerprint(&requests[1], "Bearer work-key");
     // One driver-source change, home before and work after, ahead of
     // the resumed startup's preamble on the new label.
-    // The complete ordered log: the seeded ask, the resume's startup
-    // with the asked label switched ahead of its preamble, then the
-    // typed turn. A duplicated, missing or reordered event fails here.
+    // The complete log as a set with counts: the seeded ask, the
+    // resume's startup with the asked label switched ahead of its
+    // preamble, then the typed turn. A duplicated or missing event
+    // fails here; each promised order below carries its doc line.
     let mut expected = opened_kinds(true);
-    expected.extend([
-        "fiber_started",
-        "extensions_loaded",
-        "model_changed",
-        "preamble_built",
-    ]);
+    expected.extend_from_slice(RESUMED_SWITCH_STARTUP_KINDS);
     expected.extend(resumed_turn_kinds());
-    let events = wait_session_events(&setup, &id, &expected);
-    assert_eq!(support::kinds(&events), expected);
+    let events = wait_session_events_multiset(&setup, &id, &expected);
+    support::assert_kinds_multiset(&events, &expected, &[], None, support::COUNT_DOC);
+    let kinds = support::kinds(&events);
+    assert_eq!(
+        kinds.first(),
+        Some(&"session_started"),
+        r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("session_started", "fiber_started"),
+        fakes::event_kinds::Relation::JustBefore,
+        r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#,
+    );
     let changed: Vec<&Value> = events
         .iter()
         .filter(|line| line["kind"] == "model_changed")
@@ -2067,7 +2100,6 @@ fn resume_with_a_credential_switches_an_exited_session_to_the_asked_label() {
     assert_eq!(changed[0]["payload"]["source"], "driver");
     assert_eq!(changed[0]["payload"]["before"]["credential"], "home");
     assert_eq!(changed[0]["payload"]["after"]["credential"], "work");
-    let kinds = support::kinds(&events);
     let changed_at = kinds
         .iter()
         .position(|kind| *kind == "model_changed")
@@ -2147,15 +2179,33 @@ fn resume_with_a_credential_switches_a_running_session_at_the_next_turn() {
     assert_fingerprint(&requests[1], "Bearer work-key");
     // Exactly one driver-source change, home before and work after; the
     // running open started no new session process.
-    // The complete ordered log: the live session's first turn, the
-    // switch with the cache rebuilt ahead of the next turn, then that
-    // turn. A duplicated, missing or reordered event fails here.
+    // The complete log as a set with counts: the live session's first
+    // turn, the switch with the cache rebuilt ahead of the next turn,
+    // then that turn. A duplicated or missing event fails here; each
+    // promised order below carries its doc line.
     let mut expected = opened_kinds(false);
-    expected.extend(["model_changed", "preamble_built"]);
+    expected.extend_from_slice(RESUMED_QUEUED_SWITCH_KINDS);
     expected.extend(resumed_turn_kinds());
-    let events = wait_session_events(&setup, &id, &expected);
-    assert_eq!(support::kinds(&events), expected);
+    let events = wait_session_events_multiset(&setup, &id, &expected);
+    support::assert_kinds_multiset(&events, &expected, &[], None, support::COUNT_DOC);
     let kinds = support::kinds(&events);
+    assert_eq!(
+        kinds.first(),
+        Some(&"session_started"),
+        r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("session_started", "fiber_started"),
+        fakes::event_kinds::Relation::JustBefore,
+        r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#,
+    );
     let changed: Vec<&Value> = events
         .iter()
         .filter(|line| line["kind"] == "model_changed")
@@ -2243,13 +2293,33 @@ fn resume_with_a_credential_second_turn_outlives_a_stale_completed_paint() {
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert_fingerprint(&requests[0], "Bearer home-key");
     assert_fingerprint(&requests[1], "Bearer work-key");
-    // The complete ordered log, read under the deadline: `turn_finished`
-    // returning above never proves turn 2's durable events landed.
+    // The complete log as a set with counts, read under the deadline:
+    // `turn_finished` returning above never proves turn 2's durable
+    // events landed. A duplicated or missing event fails here; each
+    // promised order below carries its doc line.
     let mut expected = opened_kinds(false);
-    expected.extend(["model_changed", "preamble_built"]);
+    expected.extend_from_slice(RESUMED_QUEUED_SWITCH_KINDS);
     expected.extend(resumed_turn_kinds());
-    let events = wait_session_events(&setup, &id, &expected);
-    assert_eq!(support::kinds(&events), expected);
+    let events = wait_session_events_multiset(&setup, &id, &expected);
+    support::assert_kinds_multiset(&events, &expected, &[], None, support::COUNT_DOC);
+    let kinds = support::kinds(&events);
+    assert_eq!(
+        kinds.first(),
+        Some(&"session_started"),
+        r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("session_started", "fiber_started"),
+        fakes::event_kinds::Relation::JustBefore,
+        r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#,
+    );
     assert_config_unchanged(&setup, &before_config);
     quit_keys(&mut second);
     quit_keys(&mut first);
@@ -2287,20 +2357,34 @@ fn resume_with_a_credential_after_the_recorded_key_was_deleted() {
     let requests = server.requests();
     assert_eq!(requests.len(), 2, "{requests:?}");
     assert_fingerprint(&requests[1], "Bearer work-key");
-    // The complete ordered log, as for an exited switch onto the asked
-    // label: the asked label wins before the recorded one is read, so
-    // the log matches a switch, not a late refusal. A duplicated,
-    // missing or reordered event fails here.
+    // The complete log as a set with counts, as for an exited switch
+    // onto the asked label: the asked label wins before the recorded
+    // one is read, so the log matches a switch, not a late refusal. A
+    // duplicated or missing event fails here; each promised order below
+    // carries its doc line.
     let mut expected = opened_kinds(true);
-    expected.extend([
-        "fiber_started",
-        "extensions_loaded",
-        "model_changed",
-        "preamble_built",
-    ]);
+    expected.extend_from_slice(RESUMED_SWITCH_STARTUP_KINDS);
     expected.extend(resumed_turn_kinds());
-    let events = wait_session_events(&setup, &id, &expected);
-    assert_eq!(support::kinds(&events), expected);
+    let events = wait_session_events_multiset(&setup, &id, &expected);
+    support::assert_kinds_multiset(&events, &expected, &[], None, support::COUNT_DOC);
+    let kinds = support::kinds(&events);
+    assert_eq!(
+        kinds.first(),
+        Some(&"session_started"),
+        r#"`docs/events.md`, "`session_started`": Durable. The first line of every session's log."#
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("session_started", "fiber_started"),
+        fakes::event_kinds::Relation::JustBefore,
+        r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#,
+    );
+    fakes::event_kinds::assert_order(
+        &kinds,
+        ("model_changed", "preamble_built"),
+        fakes::event_kinds::Relation::After,
+        r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#,
+    );
     let changed: Vec<&Value> = events
         .iter()
         .filter(|line| line["kind"] == "model_changed")
