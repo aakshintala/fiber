@@ -376,11 +376,11 @@ fn a_tool_row_reads_as_the_doc_writes_it() {
         kinds,
         [
             ("notes · full · 100 bytes · this project", None, Ink::Plain),
-            ("›", None, Ink::Heading),
+            ("›", None, Ink::Strong),
             ("[off]", Some(Spot::Switch { row: 1, at: 0 }), Ink::Muted),
             (" · everywhere", None, Ink::Plain),
             (" ", None, Ink::Plain),
-            ("[on]", Some(Spot::Switch { row: 1, at: 1 }), Ink::Heading),
+            ("[on]", Some(Spot::Switch { row: 1, at: 1 }), Ink::Strong),
         ]
     );
 }
@@ -416,13 +416,13 @@ fn a_bold_chevron_marks_the_focused_switch_of_the_focused_row_only() {
     let mut tools = opened(&fake, &[extension("t", "e"), extension("u", "e")], None);
     // Rows: heading, t, u. The first tool row is focused, on this project.
     assert_eq!(marks(&tools, 1), ("›".to_owned(), " ".to_owned()));
-    assert_eq!(frame(&tools).rows[1][1].2, Ink::Heading);
+    assert_eq!(frame(&tools).rows[1][1].2, Ink::Strong);
     // The other row has no mark.
     assert_eq!(marks(&tools, 2), (" ".to_owned(), " ".to_owned()));
     // → moves the mark to everywhere, ← moves it back.
     tools.edit_key(&Edit::Right);
     assert_eq!(marks(&tools, 1), (" ".to_owned(), "›".to_owned()));
-    assert_eq!(frame(&tools).rows[1][4].2, Ink::Heading);
+    assert_eq!(frame(&tools).rows[1][4].2, Ink::Strong);
     tools.edit_key(&Edit::Left);
     assert_eq!(marks(&tools, 1), ("›".to_owned(), " ".to_owned()));
     // ↓ moves the focus to the next row, keeping the switch.
@@ -608,16 +608,16 @@ fn keys_scroll_the_window_to_keep_the_selection_in_view() {
     for _ in 0..30 {
         tools.key(&Key::Down, &ctx(&fake, None));
     }
-    assert_eq!((selected(&tools), tools.list.top()), (31, 13));
+    assert_eq!((selected(&tools), tools.list.top()), (31, 14));
 }
 
 #[test]
 fn a_click_scrolls_the_window_to_keep_the_row_in_view() {
     let (fake, mut tools) = tall();
     tools.click(Spot::Row(38), &ctx(&fake, None));
-    assert_eq!((selected(&tools), tools.list.top()), (38, 20));
+    assert_eq!((selected(&tools), tools.list.top()), (38, 21));
     tools.click(Spot::Switch { row: 40, at: 0 }, &ctx(&fake, None));
-    assert_eq!((selected(&tools), tools.list.top()), (40, 22));
+    assert_eq!((selected(&tools), tools.list.top()), (40, 23));
 }
 
 #[test]

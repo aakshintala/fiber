@@ -49,16 +49,18 @@ pub(crate) enum Spot {
     Item(u64),
 }
 
-/// How a cell draws: plain text, a provider heading, dimmed text such
-/// as a row's roles, one role's colour, or one role's colour in bold.
-/// The selected row still reverses over it, so it shows on every theme
-/// and with no colour.
+/// How a cell draws: plain text, a provider heading, bold text, dimmed text
+/// such as a row's roles, one role's colour, or one role's colour in bold.
+/// The selected row still reverses over it, so it shows on every theme and
+/// with no colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Ink {
     /// Plain text.
     Plain,
-    /// A heading: bold.
+    /// A heading: bold in the accent role.
     Heading,
+    /// Bold text without a colour.
+    Strong,
     /// Dimmed text: faint in the muted role's colour.
     Muted,
     /// One role's colour, such as a context category's.
@@ -74,7 +76,10 @@ impl Ink {
     pub(crate) fn style(self) -> Style {
         match self {
             Ink::Plain => Style::default(),
-            Ink::Heading => Style::new().add_modifier(Modifier::BOLD),
+            Ink::Heading => Style::new()
+                .fg(Role::Accent.color())
+                .add_modifier(Modifier::BOLD),
+            Ink::Strong => Style::new().add_modifier(Modifier::BOLD),
             Ink::Muted => Style::new()
                 .fg(Role::Muted.color())
                 .add_modifier(Modifier::DIM),
@@ -616,7 +621,7 @@ fn has_control_gap(frame: &Frame) -> bool {
 /// The rows a view of `height` shows for `frame`: the height less the
 /// header, the fixed rows, the control gap, the lines below, the field and the footer.
 pub(crate) fn rows_height(frame: &Frame, height: usize) -> usize {
-    let fixed = 2
+    let fixed = 3
         + top_rows(frame)
         + frame.below.len()
         + usize::from(frame.field.is_some())
@@ -846,9 +851,12 @@ pub(crate) fn select_frame_with_view(
     }
     let shown = rows_height(frame, usize::from(area.height));
     let mut noted = Vec::new();
+    let body_x = area.x.saturating_add(2).min(area.right());
+    let body_right = area.right().saturating_sub(2).max(body_x);
+    let body_width = body_right.saturating_sub(body_x);
     let mut y = area
         .y
-        .saturating_add(1)
+        .saturating_add(2)
         .saturating_add(crate::text::to_u16(top_rows(frame)));
     let body_top = y;
     for (at, cells) in frame
@@ -858,14 +866,7 @@ pub(crate) fn select_frame_with_view(
         .skip(frame.list.top())
         .take(shown)
     {
-        let gutter = frame.list.is_gutter();
-        let x = if replacement.is_some() {
-            crate::view::view_slot::body_text_x(frame, area)
-        } else if gutter {
-            area.x.saturating_add(crate::text::to_u16(GUTTER))
-        } else {
-            area.x
-        };
+        let x = crate::view::view_slot::body_text_x(frame, area);
         let text = if let Some(line) = replacement.and_then(|lines| lines.get(at)) {
             crate::view::view_slot::selection_text(
                 line,
@@ -878,11 +879,14 @@ pub(crate) fn select_frame_with_view(
             }
             text
         };
-        let cut = crate::format::cut(&text, usize::from(area.right().saturating_sub(x)));
+        let cut = crate::format::cut(
+            &text,
+            usize::from(crate::view::view_slot::body_width(frame, area)),
+        );
         noted.push(crate::app::SpanRow {
             y,
             x,
-            end: area.right(),
+            end: body_right,
             text: cut,
             join: frame.joins.get(at).copied().unwrap_or(Join::Break),
         });
@@ -896,11 +900,11 @@ pub(crate) fn select_frame_with_view(
         && shown_row < shown
     {
         let x = inline_x(frame, area, inline);
-        let room = usize::from(area.right().saturating_sub(x));
+        let room = usize::from(body_right.saturating_sub(x));
         noted.push(crate::app::SpanRow {
             y: body_top.saturating_add(crate::text::to_u16(shown_row)),
             x,
-            end: area.right(),
+            end: body_right,
             text: visible_draft(&inline.text, inline.caret, room),
             join: Join::Break,
         });
@@ -916,9 +920,9 @@ pub(crate) fn select_frame_with_view(
         }
         noted.push(crate::app::SpanRow {
             y,
-            x: area.x,
-            end: area.right(),
-            text: crate::format::cut(line, usize::from(area.width)),
+            x: body_x,
+            end: body_right,
+            text: crate::format::cut(line, usize::from(body_width)),
             join: crate::rows::Join::Break,
         });
         y = y.saturating_add(1);
@@ -929,7 +933,7 @@ pub(crate) fn select_frame_with_view(
         // The field's `> ` prompt marks the edit; the copy reads the
         // text after it, scrolled as drawn, as the input box reads past
         // its prompt.
-        let room = usize::from(area.width).saturating_sub(3);
+        let room = usize::from(body_width).saturating_sub(3);
         let skip = caret.saturating_sub(room);
         let shown: String = text
             .chars()
@@ -938,8 +942,8 @@ pub(crate) fn select_frame_with_view(
             .collect();
         noted.push(crate::app::SpanRow {
             y,
-            x: area.x.saturating_add(2),
-            end: area.right(),
+            x: body_x.saturating_add(2),
+            end: body_right,
             text: shown,
             join: crate::rows::Join::Break,
         });
@@ -1079,11 +1083,7 @@ pub(crate) fn render_with_view(
     if area.is_empty() {
         return;
     }
-    let body_inset = if frame.list.has_surface_selection() {
-        2
-    } else {
-        0
-    };
+    let body_inset = 2;
     let body_x = area.x.saturating_add(body_inset).min(area.right());
     let body_right = area.right().saturating_sub(body_inset).max(body_x);
     let body_width = body_right.saturating_sub(body_x);
@@ -1095,7 +1095,7 @@ pub(crate) fn render_with_view(
     let shown = rows_height(frame, usize::from(area.height)).saturating_sub(footer_extra);
     let footer_height = u16::try_from(footer_row_count).unwrap_or(u16::MAX);
     let footer = area.bottom().saturating_sub(footer_height);
-    let mut y = area.y.saturating_add(1);
+    let mut y = area.y.saturating_add(2);
     if let Some(chrome) = &frame.chrome {
         for spans in &chrome.top {
             if y >= footer {
@@ -1234,7 +1234,7 @@ pub(crate) fn render_with_view(
     if let Some((text, caret)) = &frame.field
         && y < footer
     {
-        field_in(text, *caret, Rect::new(area.x, y, area.width, 1), buf, "> ");
+        field_in(text, *caret, Rect::new(body_x, y, body_width, 1), buf, "> ");
     }
     if footer > area.y {
         draw_footer(
@@ -1254,6 +1254,7 @@ pub(crate) fn render_with_view(
 fn inline_x(frame: &Frame, area: Rect, inline: &Inline) -> u16 {
     let gutter = if frame.list.is_gutter() { GUTTER } else { 0 };
     area.x
+        .saturating_add(2)
         .saturating_add(crate::text::to_u16(gutter.saturating_add(inline.column)))
         .min(area.right())
 }

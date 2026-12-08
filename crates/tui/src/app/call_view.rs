@@ -97,6 +97,8 @@ impl CallView {
     /// result. A call with no result yet shows its empty rows.
     fn open(call: CallSnapshot, session: SessionId, width: u16) -> Self {
         let pager = Pager::new(call.artifact.is_some());
+        let plain = opened::uncapped(&call.source, width);
+        let prefix = opened::prefix(&call.source, width);
         Self {
             call: call.id,
             action: call.source.action.clone(),
@@ -104,10 +106,10 @@ impl CallView {
             command: call.command,
             source: call.source,
             width,
-            prefix: call.prefix,
+            prefix,
             closing: call.closing,
             numbering: call.numbering,
-            plain: call.plain,
+            plain,
             copy_text: call.copy,
             artifact: call.artifact,
             kept: call.kept,
@@ -451,6 +453,16 @@ impl CallView {
 }
 
 impl App {
+    /// The call frame's area height. It draws over the raw conversation
+    /// region, so use fresh placement rather than the cached visible
+    /// height, which can lag while a page batch is held.
+    fn call_view_height(&self) -> usize {
+        crate::view::placement(self)
+            .and_then(|layout| layout.regions().get(crate::layout::Region::Conversation))
+            .map(|rect| usize::from(rect.height))
+            .unwrap_or_else(|| self.conversation_area_height())
+    }
+
     /// Whether the call's view is open.
     pub(crate) fn call_view_open(&self) -> bool {
         self.call_view().is_some()
@@ -474,7 +486,7 @@ impl App {
         let Some(call) = self.find_call(id) else {
             return Effect::None;
         };
-        let width = self.column_width();
+        let width = self.column_width().saturating_sub(4);
         let mut view = CallView::open(call, session, width);
         if !self.connected() {
             view.notice = Some("The call's output could not load: not connected.".to_owned());
@@ -507,7 +519,7 @@ impl App {
         done: &ToolCallCompleted,
     ) -> Vec<String> {
         let id = crate::turn::target_id(action);
-        let width = self.column_width();
+        let width = self.column_width().saturating_sub(4);
         let Some(view) = self.call_view_mut() else {
             return Vec::new();
         };
@@ -524,7 +536,7 @@ impl App {
     /// new rows. Compares the view's own width, not the screen's wrap
     /// result, which a frozen conversation reports unchanged.
     pub(in crate::app) fn rewrap_call_view(&mut self) {
-        let width = self.column_width();
+        let width = self.column_width().saturating_sub(4);
         let Some(view) = self.call_view_mut() else {
             return;
         };
@@ -543,7 +555,7 @@ impl App {
     /// Handles a click on the open call view: its top row closes it,
     /// and a body row selects it.
     pub(in crate::app) fn call_view_click(&mut self, spot: &Spot) -> Effect {
-        let height = self.conversation_height();
+        let height = self.call_view_height();
         let Some(view) = self.call_view_mut() else {
             return Effect::None;
         };
@@ -643,7 +655,7 @@ impl App {
     /// rows queue their pages through the existing pager, then the pump
     /// sends. Never an Up/Down step: the keys keep their own path.
     pub(in crate::app) fn call_view_wheel(&mut self, up: bool) -> Effect {
-        let height = self.conversation_height();
+        let height = self.call_view_height();
         {
             let Some(view) = self.call_view_mut() else {
                 return Effect::None;
@@ -682,7 +694,7 @@ impl App {
     /// missing pages and dropping pages past the held window, then
     /// pumps the fetch queue.
     fn scroll_call_view(&mut self, up: bool, page: bool) -> Effect {
-        let height = self.conversation_height();
+        let height = self.call_view_height();
         let key = if page {
             if up { Key::PageUp } else { Key::PageDown }
         } else if up {
@@ -738,13 +750,14 @@ impl App {
         }
     }
 
-    /// Queues what the window wants and sends the next request, if any.
-    /// `None` with nothing to send or no connection.
+    /// Queues the view's pages. The swapped call frame covers the full
+    /// conversation placement, including rows `conversation_height()` reserves
+    /// for an open item header and footer.
     fn call_view_pump(&mut self) -> Option<String> {
         if !self.connected() {
             return None;
         }
-        let height = self.conversation_height();
+        let height = self.call_view_height();
         let session = self.session().cloned()?;
         let line = {
             let view = self.call_view_mut()?;
@@ -772,7 +785,7 @@ impl App {
     pub(in crate::app) fn call_view_answered(&mut self, accepted: &CommandAccepted) -> Vec<String> {
         let id = accepted.command_id.0.clone();
         let session = self.session().cloned();
-        let height = self.conversation_height();
+        let height = self.call_view_height();
         let Some(view) = self.call_view_mut() else {
             return Vec::new();
         };
@@ -831,7 +844,7 @@ impl App {
     /// Reapplies the bounded draw window once a copy ends: pages a
     /// running copy held evict again. A no-op while a copy still runs.
     fn resume_call_window(&mut self) {
-        let height = self.conversation_height();
+        let height = self.call_view_height();
         let Some(view) = self.call_view_mut() else {
             return;
         };
@@ -969,7 +982,7 @@ impl App {
     /// end, and scrolls it into view: Enter and the arrows while the
     /// find bar is open.
     pub(in crate::app) fn step_call_view_match(&mut self, key: &Key) {
-        let height = self.conversation_height();
+        let height = self.call_view_height();
         let Some(view) = self.call_view_mut() else {
             return;
         };

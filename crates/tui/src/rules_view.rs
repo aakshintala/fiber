@@ -17,7 +17,7 @@ use crate::text;
 use crate::theme::Role;
 
 /// The columns beside a rule's text: ` · `, the ✕ and the focus gutter.
-const BESIDE_TEXT: usize = 4 + GUTTER;
+const BESIDE_TEXT: usize = 4 + GUTTER + 4;
 
 /// One row of the view: a section's heading, one of its rules, or the
 /// note in place of its rules.

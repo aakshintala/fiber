@@ -416,7 +416,7 @@ pub(in crate::app) fn row_text(cells: &[(String, Ink)]) -> String {
 /// The rows one frame draws in `height`: the top row, the notice rows
 /// and the footer leave this many body rows.
 pub(in crate::app) fn shown_height(height: usize, below: usize) -> usize {
-    height.saturating_sub(2 + below).max(1)
+    height.saturating_sub(3 + below).max(1)
 }
 
 /// The visible body rows: the first row shown and how many show in

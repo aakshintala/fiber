@@ -678,6 +678,23 @@ are not focused, and a view with no row actions has no focused row. The focused
 row is marked with a bold "›" in `accent` on the `surface` tint, in a
 two-column gutter; it never uses an inverted selection bar.
 
+A swapped view's body is inset 2 columns from the frame on both sides, with
+one blank row under the title row.
+
+Rows sit under group headings, bold in `accent`, with one blank row between
+groups. A view with one group may omit its heading.
+
+Where a row pairs a label with a value, the label is `muted` and padded to one
+column per group. The value is `text`; secondary parts follow " · " in
+`muted`.
+
+Use existing theme roles to show meaning: ids and paths use `info`; git
+branches use `secondary`; a fraction of a whole, such as context or quota,
+uses a small bar with `accent` filled on `rule`; failures use `error`.
+
+Cut long values with "…" instead of wrapping them into the next row. Cut
+paths in the middle and names at the end.
+
 Every swapped view and overlay keeps the same controls, from the #4280
 design:
 

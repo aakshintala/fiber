@@ -599,7 +599,7 @@ pub(crate) fn columns(keys: &Keyset, width: usize) -> (usize, usize, usize) {
         wide.1 = wide.1.max(crate::format::width(binding.id));
         wide.2 = wide.2.max(crate::format::width(binding.description));
     }
-    let room = width.saturating_sub(GUTTER).saturating_sub(2);
+    let room = width.saturating_sub(4 + GUTTER).saturating_sub(2);
     if wide.0 + wide.1 + wide.2 <= room {
         return wide;
     }

@@ -1190,27 +1190,27 @@ fn the_view_opens_on_appearance_with_the_autosave_line_and_tab_bar() {
         &screen(&settings),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
 |
-|› Hover         [x] On
+|  › Hover         [x] On
 |
-|  Rail width    ▕█████░░░▏ 30% of screen width · 24 columns  project
+|    Rail width    ▕█████░░░▏ 30% of screen width · 24 columns  project
 |
-|  Theme         Default
+|    Theme         Default
 |
-|  Key bindings  Open /keys ›
-|
-|
+|    Key bindings  Open /keys ›
 |
 |
 |
 |
 |
 |
-|About tui.hover.
-|tui.hover · using the default · Applies when the terminal starts again.
+|
+|  About tui.hover.
+|  tui.hover · using the default · Applies when the terminal starts again.
 |↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
 |Delete reset · Ctrl+G open file · Esc close"#,
     );
@@ -1223,27 +1223,27 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
         &screen(&tab(&fake, SettingsTab::Appearance)),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
 |
-|› Hover         [x] On
+|  › Hover         [x] On
 |
-|  Rail width    ▕█████░░░▏ 30% of screen width · 24 columns  project
+|    Rail width    ▕█████░░░▏ 30% of screen width · 24 columns  project
 |
-|  Theme         Default
+|    Theme         Default
 |
-|  Key bindings  Open /keys ›
-|
-|
+|    Key bindings  Open /keys ›
 |
 |
 |
 |
 |
 |
-|About tui.hover.
-|tui.hover · using the default · Applies when the terminal starts again.
+|
+|  About tui.hover.
+|  tui.hover · using the default · Applies when the terminal starts again.
 |↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
 |Delete reset · Ctrl+G open file · Esc close"#,
     );
@@ -1251,11 +1251,12 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
         &screen(&tab(&fake, SettingsTab::Notifications)),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
 |
-|› Terminal bell  [ ] Off
+|  › Terminal bell  [ ] Off
 |
 |
 |
@@ -1269,9 +1270,8 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
-|About tui.attention.bell.
-|tui.attention.bell · using the default · Applies when the terminal starts again.
+|  About tui.attention.bell.
+|  tui.attention.bell · using the default · Applies when the terminal starts ag
 |↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
 |Delete reset · Ctrl+G open file · Esc close"#,
     );
@@ -1279,27 +1279,27 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
         &screen(&tab(&fake, SettingsTab::Models)),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
 |
-|› Default model       a/b ›
+|  › Default model       a/b ›
 |
-|  Live model details  [x] On
+|    Live model details  [x] On
 |
-|  Model list refresh  24 h
+|    Model list refresh  24 h
 |
-|  Thinking level      Default
+|    Thinking level      Default
 |
-|  Scoped models       Open /scoped-models ›
+|    Scoped models       Open /scoped-models ›
 |
-|  Credentials         Open /credential ›
-|
-|
+|    Credentials         Open /credential ›
 |
 |
-|About model.
-|model · set in global · Applies to new sessions.
+|
+|  About model.
+|  model · set in global · Applies to new sessions.
 |↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
 |Delete reset · Ctrl+G open file · Esc close"#,
     );
@@ -1307,27 +1307,27 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
         &screen(&tab(&fake, SettingsTab::Permissions)),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
 |
-|› Reviewer model          Default ›
+|  › Reviewer model          Default ›
 |
-|  Sandbox writable paths  a/b, c/d ›
+|    Sandbox writable paths  a/b, c/d ›
 |
-|  Sandbox                 [x] On  repository
+|    Sandbox                 [x] On  repository
 |
-|  Reviewer notes          Edit with /reviewer-setup ›
+|    Reviewer notes          Edit with /reviewer-setup ›
 |
-|  Rules                   Open /rules ›
+|    Rules                   Open /rules ›
 |
-|  Tools                   Open /tools ›
-|
-|
+|    Tools                   Open /tools ›
 |
 |
-|About reviewer.model.
-|reviewer.model · not set · changing reviewer.model needs a reload
+|
+|  About reviewer.model.
+|  reviewer.model · not set · changing reviewer.model needs a reload
 |↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
 |Delete reset · Ctrl+G open file · Esc close"#,
     );
@@ -1335,27 +1335,27 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
         &screen(&tab(&fake, SettingsTab::Sessions)),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
 |
-|› Compaction tokens      400k tokens
+|  › Compaction tokens      400k tokens
 |
-|  Repository extensions  Default ›
+|    Repository extensions  Default ›
 |
-|  Skills                 Open /skills ›
+|    Skills                 Open /skills ›
 |
-|  MCP servers            Open /mcp ›
-|
-|
+|    MCP servers            Open /mcp ›
 |
 |
 |
 |
 |
 |
-|About compaction.tokens.
-|compaction.tokens · using the default · changing compaction.tokens needs a reloa
+|
+|  About compaction.tokens.
+|  compaction.tokens · using the default · changing compaction.tokens needs a r
 |↑↓/PgUp/PgDn move · ←→ value · / search · Enter/Space change · Tab layer
 |Delete reset · Ctrl+G open file · Esc close
 "#,
@@ -1364,11 +1364,12 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
         &screen(&tab(&fake, SettingsTab::Advanced)),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
 |
-|› Diagnostics level  info
+|  › Diagnostics level  info
 |
 |
 |
@@ -1382,9 +1383,8 @@ fn every_tab_draws_its_rows_through_the_frame_renderer() {
 |
 |
 |
-|
-|About diagnostics.level.
-|diagnostics.level · using the default · Applies when each Fiber process starts a
+|  About diagnostics.level.
+|  diagnostics.level · using the default · Applies when each Fiber process star
 |↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
 |Delete reset · Ctrl+G open file · Esc close"#,
     );
@@ -1460,18 +1460,18 @@ fn a_models_tab_pins_each_cell_style_by_meaning() {
     let cell_at = |x: u16, y: u16| buf[(x, y)].clone();
     // The focused row carries the gutter mark, bold in `accent`.
     let focused = row_of("› Default model");
-    assert_eq!(cell_at(0, focused).symbol(), "›");
-    assert_eq!(cell_at(0, focused).fg, Role::Accent.color());
+    assert_eq!(cell_at(2, focused).symbol(), "›");
+    assert_eq!(cell_at(2, focused).fg, Role::Accent.color());
     assert!(
-        cell_at(0, focused).modifier.contains(Modifier::BOLD),
+        cell_at(2, focused).modifier.contains(Modifier::BOLD),
         "gutter mark not bold"
     );
     // Its label is bold in `accent`; other labels are plain.
-    let label = cell_at(2, focused);
+    let label = cell_at(4, focused);
     assert_eq!(label.fg, Role::Accent.color());
     assert!(label.modifier.contains(Modifier::BOLD), "label not bold");
     let plain_row = row_of("Model list refresh");
-    let plain_label = cell_at(2, plain_row);
+    let plain_label = cell_at(4, plain_row);
     assert_eq!(plain_label.fg, Color::Reset, "unfocused label tinted");
     assert!(
         !plain_label.modifier.contains(Modifier::BOLD),
@@ -1733,12 +1733,12 @@ fn an_empty_tab_says_so_and_takes_no_focus() {
         &screen(&settings),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
 |
-|  Nothing is set on this tab.
-|
+|    Nothing is set on this tab.
 |
 |
 |
@@ -1774,11 +1774,12 @@ fn a_failed_read_says_why_and_shows_no_rows() {
         &screen(&settings),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
 |
-|› Key bindings  Open /keys ›
+|  › Key bindings  Open /keys ›
 |
 |
 |
@@ -1791,10 +1792,9 @@ fn a_failed_read_says_why_and_shows_no_rows() {
 |
 |
 |
-|
-|Rebind the terminal's keys, one action at a time.
-|/keys · opens its own screen
-|no config
+|  Rebind the terminal's keys, one action at a time.
+|  /keys · opens its own screen
+|  no config
 |↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
 |Delete reset · Ctrl+G open file · Esc close
 "#,
@@ -1813,13 +1813,14 @@ fn rows_space_one_blank_line_apart_only_when_the_frame_is_tall_enough() {
         .position(|l| l.contains("Default model"))
         .unwrap();
     assert_eq!(lines.get(at + 1), Some(&""), "{tall}");
-    // Below 18 rows the top rows drop their blank lines: two fixed rows,
-    // two lines under the list. A body of exactly nine lines is spaced.
-    let at_edge = settings.layout(80, 2 + 2 + 2 + 11, None);
+    // At 20 rows, the four compact-free top rows, three fixed rows and
+    // two detail rows leave eleven body lines. A body of exactly eleven
+    // lines is spaced.
+    let at_edge = settings.layout(80, 3 + 4 + 2 + 11, None);
     assert_eq!(at_edge.body, 11);
     assert!(at_edge.lines.contains(&super::Line::Blank));
     // One line fewer and the rows pack.
-    let packed = settings.layout(80, 2 + 2 + 2 + 10, None);
+    let packed = settings.layout(80, 3 + 4 + 2 + 10, None);
     assert_eq!(packed.body, 10);
     assert!(!packed.lines.contains(&super::Line::Blank));
     assert_eq!(packed.lines.len(), 6);
@@ -1837,11 +1838,15 @@ fn a_short_frame_drops_the_description_before_the_controls() {
         "no blank lines in the top rows below 18"
     );
     assert!(layout.body >= super::MIN_BODY, "body {}", layout.body);
-    assert_eq!(layout.below.len(), 10 - 2 - 2 - layout.body);
+    assert_eq!(layout.below.len(), 10 - 3 - 2 - layout.body);
     // Every row of the tab can still be reached by the keys, whatever
     // was dropped.
     let screen = drawn(&settings, None, 80, 10);
-    assert!(screen.contains("Model list refresh"), "{screen}");
+    // A title row, blank row, two chrome rows and footer leave room for
+    // only the first two model rows at this height.
+    assert!(screen.contains("Default model"), "{screen}");
+    assert!(screen.contains("Live model details"), "{screen}");
+    assert!(!screen.contains("Model list refresh"), "{screen}");
     assert!(screen.lines().count() <= 10);
 }
 
@@ -1852,7 +1857,7 @@ fn the_focused_row_stays_in_view_when_the_frame_shrinks() {
     for height in [24usize, 14, 10, 8, 6, 5, 4, 3, 2, 1] {
         let screen = drawn(&settings, None, 80, u16::try_from(height).unwrap());
         assert!(screen.lines().count() <= height, "{height}");
-        if height >= 8 {
+        if height >= 10 {
             assert!(
                 screen.contains("› Sandbox writable paths"),
                 "height {height}:\n{screen}"
@@ -2462,7 +2467,10 @@ fn a_value_set_by_dash_c_is_read_only_whatever_opens_it() {
         let fake = Fake::new(with(key, super::Shown::Value(value.to_owned()), "-c"));
         let mut settings = at(&fake, key);
         let shown = screen(&settings);
-        let row = shown.lines().find(|line| line.starts_with('›')).unwrap();
+        let row = shown
+            .lines()
+            .find(|line| line.trim_start().starts_with('›'))
+            .unwrap();
         assert!(row.ends_with("  -c"), "{key}: {row}");
         assert!(shown.contains("set by -c for this run"), "{key}:\n{shown}");
         for press_ in [Key::Enter, Key::Char(' '), Key::Tab] {
@@ -3041,10 +3049,10 @@ fn a_list_opens_its_own_page_titled_with_its_label() {
         &screen(&settings),
         r#"
 | Sandbox writable paths  /settings
-|› a/b
-|  c/d
-|  + Add
 |
+|  › a/b
+|    c/d
+|    + Add
 |
 |
 |
@@ -3080,8 +3088,8 @@ fn an_empty_list_shows_only_add_and_an_object_list_shows_path_and_required() {
         &screen(&empty),
         r#"
 | Sandbox writable paths  /settings
-|› + Add
 |
+|  › + Add
 |
 |
 |
@@ -3113,10 +3121,10 @@ fn an_empty_list_shows_only_add_and_an_object_list_shows_path_and_required() {
         &screen(&objects),
         r#"
 | Repository extensions  /settings
-|› ext/a   [x] required
-|  ext/bb  [ ] required
-|  + Add
 |
+|  › ext/a   [x] required
+|    ext/bb  [ ] required
+|    + Add
 |
 |
 |
@@ -3358,6 +3366,102 @@ fn widgets_ctx(fake: &Fake, width: usize, height: usize) -> Ctx<'_> {
 }
 
 #[test]
+fn panel_cards_truncation_keeps_ellipsis_at_the_shared_body_edge() {
+    let saved = "a-very-long-custom-card-name-that-must-be-cut";
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(&format!("[\"{saved}\"]")),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let settings = cards_settings(&fake);
+    let screen = drawn(&settings, None, 24, 6);
+    let row = screen.lines().find(|line| line.contains("[x]")).unwrap();
+
+    assert!(row.contains("…"), "the cut marker remains visible: {row}");
+    assert!(
+        row.starts_with("  › "),
+        "the row starts after the shared inset: {row}"
+    );
+}
+
+#[test]
+fn panel_cards_truncation_keeps_the_s2_cut_from_card_geometry() {
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(r#"["session"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let settings = cards_settings(&fake);
+    let frame = settings.frame(14, 24, None, 14);
+
+    // The seven-cell card name falls between the six-cell mutant cut and
+    // the eight-cell S2 cut: four checkbox cells and the two-cell gutter
+    // leave eight of the fourteen columns for the card text.
+    assert_eq!(frame.rows[0][0].0, "[x] ses…");
+}
+
+#[test]
+fn panel_cards_keeps_the_said_lines_left_by_three_fixed_rows_and_minimum_body() {
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(r#"["session"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let mut settings = cards_settings(&fake);
+    settings.said = (0..5).map(|at| format!("said {at}")).collect();
+
+    // Ten rows less the title, blank row, footer and three minimum body
+    // rows leave four lines for what was said; the mutant leaves one.
+    let frame = settings.frame(80, 10, None, 80);
+    assert_eq!(frame.below, ["said 1", "said 2", "said 3", "said 4"]);
+}
+
+#[test]
+fn panel_cards_selection_uses_the_height_left_below_nonempty_said_lines() {
+    let saved = (0..9).map(|at| format!("custom-{at}")).collect::<Vec<_>>();
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(&serde_json::to_string(&saved).expect("encode saved cards")),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let mut settings = cards_settings(&fake);
+    settings.said = vec!["first".to_owned(), "second".to_owned()];
+    // This selection is valid in an eight-row window and starts at row 0.
+    settings
+        .cards
+        .as_mut()
+        .expect("the open checklist")
+        .list
+        .select(7, 9, 8);
+
+    // Eight rows less the title, blank row, footer and two lines below
+    // leave a three-row selection window, which must scroll to row 5.
+    let frame = settings.frame(80, 8, None, 80);
+    let visible = 8usize.saturating_sub(3 + frame.below.len());
+    let selected = frame.list.selected();
+    assert_eq!(selected, 7);
+    assert_eq!(visible, 3);
+    assert_eq!(frame.list.top(), selected + 1 - visible);
+    assert!(frame.list.top() <= selected && selected < frame.list.top() + visible);
+}
+
+#[test]
 fn panel_cards_checklist_screen_names_esc_back_in_the_footer() {
     let fake = Fake::new(row_on(
         "tui.panel.cards",
@@ -3376,12 +3480,12 @@ fn panel_cards_checklist_screen_names_esc_back_in_the_footer() {
         &drawn(&settings, None, 80, 24),
         r#"
 | Panel cards  /settings
-|› [x] session
-|  [ ] changed_files
-|  [ ] delegates
-|  [ ] jobs
-|  [ ] quota
 |
+|  › [x] session
+|    [ ] changed_files
+|    [ ] delegates
+|    [ ] jobs
+|    [ ] quota
 |
 |
 |
@@ -3420,7 +3524,7 @@ fn panel_cards_top_row_cuts_the_label_to_leave_room_for_esc_back() {
 }
 
 #[test]
-fn panel_cards_checklist_small_screen_keeps_the_saved_line_and_scrolled_rows() {
+fn panel_cards_checklist_small_screen_keeps_scrolled_rows() {
     let fake = Fake::new(row_on(
         "tui.panel.cards",
         "Panel cards",
@@ -3446,10 +3550,10 @@ fn panel_cards_checklist_small_screen_keeps_the_saved_line_and_scrolled_rows() {
         &drawn(&settings, None, 80, 6),
         r#"
 | Panel cards  /settings
-|  [x] one/tasks
-|  [x] two/list
-|› [ ] quota
-|Saved to global config.
+|
+|    [x] one/tasks
+|    [x] two/list
+|  › [ ] quota
 |↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back
 "#,
     );
@@ -3472,10 +3576,10 @@ fn adding_saves_the_whole_list_once_at_the_layer_the_value_comes_from() {
         &screen(&settings),
         r#"
 | Hook order  /settings
-|  a/b
-|  c/d
-|›
 |
+|    a/b
+|    c/d
+|  ›
 |
 |
 |
@@ -3654,9 +3758,10 @@ fn a_refused_save_keeps_the_entries_the_focus_and_an_open_field() {
         &screen(&settings),
         r#"
 | Hook order  /settings
-|  a
-|  b
-|› zz
+|
+|    a
+|    b
+|  › zz
 |
 |
 |
@@ -3674,8 +3779,7 @@ fn a_refused_save_keeps_the_entries_the_focus_and_an_open_field() {
 |
 |
 |
-|
-|hooks.order.before_tool must be strings
+|  hooks.order.before_tool must be strings
 |Type edit · Backspace erase · Enter save · Esc cancel
 "#,
     );
@@ -4407,12 +4511,12 @@ fn the_theme_command_opens_on_auto_dark_light_then_the_theme_files() {
         &screen(&settings),
         r#"
 | Settings › tui.theme  /settings
-|› auto
-|  dark
-|  light
-|  dusk
-|  solar
 |
+|  › auto
+|    dark
+|    light
+|    dusk
+|    solar
 |
 |
 |
@@ -4481,27 +4585,27 @@ fn choosing_a_theme_writes_the_global_tui_theme_queues_it_and_returns_to_the_tab
         &screen(&settings),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
 |
-|  Hover         [x] On
+|    Hover         [x] On
 |
-|  Rail width    ▕█████░░░▏ 30% of screen width · 24 columns  project
+|    Rail width    ▕█████░░░▏ 30% of screen width · 24 columns  project
 |
-|› Theme         Default
+|  › Theme         Default
 |
-|  Key bindings  Open /keys ›
-|
-|
+|    Key bindings  Open /keys ›
 |
 |
 |
 |
 |
-|About tui.theme.
-|tui.theme · not set · Applies now.
-|Saved to global config.
+|
+|  About tui.theme.
+|  tui.theme · not set · Applies now.
+|  Saved to global config.
 |↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
 |Delete reset · Ctrl+G open file · Esc close"#,
     );
@@ -5018,15 +5122,15 @@ fn a_frame_is_compact_below_eighteen_rows_and_spaced_from_eighteen() {
 
 #[test]
 fn the_lines_under_the_list_leave_the_controls_their_rows() {
-    // Tall: 18 rows less the title and footer, four fixed rows and three
-    // controls' rows leave nine lines under the list, the latest said.
+    // Tall: 18 rows less three fixed rows, four top rows and three
+    // controls' rows leave eight lines under the list, the latest said.
     let layout = said_layout(12, 18);
-    assert_eq!(layout.below.len(), 9);
+    assert_eq!(layout.below.len(), 8);
     assert_eq!(layout.below.last().map(String::as_str), Some("said 11"));
     assert_eq!(layout.body, 3);
-    // Compact: two fixed rows leave five.
+    // Compact: three fixed rows leave four.
     let layout = said_layout(12, 12);
-    assert_eq!(layout.below.len(), 5);
+    assert_eq!(layout.below.len(), 4);
     assert_eq!(layout.body, 3);
 }
 
@@ -5840,12 +5944,12 @@ fn a_value_is_cut_to_the_room_left_after_the_label_and_the_layer_tag() {
         .into_iter()
         .find(|item| matches!(item, super::Item::Key(at) if settings.rows[*at].key == "model"))
         .unwrap();
-    // The gutter and the gap twice, the label column and the tag
-    // "project" and its gap leave 13 columns of the 26 past the label.
+    // The two-column body inset leaves nine columns after the gutter,
+    // label, tag and separators (the previous full-width body left 13).
     let width = layout.label_col + 26;
     // `at` focused this row above.
     let cells = settings.cells(item, &layout, width, false, true, width);
-    assert_eq!(cells[1].0.chars().count(), 13, "{cells:?}");
+    assert_eq!(cells[1].0.chars().count(), 9, "{cells:?}");
     assert!(cells[1].0.ends_with('…'), "{cells:?}");
     assert_eq!(cells[2].0, "  project");
 }
@@ -5872,7 +5976,7 @@ fn a_list_page_keeps_the_controls_rows_over_what_was_said() {
     let page = settings.page.as_ref().unwrap();
     // Nine rows less the title, the footer and three controls' rows.
     let frame = settings.page_frame(page, 80, 9);
-    assert_eq!(frame.below, ["said 2", "said 3", "said 4", "said 5"]);
+    assert_eq!(frame.below, ["said 3", "said 4", "said 5"]);
 }
 
 #[test]
@@ -5886,11 +5990,12 @@ fn a_list_page_scrolls_its_focus_into_the_rows_the_lines_below_leave() {
     let mut settings = page(&fake, "sandbox.allow_write");
     settings.page_select(20, &ctx(&fake));
     settings.said = vec!["note".to_owned()];
-    // Ten rows less the title, the footer and one line below leave seven
-    // rows: the last six names and "+ Add".
+    // The fixed three-row allowance leaves six body rows after the title,
+    // footer and one line below; the focused Add row is visible at the tail.
     let shown = drawn(&settings, None, 80, 10);
-    assert!(shown.contains("e14"), "{shown}");
-    assert!(!shown.contains("e13"), "{shown}");
+    assert!(shown.contains("e15"), "{shown}");
+    assert!(!shown.contains("e14"), "{shown}");
+    assert!(shown.contains("e19"), "{shown}");
     assert!(shown.contains("› + Add"), "{shown}");
 }
 
@@ -6065,10 +6170,11 @@ fn assert_annotation(settings: &Settings, width: u16, height: u16, name: &str) {
         buf[(x, y)].modifier.contains(Modifier::DIM),
         "{name} is not dim"
     );
+    // Annotations end at the body's right edge, two columns inside the frame.
     assert_eq!(
         usize::from(x) + name.chars().count(),
-        usize::from(width),
-        "{name} is not at the right"
+        usize::from(width.saturating_sub(2)),
+        "{name} is not at the body edge"
     );
 }
 
@@ -6101,11 +6207,12 @@ fn settings_search_matches_label_and_path_across_tabs() {
         &screen(&searched(&fake, "reviewer.model")),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 |/ reviewer.model
 |
-|› Reviewer model  Default ›                                          Permissions
+|  › Reviewer model  Default ›                                      Permissions
 |
 |
 |
@@ -6119,9 +6226,8 @@ fn settings_search_matches_label_and_path_across_tabs() {
 |
 |
 |
-|
-|About reviewer.model.
-|reviewer.model · not set · changing reviewer.model needs a reload
+|  About reviewer.model.
+|  reviewer.model · not set · changing reviewer.model needs a reload
 |↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer
 |Delete reset · Ctrl+G open file · Backspace erase · Esc close
 "#,
@@ -6333,12 +6439,12 @@ fn settings_search_matches_zero_results_says_so_and_takes_no_row() {
         &screen(&searched(&fake, "zzz")),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 |/ zzz
 |
-|  No settings match “zzz”.
-|
+|    No settings match “zzz”.
 |
 |
 |
@@ -6397,7 +6503,12 @@ fn settings_search_matches_keep_layer_tag_and_clip_safely_when_narrow() {
     // focused row keeps its mark and identity.
     let narrow = drawn(&settings, None, 40, 24);
     assert_eq!(narrow.lines().count(), 24, "{narrow}");
-    assert!(narrow.lines().any(|line| line.starts_with("›")), "{narrow}");
+    assert!(
+        narrow
+            .lines()
+            .any(|line| line.trim_start().starts_with("›")),
+        "{narrow}"
+    );
     assert_eq!(
         settings.focus,
         Some(super::Focus::Key("sandbox.allow_write".to_owned()))
@@ -6430,15 +6541,14 @@ fn settings_search_matches_narrow_annotation_cuts_the_value_short() {
         &drawn(&searched(&fake, "sandbox"), None, 40, 24),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 |/ sandbox
 |
-|› Sandbox writable paths  …  Permissions
+|  › Sandbox writable paths  …Permissio
 |
-|  Sandbox                 …  repositoryP
-|
-|
+|    Sandbox                 …  reposit
 |
 |
 |
@@ -6447,8 +6557,9 @@ fn settings_search_matches_narrow_annotation_cuts_the_value_short() {
 |
 |
 |
-|About sandbox.allow_write.
-|sandbox.allow_write · set in global · ch
+|
+|  About sandbox.allow_write.
+|  sandbox.allow_write · set in global
 |↑↓/PgUp/PgDn move · ←→ query · / search
 |Enter change · Tab layer · Delete reset
 |Ctrl+G open file · Backspace erase
@@ -6495,27 +6606,27 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
         &screen(&settings),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 |/ tui
 |
-|  Hover          [x] On                                               Appearance
+|    Hover          [x] On                                           Appearance
 |
-|  Rail width     ▕█████░░░▏ 30% of screen wid… · 24 columns  project  Appearance
+|    Rail width     ▕█████░░░▏ 30% of screen… · 24 columns  project  Appearance
 |
-|  Theme          Default                                              Appearance
+|    Theme          Default                                          Appearance
 |
-|› Terminal bell  [ ] Off                                           Notifications
-|
-|
+|  › Terminal bell  [ ] Off                                       Notifications
 |
 |
 |
 |
 |
 |
-|About tui.attention.bell.
-|tui.attention.bell · using the default · Applies when the terminal starts again.
+|
+|  About tui.attention.bell.
+|  tui.attention.bell · using the default · Applies when the terminal starts ag
 |↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer
 |Delete reset · Ctrl+G open file · Backspace erase · Esc close
 "#,
@@ -6532,11 +6643,12 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
         &screen(&settings),
         r#"
 | Settings  /settings
+|
 |Changes save automatically
 |
 | Appearance   Notifications   Models   Permissions   Sessions   Advanced
 |
-|› Terminal bell  [ ] Off
+|  › Terminal bell  [ ] Off
 |
 |
 |
@@ -6550,9 +6662,8 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
 |
 |
 |
-|
-|About tui.attention.bell.
-|tui.attention.bell · using the default · Applies when the terminal starts again.
+|  About tui.attention.bell.
+|  tui.attention.bell · using the default · Applies when the terminal starts ag
 |↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer
 |Delete reset · Ctrl+G open file · Esc close"#,
     );
@@ -6986,17 +7097,17 @@ fn settings_search_controls_pointer_and_wheel_follow_the_displayed_rows() {
     // stays focused and drawn with its mark.
     settings.reread(&ctx(&fake));
     assert_eq!(query_of(&settings), "sandbox");
-    let shown = drawn(&settings, None, 60, 12);
+    let shown = drawn(&settings, None, 60, 13);
     assert!(
         shown
             .lines()
-            .any(|line| line.starts_with("›") && line.contains("[x] On")),
+            .any(|line| line.trim_start().starts_with('›') && line.contains("[x]")),
         "{shown}"
     );
     assert!(
         shown
             .lines()
-            .any(|line| !line.starts_with("›") && line.contains("writable")),
+            .any(|line| !line.trim_start().starts_with('›') && line.contains("writable")),
         "{shown}"
     );
 }

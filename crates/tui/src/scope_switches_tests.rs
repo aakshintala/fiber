@@ -82,7 +82,7 @@ fn above_zero_maps_to_everywhere() {
 fn the_focused_switch_of_the_selected_row_reads_as_a_chevron() {
     assert_eq!(
         ScopeSwitches::mark(true, true),
-        ("›".to_owned(), Ink::Heading)
+        ("›".to_owned(), Ink::Strong)
     );
 }
 

@@ -34,7 +34,7 @@ impl ScopeSwitches {
     /// move (`docs/tui.md`, "Swapped views").
     pub(crate) fn mark(selected: bool, focused: bool) -> (String, Ink) {
         if selected && focused {
-            ("›".to_owned(), Ink::Heading)
+            ("›".to_owned(), Ink::Strong)
         } else {
             (" ".to_owned(), Ink::Plain)
         }

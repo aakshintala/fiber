@@ -412,8 +412,9 @@ pub(crate) fn frame(
             Compaction::Off | Compaction::Unknown => None,
         };
         let span = trigger.unwrap_or(sized.window);
-        // The bar leaves the indent's two columns.
-        let cells = usize::from(width).saturating_sub(2);
+        // The bar follows the shared body width, then leaves the row indent's two columns.
+        let body_width = width.saturating_sub(4);
+        let cells = usize::from(body_width.saturating_sub(2));
         let runs = if sized.window == 0 {
             Vec::new()
         } else {

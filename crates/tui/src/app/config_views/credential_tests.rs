@@ -182,10 +182,11 @@ fn credentials_80x24() {
         })
         .collect();
     assert!(!lines[0].contains("Esc"), "the title row has no Esc action");
-    assert_eq!(lines[1], "default");
-    assert_eq!(lines[2], "home  ● current");
-    assert_eq!(lines[3], "work");
-    assert_eq!(lines[22], "fake");
+    assert_eq!(lines[1], "");
+    assert_eq!(lines[2], "  default");
+    assert_eq!(lines[3], "  home  ● current");
+    assert_eq!(lines[4], "  work");
+    assert_eq!(lines[22], "  fake");
     assert_eq!(
         lines[23],
         "↑↓ move · Enter choose · Ctrl+S this session · Esc close"

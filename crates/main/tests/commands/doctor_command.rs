@@ -88,6 +88,16 @@ fn doctor_view_matches_headless_doctor_output() {
     while body.last().is_some_and(|row| row.is_empty()) {
         body.pop();
     }
+    assert_eq!(body.first().map(String::as_str), Some(""));
+    body.remove(0);
+    body = body
+        .into_iter()
+        .map(|row| {
+            row.strip_prefix("  ")
+                .expect("the body has a two-column inset")
+                .to_owned()
+        })
+        .collect();
     assert!(!body.is_empty(), "the view shows the report lines");
     // The same home's headless report, while the pty and its hub stay
     // up with no session started: the capture reads the same hub, the

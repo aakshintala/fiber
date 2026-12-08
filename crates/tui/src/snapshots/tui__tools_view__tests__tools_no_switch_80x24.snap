@@ -3,8 +3,9 @@ source: crates/tui/src/tools_view_tests.rs
 expression: "text.join(\"\\n\")"
 ---
  Tools  /tools
-  Built-in
-  read · full · 100 bytes
+
+    Built-in
+    read · full · 100 bytes
 
 
 
@@ -23,6 +24,5 @@ expression: "text.join(\"\\n\")"
 
 
 
-
-Built-in tools are always on. Tools from MCP servers and extensions get switches
+  Built-in tools are always on. Tools from MCP servers and extensions get swit
 ↑↓ move · Esc close

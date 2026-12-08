@@ -81,9 +81,25 @@ pub(crate) fn frame(
         footer: "↑↓/PgUp/PgDn scroll · Esc close".to_owned(),
     };
     let visible = rows_height(&frame, height);
-    let last = frame.rows.len();
-    frame.list.select(frame.list.selected(), last, visible);
     frame
+        .list
+        .select(frame.list.selected(), frame.rows.len(), visible);
+    if !frame.rows.is_empty() {
+        let last = frame.rows.len().saturating_sub(1);
+        clamp_stale_tail(&mut frame.list, last, visible);
+    }
+    frame
+}
+
+// `List::select` keeps `top >= full` for a last-row selection. When
+// `top == full`, setting that same selected row and first row is the
+// identity, so changing `>` to `>=` cannot change what the consumer sees.
+#[cfg_attr(false, mutants::skip)]
+fn clamp_stale_tail(list: &mut List, last: usize, visible: usize) {
+    let full = last.saturating_sub(visible.saturating_sub(1));
+    if list.selected() == last && list.top() > full {
+        list.set_line_window(last, full);
+    }
 }
 
 /// Wraps one logical `line` into physical rows: a dash-space line draws
@@ -97,7 +113,9 @@ fn push_line(rows: &mut Vec<Vec<(String, Option<Spot>, Ink)>>, line: &str, width
     }
     if let Some(body) = line.strip_prefix(SOURCE_BULLET) {
         // The marker's display width, not its bytes: `•` takes one cell.
-        let body_width = width.saturating_sub(crate::format::width(BULLET)).max(1);
+        let body_width = width
+            .saturating_sub(4 + crate::format::width(BULLET))
+            .max(1);
         let mut wrapped = crate::format::wrap(body, body_width).into_iter();
         match wrapped.next() {
             Some(first) => {
@@ -118,7 +136,8 @@ fn push_line(rows: &mut Vec<Vec<(String, Option<Spot>, Ink)>>, line: &str, width
         }
         return;
     }
-    for row in crate::format::wrap(line, width) {
+    let body_width = width.saturating_sub(4).max(1);
+    for row in crate::format::wrap(line, body_width) {
         rows.push(vec![(row, None, Ink::Plain)]);
     }
 }
