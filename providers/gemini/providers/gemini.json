@@ -264,23 +264,6 @@
         "input": 4,
         "output": 20
       },
-      "id": "gemini-4-argon",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 32768,
-      "name": "Gemini 4 Argon",
-      "protocol": "google-generative-ai"
-    },
-    {
-      "base_url": "https://generativelanguage.googleapis.com/v1beta",
-      "context_window": 1048576,
-      "cost": {
-        "cache_read": 0.2,
-        "input": 4,
-        "output": 20
-      },
       "id": "gemini-4-carbon",
       "input": [
         "text",

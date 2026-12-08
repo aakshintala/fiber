@@ -259,6 +259,87 @@ fn tinsel_alpha_free_accepts_its_max_only_thinking_row() {
     assert_eq!(tinsel["thinking_levels"], serde_json::json!(["max"]));
 }
 
+/// Builds a `--from` snapshot pinning the id's opencode entry (the test
+/// pins the entry so it does not depend on snapshot drift), generates,
+/// and asserts the Zen row yields exactly `levels`: a refusal fails the
+/// `code == 0` assertion and a dropped level fails the exact-levels
+/// assertion.
+fn assert_zen_thinking_levels(id: &str, entry: serde_json::Value, levels: &[&str]) {
+    let dir = TempDir::new("xtask-models-dev-zen-thinking");
+    let mut catalog: serde_json::Value =
+        serde_json::from_slice(include_bytes!("models-dev.json")).unwrap();
+    catalog
+        .get_mut("opencode")
+        .unwrap()
+        .get_mut("models")
+        .unwrap()
+        .as_object_mut()
+        .unwrap()
+        .insert(id.to_owned(), entry);
+    let snapshot = dir.path().join("models-dev.json");
+    std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
+
+    let (code, out) = models_dev(&dir, &["--from", snapshot.to_str().unwrap()]);
+    assert_eq!(
+        code, 0,
+        "the {id} thinking row must generate successfully: {out}"
+    );
+
+    let generated: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(
+            dir.path()
+                .join("providers/opencode/providers/opencode-zen.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let model = generated
+        .get("models")
+        .and_then(serde_json::Value::as_array)
+        .unwrap()
+        .iter()
+        .find(|model| model.get("id").and_then(serde_json::Value::as_str) == Some(id))
+        .unwrap();
+    assert_eq!(
+        model.get("thinking_levels").unwrap(),
+        &serde_json::json!(levels)
+    );
+}
+
+#[test]
+fn amazon_ergo_accepts_its_full_thinking_row() {
+    // https://models.dev/api.json (fetched 2026-12-08): the live opencode
+    // entry names reasoning options low, medium, high, xhigh and max.
+    assert_zen_thinking_levels(
+        "amazon-ergo-1.0",
+        serde_json::json!({
+            "cost": {"cache_read": 0, "input": 0, "output": 0},
+            "limit": {"context": 1048576, "output": 131072},
+            "modalities": {"input": ["text"], "output": ["text"]},
+            "name": "Amazon Ergo 1.0",
+            "tool_call": true
+        }),
+        &["low", "medium", "high", "xhigh", "max"],
+    );
+}
+
+#[test]
+fn deepseek_v4_1_flash_ultra_fast_accepts_its_low_high_max_thinking_row() {
+    // https://models.dev/api.json (fetched 2026-12-08): the live opencode
+    // entry carries a reasoning toggle plus effort options low, high and max.
+    assert_zen_thinking_levels(
+        "deepseek-v4.1-flash-ultra-fast",
+        serde_json::json!({
+            "cost": {"cache_read": 0, "input": 0, "output": 0},
+            "limit": {"context": 1000000, "output": 384000},
+            "modalities": {"input": ["text", "image"], "output": ["text"]},
+            "name": "DeepSeek V4.1 Flash Ultra Fast",
+            "tool_call": true
+        }),
+        &["low", "high", "max"],
+    );
+}
+
 #[test]
 fn every_table_entry_matches_a_snapshot_model() {
     let dir = TempDir::new("xtask-models-dev-table-entries");
