@@ -101,8 +101,7 @@ pub struct SessionExtensions {
     /// The session's backend-neutral callback owner: Lua extensions
     /// register their VMs here, process extensions their generations, and
     /// every hook, watcher, tool, search and command dispatch resolves
-    /// through it. Provider and harness calls stay on `LuaExtension`
-    /// directly.
+    /// through it. Provider calls stay on `LuaExtension` directly.
     runtime: Runtime,
     /// Every watcher the loaded extensions registered, in extension-name
     /// order then registration order: what [`SessionExtensions::deliver`]
