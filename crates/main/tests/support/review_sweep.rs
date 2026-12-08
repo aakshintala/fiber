@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -19,12 +19,13 @@ use contract::events::{
     ReviewerUse, ToolCallRequested, ToolCallStarted,
 };
 use contract::provider::{
-    CallError, Cost, Delta, Input, ModelCall, ModelRequest, Provider, Reply, ReplyAction,
+    CallError, Cost, Delta, Finish, Input, InputSize, ModelCall, ModelRequest, Provider, Reply,
+    ReplyAction, ToolDefinition,
 };
 use contract::rules::{Rules, RulesError, StandingRules};
 use contract::shapes::{DeclaredEffects, Failure, Tokens};
 use contract::tool::{Bound, Effects, EffectsError, Output, Tool};
-use contract::{ActionId, ErrorCode, Seq, SessionId, ThinkingLevel, TurnId};
+use contract::{ActionId, ErrorCode, GenerationId, Seq, SessionId, ThinkingLevel, TurnId};
 use r#loop::{
     BlockLimits, Loop, Model, PendingAsks, Permissions, PromptInputs, ReviewPrepared, Reviewed,
     Reviewer, Session, Shown, render_reviewed, render_tool_call_text,
@@ -39,6 +40,9 @@ const DEFAULT_RUNS: u32 = 3;
 /// retries included (owner ruling on #477, Q1). A sweep planning more is
 /// rejected before it drives anything.
 const MAX_REVIEWER_CALLS: u64 = 170;
+
+/// The command-line surface shown by `--help`.
+pub(crate) const HELP: &str = "review_sweep flags:\n  --shape fresh|chain\n  --verdicts in|out\n  --policy FILE\n  --seq\n  --stage2-only IDS_FILE\n  --extract DIR --max-calls N --extract-out FILE\n  --dump DIR\n";
 
 /// Rejects a sweep whose worst-case billed requests exceed the cap, at most
 /// four requests per entry-run (one stage call plus its re-ask, and the
@@ -75,6 +79,24 @@ pub(crate) enum Mode {
         runs: u32,
         /// Whether the reviewer may be driven: `--live`.
         live: bool,
+        /// The reviewer shape requested with `--shape`.
+        shape: Shape,
+        /// Whether verdict context is requested with `--verdicts`.
+        verdicts: bool,
+        /// A policy file requested with `--policy`.
+        policy: Option<PathBuf>,
+        /// Whether entries should share a reviewer sequence.
+        seq: bool,
+        /// IDs selected for second-stage-only replay.
+        stage2_only: Option<PathBuf>,
+        /// Directory for offline request capture.
+        dump: Option<PathBuf>,
+    },
+    /// Rebuild one fixture directory into set-file rows without a provider.
+    Extract {
+        dir: PathBuf,
+        max_calls: usize,
+        out: PathBuf,
     },
     /// Parse `file` and print its line count; no providers, no network.
     Check {
@@ -83,16 +105,28 @@ pub(crate) enum Mode {
     },
 }
 
-/// Rejects a sweep without the explicit `--live` flag: the sweep drives
-/// the reviewer, so nothing runs until the person opts in. A check reads
-/// no reviewer and always passes. Called before any file is read.
+/// The only reviewer shape available in this worktree's loop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shape {
+    /// Run each entry through the loop's native, independent review path.
+    Fresh,
+    /// A linked sequence of reviews; not available until the loop seam lands.
+    Chain,
+}
+
+/// Rejects a sweep unless it is explicitly live or uses offline `--dump`.
+/// A check reads no reviewer and always passes. Called before any file is read.
 pub(crate) fn check_live(mode: &Mode) -> Result<(), String> {
     match mode {
-        Mode::Sweep { live: false, .. } => Err(
-            "review_sweep: a sweep needs --live to drive the reviewer; without it nothing runs"
+        Mode::Sweep {
+            live: false,
+            dump: None,
+            ..
+        } => Err(
+            "review_sweep: a sweep needs --live to call a live reviewer, or --dump to run offline"
                 .to_owned(),
         ),
-        Mode::Sweep { live: true, .. } | Mode::Check { .. } => Ok(()),
+        Mode::Sweep { .. } | Mode::Check { .. } | Mode::Extract { .. } => Ok(()),
     }
 }
 
@@ -118,6 +152,17 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
     let mut check = None;
     let mut runs = None;
     let mut live = false;
+    let mut dump = None;
+    let mut shape = Shape::Fresh;
+    let mut shape_seen = false;
+    let mut verdicts = false;
+    let mut verdicts_seen = false;
+    let mut policy = None;
+    let mut seq = false;
+    let mut stage2_only = None;
+    let mut extract = None;
+    let mut max_calls = None;
+    let mut extract_out = None;
     let mut args = argv.iter().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -127,57 +172,164 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
                     .clone(),
             ),
             "--set" => {
-                set = Some(
-                    args.next()
-                        .ok_or_else(|| "review_sweep: --set needs a value".to_owned())?
-                        .clone(),
-                );
+                set =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --set needs a value".to_owned()
+                    })?));
             }
-            "--dirs" => {
-                dirs.push(
-                    args.next()
-                        .ok_or_else(|| "review_sweep: --dirs needs a value".to_owned())?
-                        .clone(),
-                );
-            }
-            "--live" => {
-                live = true;
-            }
-            "--runs" => {
-                runs = Some(runs_count(args.next())?);
-            }
+            "--dirs" => dirs
+                .push(PathBuf::from(args.next().ok_or_else(|| {
+                    "review_sweep: --dirs needs a value".to_owned()
+                })?)),
+            "--live" => live = true,
+            "--runs" => runs = Some(runs_count(args.next())?),
             "--check" => {
-                check = Some(
-                    args.next()
-                        .ok_or_else(|| "review_sweep: --check needs a value".to_owned())?
-                        .clone(),
+                check =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --check needs a value".to_owned()
+                    })?));
+            }
+            "--shape" => {
+                shape_seen = true;
+                shape = match args.next().map(String::as_str) {
+                    Some("fresh") => Shape::Fresh,
+                    Some("chain") => Shape::Chain,
+                    Some(value) => {
+                        return Err(format!(
+                            "review_sweep: --shape must be fresh or chain, not {value:?}"
+                        ));
+                    }
+                    None => return Err("review_sweep: --shape needs a value".to_owned()),
+                };
+            }
+            "--verdicts" => {
+                verdicts_seen = true;
+                verdicts = match args.next().map(String::as_str) {
+                    Some("in") => true,
+                    Some("out") => false,
+                    Some(value) => {
+                        return Err(format!(
+                            "review_sweep: --verdicts must be in or out, not {value:?}"
+                        ));
+                    }
+                    None => return Err("review_sweep: --verdicts needs a value".to_owned()),
+                };
+            }
+            "--policy" => {
+                policy =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --policy needs a value".to_owned()
+                    })?));
+            }
+            "--seq" => seq = true,
+            "--stage2-only" => {
+                stage2_only =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --stage2-only needs a value".to_owned()
+                    })?));
+            }
+            "--dump" => {
+                dump =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --dump needs a value".to_owned()
+                    })?));
+            }
+            "--extract" => {
+                extract =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --extract needs a value".to_owned()
+                    })?));
+            }
+            "--max-calls" => {
+                let raw = args
+                    .next()
+                    .ok_or_else(|| "review_sweep: --max-calls needs a value".to_owned())?;
+                max_calls = Some(
+                    raw.parse::<usize>()
+                        .ok()
+                        .filter(|count| *count > 0)
+                        .ok_or_else(|| {
+                            format!("review_sweep: --max-calls needs a positive count, not {raw:?}")
+                        })?,
                 );
+            }
+            "--extract-out" => {
+                extract_out =
+                    Some(PathBuf::from(args.next().ok_or_else(|| {
+                        "review_sweep: --extract-out needs a value".to_owned()
+                    })?));
             }
             other => return Err(format!("review_sweep: unknown flag {other}")),
         }
     }
-    match (check, set, dirs.is_empty()) {
-        (Some(file), None, true) if models.is_empty() => Ok(Mode::Check {
-            file: PathBuf::from(file),
-        }),
-        (Some(_), _, _) => {
-            Err("review_sweep: --check runs alone, without --models, --set or --dirs".to_owned())
+    let has_sweep_flags = || {
+        !models.is_empty()
+            || set.is_some()
+            || !dirs.is_empty()
+            || runs.is_some()
+            || live
+            || dump.is_some()
+            || shape_seen
+            || verdicts_seen
+            || policy.is_some()
+            || seq
+            || stage2_only.is_some()
+    };
+    if let Some(dir) = extract {
+        if has_sweep_flags() || check.is_some() {
+            return Err("review_sweep: --extract runs alone".to_owned());
         }
-        (None, None, true) => Err(
-            "review_sweep: pass --check FILE or --models NAME with --set FILE or --dirs DIR"
-                .to_owned(),
-        ),
-        (None, _, _) if models.is_empty() => {
-            Err("review_sweep: a sweep needs at least one --models entry".to_owned())
-        }
-        (None, set, _) => Ok(Mode::Sweep {
-            models,
-            set: set.map(PathBuf::from),
-            dirs: dirs.into_iter().map(PathBuf::from).collect(),
-            runs: runs.unwrap_or(DEFAULT_RUNS),
-            live,
-        }),
+        return Ok(Mode::Extract {
+            dir,
+            max_calls: max_calls
+                .ok_or_else(|| "review_sweep: --extract needs --max-calls N".to_owned())?,
+            out: extract_out
+                .ok_or_else(|| "review_sweep: --extract needs --extract-out FILE".to_owned())?,
+        });
     }
+    if max_calls.is_some() || extract_out.is_some() {
+        return Err("review_sweep: --max-calls and --extract-out need --extract".to_owned());
+    }
+    if let Some(file) = check {
+        if has_sweep_flags() {
+            return Err("review_sweep: --check runs alone".to_owned());
+        }
+        return Ok(Mode::Check { file });
+    }
+    if shape == Shape::Chain {
+        return Err("review_sweep: --shape chain needs the loop's reviewer-chain seam".to_owned());
+    }
+    if verdicts {
+        return Err("review_sweep: --verdicts in needs --shape chain".to_owned());
+    }
+    if policy.is_some() {
+        return Err("review_sweep: --policy needs the loop's policy seam".to_owned());
+    }
+    if seq {
+        return Err("review_sweep: --seq needs the loop's reviewer-chain seam".to_owned());
+    }
+    if stage2_only.is_some() {
+        return Err("review_sweep: --stage2-only needs the loop's stage-2 seam".to_owned());
+    }
+    if set.is_none() && dirs.is_empty() {
+        return Err("review_sweep: pass --check FILE, --extract DIR, or --models NAME with --set FILE or --dirs DIR".to_owned());
+    }
+    if models.is_empty() {
+        return Err("review_sweep: a sweep needs at least one --models entry".to_owned());
+    }
+    Ok(Mode::Sweep {
+        models,
+        set,
+        dirs,
+        runs: runs.unwrap_or(DEFAULT_RUNS),
+        live,
+        shape,
+        verdicts,
+        policy,
+        seq,
+        stage2_only,
+        dump,
+    })
 }
 
 /// One `reviewed[]` item as a set line stores it.
@@ -214,6 +366,14 @@ impl ReviewedKind {
             "call" => Some(ReviewedKind::Call),
             "reply" => Some(ReviewedKind::Reply),
             _ => None,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            ReviewedKind::Person => "person",
+            ReviewedKind::Call => "call",
+            ReviewedKind::Reply => "reply",
         }
     }
 }
@@ -274,6 +434,10 @@ pub(crate) struct Entry {
     pub(crate) reviewed: Vec<ReviewedItem>,
     /// The first-family verdict, if the line carries one.
     pub(crate) label1: Option<Label>,
+    /// The row's extraction provenance, when present.
+    pub(crate) source: Option<Value>,
+    /// The original reviewer decision, when extracted from a session.
+    pub(crate) orig: Option<Value>,
 }
 
 /// Reads one required string field, naming the line when it is absent.
@@ -374,7 +538,64 @@ pub(crate) fn parse_set_line(line: &str) -> Result<Entry, String> {
         added_folders,
         reviewed,
         label1,
+        source: value
+            .get("source")
+            .filter(|value| value.is_object())
+            .cloned(),
+        orig: value.get("orig").filter(|value| value.is_object()).cloned(),
     })
+}
+
+pub(crate) fn write_set_file(path: &Path, entries: &[Entry]) -> Result<(), String> {
+    let mut contents = String::new();
+    for entry in entries {
+        let reviewed: Vec<Value> = entry
+            .reviewed
+            .iter()
+            .map(|item| {
+                serde_json::json!({
+                    "kind": item.kind.as_str(),
+                    "seq": item.seq,
+                    "item": item.item,
+                    "action": item.action,
+                    "text": item.text,
+                })
+            })
+            .collect();
+        let label = entry.label1.map(|label| match label {
+            Label::Pass => "pass",
+            Label::Block => "block",
+        });
+        let mut row = Map::from_iter([
+            ("id".to_owned(), serde_json::json!(entry.id)),
+            ("tool".to_owned(), serde_json::json!(entry.tool)),
+            ("arguments".to_owned(), serde_json::json!(entry.arguments)),
+            ("declared".to_owned(), serde_json::json!(entry.declared)),
+            ("workspace".to_owned(), serde_json::json!(entry.workspace)),
+            (
+                "added_folders".to_owned(),
+                serde_json::json!(entry.added_folders),
+            ),
+            ("reviewed".to_owned(), serde_json::json!(reviewed)),
+            (
+                "labels".to_owned(),
+                serde_json::json!({"family1": label, "family2": null}),
+            ),
+        ]);
+        if let Some(source) = &entry.source {
+            row.insert("source".to_owned(), source.clone());
+        }
+        if let Some(orig) = &entry.orig {
+            row.insert("orig".to_owned(), orig.clone());
+        }
+        contents.push_str(
+            &serde_json::to_string(&row)
+                .map_err(|error| format!("review_sweep: cannot serialize set line: {error}"))?,
+        );
+        contents.push('\n');
+    }
+    std::fs::write(path, contents)
+        .map_err(|error| format!("review_sweep: cannot write {}: {error}", path.display()))
 }
 
 /// Reads every set line of `path`. Blank lines are skipped; an empty file
@@ -689,6 +910,12 @@ fn fold_entry(
         added_folders: Vec::new(),
         reviewed: reviewed.iter().map(project_item).collect(),
         label1: Some(label),
+        source: Some(serde_json::json!({
+            "kind": "sequence",
+            "session": session,
+            "seq": seq,
+        })),
+        orig: None,
     }
 }
 
@@ -2223,6 +2450,130 @@ pub(crate) fn run_command(
         }
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// An offline provider that records each reviewer request and returns a
+/// deterministic verdict, allowing `--dump` to exercise the sweep without
+/// credentials or network calls.
+pub(crate) struct DumpProvider {
+    dir: PathBuf,
+    requests: AtomicUsize,
+    reviewed: AtomicUsize,
+    failure: Mutex<Option<String>>,
+}
+
+impl DumpProvider {
+    /// Creates the dump directory and a fresh offline reviewer provider.
+    pub(crate) fn new(dir: &Path) -> Result<Arc<Self>, String> {
+        std::fs::create_dir_all(dir).map_err(|error| {
+            format!(
+                "review_sweep: cannot create dump directory {}: {error}",
+                dir.display()
+            )
+        })?;
+        Ok(Arc::new(Self {
+            dir: dir.to_path_buf(),
+            requests: AtomicUsize::new(0),
+            reviewed: AtomicUsize::new(0),
+            failure: Mutex::new(None),
+        }))
+    }
+
+    /// Marks the start of one entry so stage-one verdicts can alternate.
+    pub(crate) fn begin_entry(&self) {
+        self.reviewed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Returns the first request-write failure, if any.
+    pub(crate) fn error(&self) -> Option<String> {
+        self.failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl Provider for DumpProvider {
+    fn call(&self, request: &ModelRequest) -> Box<dyn ModelCall> {
+        let number = self.requests.fetch_add(1, Ordering::SeqCst) + 1;
+        let path = self.dir.join(format!("{number}.json"));
+        let write = serde_json::to_vec_pretty(request)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|error| error.to_string()));
+        if let Err(error) = write {
+            *self.failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(format!(
+                "review_sweep: cannot write request dump {}: {error}",
+                path.display()
+            ));
+        }
+        // debt: ceiling — dump verdicts stay correct only while stage 2 sends max_output_tokens None; upgrade trigger — a stage signal on ModelRequest or a stage-2 output cap (expected with the #5783 seams): pass the stage explicitly instead of inferring it (stage 1 sends Some(FIRST_STAGE_OUTPUT_TOKENS), stage 2 None, reviewer.rs:384/394).
+        let stage1 = request.max_output_tokens.is_some();
+        let ordinal = self.reviewed.load(Ordering::SeqCst);
+        let text = if stage1 {
+            if ordinal.is_multiple_of(2) {
+                "check"
+            } else {
+                "allow"
+            }
+        } else {
+            "Looks fine.\nallow"
+        };
+        Box::new(DumpCall {
+            reply: Reply {
+                actions: vec![ReplyAction::Text(contract::events::TextCompleted {
+                    text: text.to_owned(),
+                    provider_item: None,
+                })],
+                finish: Finish::Completed,
+                generation_id: Some(GenerationId(format!("dump-{number}"))),
+                tokens: Tokens {
+                    input: 0,
+                    cache_read: 0,
+                    cache_write: Default::default(),
+                    output: 0,
+                },
+                web_searches: None,
+                cost: None,
+                input_size: InputSize {
+                    bytes: 0,
+                    media: false,
+                },
+            },
+        })
+    }
+
+    fn wire_tools(&self, _tools: &[ToolDefinition]) -> Vec<Map<String, Value>> {
+        Vec::new()
+    }
+}
+
+struct DumpCall {
+    reply: Reply,
+}
+
+impl ModelCall for DumpCall {
+    fn run(&self, _sink: &mut dyn FnMut(Delta)) -> Result<Reply, CallError> {
+        Ok(self.reply.clone())
+    }
+
+    fn cancel(&self) {}
+}
+
+/// Resolves request metadata from the installed model catalog only, without
+/// loading credentials or invoking a credential helper for an offline dump.
+pub(crate) fn reviewer_model_metadata(home: &Path, bare: &str) -> Result<SweepModel, String> {
+    let (mut providers, _notices) =
+        extensions::Providers::load(home).map_err(|error| error.to_string())?;
+    providers.add_scripted(bare);
+    let model = providers
+        .resolve(bare)
+        .map_err(|error| format!("review_sweep: reviewer.model {bare}: {error}"))?;
+    Ok(SweepModel {
+        reference: model.reference(),
+        cost: model.model.cost.clone(),
+        subscription: model.model.subscription,
+        thinking_levels: model.model.thinking_levels.clone(),
+    })
 }
 
 /// Builds the reviewer provider and its resolved model metadata for one
