@@ -3683,7 +3683,7 @@ fn a_settled_delegate_behind_a_suspended_batch_writes_after_results() {
     history.write(message_started(), Some("a_9"));
     history.write(requested("shell", "Paris"), Some("a_0"));
     history.write(job_started("j_a"), Some("a_0"));
-    history.write(delegate_started("j_a", "s_a", "fiber"), Some("a_0"));
+    history.write(delegate_started("j_a", "s_a"), Some("a_0"));
     history.write(completed_event("Started j_a."), Some("a_0"));
     history.write(requested("exec", "Paris"), Some("a_1"));
     history.write(standing_request("r_9"), Some("a_1"));
@@ -6311,11 +6311,11 @@ fn usage_copy(id: &str, cost: Option<f64>, origin: &str) -> Event {
     Event::UsageRecorded(line)
 }
 
-fn delegate_started(job: &str, session: &str, harness: &str) -> Event {
+fn delegate_started(job: &str, session: &str) -> Event {
     Event::DelegateStarted(contract::events::DelegateStarted {
         job_id: contract::JobId(job.into()),
         delegate_session_id: support::fixture_id(session),
-        harness: harness.into(),
+        harness: "fiber".into(),
         model: MODEL.into(),
         workspace: "/w".into(),
         worktree: None,
@@ -6404,7 +6404,7 @@ fn exited_cost(history: &History, summary: &r#loop::Summary) -> Option<f64> {
 fn an_orphaned_delegate_s_records_are_backfilled_after_its_orphan_marking() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_1"), None);
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // The delegate's log holds an initial record and its correction; the
     // parent copied neither before crashing. No terminal event is written:
     // the released lock below is the completion edge, not any last line.
@@ -6449,7 +6449,7 @@ fn an_orphaned_delegate_s_records_are_backfilled_after_its_orphan_marking() {
 fn a_backfill_skips_the_records_the_parent_already_copied() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_1"), None);
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // The initial record reached the parent live, before the crash.
     history.write(usage_copy("g_1", Some(0.10), "s_child"), None);
     let delegate = stage_delegate(&history, "s_child");
@@ -6499,7 +6499,7 @@ fn ephemeral(session: &str, event: &Event) -> Envelope {
 fn a_backfill_does_not_count_an_ephemeral_copy_as_the_parents() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_1"), None);
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // The parent log holds only an ephemeral copy: it is no durable
     // record, so the delegate's line is still missing.
     append_raw(
@@ -6528,7 +6528,7 @@ fn a_backfill_does_not_count_an_ephemeral_copy_as_the_parents() {
 fn a_backfill_skips_an_ephemeral_line_in_the_delegates_log() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_1"), None);
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     let delegate = stage_delegate(&history, "s_child");
     delegate
         .append(&History::usage("g_1", MODEL, Some(0.10)), None, None)
@@ -6558,7 +6558,7 @@ fn a_backfill_skips_an_ephemeral_line_in_the_delegates_log() {
 fn a_backfill_appends_nothing_the_parent_already_holds() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_1"), None);
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     history.write(usage_copy("g_1", Some(0.10), "s_child"), None);
     history.write(usage_copy("g_1", Some(0.18), "s_child"), None);
     let delegate = stage_delegate(&history, "s_child");
@@ -6591,7 +6591,7 @@ fn a_backfill_appends_nothing_the_parent_already_holds() {
 fn a_backfill_matches_occurrences_in_order_not_the_latest_value() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_1"), None);
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // The parent holds only the first A of the delegate's A, B, A: the
     // ledger's latest value already equals the last record, yet the
     // middle correction and the repeated payload are both missing.
@@ -6630,7 +6630,7 @@ fn a_backfill_matches_occurrences_in_order_not_the_latest_value() {
 fn a_resume_after_a_backfill_appends_no_further_copies() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_1"), None);
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     let delegate = stage_delegate(&history, "s_child");
     delegate
         .append(&History::usage("g_1", MODEL, Some(0.10)), None, None)
@@ -6657,7 +6657,7 @@ fn a_resume_after_a_backfill_appends_no_further_copies() {
 fn a_backfill_keeps_generations_and_grandchild_origins_distinct() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_1"), None);
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     history.write(usage_copy("g_1", Some(0.25), "s_child"), None);
     // Interleaved generations, and a line whose origin a grandchild
     // already set: the parent holds none of them.
@@ -6717,7 +6717,7 @@ fn a_backfill_keeps_generations_and_grandchild_origins_distinct() {
 fn a_mapped_orphan_without_a_log_keeps_its_marking_and_copies_nothing() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_9"), None);
-    history.write(delegate_started("j_9", "s_gone", "fiber"), None);
+    history.write(delegate_started("j_9", "s_gone"), None);
     // No delegate directory was staged: the log is gone with its writer.
     history.freeze();
 
@@ -6743,31 +6743,6 @@ fn an_orphan_without_a_delegate_start_copies_nothing() {
     let mut history = History::new(Vec::new());
     // No `delegate_started`: nothing maps the job to a delegate log.
     history.write(job_started("j_8"), None);
-    history.freeze();
-
-    drop(resume_for_backfill(&mut history));
-    fakes::event_kinds::assert_kinds_multiset(
-        &(history.new_kinds()),
-        &([EventKind::JobCompleted]),
-        &[],
-        None,
-        fakes::event_kinds::COUNT_DOC,
-    );
-}
-
-#[test]
-fn an_orphan_on_another_harness_copies_nothing() {
-    let mut history = History::new(Vec::new());
-    // Another harness names its own id: the mapping only covers Fiber
-    // delegates, so this orphan resolves to skip-and-continue even though
-    // a same-named directory holds usage lines.
-    history.write(job_started("j_7"), None);
-    history.write(delegate_started("j_7", "s_other", "other"), None);
-    let delegate = stage_delegate(&history, "s_other");
-    delegate
-        .append(&History::usage("g_7", MODEL, Some(0.10)), None, None)
-        .unwrap();
-    drop(delegate);
     history.freeze();
 
     drop(resume_for_backfill(&mut history));
@@ -6817,9 +6792,9 @@ fn settle_exit(code: i32, text: Option<&str>, error: Option<contract::shapes::Fa
 fn two_delegate_history() -> History {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_settle"), None);
-    history.write(delegate_started("j_settle", "s_settle", "fiber"), None);
+    history.write(delegate_started("j_settle", "s_settle"), None);
     history.write(job_started("j_orphan"), None);
-    history.write(delegate_started("j_orphan", "s_orphan", "fiber"), None);
+    history.write(delegate_started("j_orphan", "s_orphan"), None);
     let settle = stage_delegate(&history, "s_settle");
     settle.append(&fiber_started(), None, None).unwrap();
     settle
@@ -6893,7 +6868,7 @@ fn a_resumed_parent_orphans_a_delegate() {
 fn a_settle_skips_a_missing_delegate_log() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_9"), None);
-    history.write(delegate_started("j_9", "s_gone", "fiber"), None);
+    history.write(delegate_started("j_9", "s_gone"), None);
     // No delegate directory was staged: the log is gone with its writer,
     // so the settle skips it and the orphan marking stands.
     history.freeze();
@@ -6919,7 +6894,7 @@ fn a_settle_skips_a_missing_delegate_log() {
 fn a_settled_large_message_cuts_text_and_records_artifact() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_big"), None);
-    history.write(delegate_started("j_big", "s_big", "fiber"), None);
+    history.write(delegate_started("j_big", "s_big"), None);
     let delegate = stage_delegate(&history, "s_big");
     delegate.append(&fiber_started(), None, None).unwrap();
     // Over the 16 KiB bound, so the settle cuts it as the live path does.
@@ -6964,7 +6939,7 @@ fn a_settled_large_message_cuts_text_and_records_artifact() {
 fn a_settled_delegate_finish_is_redacted_before_completion_and_backfill() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_redact"), None);
-    history.write(delegate_started("j_redact", "s_redact", "fiber"), None);
+    history.write(delegate_started("j_redact", "s_redact"), None);
     let delegate = stage_delegate(&history, "s_redact");
     delegate.append(&fiber_started(), None, None).unwrap();
     delegate
@@ -7022,10 +6997,7 @@ fn a_settled_delegate_finish_is_redacted_before_completion_and_backfill() {
 fn a_current_run_finish_without_completion_is_not_written_twice() {
     let mut history = History::new(vec![Scripted::text("Noted.")]);
     history.write(job_started("j_duplicate"), None);
-    history.write(
-        delegate_started("j_duplicate", "s_duplicate", "fiber"),
-        None,
-    );
+    history.write(delegate_started("j_duplicate", "s_duplicate"), None);
     let Event::FiberExited(exit) = settle_exit(0, Some("already recorded"), None) else {
         unreachable!();
     };
@@ -7076,7 +7048,7 @@ fn a_current_run_finish_without_completion_is_not_written_twice() {
 fn a_previous_run_finish_does_not_suppress_the_current_run_finish() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_reopened"), None);
-    history.write(delegate_started("j_reopened", "s_reopened", "fiber"), None);
+    history.write(delegate_started("j_reopened", "s_reopened"), None);
     let Event::FiberExited(exit) = settle_exit(0, Some("old"), None) else {
         unreachable!();
     };
@@ -7120,7 +7092,7 @@ fn a_previous_run_finish_does_not_suppress_the_current_run_finish() {
 fn a_current_parent_run_without_a_matching_delegate_start_stays_orphaned() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_no_start"), None);
-    history.write(delegate_started("j_no_start", "s_no_start", "fiber"), None);
+    history.write(delegate_started("j_no_start", "s_no_start"), None);
     let delegate = stage_delegate(&history, "s_no_start");
     delegate
         .append(&settle_exit(0, Some("unmatched exit"), None), None, None)
@@ -7145,7 +7117,7 @@ fn a_current_parent_run_without_a_matching_delegate_start_stays_orphaned() {
 fn a_delegate_exit_from_a_run_without_a_parent_start_does_not_settle_the_job() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_mismatch"), None);
-    history.write(delegate_started("j_mismatch", "s_mismatch", "fiber"), None);
+    history.write(delegate_started("j_mismatch", "s_mismatch"), None);
     let delegate = stage_delegate(&history, "s_mismatch");
     delegate.append(&fiber_started(), None, None).unwrap();
     delegate
@@ -7175,7 +7147,7 @@ fn a_delegate_exit_from_a_run_without_a_parent_start_does_not_settle_the_job() {
 fn two_parent_starts_settle_only_from_the_matching_latest_delegate_run() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_two_runs"), None);
-    history.write(delegate_started("j_two_runs", "s_two_runs", "fiber"), None);
+    history.write(delegate_started("j_two_runs", "s_two_runs"), None);
     history.write(job_started("j_two_runs"), None);
     let delegate = stage_delegate(&history, "s_two_runs");
     delegate.append(&fiber_started(), None, None).unwrap();
@@ -7221,7 +7193,7 @@ fn two_parent_starts_settle_only_from_the_matching_latest_delegate_run() {
 fn a_stale_exit_from_an_earlier_run_keeps_the_orphan_standing() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_stale"), None);
-    history.write(delegate_started("j_stale", "s_stale", "fiber"), None);
+    history.write(delegate_started("j_stale", "s_stale"), None);
     let delegate = stage_delegate(&history, "s_stale");
     delegate.append(&fiber_started(), None, None).unwrap();
     delegate
@@ -7256,7 +7228,7 @@ fn a_settled_completion_carries_the_logged_exit_code() {
         ("j_error", "s_error"),
     ] {
         history.write(job_started(job), None);
-        history.write(delegate_started(job, session, "fiber"), None);
+        history.write(delegate_started(job, session), None);
     }
     let zero = stage_delegate(&history, "s_zero");
     zero.append(&fiber_started(), None, None).unwrap();
@@ -7408,7 +7380,7 @@ fn a_resume_waits_out_a_live_writer_and_backfills_its_final_lines() {
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let mut history = History::new(Vec::new());
     history.write(job_started("j_1"), None);
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // The old writer is still active, holding its session lock with a
     // partial log: no terminal event will ever arrive, only the release.
     let delegate = stage_delegate(&history, "s_child");
@@ -7466,7 +7438,7 @@ fn a_resume_backfills_a_writer_that_died_mid_stream() {
     let deadline = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
     let mut history = History::new(Vec::new());
     history.write(job_started("j_1"), None);
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // The writer dies with its lock held and its log partial: the lock
     // releases with the dead writer, which is the only completion edge.
     let delegate = stage_delegate(&history, "s_child");
@@ -7502,7 +7474,7 @@ fn a_resume_backfills_a_writer_that_died_mid_stream() {
 fn a_backfill_copies_the_good_prefix_past_a_corrupt_line() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_1"), None);
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     let delegate = stage_delegate(&history, "s_child");
     delegate
         .append(&History::usage("g_1", MODEL, Some(0.10)), None, None)
@@ -7547,7 +7519,7 @@ fn a_settled_message_is_written_whole_to_the_delegates_final_file() {
     for message in ["Done.", ""] {
         let mut history = History::new(Vec::new());
         history.write(job_started("j_file"), None);
-        history.write(delegate_started("j_file", "s_file", "fiber"), None);
+        history.write(delegate_started("j_file", "s_file"), None);
         let delegate = stage_delegate(&history, "s_file");
         delegate.append(&fiber_started(), None, None).unwrap();
         delegate
@@ -7614,7 +7586,7 @@ fn recording_finish() -> contract::jobs::FinishWorktree {
 fn settle_history(job: &str, session: &str, first: Event, text: &str) -> History {
     let mut history = History::new(Vec::new());
     history.write(job_started(job), None);
-    history.write(delegate_started(job, session, "fiber"), None);
+    history.write(delegate_started(job, session), None);
     let delegate = stage_delegate(&history, session);
     delegate.append(&first, None, None).unwrap();
     delegate.append(&fiber_started(), None, None).unwrap();
@@ -7719,7 +7691,7 @@ fn a_settled_finish_of_a_non_isolated_delegate_reports_no_worktree() {
 fn a_settle_with_a_non_session_first_line_reports_no_worktree() {
     let mut history = History::new(Vec::new());
     history.write(job_started("j_1"), None);
-    history.write(delegate_started("j_1", "s_child", "fiber"), None);
+    history.write(delegate_started("j_1", "s_child"), None);
     // A readable first line that is not `session_started`: the exit still
     // settles the job, but there is no recorded worktree to report.
     let delegate = stage_delegate(&history, "s_child");

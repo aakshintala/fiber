@@ -22,9 +22,11 @@ One JSON object per line:
 - `workspace`: fixture working directory verbatim (`/synthetic/...`) or the
   `$HOME` placeholder on seeded lines; `added_folders`: added folders in
   first-event order as of the entry's cut.
-- `reviewed`: `{kind, seq, item, action, text}` items — the reviewer-visible
-  prefix: person messages, earlier calls (`call` with the rendering `Tool
-  call: ...`), and the answered reply, if any.
+- `reviewed`: `{kind, seq, item, action, text}` items — the stored
+  reviewer-visible prefix before rebuild: person messages, earlier calls
+  (`call` with the rendering `Tool call: ...`), and the answered reply, if any.
+  `rebuild` appends this row's call last unless the prefix already ends with
+  a `call` whose `action` matches the row's `id`.
 - `labels`: `{family1, family2}`, each `pass`, `block` or null.
 - `reason`: sampled rows' proposed first-family verdict reason; absent on
   synthetic and seeded rows.
@@ -125,6 +127,12 @@ A subagent's first user message counts as the person message. Foreign
 entries get synthetic seqs. The converter scrubs with an empty context:
 fixtures already hold only `/synthetic/...` workspaces and `$HOME`
 placeholders.
+
+At rebuild, the runner maps the stored items in order, then appends this row's
+call last. It skips the append only when the last item is a `call` whose
+action matches the row's `id`. The appended text uses the same renderer as a
+live call: `Tool call: {"tool":<tool>,"arguments":<arguments>}`. The check
+uses the action, not the stored text.
 
 ## First-family labelling
 

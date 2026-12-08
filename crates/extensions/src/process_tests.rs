@@ -526,90 +526,6 @@ fn search_backend_registers_under_its_wire_command() {
     assert_eq!(message, "`b` search backend is already registered");
 }
 
-/// A valid harness spec with `run`s, as JSON.
-fn harness_spec() -> Value {
-    json!({
-        "timeout": 5000,
-        "command": true,
-        "line": true,
-        "models": true,
-        "takes_messages": true,
-    })
-}
-
-#[test]
-fn harness_name_must_be_plain() {
-    let (_dir, mut registry) = test_registry(json!({}));
-    let (_, outcome) = process_problems(
-        &mut registry,
-        "c1",
-        "fiber.harness",
-        json!(["a b", harness_spec()]),
-    );
-    let RegisterOutcome::Rejected { message, .. } = outcome else {
-        panic!("a non-plain harness refuses, not {outcome:?}");
-    };
-    assert_eq!(
-        message,
-        "`a b` harness not registered: names are plain: `a b` is empty or holds whitespace, `/` or `:`"
-    );
-}
-
-#[test]
-fn harness_registers_functions_and_data() {
-    let (_dir, mut registry) = test_registry(json!({}));
-    let outcome = register(
-        &mut registry,
-        "c9",
-        "fiber.harness",
-        json!(["h", harness_spec()]),
-    );
-    assert!(matches!(outcome, RegisterOutcome::Accepted), "{outcome:?}");
-    let entry = registry.harness().get("h").unwrap();
-    assert_eq!(entry.timeout, Duration::from_millis(5000));
-    assert_eq!(entry.data.get("takes_messages"), Some(&Value::Bool(true)));
-    for key in ["command", "line", "models"] {
-        let reference = entry.runs.get(key).unwrap();
-        assert_eq!(reference.command, CommandId("c9".to_owned()));
-        assert_eq!(reference.key, key);
-        assert_eq!(reference.generation, 1);
-    }
-    assert!(!entry.runs.contains_key("quota"));
-    let null_quota = register(
-        &mut registry,
-        "c10",
-        "fiber.harness",
-        json!(["n", {"timeout": 5000, "command": true, "line": true, "models": true, "quota": null}]),
-    );
-    assert!(
-        matches!(null_quota, RegisterOutcome::Accepted),
-        "{null_quota:?}"
-    );
-    assert!(
-        !registry
-            .harness()
-            .get("n")
-            .unwrap()
-            .runs
-            .contains_key("quota")
-    );
-    let without_quota = register(
-        &mut registry,
-        "c11",
-        "fiber.harness",
-        json!(["q", {"timeout": 5000, "command": true, "line": true, "models": true, "quota": true}]),
-    );
-    assert!(matches!(without_quota, RegisterOutcome::Accepted));
-    assert!(
-        registry
-            .harness()
-            .get("q")
-            .unwrap()
-            .runs
-            .contains_key("quota")
-    );
-}
-
 /// A call made while answering another registers nothing: its sentence
 /// names the call, as in Lua.
 #[test]
@@ -639,10 +555,6 @@ fn registrations_in_a_callback_are_rejected() {
         (
             "fiber.provider",
             "fiber.provider: registers only while its provider file loads",
-        ),
-        (
-            "fiber.harness",
-            "fiber.harness: registers only while `init.lua` runs",
         ),
     ] {
         let outcome = registry.register(CommandId("c1".to_owned()), call, &[], true);

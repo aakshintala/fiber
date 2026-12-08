@@ -439,34 +439,6 @@ fn a_finished_delegate_opens_read_only_with_no_queue() {
 }
 
 #[test]
-fn another_harness_delegate_and_a_job_view_hide_the_attached_queue() {
-    let clock = fakes::clock::FakeClock::new();
-    let mut app = home();
-    opened(&mut app);
-    app.on_line(session_line(
-        "job_started",
-        json!({"job_id": "j_o", "description": "other", "output_path": "/tmp/o"}),
-    ));
-    app.on_line(session_line(
-        "delegate_started",
-        json!({"job_id": "j_o", "delegate_session_id": DELEGATE_B,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
-    ));
-    start_job(&mut app, "j_p");
-    app.on_line(queue_line(SESSION, &[("parent one", Some("c_p1"))]));
-    for job in ["j_o", "j_p"] {
-        opened_item(&mut app, job);
-        assert!(app.steering().is_empty(), "{job}");
-        assert!(!screen(&app).contains("parent one"), "{job}");
-        assert_eq!(app.on_key(Key::AltX, clock.now()), Effect::None, "{job}");
-        app.on_line(queue_line(DELEGATE_B, &[("x", Some("c_x"))]));
-        assert!(app.steering().is_empty(), "{job}");
-    }
-    app.close_item();
-    assert_eq!(app.steering(), ["↳ parent one"]);
-}
-
-#[test]
 fn going_home_or_losing_the_link_gives_the_attached_queue_back() {
     let (mut app, _clock) = view_with_parent(&[("parent one", Some("c_p1"))]);
     app.drop_items();

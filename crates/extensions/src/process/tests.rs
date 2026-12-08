@@ -630,8 +630,6 @@ fn admission_shares_the_attribution_table() {
     );
     // A search backend loses the model, the delegate and the anchor.
     assert_eq!(admission_row(Some("search s")), (None, false, false, true));
-    // A harness function keeps what a delegate run keeps.
-    assert_eq!(admission_row(Some("harness h.k")), (None, true, true, true));
     // A timer anchors nothing but may use every service.
     assert_eq!(admission_row(None), (None, true, true, true));
 }
@@ -788,13 +786,6 @@ fn handler_keys_cover_every_family() {
             &[json!("p"), json!({"models": {"timeout": 1, "run": true}})]
         ),
         vec!["models"]
-    );
-    assert_eq!(
-        calls::handler_keys(
-            "fiber.harness",
-            &[json!("h"), json!({"auto": {"timeout": 1, "run": true}})]
-        ),
-        vec!["auto"]
     );
     // A function value beside `run` enables nothing extra.
     assert_eq!(

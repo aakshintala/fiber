@@ -1727,9 +1727,9 @@ fn the_status_rows_input_reads_a_waiting_count_only_above_zero() {
 /// A delegate session id, distinct from every attached fixture.
 const DELEGATE: &str = "s_dddddddddddddddd";
 
-/// Folds job `job` with `description` as a `harness` delegate on the
-/// attached session.
-fn delegate_job(app: &mut App, job: &str, delegate: &str, harness: &str, description: &str) {
+/// Folds job `job` with `description` as a delegate on the attached
+/// session.
+fn delegate_job(app: &mut App, job: &str, delegate: &str, description: &str) {
     app.on_line(session_line(
         SESSION,
         "job_started",
@@ -1740,7 +1740,7 @@ fn delegate_job(app: &mut App, job: &str, delegate: &str, harness: &str, descrip
         SESSION,
         "delegate_started",
         serde_json::json!({"job_id": job, "delegate_session_id": delegate,
-            "harness": harness, "model": "delegate/model",
+            "harness": "fiber", "model": "delegate/model",
             "workspace": "/w/delegate"}),
     ));
 }
@@ -1876,7 +1876,7 @@ fn delegate_status_segments_show_the_delegate_cost_and_cache() {
             "will_restart": false,
             "error": {"code": "mcp_server_unavailable", "message": "died"}}),
     ));
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber", "review the diff");
+    delegate_job(&mut app, "j_1", DELEGATE, "review the diff");
     open_item(&mut app, "j_1", true);
     app.on_line(delegate_preamble(Some(2.5)));
     app.on_line(delegate_status(serde_json::json!(0.02), 2_550_000));
@@ -1936,7 +1936,7 @@ fn delegate_status_segments_unknown_cost_never_shows_the_parent_spend() {
     let mut app = attached(100, 30);
     app.on_line(preamble_budget(Some(5.0)));
     app.on_line(parent_status(serde_json::json!(4.12), 600_000));
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber", "review the diff");
+    delegate_job(&mut app, "j_1", DELEGATE, "review the diff");
     open_item(&mut app, "j_1", true);
     let clock = fakes::clock::FakeClock::new();
     app.set_now(clock.now(), 0);
@@ -1968,15 +1968,15 @@ fn delegate_status_segments_unknown_cost_never_shows_the_parent_spend() {
     );
 }
 
-/// Esc restores the parent's segments; a job's view and another
-/// harness's delegate view keep the parent's everywhere.
+/// Esc restores the parent's segments; a job's view keeps the parent's
+/// everywhere.
 #[test]
-fn delegate_status_segments_restore_the_parent_on_close_and_ignore_other_views() {
+fn delegate_status_segments_restore_the_parent_on_close_and_ignore_job_views() {
     use contract::clock::Clock;
     let mut app = attached(100, 30);
     app.on_line(preamble_budget(Some(5.0)));
     app.on_line(parent_status(serde_json::json!(4.12), 600_000));
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber", "review the diff");
+    delegate_job(&mut app, "j_1", DELEGATE, "review the diff");
     open_item(&mut app, "j_1", true);
     app.on_line(delegate_preamble(Some(2.5)));
     app.on_line(delegate_status(serde_json::json!(0.02), 2_550_000));
@@ -2008,20 +2008,6 @@ fn delegate_status_segments_restore_the_parent_on_close_and_ignore_other_views()
         "the parent spend under a job view: {lines:?}"
     );
     close_item(&mut app);
-    // Another harness's delegate view keeps the parent's segments.
-    delegate_job(
-        &mut app,
-        "j_3",
-        "s_eeeeeeeeeeeeeeee",
-        "claude",
-        "other work",
-    );
-    open_item(&mut app, "j_3", true);
-    let lines = line_texts(&app, 100);
-    assert!(
-        lines.iter().any(|row| row.contains("$4.12 of $5.00")),
-        "the parent spend under another harness: {lines:?}"
-    );
 }
 
 /// A renderer filling the status_rows slot with no lines, recording the
@@ -2082,7 +2068,7 @@ fn the_status_rows_session_model_follows_the_open_delegate() {
         Some(&Some("test/model".to_owned())),
         "the parent model first: {parent:?}"
     );
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber", "review the diff");
+    delegate_job(&mut app, "j_1", DELEGATE, "review the diff");
     open_item(&mut app, "j_1", true);
     app.on_line(delegate_status(serde_json::json!(0.02), 2_550_000));
     let delegate = model_seen(&mut app);
@@ -2246,7 +2232,7 @@ fn the_status_rows_session_branch_tools_and_context_follow_the_open_delegate() {
     let mut app = attached(160, 30);
     app.on_line(idle(SESSION, "one"));
     app.on_key(Key::AltP, fakes::clock::FakeClock::new().now());
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber", "review the diff");
+    delegate_job(&mut app, "j_1", DELEGATE, "review the diff");
     open_item(&mut app, "j_1", true);
     app.on_line(delegate_preamble(Some(2.5)));
     app.on_line(delegate_status_branch(
@@ -2282,7 +2268,7 @@ fn the_status_rows_session_context_hides_on_a_zero_delegate_window() {
     let mut app = attached(160, 30);
     app.on_line(idle(SESSION, "one"));
     app.on_key(Key::AltP, fakes::clock::FakeClock::new().now());
-    delegate_job(&mut app, "j_1", DELEGATE, "fiber", "review the diff");
+    delegate_job(&mut app, "j_1", DELEGATE, "review the diff");
     open_item(&mut app, "j_1", true);
     app.on_line(delegate_preamble_window(0));
     app.on_line(delegate_status(serde_json::json!(0.02), 2_550_000));

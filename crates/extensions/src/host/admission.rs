@@ -337,8 +337,6 @@ pub(crate) fn lock_arg_error(call: &str, ran_by: Option<&str>) -> String {
                 "a watcher"
             } else if ran_by.starts_with("search ") {
                 "a search backend"
-            } else if ran_by.starts_with("harness ") {
-                "a harness function"
             } else if let Some(pair) = ran_by.strip_prefix("provider ") {
                 // A provider function names its own pair, as in Lua.
                 return format!(

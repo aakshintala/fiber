@@ -21,15 +21,11 @@ use super::{Registry, final_text, lock};
 use crate::delegate::outcome::empty;
 use crate::error::JobsError;
 
-/// `finished` naming the file a Fiber delegate's final message is delivered
+/// `finished` naming the file a delegate's final message is delivered
 /// to: `artifacts/final.md` in the delegate's own session directory, the
-/// parent of its `events.jsonl`. Another harness's finish names none.
+/// parent of its `events.jsonl`.
 fn with_final_file(job: &super::Job, mut finished: DelegateFinished) -> DelegateFinished {
-    let fiber = job
-        .delegate
-        .as_ref()
-        .is_some_and(|started| started.harness == "fiber");
-    if let (true, Some(dir)) = (fiber, job.path.parent()) {
+    if let (Some(_), Some(dir)) = (job.delegate.as_ref(), job.path.parent()) {
         finished.artifact = Some(contract::events::FINAL_MESSAGE.to_owned());
         finished.artifact_absolute = Some(
             dir.join(contract::events::FINAL_MESSAGE)

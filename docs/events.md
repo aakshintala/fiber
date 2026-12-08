@@ -1181,10 +1181,17 @@ Durable.
 | `outcome` | string | yes | `completed`, `failed` or `cancelled`; a closed set |
 | `error` | `error` | no | on `failed` |
 | `note` | array of strings | no | the `action_id`s of the actions carrying the note, in call order |
+| `tail` | object | no | for a background note, holds its covered boundary and kept-tail offsets |
 | `note_text` | string | no | a note a `before_compaction` hook wrote, in place of `note` |
 | `extension` | string | no | with `note_text`, the hook's extension |
 | `tokens_before` | integer | yes | the context size before the compaction, in tokens |
 | `instructions` | string | no | the person's instructions, when there were any |
+
+For a background note, `tail.covered_through` is the `seq` of the last durable
+event used to build the request, whatever its kind. Every line with a greater
+`seq` is the kept tail. `tail.starts_at` gives the first conversation input not
+represented in the note, and `tail.carried_inputs` lists tail offsets already
+carried as this turn's input before the note.
 
 #### `context_nudged`
 

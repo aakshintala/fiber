@@ -337,6 +337,7 @@ impl Loop {
 
     fn apply_reload(&mut self, prepared: ReloadPrepared, ack: Ack) -> Result<(), Error> {
         use contract::events::{Event, ExtensionsLoaded, PreambleReason, Reloaded};
+        self.invalidate_background_note();
         let installed = self.install(prepared);
         #[cfg(test)]
         if tests::fail_reload_write() {

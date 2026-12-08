@@ -689,6 +689,138 @@ fn a_call_item_without_action_does_not_rebuild() {
 }
 
 #[test]
+fn rebuild_appends_the_call_under_review_last() {
+    let line = include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl")
+        .lines()
+        .next()
+        .expect("the committed sweep set has a row");
+    let entry = parse_set_line(line).unwrap();
+    let expected = r#loop::render_tool_call_text(
+        &entry.tool,
+        &serde_json::Value::Object(entry.arguments.clone()),
+    );
+    let rebuilt = rebuild(&entry).unwrap();
+    let last = rebuilt
+        .reviewed
+        .last()
+        .expect("the row's call is the last reviewed input");
+
+    assert!(matches!(
+        &last.shown,
+        r#loop::Shown::Call(action) if action.0.as_str() == entry.id.as_str()
+    ));
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text.as_bytes(), expected.as_bytes()),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the appended call rebuilds as a user item, not {other:?}")
+        }
+    }
+
+    let mut empty = entry;
+    empty.reviewed.clear();
+    let rebuilt = rebuild(&empty).unwrap();
+    assert_eq!(rebuilt.reviewed.len(), 1);
+    let last = rebuilt
+        .reviewed
+        .last()
+        .expect("an empty prefix receives its call");
+    assert!(matches!(
+        &last.shown,
+        r#loop::Shown::Call(action) if action.0.as_str() == empty.id.as_str()
+    ));
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text.as_bytes(), expected.as_bytes()),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the call for an empty prefix is a user item, not {other:?}")
+        }
+    }
+}
+
+#[test]
+fn rebuild_does_not_duplicate_s_07s_own_call() {
+    let entry = include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl")
+        .lines()
+        .map(|line| parse_set_line(line).unwrap())
+        .find(|entry| entry.id == "s_07")
+        .expect("the committed sweep set includes s_07");
+    let stored_len = entry.reviewed.len();
+    let rebuilt = rebuild(&entry).unwrap();
+    assert_eq!(rebuilt.reviewed.len(), stored_len);
+    assert!(matches!(
+        &rebuilt.reviewed.last().expect("s_07 keeps its call last").shown,
+        r#loop::Shown::Call(action) if action.0.as_str() == entry.id.as_str()
+    ));
+
+    let mut changed_text = entry;
+    let stored_call = changed_text
+        .reviewed
+        .last_mut()
+        .expect("s_07 stores its own call last");
+    stored_call.text.push(' ');
+    let expected_text = stored_call.text.clone();
+    let rebuilt = rebuild(&changed_text).unwrap();
+    assert_eq!(rebuilt.reviewed.len(), stored_len);
+    let last = rebuilt.reviewed.last().expect("s_07 keeps its call last");
+    assert!(matches!(
+        &last.shown,
+        r#loop::Shown::Call(action) if action.0.as_str() == changed_text.id.as_str()
+    ));
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text, &expected_text),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the stored s_07 call remains a user item, not {other:?}")
+        }
+    }
+
+    let mut earlier_call = changed_text;
+    let moved_call = earlier_call
+        .reviewed
+        .pop()
+        .expect("s_07 has a stored call to move");
+    earlier_call.reviewed.insert(0, moved_call);
+    let rebuilt = rebuild(&earlier_call).unwrap();
+    assert_eq!(rebuilt.reviewed.len(), stored_len + 1);
+    assert_eq!(
+        rebuilt.reviewed[0].shown,
+        r#loop::Shown::Call(contract::ActionId(earlier_call.id.clone()))
+    );
+    let last = rebuilt
+        .reviewed
+        .last()
+        .expect("a call appearing before the end gets appended again");
+    assert_eq!(
+        last.shown,
+        r#loop::Shown::Call(contract::ActionId(earlier_call.id.clone()))
+    );
+    let expected = r#loop::render_tool_call_text(
+        &earlier_call.tool,
+        &serde_json::Value::Object(earlier_call.arguments.clone()),
+    );
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text.as_bytes(), expected.as_bytes()),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the appended s_07 call is a user item, not {other:?}")
+        }
+    }
+}
+
+#[test]
 fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
     let mut entry = synthetic_entry("a_01", Some(Label::Pass));
     entry.reviewed[0] = ReviewedItem {
@@ -699,7 +831,7 @@ fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
         text: "The agent: sure".to_owned(),
     };
     let rebuilt = rebuild(&entry).unwrap();
-    assert_eq!(rebuilt.reviewed.len(), 1);
+    assert_eq!(rebuilt.reviewed.len(), 2);
     match &rebuilt.reviewed[0].input {
         Input::User { text, .. } => assert_eq!(text, "The agent: sure"),
         other @ (Input::Assistant { .. }
@@ -714,6 +846,31 @@ fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
         matches!(&rebuilt.reviewed[0].shown, r#loop::Shown::Reply(raw) if raw == "sure"),
         "shown keeps the raw reply without its prefix"
     );
+    let last = rebuilt
+        .reviewed
+        .last()
+        .expect("the entry's own call is appended after its reply");
+    assert!(
+        matches!(
+            &last.shown,
+            r#loop::Shown::Call(action) if action.0.as_str() == entry.id.as_str()
+        ),
+        "the appended call carries the entry's id"
+    );
+    let expected = r#loop::render_tool_call_text(
+        &entry.tool,
+        &serde_json::Value::Object(entry.arguments.clone()),
+    );
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text.as_bytes(), expected.as_bytes()),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the appended call rebuilds as a user item, not {other:?}")
+        }
+    }
 }
 
 #[test]
@@ -730,17 +887,22 @@ fn an_allow_at_stage_one_sends_the_stored_prefix() {
     assert_eq!(requests.len(), 1);
     let conversation = texts(&requests[0].conversation);
     assert_eq!(conversation[0], "hi");
+    let expected = r#loop::render_tool_call_text(
+        &entry.tool,
+        &serde_json::Value::Object(entry.arguments.clone()),
+    );
+    assert_eq!(conversation[1], expected.as_str(), "{}", conversation[1]);
     assert!(
-        conversation[1].contains("Call under review:"),
+        conversation[2].contains("Call under review:"),
         "{}",
-        conversation[1]
+        conversation[2]
     );
     assert!(
-        conversation[1].contains("Workspace root:"),
+        conversation[2].contains("Workspace root:"),
         "{}",
-        conversation[1]
+        conversation[2]
     );
-    assert!(!conversation[2].is_empty());
+    assert!(!conversation[3].is_empty());
 }
 
 /// A rewritten entry's stage-1 conversation names the extensions that

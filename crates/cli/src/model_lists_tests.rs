@@ -641,7 +641,7 @@ fn an_object_role_marks_by_its_model() {
 }
 
 #[test]
-fn a_role_of_another_harness_marks_nothing() {
+fn a_role_with_a_foreign_reference_marks_nothing() {
     let setup = Setup::new("fiber-model-list-foreign-role");
     setup.install_data("acme-ext", "acme", &["m1"], &json!({}));
     setup.write_config(&json!({

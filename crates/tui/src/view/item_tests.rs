@@ -1158,7 +1158,7 @@ fn body_guard_rejects_a_zero_height_area() {
         0,
         json!({"job_id": "j_1",
             "delegate_session_id": DELEGATE,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
+            "harness": "fiber", "model": "test/model", "workspace": "/w"}),
     ));
     let serial = app
         .serial_of_job(&contract::JobId("j_1".to_owned()))
@@ -1201,34 +1201,6 @@ fn control_f_opens_no_search_in_an_item_view() {
         crate::app::Effect::None
     );
     assert!(app.find_bar().is_none());
-}
-
-#[test]
-fn another_harness_body_shows_the_output_path() {
-    let mut app = home(80, 24);
-    opened(&mut app);
-    app.on_line(session_line(
-        "job_started",
-        0,
-        json!({"job_id": "j_1", "description": "task j_1", "output_path": "/tmp/other.out"}),
-    ));
-    app.on_line(session_line(
-        "delegate_started",
-        0,
-        json!({"job_id": "j_1",
-            "delegate_session_id": DELEGATE,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
-    ));
-    let serial = app
-        .serial_of_job(&contract::JobId("j_1".to_owned()))
-        .unwrap_or_else(|| panic!("a serial"));
-    app.on_click(TargetId::Panel(crate::app::panel::Spot::Delegate(serial)));
-    let (rows, _) = rendered(&app, 80, 24);
-    assert!(
-        rows.iter()
-            .any(|row| row.contains("Output since this terminal attached · /tmp/other.out"))
-    );
-    insta::assert_snapshot!("another_harness_body", rows.join("\n"));
 }
 
 #[test]
@@ -1811,25 +1783,15 @@ fn a_finished_tty_job_keeps_its_slab_after_its_output_clears() {
 }
 
 #[test]
-fn no_selection_starts_in_a_view_without_a_transcript() {
+fn no_selection_starts_in_a_job_view_without_a_transcript() {
     let mut app = home(80, 24);
     opened(&mut app);
     app.on_line(session_line(
         "job_started",
         0,
-        json!({"job_id": "j_1", "description": "task j_1", "output_path": "/tmp/other.out"}),
+        json!({"job_id": "j_1", "description": "task", "output_path": "/tmp/out"}),
     ));
-    app.on_line(session_line(
-        "delegate_started",
-        0,
-        json!({"job_id": "j_1",
-            "delegate_session_id": DELEGATE,
-            "harness": "claude", "model": "other/model", "workspace": "/w"}),
-    ));
-    let serial = app
-        .serial_of_job(&contract::JobId("j_1".to_owned()))
-        .unwrap_or_else(|| panic!("a serial"));
-    app.on_click(TargetId::Panel(crate::app::panel::Spot::Delegate(serial)));
+    let _ = app.open_item(&contract::JobId("j_1".to_owned()));
     let (_, targets) = rendered(&app, 80, 24);
     assert!(app.conversation_covered());
     // The conversation is covered: a press starts no selection.

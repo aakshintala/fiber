@@ -1078,6 +1078,12 @@ fn samples() -> Vec<(&'static str, Value)> {
         ),
         (
             "compaction_completed",
+            json!({"outcome": "completed", "note": ["a"],
+            "tail": {"covered_through": 8, "starts_at": 4, "carried_inputs": []},
+            "tokens_before": 9}),
+        ),
+        (
+            "compaction_completed",
             json!({"outcome": "completed", "note_text": "n", "extension": "e",
             "tokens_before": 9}),
         ),
@@ -1596,6 +1602,24 @@ fn a_compaction_note_is_the_actions_or_a_hook_text_never_both() {
     let extension_without_hook = json!({"outcome": "completed", "extension": "e",
         "tokens_before": 9});
     assert!(read("compaction_completed", extension_without_hook).is_err());
+}
+
+#[test]
+fn a_pre_background_compaction_line_still_reads() {
+    let legacy = json!({
+        "outcome": "completed",
+        "note": ["a"],
+        "tokens_before": 9,
+    });
+    let Some(Event::CompactionCompleted(compaction)) =
+        read("compaction_completed", legacy.clone()).expect("the old line parses")
+    else {
+        panic!("the event is known");
+    };
+    assert_eq!(
+        Value::Object(Event::CompactionCompleted(compaction).payload().unwrap()),
+        legacy
+    );
 }
 
 #[test]

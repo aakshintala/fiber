@@ -1314,7 +1314,7 @@ const LABEL_ALLOWANCES: &[LabelAllowance] = &[
     },
     LabelAllowance {
         path: "crates/loop/src/compaction/carry.rs",
-        function: "restart",
+        function: "restart_from",
         context: "template-key",
         name: "jobs",
         reason: "fills the compaction template",
@@ -2625,7 +2625,7 @@ fn label_context(
         return Some(("commands", "labels a listed command"));
     }
     if path == "crates/loop/src/compaction/carry.rs"
-        && context == "fn restart"
+        && context == "fn restart_from"
         && name == "jobs"
         && previous_punct(tokens, i, 1, '(')
         && next_punct(tokens, i, 1, ',')
@@ -2633,7 +2633,7 @@ fn label_context(
         && next_punct(tokens, i, 3, '.')
         && next_ident(tokens, i, 4, "join")
     {
-        return Some(("restart", "fills the compaction template"));
+        return Some(("restart_from", "fills the compaction template"));
     }
     None
 }

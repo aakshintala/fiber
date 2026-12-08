@@ -415,7 +415,7 @@ fn a_bare_reference_resolves_through_the_fiber_prefix() {
     );
     let resolve = resolver(&providers, &config, "fake/m");
     assert_eq!((resolve.lookup)("fake/m").unwrap(), "fake/m");
-    // `claude:opus` names another harness, which this ticket does not build.
+    // `claude:opus` is an arbitrary unknown model reference, not a harness.
     assert_eq!(
         (resolve.lookup)("claude:opus").unwrap_err(),
         "Unknown delegate model \"claude:opus\"."
