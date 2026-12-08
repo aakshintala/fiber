@@ -97,6 +97,8 @@ impl CallView {
     /// result. A call with no result yet shows its empty rows.
     fn open(call: CallSnapshot, session: SessionId, width: u16) -> Self {
         let pager = Pager::new(call.artifact.is_some());
+        let plain = opened::uncapped(&call.source, width);
+        let prefix = opened::prefix(&call.source, width);
         Self {
             call: call.id,
             action: call.source.action.clone(),
@@ -104,10 +106,10 @@ impl CallView {
             command: call.command,
             source: call.source,
             width,
-            prefix: call.prefix,
+            prefix,
             closing: call.closing,
             numbering: call.numbering,
-            plain: call.plain,
+            plain,
             copy_text: call.copy,
             artifact: call.artifact,
             kept: call.kept,
@@ -474,7 +476,7 @@ impl App {
         let Some(call) = self.find_call(id) else {
             return Effect::None;
         };
-        let width = self.column_width();
+        let width = self.column_width().saturating_sub(4);
         let mut view = CallView::open(call, session, width);
         if !self.connected() {
             view.notice = Some("The call's output could not load: not connected.".to_owned());
@@ -507,7 +509,7 @@ impl App {
         done: &ToolCallCompleted,
     ) -> Vec<String> {
         let id = crate::turn::target_id(action);
-        let width = self.column_width();
+        let width = self.column_width().saturating_sub(4);
         let Some(view) = self.call_view_mut() else {
             return Vec::new();
         };
@@ -524,7 +526,7 @@ impl App {
     /// new rows. Compares the view's own width, not the screen's wrap
     /// result, which a frozen conversation reports unchanged.
     pub(in crate::app) fn rewrap_call_view(&mut self) {
-        let width = self.column_width();
+        let width = self.column_width().saturating_sub(4);
         let Some(view) = self.call_view_mut() else {
             return;
         };
