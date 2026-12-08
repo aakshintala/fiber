@@ -1682,7 +1682,6 @@ class GitIdentityLogTest(FakeFiberHomeTest):
                 asyncio.run(ADAPTER.FiberAgent().setup(environment))
         self.assertEqual(stream.getvalue(), "")
 
-
 class AllowlistProbeTest(FakeFiberHomeTest):
     def _run_only(self, environment, events_output):
         async def run():
