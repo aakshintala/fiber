@@ -1059,7 +1059,13 @@ fn fold_entry(
 ) -> Entry {
     let arguments = match started.arguments.clone() {
         Some(rewritten) => rewritten,
-        None => match call.arguments.clone() {
+        // The repaired arguments are what ran and what the reviewer was
+        // shown (`shown.rs`), so they win over the raw ones.
+        None => match call
+            .repair
+            .as_ref()
+            .map_or_else(|| call.arguments.clone(), |repair| Value::Object(repair.repaired.clone()))
+        {
             Value::Object(arguments) => arguments,
             Value::Null
             | Value::Bool(_)
@@ -1542,21 +1548,27 @@ pub(crate) fn rebuild(entry: &Entry) -> Result<Rebuilt, String> {
     // The call under review is the last item shown, rendered exactly as
     // `shown.rs` records a `ToolCallRequested`; set lines list only the
     // earlier calls, so the entry's own call is appended unless present.
+    // An extracted sequence entry already ends with its own call under the
+    // session's action id, so a last call item with the same text counts.
     let own = ActionId(entry.id.clone());
-    if !reviewed
+    let arguments = Value::Object(entry.arguments.clone());
+    let rendered = format!(
+        "Tool call: {{\"tool\":{},\"arguments\":{}}}",
+        serde_json::to_string(&entry.tool).unwrap_or_default(),
+        serde_json::to_string(&arguments).unwrap_or_default(),
+    );
+    let present = reviewed
         .iter()
         .any(|item| matches!(&item.shown, Shown::Call(call) if call == &own))
-    {
-        let arguments = Value::Object(entry.arguments.clone());
-        let rendered = format!(
-            "{{\"tool\":{},\"arguments\":{}}}",
-            serde_json::to_string(&entry.tool).unwrap_or_default(),
-            serde_json::to_string(&arguments).unwrap_or_default(),
-        );
+        || reviewed.last().is_some_and(|item| {
+            matches!(item.shown, Shown::Call(_))
+                && matches!(&item.input, Input::User { text, .. } if *text == rendered)
+        });
+    if !present {
         reviewed.push(Reviewed {
             shown: Shown::Call(own),
             input: Input::User {
-                text: format!("Tool call: {rendered}"),
+                text: rendered,
                 images: Vec::new(),
             },
         });
