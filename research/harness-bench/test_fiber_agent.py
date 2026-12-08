@@ -965,17 +965,18 @@ class AllowlistProbeTest(FakeFiberHomeTest):
 
         asyncio.run(run())
 
-    def _passing_run(self, environment):
+    def _fresh_events_output(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        events_output = str(Path(tmp.name) / "events.jsonl")
+        return str(Path(tmp.name) / "events.jsonl")
+
+    def _passing_run(self, environment):
+        events_output = self._fresh_events_output()
         self._run_only(environment, events_output)
         return events_output
 
     def _assert_run_refuses_ask(self, environment):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        events_output = str(Path(tmp.name) / "events.jsonl")
+        events_output = self._fresh_events_output()
         with self.assertRaises(RuntimeError):
             self._run_only(environment, events_output)
         self.assertFalse(
@@ -1028,9 +1029,7 @@ class AllowlistProbeTest(FakeFiberHomeTest):
         self._prepare_trial()
         environment = FakeEnvironment(control_reachable=True)
         self.addCleanup(environment.cleanup)
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        events_output = str(Path(tmp.name) / "events.jsonl")
+        events_output = self._fresh_events_output()
         with self.assertRaises(RuntimeError) as caught:
             self._run_only(environment, events_output)
         self.assertIn("example.com", str(caught.exception))
