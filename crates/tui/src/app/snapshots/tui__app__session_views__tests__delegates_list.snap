@@ -1,16 +1,17 @@
 ---
 source: crates/tui/src/app/session_views_tests.rs
+assertion_line: 1709
 expression: shown
 ---
   Running delegates  /delegates
- Delegates · 2 running
- ◆ task j_1 · 0s
-   test/model · s_dddddddddddddddd
- ◆ task j_2 · 0s
-   test/model · s_eeeeeeeeeeeeeeee
 
- a row opens that item's view
+   Delegates · 2 running
+   ◆ task j_1 · 0s
+     test/model · s_dddddddddddddddd
+   ◆ task j_2 · 0s
+     test/model · s_eeeeeeeeeeeeeeee
 
+   a row opens that item's view
 
 
 ⋮
