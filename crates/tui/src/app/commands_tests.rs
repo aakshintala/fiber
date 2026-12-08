@@ -11,7 +11,7 @@ use crate::ext::{
     Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, SessionVersion,
     TuiCommand,
 };
-use crate::keys::Key;
+use crate::keys::{Edit, Key};
 use crate::link::Line;
 use contract::ErrorCode;
 use serde_json::{Value, json};
@@ -3231,13 +3231,16 @@ fn an_extension_overlay_still_closes_when_its_key_handler_handles_esc() {
     app.install_renderer(renderer.clone());
     assert_eq!(enter(&mut app, "/inspect"), Effect::None);
 
+    // A handled Esc keeps the open surface; only an unhandled, erroring
+    // or timed-out Esc falls through to the built-in close
+    // (`docs/tui.md`, "Input and focus").
     assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
 
     assert_eq!(
         renderer.keys.borrow().as_slice(),
         &[("overlay:prompt".to_owned(), "esc".to_owned())]
     );
-    assert!(!app.extension_overlay_open());
+    assert!(app.extension_overlay_open());
 }
 
 #[test]
@@ -3323,6 +3326,8 @@ fn focused_extension_input_requires_esc_and_an_extension_surface() {
         "view:inspector".to_owned(),
         value.clone(),
     ));
+    // A non-Esc key now routes to the open surface, which leaves it to
+    // the terminal (`docs/tui.md`, "Input and focus").
     assert_eq!(
         app.offer_focused_input(crate::ext::FocusedInput::Key("enter")),
         (false, false)
@@ -3330,7 +3335,232 @@ fn focused_extension_input_requires_esc_and_an_extension_surface() {
     assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
     assert!(app.extension_view_open());
     assert_eq!(app.extension_surface().unwrap().value, value);
-    assert!(renderer.focused.borrow().is_empty());
+    assert_eq!(
+        renderer.focused.borrow().as_slice(),
+        &[("view:inspector".to_owned(), "enter".to_owned())]
+    );
+}
+
+#[test]
+fn extension_surface_keys_esc_handled_stays_open_in_view() {
+    let value = json!({"title": "Inspector"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    renderer.handled_esc.set(true);
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+
+    assert_eq!(
+        renderer.focused.borrow().as_slice(),
+        &[("view:inspector".to_owned(), "esc".to_owned())]
+    );
+    assert!(app.extension_view_open());
+}
+
+#[test]
+fn extension_surface_keys_esc_handled_stays_open_in_overlay() {
+    let value = json!({"message": "Confirm?"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(value.clone()));
+    renderer.handled_esc.set(true);
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        value.clone(),
+    ));
+
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+
+    assert_eq!(
+        renderer.keys.borrow().as_slice(),
+        &[("overlay:prompt".to_owned(), "esc".to_owned())]
+    );
+    assert!(app.extension_overlay_open());
+}
+
+#[test]
+fn extension_surface_keys_esc_unhandled_closes_view() {
+    let value = json!({"title": "Inspector"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+
+    assert_eq!(
+        renderer.focused.borrow().as_slice(),
+        &[("view:inspector".to_owned(), "esc".to_owned())]
+    );
+    assert!(!app.extension_view_open());
+    assert_eq!(app.top_surface(), crate::app::Surface::Draft);
+}
+
+#[test]
+fn extension_surface_keys_esc_unhandled_closes_overlay() {
+    let value = json!({"message": "Confirm?"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        value.clone(),
+    ));
+
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+
+    assert_eq!(
+        renderer.keys.borrow().as_slice(),
+        &[("overlay:prompt".to_owned(), "esc".to_owned())]
+    );
+    assert!(!app.extension_overlay_open());
+    assert_eq!(app.top_surface(), crate::app::Surface::Draft);
+}
+
+#[test]
+fn extension_surface_keys_focus_returns_to_draft_after_close() {
+    let value = json!({"title": "Inspector"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+    assert_eq!(app.top_surface(), crate::app::Surface::Draft);
+
+    // With the surface closed the slot below has focus again: typing
+    // edits the draft (`docs/tui.md`, "Input and focus").
+    type_text(&mut app, "hi");
+    assert_eq!(app.draft(), "hi");
+}
+
+#[test]
+fn extension_surface_keys_ctrlc_second_quits_in_view() {
+    let value = json!({"title": "Inspector"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    renderer.swallow.set(true);
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+
+    // The first Ctrl+C reaches the swallowing handler and arms the quit.
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert_eq!(
+        renderer.focused.borrow().as_slice(),
+        &[("view:inspector".to_owned(), "ctrl+c".to_owned())]
+    );
+    assert!(app.extension_view_open());
+
+    // The second Ctrl+C within the quit window quits without reaching
+    // the handler (`docs/tui.md`, "Input and focus").
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::Quit);
+    assert_eq!(renderer.focused.borrow().len(), 1);
+}
+
+#[test]
+fn extension_surface_keys_ctrlc_second_quits_in_overlay() {
+    let value = json!({"message": "Confirm?"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(value.clone()));
+    renderer.swallow.set(true);
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        value.clone(),
+    ));
+
+    // The first Ctrl+C reaches the swallowing handler and arms the quit.
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::None);
+    assert_eq!(
+        renderer.keys.borrow().as_slice(),
+        &[("overlay:prompt".to_owned(), "ctrl+c".to_owned())]
+    );
+    assert!(app.extension_overlay_open());
+
+    // The second Ctrl+C within the quit window quits without reaching
+    // the handler (`docs/tui.md`, "Input and focus").
+    assert_eq!(app.on_key(Key::CtrlC, now()), Effect::Quit);
+    assert_eq!(renderer.keys.borrow().len(), 1);
+}
+
+#[test]
+fn extension_surface_keys_receives_key_text_and_paste_in_view() {
+    let value = json!({"title": "Inspector"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+
+    // A key, typed text and a paste each reach the open view's `on_key`
+    // (`docs/tui.md`, "Input and focus").
+    assert_eq!(app.on_key(Key::Down, now()), Effect::None);
+    assert_eq!(app.on_key(Key::Char('x'), now()), Effect::None);
+    assert_eq!(app.on_edit(Edit::Paste("pasted".to_owned())), Effect::None);
+
+    assert_eq!(
+        renderer.focused.borrow().as_slice(),
+        &[
+            ("view:inspector".to_owned(), "down".to_owned()),
+            ("view:inspector".to_owned(), "x".to_owned()),
+            ("view:inspector".to_owned(), "pasted".to_owned()),
+        ]
+    );
+    assert!(app.extension_view_open());
+}
+
+#[test]
+fn extension_surface_keys_receives_key_text_and_paste_in_overlay() {
+    let value = json!({"message": "Confirm?"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        value.clone(),
+    ));
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionOverlay);
+
+    // A key, typed text and a paste each reach the open overlay's `on_key`
+    // (`docs/tui.md`, "Input and focus").
+    assert_eq!(app.on_key(Key::Down, now()), Effect::None);
+    assert_eq!(app.on_key(Key::Char('x'), now()), Effect::None);
+    assert_eq!(app.on_edit(Edit::Paste("pasted".to_owned())), Effect::None);
+
+    assert_eq!(
+        renderer.keys.borrow().as_slice(),
+        &[
+            ("overlay:prompt".to_owned(), "down".to_owned()),
+            ("overlay:prompt".to_owned(), "x".to_owned()),
+            ("overlay:prompt".to_owned(), "pasted".to_owned()),
+        ]
+    );
+    assert!(app.extension_overlay_open());
 }
 
 #[test]
@@ -3737,6 +3967,7 @@ struct OpeningOverlay {
     sessions: RefCell<Vec<Option<String>>>,
     handled_esc: Cell<bool>,
     foreign_close: Cell<bool>,
+    swallow: Cell<bool>,
 }
 
 impl OpeningOverlay {
@@ -3751,6 +3982,7 @@ impl OpeningOverlay {
             sessions: RefCell::new(Vec::new()),
             handled_esc: Cell::new(false),
             foreign_close: Cell::new(false),
+            swallow: Cell::new(false),
         }
     }
 }
@@ -3806,12 +4038,29 @@ impl Renderer for OpeningOverlay {
         slot: &str,
         input: crate::ext::FocusedInput<'_>,
     ) -> crate::ext::HandlerResult {
-        let crate::ext::FocusedInput::Key(key) = input else {
+        // The offer reaches every renderer for every slot, as the
+        // terminal does: only the filled slot observes its input.
+        if !self.fills(slot) {
             return crate::ext::HandlerResult::Handled(false);
+        }
+        let text = match input {
+            crate::ext::FocusedInput::Key(key) => key,
+            crate::ext::FocusedInput::Text(text) => text,
+            crate::ext::FocusedInput::Paste(text) => text,
         };
         self.keys
             .borrow_mut()
-            .push((slot.to_owned(), key.to_owned()));
+            .push((slot.to_owned(), text.to_owned()));
+        // A swallowing slot handles every input, arming the quit on the
+        // first Ctrl+C (`docs/tui.md`, "Input and focus").
+        if self.swallow.get() {
+            return crate::ext::HandlerResult::Handled(true);
+        }
+        // Only Esc answers with a close: other keys, text and pastes
+        // fall through to the surfaces below.
+        if !matches!(input, crate::ext::FocusedInput::Key("esc")) {
+            return crate::ext::HandlerResult::Handled(false);
+        }
         if self.handled_esc.get() {
             crate::ext::HandlerResult::Handled(true)
         } else {
@@ -3866,6 +4115,8 @@ struct OpeningCommand {
     clicks: RefCell<Vec<(String, String)>>,
     enabled: Cell<bool>,
     fail: Cell<bool>,
+    handled_esc: Cell<bool>,
+    swallow: Cell<bool>,
 }
 
 impl OpeningCommand {
@@ -3877,6 +4128,8 @@ impl OpeningCommand {
             clicks: RefCell::new(Vec::new()),
             enabled: Cell::new(true),
             fail: Cell::new(false),
+            handled_esc: Cell::new(false),
+            swallow: Cell::new(false),
         }
     }
 }
@@ -3959,12 +4212,28 @@ impl Renderer for OpeningCommand {
         slot: &str,
         input: crate::ext::FocusedInput<'_>,
     ) -> crate::ext::HandlerResult {
-        let crate::ext::FocusedInput::Key(key) = input else {
+        // The offer reaches every renderer for every slot, as the
+        // terminal does: only the filled slot observes its input.
+        if !self.fills(slot) {
             return crate::ext::HandlerResult::Handled(false);
+        }
+        let text = match input {
+            crate::ext::FocusedInput::Key(key) => key,
+            crate::ext::FocusedInput::Text(text) => text,
+            crate::ext::FocusedInput::Paste(text) => text,
         };
         self.focused
             .borrow_mut()
-            .push((slot.to_owned(), key.to_owned()));
+            .push((slot.to_owned(), text.to_owned()));
+        // A swallowing slot handles every input, arming the quit on the
+        // first Ctrl+C; a handled Esc keeps the view open; anything else
+        // falls through to the surfaces below.
+        if self.swallow.get() {
+            return crate::ext::HandlerResult::Handled(true);
+        }
+        if matches!(input, crate::ext::FocusedInput::Key("esc")) && self.handled_esc.get() {
+            return crate::ext::HandlerResult::Handled(true);
+        }
         crate::ext::HandlerResult::Handled(false)
     }
 }

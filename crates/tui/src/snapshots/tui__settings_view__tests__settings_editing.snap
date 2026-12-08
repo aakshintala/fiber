@@ -25,4 +25,4 @@ Changes save automatically
 
 About tui.editor.
 tui.editor · set in project · Applies when the terminal starts again.
-Enter save · Esc cancel
+Type edit · Backspace erase · Enter save · Esc cancel

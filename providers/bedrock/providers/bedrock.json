@@ -1295,17 +1295,17 @@
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "context_window": 1050000,
       "cost": {
-        "cache_read": 0.4,
-        "cache_write": 5,
-        "input": 4,
-        "output": 20,
+        "cache_read": 0.5,
+        "cache_write": 6.25,
+        "input": 5,
+        "output": 30,
         "tiers": [
           {
-            "cache_read": 0.8,
-            "cache_write": 10,
-            "input": 8,
+            "cache_read": 1,
+            "cache_write": 12.5,
+            "input": 10,
             "input_tokens_above": 272000,
-            "output": 30
+            "output": 45
           }
         ]
       },
@@ -1479,7 +1479,7 @@
     },
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "context_window": 500000,
+      "context_window": 524288,
       "cost": {
         "cache_read": 0.5,
         "input": 2,
@@ -1490,7 +1490,7 @@
         "text",
         "image"
       ],
-      "max_output_tokens": 500000,
+      "max_output_tokens": 524288,
       "name": "Grok 4.7 (Global)",
       "protocol": "bedrock-converse",
       "thinking_levels": []
@@ -2661,17 +2661,17 @@
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
       "context_window": 1050000,
       "cost": {
-        "cache_read": 0.44,
-        "cache_write": 5.5,
-        "input": 4.4,
-        "output": 22,
+        "cache_read": 0.55,
+        "cache_write": 6.875,
+        "input": 5.5,
+        "output": 33,
         "tiers": [
           {
-            "cache_read": 0.88,
-            "cache_write": 11,
-            "input": 8.8,
+            "cache_read": 1.1,
+            "cache_write": 13.75,
+            "input": 11,
             "input_tokens_above": 272000,
-            "output": 33
+            "output": 49.5
           }
         ]
       },
@@ -2845,7 +2845,7 @@
     },
     {
       "base_url": "https://bedrock-runtime.{region}.amazonaws.com",
-      "context_window": 500000,
+      "context_window": 524288,
       "cost": {
         "cache_read": 0.55,
         "input": 2.2,
@@ -2856,7 +2856,7 @@
         "text",
         "image"
       ],
-      "max_output_tokens": 500000,
+      "max_output_tokens": 524288,
       "name": "Grok 4.7 (US)",
       "protocol": "bedrock-converse",
       "thinking_levels": []

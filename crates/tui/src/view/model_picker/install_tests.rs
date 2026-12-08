@@ -383,12 +383,13 @@ fn the_page_step_counts_rows_and_an_error_takes_two() {
     let names: Vec<String> = (1..=8).map(|n| format!("prov{n}")).collect();
     let installable: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut picker = picker(&[], &installable);
-    // 12 rows less the chrome, the two rows above the list and the
-    // "No models" status line. At 160 columns the footer fits on one row.
-    assert_eq!(page_step(&view_of(&picker), 160, 12), 3);
-    fail_with(&mut picker, "prov1", "boom");
-    // The failed row and its error take two of the three.
+    // The page step counts focusable stops in the first display-row window.
+    // At 160x12 the wrapped footer takes two rows, leaving two stops; the
+    // failed provider's error row takes one more display row.
     assert_eq!(page_step(&view_of(&picker), 160, 12), 2);
+    fail_with(&mut picker, "prov1", "boom");
+    // The failed provider row and its error line leave one focusable stop.
+    assert_eq!(page_step(&view_of(&picker), 160, 12), 1);
 }
 
 #[test]

@@ -2453,7 +2453,7 @@ impl Settings {
                 .unwrap_or_else(|| browser.path.display().to_string()),
         ];
         let (footer, spans) = footer(&[
-            ("↑↓", " move · "),
+            ("↑↓/PgUp/PgDn", " move · "),
             ("→", " open · "),
             ("←", " up · "),
             ("Enter", " pick · "),
@@ -3136,7 +3136,7 @@ impl Settings {
                     .add_modifier(Modifier::BOLD),
                 below: self.said.clone(),
                 field: None,
-                footer: "↑↓ move · Enter choose · Esc back".to_owned(),
+                footer: "↑↓/PgUp/PgDn move · Enter/Space choose · Esc back".to_owned(),
                 chrome: None,
             },
             Mode::Rows | Mode::Field(_) => self.rows_frame(width, height, usage, suffix_width),
@@ -3185,14 +3185,41 @@ impl Settings {
             caret: field.draft.position(),
         });
         let (plain, spans) = if draft.is_some() {
-            footer(&[("Enter", " save · "), ("Esc", " cancel")])
-        } else {
             footer(&[
-                ("←→", " tab · "),
+                ("Type", " edit · "),
+                ("Backspace", " erase · "),
+                ("Enter", " save · "),
+                ("Esc", " cancel"),
+            ])
+        } else if self.search.is_some() {
+            footer(&[
+                ("↑↓/PgUp/PgDn", " move · "),
+                ("←→", " query · "),
                 ("/", " search · "),
                 ("Enter", " change · "),
                 ("Tab", " layer · "),
-                ("Delete", " reset"),
+                ("Delete", " reset · "),
+                ("Ctrl+G", " open file · "),
+                ("Backspace", " erase"),
+            ])
+        } else {
+            let horizontal = if self.selected().is_some_and(|row| {
+                number_slider(&row.key).is_some()
+                    || number_list(&row.key).is_some()
+                    || text_list(&row.key).is_some()
+            }) {
+                "value"
+            } else {
+                "tab"
+            };
+            footer(&[
+                ("↑↓/PgUp/PgDn", " move · "),
+                ("←→", &format!(" {horizontal} · ")),
+                ("/", " search · "),
+                ("Enter/Space", " change · "),
+                ("Tab", " layer · "),
+                ("Delete", " reset · "),
+                ("Ctrl+G", " open file"),
             ])
         };
         Frame {
@@ -3438,10 +3465,25 @@ impl Settings {
         let room = height.saturating_sub(2 + MIN_BODY);
         let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
         let (plain, spans) = if draft.is_some() {
-            footer(&[("Enter", " save · "), ("Esc", " cancel")])
+            footer(&[
+                ("Type", " edit · "),
+                ("Backspace", " erase · "),
+                ("Enter", " save · "),
+                ("Esc", " cancel"),
+            ])
+        } else if page.objects {
+            footer(&[
+                ("↑↓/PgUp/PgDn", " move · "),
+                ("Enter", " browse · "),
+                ("Space", " required/add · "),
+                ("Delete", " remove · "),
+                ("⌥↑⌥↓", " move · "),
+                ("Esc", " back"),
+            ])
         } else {
             footer(&[
-                ("Enter", " edit · "),
+                ("↑↓/PgUp/PgDn", " move · "),
+                ("Enter/Space", " edit · "),
                 ("Delete", " remove · "),
                 ("⌥↑⌥↓", " move · "),
                 ("Esc", " back"),
@@ -3506,7 +3548,12 @@ impl Settings {
             .collect();
         let room = height.saturating_sub(2 + MIN_BODY);
         let below: Vec<String> = self.said.iter().rev().take(room).rev().cloned().collect();
-        let (plain, spans) = footer(&[("Enter/Space", " tick · "), ("⌥↑⌥↓", " move")]);
+        let (plain, spans) = footer(&[
+            ("↑↓/PgUp/PgDn", " move · "),
+            ("Enter/Space", " tick · "),
+            ("⌥↑⌥↓", " reorder · "),
+            ("Esc", " back"),
+        ]);
         let mut list = cards.list;
         list.select(
             cards.list.selected(),

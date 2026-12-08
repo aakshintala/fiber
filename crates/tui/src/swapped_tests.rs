@@ -6,8 +6,8 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
 use super::{
-    Chrome, Frame, Ink, Inline, List, Spot, about, compact, render, rows_height, step_target,
-    wheel_targets_window, wheel_window, wrap_cursor, wrap_step,
+    Chrome, Frame, Ink, Inline, List, Spot, about, compact, draw_footer, render, rows_height,
+    step_target, wheel_targets_window, wheel_window, wrap_cursor, wrap_step,
 };
 use crate::keys::Key;
 use crate::mouse::TargetId;
@@ -364,6 +364,31 @@ fn model_picker_footer_esc_target_includes_the_slab_top_row() {
             .map(|target| target.rect),
         Some(Rect::new(2, slab.y, 9, 1)),
         "a footer on the slab's top row remains clickable"
+    );
+}
+
+#[test]
+fn model_picker_esc_target_is_added_after_an_unrelated_target() {
+    // `docs/tui.md`, "Swapped views": the visible Esc label is clickable.
+    let slab = Rect::new(0, 1, 20, 3);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 40, 8));
+    buf.set_stringn(2, slab.y, "Esc close", 9, Style::default());
+    let unrelated = crate::mouse::Target {
+        id: TargetId::Badge,
+        rect: Rect::new(0, 0, 1, 1),
+    };
+    let mut targets = vec![unrelated];
+
+    super::target_model_picker_esc(&picker_view_for_esc_target(), slab, &buf, &mut targets);
+
+    assert_eq!(targets.len(), 2, "an unrelated target does not block Esc");
+    assert_eq!(targets[0], unrelated);
+    assert_eq!(
+        targets[1],
+        crate::mouse::Target {
+            id: TargetId::View(Spot::Esc),
+            rect: Rect::new(2, slab.y, 9, 1),
+        }
     );
 }
 
@@ -746,6 +771,7 @@ fn a_gutter_in_a_one_column_area_does_not_overrun() {
     let mut buf = Buffer::empty(area);
     let mut shown = frame(2);
     shown.list = List::gutter();
+    shown.footer.clear();
     render(&shown, area, &mut buf, &mut Vec::new());
     assert_eq!(text(&buf, 1), "›");
 }
@@ -856,6 +882,7 @@ fn the_field_scrolls_to_show_its_caret() {
     let mut buf = Buffer::empty(area);
     let mut shown = frame(0);
     shown.below.clear();
+    shown.footer.clear();
     shown.field = Some(("abcdefghijkl".to_owned(), 12));
     render(&shown, area, &mut buf, &mut Vec::new());
     // Seven columns of text fit beside `> ` and the caret's cell.
@@ -1007,6 +1034,7 @@ fn a_caret_past_the_field_is_not_drawn() {
     let mut buf = Buffer::empty(Rect::new(0, 0, 6, 4));
     let mut shown = frame(0);
     shown.below.clear();
+    shown.footer.clear();
     shown.field = Some(("abc".to_owned(), 0));
     render(&shown, Rect::new(0, 0, 2, 4), &mut buf, &mut Vec::new());
     assert_eq!(text(&buf, 2), ">");
@@ -1686,4 +1714,101 @@ fn swapped_page_uncovered_cells_use_background() {
             text(frame, 23)
         );
     }
+}
+
+#[test]
+fn a_wrapped_footer_skips_rows_above_a_one_row_area() {
+    // `docs/tui.md`, "Swapped views": only drawn Esc cells are clickable.
+    let area = Rect::new(2, 2, 4, 1);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 10, 5));
+    let mut targets = Vec::new();
+
+    draw_footer(
+        &mut buf,
+        area,
+        [("aa · b · Esc close", Style::default())],
+        TargetId::View(Spot::Esc),
+        &mut targets,
+    );
+
+    for y in 0..area.y {
+        for x in area.x..area.right() {
+            assert_eq!(buf[(x, y)].symbol(), " ", "out-of-area cell at ({x}, {y})");
+        }
+    }
+    let visible: String = (area.x..area.right())
+        .map(|x| buf[(x, area.y)].symbol())
+        .collect();
+    assert_eq!(visible, "Esc ");
+    assert_eq!(
+        targets,
+        [crate::mouse::Target {
+            id: TargetId::View(Spot::Esc),
+            rect: Rect::new(area.x, area.y, area.width, 1),
+        }]
+    );
+}
+
+#[test]
+fn swapped_footer_wraps_up_and_targets_only_the_drawn_esc_cells() {
+    // `docs/tui.md`, "Swapped views": a footer that doesn't fit wraps as an
+    // overlay's does, and its Esc action ends the last row.
+    let area = Rect::new(2, 3, 12, 5);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    let parts = [
+        ("A · B · ", Style::default()),
+        ("Esc close", Style::default()),
+    ];
+    draw_footer(
+        &mut buf,
+        area,
+        parts,
+        TargetId::View(Spot::Esc),
+        &mut targets,
+    );
+
+    let row = |y| {
+        (area.x..area.right())
+            .map(|x| buf[(x, y)].symbol())
+            .collect::<String>()
+            .trim_end()
+            .to_owned()
+    };
+    assert_eq!(row(6), "A · B");
+    assert_eq!(row(7), "Esc close");
+    assert_eq!(
+        targets,
+        [crate::mouse::Target {
+            id: TargetId::View(Spot::Esc),
+            rect: Rect::new(2, 7, 9, 1),
+        }]
+    );
+
+    let fit = [("A · Esc close", Style::default())];
+    let mut fitted = Buffer::empty(Rect::new(0, 0, 20, 2));
+    let mut fit_targets = Vec::new();
+    draw_footer(
+        &mut fitted,
+        Rect::new(0, 0, 20, 2),
+        fit,
+        TargetId::View(Spot::Esc),
+        &mut fit_targets,
+    );
+    assert_eq!(text(&fitted, 1), "A · Esc close");
+    assert_eq!(fit_targets[0].rect, Rect::new(4, 1, 9, 1));
+
+    let wide = [("abcdefghijklm · Esc close", Style::default())];
+    let mut cut = Buffer::empty(Rect::new(0, 0, 10, 3));
+    let mut cut_targets = Vec::new();
+    draw_footer(
+        &mut cut,
+        Rect::new(0, 0, 10, 3),
+        wide,
+        TargetId::View(Spot::Esc),
+        &mut cut_targets,
+    );
+    assert_eq!(text(&cut, 1), "abcdefghij");
+    assert_eq!(text(&cut, 2), "Esc close");
+    assert_eq!(cut_targets[0].rect, Rect::new(0, 2, 9, 1));
 }

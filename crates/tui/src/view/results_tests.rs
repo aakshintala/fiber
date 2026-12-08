@@ -618,7 +618,7 @@ fn drawn(entry: &Snippet, width: u16) -> Row {
         selected: usize::MAX,
         top: 0,
     };
-    let area = Rect::new(0, 0, width, 7);
+    let area = Rect::new(0, 0, width, 12);
     let mut buf = Buffer::empty(area);
     super::render(&view, area, &mut buf, &mut Vec::new());
     let (mut text, mut marked, mut marks, mut filled) = (String::new(), String::new(), vec![], 0);
@@ -786,6 +786,42 @@ fn an_empty_match_anchors_the_window_at_its_bytes() {
     let row = drawn(&entry, 4);
     assert_eq!(row.text, "5678");
     assert_eq!(row.marked, "");
+}
+
+#[test]
+fn wrapped_footer_reserves_rows_before_drawing_results() {
+    let view = crate::app::results::ResultsView {
+        header: "1 of 1 · ⌕ needle".to_owned(),
+        query: "needle".to_owned(),
+        current: Some(0),
+        entries: vec![Snippet {
+            path: "a.txt".to_owned(),
+            turn: None,
+            before: String::new(),
+            line: "needle".to_owned(),
+            at: 0..6,
+            after: String::new(),
+        }],
+        selected: 0,
+        top: 0,
+    };
+    let area = Rect::new(0, 0, 9, 7);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    super::render(&view, area, &mut buf, &mut targets);
+
+    assert!(
+        targets
+            .iter()
+            .all(|target| { !matches!(target.id, crate::mouse::TargetId::FindResult(_)) })
+    );
+    let rows: Vec<_> = crate::view::text(&buf).lines().map(str::to_owned).collect();
+    // `docs/tui.md`, "Swapped views": the footer ends with its Esc action.
+    assert_eq!(rows.last().map(String::as_str), Some("Esc close"));
+    assert!(targets.iter().any(|target| {
+        target.id == crate::mouse::TargetId::View(crate::swapped::Spot::Esc)
+            && target.rect == Rect::new(0, 6, 9, 1)
+    }));
 }
 
 /// An entry with no drawn text pushes no text target: the text guard

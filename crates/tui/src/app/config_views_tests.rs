@@ -523,7 +523,7 @@ fn an_explicitly_injected_fake_opens_settings() {
     assert!(app.config_view_open());
     assert_eq!(
         app.config_view_screen().map(|frame| frame.footer),
-        Some("←→ tab · / search · Enter change · Tab layer · Delete reset".to_owned())
+        Some("↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file".to_owned())
     );
 }
 
@@ -3580,7 +3580,7 @@ fn panel_cards_opens_checklist() {
     // The page kind first: today's generic string-list page stands in
     // here, with its own footer.
     assert_eq!(
-        frame.footer, "Enter/Space tick · ⌥↑⌥↓ move",
+        frame.footer, "↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back",
         "generic entries page stands in for the checklist",
     );
     // Every built-in card is listed, the ticked entries first in the
@@ -3902,7 +3902,10 @@ fn panel_cards_checklist_esc_returns_with_the_key_row_focused() {
     // checklist again.
     app.on_key(Key::Enter, now());
     let frame = app.config_view_screen().expect("checklist open");
-    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back"
+    );
 }
 
 #[test]
@@ -3920,7 +3923,7 @@ fn panel_cards_footer_esc_click_goes_back_to_settings() {
     app.on_key(Key::Enter, now());
     assert_eq!(
         app.config_view_screen().expect("checklist reopens").footer,
-        "Enter/Space tick · ⌥↑⌥↓ move"
+        "↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back"
     );
 }
 
@@ -3953,7 +3956,10 @@ fn panel_cards_checklist_footer_names_every_key_bold() {
     let mut app = connected(Arc::clone(&seam));
     open_panel_cards(&mut app);
     let frame = app.config_view_screen().expect("checklist open");
-    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back"
+    );
     let bold = ratatui::style::Style::new().add_modifier(ratatui::style::Modifier::BOLD);
     let chrome = frame.chrome.as_ref().expect("checklist chrome");
     assert!(
@@ -4023,7 +4029,10 @@ fn panel_cards_checklist_tab_and_delete_do_nothing() {
             .unwrap_or_default()
     );
     let frame = app.config_view_screen().expect("checklist open");
-    assert_eq!(frame.footer, "Enter/Space tick · ⌥↑⌥↓ move");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space tick · ⌥↑⌥↓ reorder · Esc back"
+    );
 }
 
 #[test]

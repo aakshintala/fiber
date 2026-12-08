@@ -17,10 +17,10 @@ expression: text
 ⋮
 ⋮
 
-
  About compaction.tokens.
  compaction.tokens · using the default · changing compaction.tokens needs a relo
- ←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close
+ ↑↓/PgUp/PgDn move · ←→ value · / search · Enter/Space change · Tab layer
+ Delete reset · Ctrl+G open file · Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

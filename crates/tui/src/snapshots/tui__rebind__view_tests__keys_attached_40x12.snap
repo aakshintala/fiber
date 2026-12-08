@@ -6,9 +6,9 @@ expression: "screen(&app, 40, 12)"
  › Enter send              Send a
                            prompt, or a
                            steering
-                           message
-⋮                          during a turn
-⋮↑↓ move · Enter rebind · r reset · Dele
+ ↑↓/PgUp/PgDn move · Enter rebind
+⋮r reset · Delete/Backspace unbind
+⋮Esc close
 ⋮▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────

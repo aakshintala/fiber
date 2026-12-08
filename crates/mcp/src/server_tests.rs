@@ -1021,7 +1021,8 @@ pub(crate) fn before_lock(which: &'static str) {
     }
 }
 
-/// Reports each lock a reap is about to take.
+/// Reports each lock a reap is about to take, and the group KILL it
+/// sends (`kill`): a reap that skips its signal reports no `kill`.
 fn watch_reap_locks() -> mpsc::Receiver<&'static str> {
     let (tx, rx) = mpsc::channel();
     *super::lock(&BEFORE_LOCK) = Some(tx);
@@ -1161,6 +1162,63 @@ fn stop_holds_the_child_unreaped_while_it_sends_sigterm() {
         .recv(&reaped)
         .unwrap_or_else(|_| panic!("the reap finished within {WITHIN:?}"));
     assert!(!support::group::live().contains(pid));
+}
+
+#[test]
+fn a_reap_after_an_observed_child_exit_sends_no_group_kill() {
+    // The leader exits while a grandchild holds its stdout open, so the
+    // reader never sees EOF and the wait loop observes the exit through
+    // `try_wait`, which reaps the leader: the pid is then free for reuse,
+    // so the later reap must skip its group KILL. Without the guard the
+    // KILL would reach the grandchild's group. The reap reports each lock
+    // it takes and the kill it sends on one channel; the failed start's
+    // drop already ran its reap, so draining finds the full sequence with
+    // no wait.
+    let setup = Setup::with_tools(&json!([]));
+    let workspace = setup.workspace();
+    let grandchild = workspace.join("grandchild.pid");
+    let quoted = grandchild.display().to_string().replace('\'', "'\\''");
+    let script = format!("sleep 30 & echo $! > '{quoted}'; exit 1");
+    let locks = watch_reap_locks();
+    let error = Setup::start_result(
+        "/bin/bash",
+        &["-c".to_owned(), script],
+        &workspace,
+        &setup.clock(),
+        Duration::from_secs(5),
+    )
+    .err()
+    .expect("an exit with a held stdout fails the start");
+    assert!(
+        matches!(error, StartError::StartFailed(_)),
+        "unexpected error: {error}"
+    );
+    let mut saw_live = false;
+    let mut saw_kill = false;
+    while let Ok(which) = locks.try_recv() {
+        saw_live |= which == "live";
+        saw_kill |= which == "kill";
+    }
+    assert!(saw_live, "the reap unlisted under the shared list's lock");
+    assert!(
+        !saw_kill,
+        "the reap sent no group KILL after the observed exit"
+    );
+    // The skipped KILL leaves the grandchild alive: its pid may be reused,
+    // so no group signal may use it. The write runs before the leader's
+    // exit, so the file is there once the start has failed.
+    let pid: u32 = std::fs::read_to_string(&grandchild)
+        .expect("grandchild pid")
+        .trim()
+        .parse()
+        .expect("a pid");
+    assert!(
+        fakes::kill_pid(pid, "0").expect("probe"),
+        "the grandchild outlives the skipped KILL"
+    );
+    // Hygiene for the teardown: kill it so no holder outlives the fixture.
+    // SIGKILL is fatal, so the holder wait below ends on its death.
+    fakes::kill_pid(pid, "KILL").expect("the grandchild is killed");
 }
 
 /// A server start on its own thread; the receiver hears the outcome.

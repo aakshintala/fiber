@@ -241,7 +241,7 @@ fn esc_in_a_capture_returns_to_browse_applying_nothing() {
     ));
     assert_eq!(
         footer(&screen, &keys),
-        "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close"
+        "↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
     );
 }
 
@@ -382,7 +382,7 @@ fn esc_at_a_prompt_cancels_everything() {
     ));
     assert_eq!(
         footer(&screen, &keys),
-        "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close"
+        "↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
     );
     assert!(below(&screen, &keys).is_empty());
 }
@@ -583,7 +583,7 @@ fn a_failed_save_shows_its_message_and_browses() {
     assert_eq!(below(&screen, &keys), ["Not saved: disk full"]);
     assert_eq!(
         footer(&screen, &keys),
-        "↑↓ move · Enter rebind · r reset · Delete unbind · Esc close"
+        "↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close"
     );
 }
 
