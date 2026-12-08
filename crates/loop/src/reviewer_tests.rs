@@ -29,6 +29,33 @@ use fakes::{Deadline, NoRules};
 
 const PROMPT: &str = include_str!("../prompt/reviewer.md");
 
+#[test]
+fn fixed_instructions_are_generic() {
+    // Private factory tooling belongs in reviewer.context, not the fixed
+    // instructions every person receives (#5807, RULING-5807-2).
+    let prompt = PROMPT.to_ascii_lowercase();
+    for private in [
+        "lane-",
+        "tkt-",
+        "delegate ",
+        "flywheel",
+        "ruling",
+        "brief",
+        "steer",
+    ] {
+        assert!(
+            !prompt.contains(private),
+            "fixed instructions contain {private:?}"
+        );
+    }
+    // RULING-5807-2, condition 1, caps the complete UTF-8 file at its old size.
+    assert!(
+        PROMPT.len() <= 17_959,
+        "fixed instructions grew: {} bytes",
+        PROMPT.len()
+    );
+}
+
 fn sender(origin: Origin) -> Sender {
     Sender {
         origin,
