@@ -1030,8 +1030,8 @@ pub(crate) fn focus_window_top(view: &PickerView, width: u16, height: u16) -> us
         })
     });
     heading
-        .filter(|heading| *heading < top && model < heading.saturating_add(fit))
-        .unwrap_or(top)
+        .filter(|heading| model < heading.saturating_add(fit))
+        .map_or(top, |heading| heading.min(top))
 }
 
 /// The stored top clamped to the current list and moved only enough to

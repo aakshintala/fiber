@@ -368,6 +368,31 @@ fn model_picker_footer_esc_target_includes_the_slab_top_row() {
 }
 
 #[test]
+fn model_picker_esc_target_is_added_after_an_unrelated_target() {
+    // `docs/tui.md`, "Swapped views": the visible Esc label is clickable.
+    let slab = Rect::new(0, 1, 20, 3);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 40, 8));
+    buf.set_stringn(2, slab.y, "Esc close", 9, Style::default());
+    let unrelated = crate::mouse::Target {
+        id: TargetId::Badge,
+        rect: Rect::new(0, 0, 1, 1),
+    };
+    let mut targets = vec![unrelated];
+
+    super::target_model_picker_esc(&picker_view_for_esc_target(), slab, &buf, &mut targets);
+
+    assert_eq!(targets.len(), 2, "an unrelated target does not block Esc");
+    assert_eq!(targets[0], unrelated);
+    assert_eq!(
+        targets[1],
+        crate::mouse::Target {
+            id: TargetId::View(Spot::Esc),
+            rect: Rect::new(2, slab.y, 9, 1),
+        }
+    );
+}
+
+#[test]
 fn model_picker_esc_target_skips_a_row_beyond_the_buffer() {
     // Only the buffer-bound check holds; replacing `||` with `&&` reads
     // the footer row past the buffer instead of returning.
@@ -1689,6 +1714,39 @@ fn swapped_page_uncovered_cells_use_background() {
             text(frame, 23)
         );
     }
+}
+
+#[test]
+fn a_wrapped_footer_skips_rows_above_a_one_row_area() {
+    // `docs/tui.md`, "Swapped views": only drawn Esc cells are clickable.
+    let area = Rect::new(2, 2, 4, 1);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 10, 5));
+    let mut targets = Vec::new();
+
+    draw_footer(
+        &mut buf,
+        area,
+        [("aa · b · Esc close", Style::default())],
+        TargetId::View(Spot::Esc),
+        &mut targets,
+    );
+
+    for y in 0..area.y {
+        for x in area.x..area.right() {
+            assert_eq!(buf[(x, y)].symbol(), " ", "out-of-area cell at ({x}, {y})");
+        }
+    }
+    let visible: String = (area.x..area.right())
+        .map(|x| buf[(x, area.y)].symbol())
+        .collect();
+    assert_eq!(visible, "Esc ");
+    assert_eq!(
+        targets,
+        [crate::mouse::Target {
+            id: TargetId::View(Spot::Esc),
+            rect: Rect::new(area.x, area.y, area.width, 1),
+        }]
+    );
 }
 
 #[test]

@@ -49,13 +49,9 @@ pub(super) fn render(view: &ResultsView, area: Rect, buf: &mut Buffer, targets: 
         (" close", dim),
     ]
     .map(|(text, style)| (text.to_owned(), style));
-    let footer_extra = if area.height > 1 {
-        crate::swapped::wrapped_footer_rows(&footer_parts, area.width)
-            .len()
-            .saturating_sub(1)
-    } else {
-        0
-    };
+    let footer_extra = crate::swapped::wrapped_footer_rows(&footer_parts, area.width)
+        .len()
+        .saturating_sub(1);
     let height = usize::from(area.height)
         .saturating_sub(4)
         .saturating_sub(footer_extra)

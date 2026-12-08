@@ -156,6 +156,17 @@ fn a_wrapping_footer_keeps_its_right_entry_on_the_last_row() {
 }
 
 #[test]
+fn widest_wrapped_row_keeps_its_right_entry() {
+    let mut footer = hint("aa · b");
+    footer.right = vec![Span::raw("R".to_owned())];
+
+    let fitted = crate::view::overlay::footer_width_row(&footer, 4);
+
+    assert_eq!(text(&fitted), "b");
+    assert_eq!(fitted.right, footer.right);
+}
+
+#[test]
 fn a_span_boundary_keeps_a_variation_selector_with_its_source_width() {
     let footer = Row {
         spans: vec![Span::raw("❤".to_owned()), Span::raw("️ · b".to_owned())],

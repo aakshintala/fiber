@@ -1939,6 +1939,38 @@ fn short_model_fit_boundaries_keep_footer_and_window_terms_distinct() {
 }
 
 #[test]
+fn a_count_only_list_keeps_a_one_row_footer_with_one_body_row() {
+    // `docs/tui.md`, "Swapped views": a swapped view's Esc footer stays clickable.
+    let mut catalogue = left_out_catalogue();
+    catalogue.models.clear();
+    let mut app = attached(80, 9);
+    app.on_models(Ok(catalogue));
+    open(&mut app);
+    let mut view = app.model_picker_view().expect("open");
+    view.footer = vec![("Esc", "close")];
+
+    assert!(
+        view.sections
+            .iter()
+            .all(|section| section.models.is_empty())
+    );
+    assert!(
+        view.sections
+            .iter()
+            .any(|section| !section.left_out.is_empty())
+    );
+    assert!(model_fit(&view, 80, 9) < 2);
+    assert_eq!(super::picker_footer_rows(&view, 80), 1);
+    assert_eq!(short_model_fit(&view, 80, 9), None);
+
+    let text = picker_screen(&view, 80, 9);
+    assert!(
+        text.contains("Esc close"),
+        "the footer remains visible: {text}"
+    );
+}
+
+#[test]
 fn a_count_keeps_the_wrapped_footer_when_two_body_rows_fit() {
     let mut catalogue = left_out_catalogue();
     catalogue.models.clear();
@@ -2586,6 +2618,43 @@ fn assert_count_and_controls_without_footer(text: &str) {
         assert!(text.contains(entry), "missing {entry:?}: {text}");
     }
     assert!(!text.contains("↑↓ move"), "wrapped footer remains: {text}");
+}
+
+#[test]
+fn focus_window_keeps_the_top_when_model_meets_the_exclusive_bottom() {
+    // `docs/tui.md`, "The model picker": keep the focused model when its heading cannot fit.
+    let mut view = choosing_current("acme/m2");
+    let model_at = view.sections[0].models[1].at;
+    view.focused = Some(model_at);
+    view.footer = vec![("Esc", "close")];
+
+    let width = 160;
+    let height = 11;
+    let fit = model_fit(&view, width, height);
+    assert_eq!(fit, 3);
+    let display = display_rows(&view, false);
+    let model = display
+        .rows
+        .iter()
+        .position(|row| row.focus == Some(model_at))
+        .expect("the focused model row");
+    let heading = (0..model)
+        .rev()
+        .find(|at| {
+            display.rows[*at].focus.is_none()
+                && display.rows[*at]
+                    .row
+                    .spans
+                    .first()
+                    .is_some_and(|span| span.content == "acme")
+        })
+        .expect("the provider heading");
+    assert_eq!(model, heading + fit, "the model is at the exclusive end");
+
+    let top = focus_window_top(&view, width, height);
+
+    assert!(heading < top, "the heading precedes the candidate window");
+    assert_eq!(top, model, "the window remains below the exclusive end");
 }
 
 /// A far focus resets to a nonzero window offset (`docs/tui.md`, "The model picker").
