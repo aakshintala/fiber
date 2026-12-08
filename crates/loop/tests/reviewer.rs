@@ -3653,7 +3653,51 @@ fn a_transient_batch_stage_1_failure_retries_serially() {
         Scripted::text("allow"),
     ]);
     let lines = go(&mut session);
-    assert_eq!(reviewer.requests().len(), 4);
+    let mut requests = reviewer.requests();
+    requests.sort_by_key(|request| request.conversation.len());
+    assert_eq!(requests.len(), 4);
+    // The two-call batch pre-sends call one (4 inputs), then extends that
+    // whole request with call two's history, effects item and instruction
+    // (7 inputs). Each transient retry extends its own whole stage-one
+    // request with a fresh effects item and instruction.
+    assert_eq!(requests[0].conversation.len(), 4);
+    assert_eq!(requests[0].previous_end, None);
+    assert_eq!(requests[1].conversation.len(), 6);
+    assert_eq!(
+        &requests[1].conversation[..requests[0].conversation.len()],
+        &requests[0].conversation[..]
+    );
+    assert_eq!(
+        requests[1].previous_end,
+        Some(requests[0].conversation.len())
+    );
+    assert_eq!(requests[2].conversation.len(), 7);
+    assert_eq!(
+        &requests[2].conversation[..requests[0].conversation.len()],
+        &requests[0].conversation[..]
+    );
+    assert_eq!(
+        requests[2].previous_end,
+        Some(requests[0].conversation.len())
+    );
+    assert_eq!(requests[3].conversation.len(), 9);
+    assert_eq!(
+        &requests[3].conversation[..requests[2].conversation.len()],
+        &requests[2].conversation[..]
+    );
+    assert_eq!(
+        requests[3].previous_end,
+        Some(requests[2].conversation.len())
+    );
+    for (n, request) in requests.iter().enumerate().skip(1) {
+        assert!(
+            request
+                .conversation
+                .iter()
+                .all(|input| !format!("{input:?}").contains("the reviewer was unavailable")),
+            "retry {n} does not include the failed response"
+        );
+    }
     assert_eq!(tool.ran().len(), 2);
     let requested: Vec<_> = lines
         .iter()
