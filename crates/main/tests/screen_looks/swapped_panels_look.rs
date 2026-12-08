@@ -547,14 +547,14 @@ fn the_settings_view_matches_the_doc() {
     let setup = tools_setup(json!({}));
     let mut run = turned(&setup);
     run.write(b"/settings\r");
-    let keys = "←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close";
+    let keys = "↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close";
     // The wait checks every property the asserts below read, so a partial
     // redraw cannot satisfy it.
     let mut grid = run.wait_screen("the settings tabs", |grid| {
         let (Some(note), Some(bar), Some(footer)) = (
             find_row(grid, "Changes save automatically"),
             find_row(grid, "Appearance"),
-            find_row(grid, "Delete reset"),
+            find_row(grid, "Ctrl+G open file"),
         ) else {
             return false;
         };
@@ -697,7 +697,7 @@ fn dark_settings_body_sits_on_the_panel_tint() {
     let setup = tools_setup(json!({}));
     let mut run = turned(&setup);
     run.write(b"/settings\r");
-    let keys = "←→ tab · / search · Enter change · Tab layer · Delete reset · Esc close";
+    let keys = "↑↓/PgUp/PgDn move · ←→ tab · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close";
     // debt: two "the settings tabs" predicates stay (this one and
     // the_settings_view_matches_the_doc's); the grid-read ratchet caps
     // per-file unmarked reads (look.rs 163, this file 50;
@@ -708,7 +708,7 @@ fn dark_settings_body_sits_on_the_panel_tint() {
         let (Some(note), Some(bar), Some(footer)) = (
             find_row(grid, "Changes save automatically"),
             find_row(grid, "Appearance"),
-            find_row(grid, "Delete reset"),
+            find_row(grid, "Ctrl+G open file"),
         ) else {
             return false;
         };

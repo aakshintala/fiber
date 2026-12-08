@@ -18,9 +18,9 @@ expression: "screen(&app, 80, 24)"
 ⋮  Shift+Backspace                      one with Delete session in the session
                                         list
    ⌥I              interrupt_turn       Interrupt the turn on screen, whatever
-                                        is open over it, except the /keys screen
  Not saved: disk full
- ↑↓ move · Enter rebind · r reset · Delete unbind · Esc close
+ ↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind
+ Esc close
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

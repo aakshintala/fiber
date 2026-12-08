@@ -3,24 +3,24 @@ source: crates/tui/src/model_picker_view_tests.rs
 expression: "screen(&app, 80, 24)"
 ---
   Models  /model
- ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+      ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
 
-   Type to search
-   4 models                                                      ⟳ refresh all
-   acme
-   › m1 [deep] [review] ● current                                            —
-         thinking low [high]
-     m2                                                    switch ~201k tokens
-         fixed thinking
+        Type to search
+        4 models                                            ⟳ refresh all
+        acme
+        › m1 [deep] [review] ● current                                  —
+              thinking low [high]
+          m2                                          switch ~201k tokens
+              fixed thinking
 
-⋮  zeta
-⋮    z1                                                    switch ~201k tokens
-⋮        thinking [low]
+⋮       zeta
+⋮         z1                                          switch ~201k tokens
+⋮             thinking [low]
 
-   ↑↓ move · ←→ levels · Enter choose · Ctrl+S session · Ctrl+R refresh
-   Esc close
+        ↑↓ move · PgUp/PgDn page · ←→ levels · Enter choose · Type filter
+        Backspace erase · Ctrl+S session · Ctrl+R refresh · Esc close
 
- ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+      ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
  ▌ ›
  ▌─────────────────────────────────────────────────────────────────────────────

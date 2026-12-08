@@ -1972,8 +1972,11 @@ fn the_footer_names_the_picker_keys() {
         app.model_picker_view().map(|view| view.footer),
         Some(vec![
             ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
             ("←→", "levels"),
             ("Enter", "choose"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
             ("Ctrl+S", "session"),
             ("Ctrl+R", "refresh"),
             ("Esc", "close"),
@@ -2850,8 +2853,11 @@ fn bare_thinking_opens_the_picker_on_the_current_models_chips() {
         app.model_picker_view().map(|view| view.footer),
         Some(vec![
             ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
             ("←→", "levels"),
             ("Enter", "choose"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
             ("Ctrl+S", "session"),
             ("Ctrl+R", "refresh"),
             ("Esc", "close"),
@@ -3209,8 +3215,12 @@ fn scoped_models_opens_marking_over_every_model() {
         app.model_picker_view().map(|view| view.footer),
         Some(vec![
             ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
             ("Enter", "toggle"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
             ("Ctrl+S", "save"),
+            ("Ctrl+R", "refresh"),
             ("Esc", "close")
         ])
     );

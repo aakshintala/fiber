@@ -664,12 +664,28 @@ fn reserved_rows(view: &PickerView) -> usize {
     2 + view.status.len() + usize::from(view.no_match) + outcome_rows(&view.outcomes).len()
 }
 
+/// The widest footer row after wrapping to the picker's maximum text width.
+fn picker_width_footer(view: &PickerView, width: u16) -> Row {
+    let footer = overlay::legend(&view.footer);
+    let content_prefer = PREFER.saturating_add(2);
+    let outer = overlay::width(content_prefer, content_prefer, width.saturating_sub(2));
+    overlay::footer_width_row(&footer, overlay::inner(outer))
+}
+
+/// The number of footer rows after fitting the wrapped legend to the picker width.
+fn picker_footer_rows(view: &PickerView, width: u16) -> usize {
+    let footer = overlay::legend(&view.footer);
+    let width_footer = picker_width_footer(view, width);
+    let footer_outer = overlay::fit_width(0, PREFER, Some(&width_footer), width);
+    overlay::footer::rows(&footer, overlay::inner(footer_outer)).len()
+}
+
 /// The body rows available for the items with the footer and its gap.
 fn model_fit(view: &PickerView, width: u16, height: u16) -> usize {
-    let footer = overlay::legend(&view.footer);
+    let footer_rows = picker_footer_rows(view, width);
     let chrome = CHROME
         .saturating_add(1)
-        .saturating_add(overlay::footer::height(&footer, width));
+        .saturating_add(u16::try_from(footer_rows).unwrap_or(u16::MAX));
     usize::from(height.saturating_sub(chrome)).saturating_sub(reserved_rows(view))
 }
 
@@ -905,9 +921,9 @@ fn short_model_fit(view: &PickerView, width: u16, height: u16) -> Option<usize> 
                     .iter()
                     .any(|item| matches!(item, Item::LoggedOut(row) if row.at == focused))
             });
-        let wrapped_footer = overlay::footer::height(&overlay::legend(&view.footer), width) > 1;
+        let wrapped_footer = picker_footer_rows(view, width) > 1;
         let count_only = compact_count_only(view, &items, &display);
-        return (fit < 2 && (focused_logged_out || (wrapped_footer && count_only)))
+        return ((fit == 0 && focused_logged_out) || (fit < 2 && wrapped_footer && count_only))
             .then_some(compact.max(2));
     };
     let Item::Model(flat) = items.get(item)? else {
@@ -987,11 +1003,35 @@ fn picker_footer(view: &PickerView, width: u16, height: u16) -> Option<Row> {
 pub(crate) fn focus_window_top(view: &PickerView, width: u16, height: u16) -> usize {
     let fit = model_fit(view, width, height);
     let (start, _) = window(view, fit);
-    display_rows(view, false)
-        .item_starts
-        .get(start)
-        .copied()
-        .unwrap_or(0)
+    let display = display_rows(view, false);
+    let top = display.item_starts.get(start).copied().unwrap_or(0);
+    let Some(focused) = view.focused else {
+        return top;
+    };
+    let items = items(view);
+    let Some(Item::Model(flat)) = items.iter().find(|item| item.at() == focused) else {
+        return top;
+    };
+    let Some(model) = display
+        .rows
+        .iter()
+        .position(|row| row.focus == Some(flat.row.at))
+    else {
+        return top;
+    };
+    let heading = (0..model).rev().find(|at| {
+        display.rows.get(*at).is_some_and(|row| {
+            row.focus.is_none()
+                && row
+                    .row
+                    .spans
+                    .first()
+                    .is_some_and(|span| span.content == flat.provider)
+        })
+    });
+    heading
+        .filter(|heading| model < heading.saturating_add(fit))
+        .map_or(top, |heading| heading.min(top))
 }
 
 /// The stored top clamped to the current list and moved only enough to
@@ -1077,8 +1117,7 @@ pub(crate) fn picker_wheel_window(
 }
 
 fn body(view: &PickerView, width: u16, height: u16) -> Vec<Row> {
-    let footer = picker_footer(view, width, height);
-    let width_footer = overlay::legend(&view.footer);
+    let width_footer = picker_width_footer(view, width);
     let priced = overlay::inner(overlay::fit_width(
         PREFER,
         PREFER,
@@ -1127,11 +1166,8 @@ fn body(view: &PickerView, width: u16, height: u16) -> Vec<Row> {
         list
     };
 
-    // The filter and button rows stay fixed; only the provider/list rows
-    // above are windowed. Width is measured from the rows actually shown.
-    // Width is measured from the spans alone: the footer legend always
-    // outruns any right column here, so testing it adds only an
-    // equivalent mutant on emptiness (removed).
+    // Width is measured from the rows actually shown; the width footer is
+    // already wrapped to the picker's preferred text width.
     let mut rows = if controls {
         vec![filter_row(view)]
     } else {
@@ -1144,9 +1180,7 @@ fn body(view: &PickerView, width: u16, height: u16) -> Vec<Row> {
     for row in &rows {
         widen(row);
     }
-    if let Some(footer) = footer.as_ref() {
-        widen(footer);
-    }
+    widen(&width_footer);
     for row in &list {
         widen(row);
     }
@@ -1202,7 +1236,7 @@ pub(crate) fn note_selection(
     area: Rect,
     slab: Rect,
 ) -> Vec<crate::app::SpanRow> {
-    let width_footer = overlay::legend(&view.footer);
+    let width_footer = picker_width_footer(view, area.width);
     let framed = overlay::Overlay {
         title: None,
         close: None,
@@ -1260,7 +1294,7 @@ pub(crate) fn draw(
     buf: &mut Buffer,
     targets: &mut Vec<Target>,
 ) -> Rect {
-    let width_footer = overlay::legend(&view.footer);
+    let width_footer = picker_width_footer(view, area.width);
     let framed = overlay::Overlay {
         title: None,
         close: None,

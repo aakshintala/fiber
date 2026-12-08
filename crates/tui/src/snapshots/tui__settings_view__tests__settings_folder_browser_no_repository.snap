@@ -23,6 +23,6 @@ expression: screen(&settings)
 
 
 
-
 No repository to pick folders from.
-Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back
+↑↓/PgUp/PgDn move · Enter browse · Space required/add · Delete remove
+⌥↑⌥↓ move · Esc back
