@@ -4,7 +4,8 @@
 
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Output, Stdio};
+use std::process::{Child, ExitStatus, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use contract::ErrorCode;
@@ -412,32 +413,15 @@ pub fn root_commits(path: &Path) -> Option<Vec<String>> {
 }
 
 /// `root_commits` with an injected git program, clock and deadline, for
-/// tests.
+/// tests. Never cancelled: teardown passes its own flag through
+/// [`root_commits_with_cancel`].
 pub(crate) fn root_commits_with(
     program: &str,
     clock: &dyn Clock,
     bound: Duration,
     path: &Path,
 ) -> Option<Vec<String>> {
-    if is_shallow_with(program, clock, bound, path) {
-        return None;
-    }
-    let out = run_identity(
-        program,
-        clock,
-        bound,
-        path,
-        &["rev-list", "--max-parents=0", "HEAD"],
-    )?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8(out.stdout).ok()?;
-    let roots = normalize_roots(text.lines().map(str::trim));
-    if roots.is_empty() {
-        return None;
-    }
-    Some(roots)
+    root_commits_with_cancel(program, clock, bound, path, &AtomicBool::new(false))
 }
 
 /// Lowercases, sorts ascending and dedups root ids, dropping blank lines: a
@@ -454,15 +438,69 @@ fn normalize_roots<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<String> 
     roots
 }
 
-/// Whether `git rev-parse --is-shallow-repository` says true for `path`.
-/// Any failure reads as not shallow: the root listing that follows fails the
-/// same way for a path that is not a repository at all.
-fn is_shallow_with(program: &str, clock: &dyn Clock, bound: Duration, path: &Path) -> bool {
-    let Some(out) = run_identity(
+/// The roots of the repository at `path`, stopping promptly when `cancel`
+/// is set: a set flag kills the running `git` child and reads nothing, so
+/// session teardown joins without waiting out the bound. `None` exactly
+/// when [`root_commits`] reads nothing.
+pub fn root_commits_cancelled(path: &Path, cancel: &AtomicBool) -> Option<Vec<String>> {
+    root_commits_with_cancel(
+        "git",
+        &support::clock::System,
+        WORKSPACE_IDENTITY_BOUND,
+        path,
+        cancel,
+    )
+}
+
+/// `root_commits` with an injected git program, clock, deadline and cancel
+/// flag, for tests and for teardown: a set flag reads nothing and kills a
+/// running git child, so the join is prompt.
+pub(crate) fn root_commits_with_cancel(
+    program: &str,
+    clock: &dyn Clock,
+    bound: Duration,
+    path: &Path,
+    cancel: &AtomicBool,
+) -> Option<Vec<String>> {
+    if is_shallow_with_cancel(program, clock, bound, path, cancel) {
+        return None;
+    }
+    let out = run_identity_cancelled(
         program,
         clock,
         bound,
         path,
+        cancel,
+        &["rev-list", "--max-parents=0", "HEAD"],
+    )?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(out.stdout).ok()?;
+    let roots = normalize_roots(text.lines().map(str::trim));
+    if roots.is_empty() {
+        return None;
+    }
+    Some(roots)
+}
+
+/// Whether `git rev-parse --is-shallow-repository` says true for `path`.
+/// Any failure, cancel or timeout reads as not shallow: the root listing
+/// that follows fails the same way for a path that is not a repository at
+/// all.
+fn is_shallow_with_cancel(
+    program: &str,
+    clock: &dyn Clock,
+    bound: Duration,
+    path: &Path,
+    cancel: &AtomicBool,
+) -> bool {
+    let Some(out) = run_identity_cancelled(
+        program,
+        clock,
+        bound,
+        path,
+        cancel,
         &["rev-parse", "--is-shallow-repository"],
     ) else {
         return false;
@@ -471,18 +509,87 @@ fn is_shallow_with(program: &str, clock: &dyn Clock, bound: Duration, path: &Pat
 }
 
 /// Runs one identity `git` read for `path` in `path`: stdin is null, and no
-/// lock is taken. `None` on any spawn failure or timeout, so the caller
-/// skips the event instead of holding startup.
-fn run_identity(
+/// lock is taken. `None` on any spawn failure, cancel or timeout, so the
+/// caller skips the event instead of holding startup or teardown.
+fn run_identity_cancelled(
     program: &str,
     clock: &dyn Clock,
     bound: Duration,
     path: &Path,
+    cancel: &AtomicBool,
     args: &[&str],
 ) -> Option<Output> {
+    if cancel.load(Ordering::SeqCst) {
+        return None;
+    }
     let mut command = support::git::command(program);
     command.arg("-C").arg(path).args(args);
-    support::git::output_bounded(&mut command, bound, clock).ok()
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().ok()?;
+    let started = clock.now();
+    // As `support::git::wait_bounded`: a 1 ms first poll, then 10 ms.
+    let mut first_poll = true;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(collect_identity_output(child, status)),
+            Ok(None) => {}
+            Err(_) => {
+                stop_identity_child(&mut child);
+                return None;
+            }
+        }
+        if cancel.load(Ordering::SeqCst) {
+            stop_identity_child(&mut child);
+            return None;
+        }
+        let elapsed = clock.now().saturating_duration_since(started);
+        if elapsed >= bound {
+            stop_identity_child(&mut child);
+            return None;
+        }
+        let interval = if first_poll {
+            first_poll = false;
+            Duration::from_millis(1)
+        } else {
+            Duration::from_millis(10)
+        };
+        clock.sleep(interval.min(bound.saturating_sub(elapsed)));
+    }
+}
+
+/// Reads a finished identity child's pipes to the end: the child exited,
+/// so both close without blocking.
+fn collect_identity_output(mut child: Child, status: ExitStatus) -> Output {
+    let mut stdout = Vec::new();
+    if let Some(mut pipe) = child.stdout.take()
+        && pipe.read_to_end(&mut stdout).is_err()
+    {
+        // The child exited, so its pipes close: a read failure leaves
+        // whatever was collected, which the caller validates.
+    }
+    let mut stderr = Vec::new();
+    if let Some(mut pipe) = child.stderr.take()
+        && pipe.read_to_end(&mut stderr).is_err()
+    {
+        // As above: the caller validates the collected bytes.
+    }
+    Output {
+        status,
+        stdout,
+        stderr,
+    }
+}
+
+/// Kills and reaps an identity `git` child after a cancel, an error or a
+/// timeout, as `support::git::wait_bounded`'s stop does for its children,
+/// so no child outlives teardown and pins the workspace on macOS.
+fn stop_identity_child(child: &mut Child) {
+    match child.kill() {
+        Ok(()) | Err(_) => {}
+    }
+    match child.wait() {
+        Ok(_) | Err(_) => {}
+    }
 }
 
 /// What `check_identity` found: the path still holds the recorded

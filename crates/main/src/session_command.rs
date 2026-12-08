@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use contract::diag::DebugLog;
 use contract::events::{Parent, VariablesSource};
@@ -548,36 +549,82 @@ pub(crate) fn new_session(
     }
 }
 
+/// The background workspace-identity write: its cancel flag stops a
+/// pending read (killing its git child) so the join is prompt. Teardown
+/// shuts it down before the terminal line lands and before any session
+/// dir or worktree is removed, so no write lands late and no child pins
+/// the workspace on macOS.
+struct WorkspaceIdentification {
+    cancel: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl WorkspaceIdentification {
+    /// Cancels a pending write, kills its git child and joins the thread:
+    /// runs before the terminal line lands and before any session dir or
+    /// worktree is removed.
+    fn shutdown(mut self) {
+        self.join();
+    }
+
+    fn join(&mut self) {
+        self.cancel.store(true, Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            match thread.join() {
+                Ok(()) | Err(_) => {}
+            }
+        }
+    }
+}
+
+impl Drop for WorkspaceIdentification {
+    fn drop(&mut self) {
+        // Backstop for a path added without an explicit shutdown: the flag
+        // is already set on every path that shuts down, so this only joins
+        // a thread an early return left behind.
+        self.join();
+    }
+}
+
 /// Identifies a new session's workspace in the background: roots are read
 /// off the startup path (up to 10 s) and a single `workspace_identified`
-/// follows `session_started`. Non-git, empty, shallow and timed-out
-/// workspaces write nothing, as does a session that exits first: the
-/// identity is optional, so a failed append never fails the session. A
-/// forked, rewound or moved session identifies its own workspace here;
-/// nothing copies its parent's event.
-fn spawn_workspace_identification(log: &Arc<Log>, workspace: &Path) {
+/// follows `session_started`. Non-git, empty, shallow, timed-out and
+/// teardown-cancelled workspaces write nothing, as does a session that
+/// exits first: the identity is optional, so a failed append never fails
+/// the session. A forked, rewound or moved session identifies its own
+/// workspace here; nothing copies its parent's event. The caller keeps the
+/// handle and shuts it down before the terminal line lands.
+fn spawn_workspace_identification(log: &Arc<Log>, workspace: &Path) -> WorkspaceIdentification {
     let log = Arc::clone(log);
     let workspace = workspace.to_path_buf();
-    std::thread::spawn(move || {
-        let Some(roots) = worktree::root_commits(&workspace) else {
-            return;
-        };
-        if log
-            .append(
-                &contract::events::Event::WorkspaceIdentified(
-                    contract::events::WorkspaceIdentified {
-                        root_commits: roots,
-                    },
-                ),
-                None,
-                None,
-            )
-            .is_err()
-        {
-            // The session exited first, or its directory went away with a
-            // provisional close: the identity is optional.
-        }
-    });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let thread = {
+        let cancel = Arc::clone(&cancel);
+        std::thread::spawn(move || {
+            let Some(roots) = worktree::root_commits_cancelled(&workspace, &cancel) else {
+                return;
+            };
+            if log
+                .append(
+                    &contract::events::Event::WorkspaceIdentified(
+                        contract::events::WorkspaceIdentified {
+                            root_commits: roots,
+                        },
+                    ),
+                    None,
+                    None,
+                )
+                .is_err()
+            {
+                // The session exited first, or its directory went away with a
+                // provisional close: the identity is optional.
+            }
+        })
+    };
+    WorkspaceIdentification {
+        cancel,
+        thread: Some(thread),
+    }
 }
 
 /// Builds and runs the session with an optional worktree. Every `Err` is
@@ -1475,10 +1522,14 @@ pub(crate) fn assemble_session(
                     Err(code) => return Ok(Some(code)),
                     Ok(started) => started,
                 };
-                if started.is_ok() {
-                    spawn_workspace_identification(&log, &workspace);
-                }
-                finish(
+                // The background identity write joins before the terminal
+                // line lands: cancel a pending read (killing its git child)
+                // and wait it out, so no write lands late and no child pins
+                // the workspace while its dir or worktree is removed.
+                let identification = started
+                    .is_ok()
+                    .then(|| spawn_workspace_identification(&log, &workspace));
+                let finished = finish(
                     started.map(|looped| {
                         let looped =
                             session_extensions::hooked(looped.jobs(jobs).quota(notice), &current);
@@ -1523,8 +1574,11 @@ pub(crate) fn assemble_session(
                     retry,
                     cancel,
                     slot,
-                )
-                .map(|()| None)
+                );
+                if let Some(identification) = identification {
+                    identification.shutdown();
+                }
+                finished.map(|()| None)
             },
         );
         if let Some(case_driver) = case_driver {
@@ -1909,14 +1963,16 @@ pub(crate) fn assemble_session(
                         })
                     }) {
                         Err(code) => return Ok(Some(code)),
-                        Ok(started) => {
-                            spawn_workspace_identification(&log, &workspace);
-                            started
-                        }
+                        Ok(started) => started,
                     }
                 }
             };
-            finish(
+            // The background identity write joins before the terminal line
+            // lands: cancel a pending read (killing its git child) and wait
+            // it out, so no write lands late and no child pins the
+            // workspace while its dir or worktree is removed.
+            let identification = spawn_workspace_identification(&log, &workspace);
+            let finished = finish(
                 started.map(|looped| {
                     let looped =
                         session_extensions::hooked(looped.jobs(jobs).quota(notice), &current);
@@ -1962,8 +2018,9 @@ pub(crate) fn assemble_session(
                 retry,
                 cancel,
                 slot,
-            )
-            .map(|()| None)
+            );
+            identification.shutdown();
+            finished.map(|()| None)
         },
     );
     if let Some(case_driver) = case_driver {

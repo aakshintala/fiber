@@ -91,13 +91,6 @@ struct Inner {
     /// Set by [`Log::end_watchers`]: nothing more is written, and a watcher
     /// registered afterwards starts closed.
     ended: bool,
-    /// Set when a `moved`, `rewound` or `fiber_exited` line is appended:
-    /// a background `workspace_identified` write landing after one would
-    /// break every last-line read, so that one event is refused once the
-    /// flag is set. Every other writer keeps its append semantics: a later
-    /// process restarts after `fiber_exited`, and compaction turns finish
-    /// there too.
-    terminal_written: bool,
 }
 
 impl Log {
@@ -256,20 +249,6 @@ impl Log {
                 session: inner.session_id.0.clone(),
             });
         }
-        if inner.terminal_written && matches!(event, Event::WorkspaceIdentified(_)) {
-            // A `moved`, `rewound` or `fiber_exited` line is already on the
-            // log: a late background identity write is dropped, so the
-            // terminal line stays last for every last-line read. Other
-            // events keep their append semantics.
-            // debt: the `WorkspaceIdentified`-only refusal stands while the
-            // background identity write races teardown (the
-            // moved-acknowledgement race in the #5297 PR body); upgrade when
-            // emission no longer races teardown, e.g. moved onto the startup
-            // path, and the general post-terminal refusal covers it.
-            return Err(Error::Ended {
-                session: inner.session_id.0.clone(),
-            });
-        }
         let sync = fsyncs(event, action_id.is_some());
         let mut line = Envelope {
             kind: EventKind::from_name(event.kind()),
@@ -301,14 +280,6 @@ impl Log {
                 if let Err(e) = inner.write(&bytes, sync, installed, &mut spans) {
                     inner.stop(&e);
                     return Err(e);
-                }
-                if matches!(
-                    event,
-                    Event::Moved(_) | Event::Rewound(_) | Event::FiberExited(_)
-                ) {
-                    // Mark the log so a racing background identity write is
-                    // dropped and cannot land after a terminal line.
-                    inner.terminal_written = true;
                 }
             }
             Class::Ephemeral => {}
@@ -682,7 +653,6 @@ impl Inner {
             latest: BTreeMap::new(),
             failed: None,
             ended: false,
-            terminal_written: false,
         }
     }
 

@@ -753,6 +753,177 @@ fn root_commits_skips_a_hanging_git_past_its_deadline() {
     );
 }
 
+/// A fake `git` that stalls past any test deadline: it writes its pid to
+/// `pid_file`, moves into the probed directory (as `git -C` does, so a live
+/// child pins it), and sleeps. `exec` keeps the pid, so killing the child
+/// leaves no orphan behind. The directory is the one following `-C`, after
+/// the `-c` flags the git command builder prepends.
+fn stall_script(dir: &Path, pid_file: &Path) -> PathBuf {
+    let script = dir.join("git");
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\necho $$ > \"{}\"\ndir=\"\"\nprev=\"\"\nfor arg in \"$@\"; do\nif [ \"$prev\" = \"-C\" ]; then dir=\"$arg\"; fi\nprev=\"$arg\"\ndone\ncd \"$dir\" || exit 1\nexec sleep 30\n",
+            pid_file.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    script
+}
+
+/// The pid the stalled fake git wrote on start: polled, since the spawn
+/// races the test. Panics past ten seconds, which never happens: the write
+/// is the script's first line.
+fn stalled_pid(pid_file: &Path) -> u32 {
+    let clock = &support::clock::System;
+    let started = clock.now();
+    loop {
+        if let Ok(text) = fs::read_to_string(pid_file)
+            && let Ok(pid) = text.trim().parse::<u32>()
+        {
+            return pid;
+        }
+        assert!(
+            clock.now().saturating_duration_since(started) < Duration::from_secs(10),
+            "the stalled git started"
+        );
+        clock.sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn cancellable_identity_skips_a_hanging_git_past_its_deadline() {
+    let home = repo("worktree-identity-cancel-deadline");
+    let dir = fakes::TempDir::new("worktree-identity-cancel-deadline-git");
+    let pid_file = dir.path().join("git.pid");
+    let script = stall_script(dir.path(), &pid_file);
+    let clock = &support::clock::System;
+    let started = clock.now();
+    assert!(
+        root_commits_with_cancel(
+            script.to_str().unwrap(),
+            &support::clock::System,
+            Duration::from_secs(2),
+            home.path(),
+            &AtomicBool::new(false),
+        )
+        .is_none(),
+        "a read past its deadline writes nothing"
+    );
+    // The deadline, not an instant return, decided: a flipped bound check
+    // answers at once.
+    assert!(
+        clock.now().saturating_duration_since(started) >= Duration::from_secs(1),
+        "the read waited out its deadline"
+    );
+    assert!(
+        !support::group::pid_alive(stalled_pid(&pid_file)),
+        "no child is left"
+    );
+}
+
+#[test]
+fn cancelled_identity_with_a_set_flag_reads_nothing() {
+    let home = repo("worktree-identity-cancelled");
+    assert!(
+        !root_commits(home.path()).expect("roots").is_empty(),
+        "the fixture has roots to skip"
+    );
+    assert!(
+        root_commits_with_cancel(
+            "git",
+            &support::clock::System,
+            WORKSPACE_IDENTITY_BOUND,
+            home.path(),
+            &AtomicBool::new(true),
+        )
+        .is_none(),
+        "a set flag reads nothing, without spawning git"
+    );
+}
+
+#[test]
+fn cancelled_identity_kills_a_stalled_git_and_joins_promptly() {
+    let home = fakes::TempDir::new("worktree-identity-cancel");
+    let dir = fakes::TempDir::new("worktree-identity-cancel-git");
+    let pid_file = dir.path().join("git.pid");
+    let script = stall_script(dir.path(), &pid_file);
+    let script = script.to_str().unwrap().to_owned();
+    let bound = Duration::from_secs(2);
+    let cancel = AtomicBool::new(false);
+    let clock = &support::clock::System;
+    let started = clock.now();
+    let roots = thread::scope(|scope| {
+        let worker = scope.spawn(|| {
+            root_commits_with_cancel(
+                &script,
+                &support::clock::System,
+                bound,
+                home.path(),
+                &cancel,
+            )
+        });
+        // The pid file is the pause point: the fake git started its stall,
+        // so the cancel below lands mid-read rather than before the spawn.
+        let pid = stalled_pid(&pid_file);
+        assert!(
+            support::group::pid_alive(pid),
+            "the read was still running at cancel"
+        );
+        cancel.store(true, Ordering::SeqCst);
+        let roots = match worker.join() {
+            Ok(roots) => roots,
+            Err(_) => panic!("the worker joins"),
+        };
+        assert!(!support::group::pid_alive(pid), "no child is left");
+        roots
+    });
+    assert!(roots.is_none(), "a cancelled read writes nothing");
+    // Prompt means far inside the bound: without the kill the join waits
+    // the whole two seconds out.
+    assert!(
+        clock.now().saturating_duration_since(started) < Duration::from_secs(1),
+        "the join is prompt, not the bound"
+    );
+    fs::remove_dir_all(home.path()).unwrap();
+    assert!(!home.path().exists(), "the worktree is removed");
+}
+
+#[test]
+fn check_identity_times_out_as_a_failed_command_not_an_io_error() {
+    let home = repo("worktree-identity-timeout");
+    let roots = root_commits(home.path()).expect("roots");
+    let dir = fakes::TempDir::new("worktree-identity-timeout-git");
+    let pid_file = dir.path().join("git.pid");
+    let script = stall_script(dir.path(), &pid_file);
+    match check_identity_with(
+        script.to_str().unwrap(),
+        &support::clock::System,
+        Duration::from_millis(200),
+        home.path(),
+        &roots,
+    )
+    .expect_err("a stalled git fails the check")
+    {
+        IdentityError::Failed(Error::Git {
+            path,
+            command,
+            stderr,
+        }) => {
+            assert_eq!(path, home.path());
+            assert_eq!(command, "cat-file --batch-check");
+            assert!(!stderr.is_empty(), "the timeout names the failed command");
+        }
+        IdentityError::Failed(other) => {
+            panic!("a timeout is a failed command, not {other:?}")
+        }
+        IdentityError::DifferentRepository { .. } => {
+            panic!("a timeout is a failed command, not a different repository")
+        }
+    }
+}
+
 #[test]
 fn check_identity_passes_when_any_recorded_root_is_present() {
     let home = two_root_repo("worktree-identity-any");
