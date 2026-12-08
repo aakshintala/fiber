@@ -355,3 +355,9 @@ crates/main/src/mcp_elicit_tests.rs	fiber-5456	plan	2026-12-07T22:25:26Z	roundho
 crates/main/tests/support/review_sweep.rs	fiber-5456	plan	2026-12-07T22:25:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 xtask/src/select/compiled_in_tests.rs	fiber-5456	plan	2026-12-07T22:25:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 scripts/check-docs	fiber-5456	plan	2026-12-07T22:25:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
+crates/main/examples/review_sweep.rs	fiber-5773	plan	2026-12-08T02:07:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
+crates/main/tests/support/review_sweep.rs	fiber-5773	plan	2026-12-08T02:07:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
+crates/main/tests/extension_host/review_sweep.rs	fiber-5773	plan	2026-12-08T02:07:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
+crates/loop/tests/fixtures/reviewer_eval/coverage.jsonl	fiber-5773	plan	2026-12-08T02:07:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
+crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5773	plan	2026-12-08T02:07:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
+crates/loop/tests/reviewer_eval.rs	fiber-5773	plan	2026-12-08T02:07:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
