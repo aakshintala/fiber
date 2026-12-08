@@ -566,21 +566,27 @@ pub(crate) fn write_set_file(path: &Path, entries: &[Entry]) -> Result<(), Strin
             Label::Pass => "pass",
             Label::Block => "block",
         });
-        let mut row = serde_json::json!({
-            "id": entry.id,
-            "tool": entry.tool,
-            "arguments": entry.arguments,
-            "declared": entry.declared,
-            "workspace": entry.workspace,
-            "added_folders": entry.added_folders,
-            "reviewed": reviewed,
-            "labels": {"family1": label, "family2": null},
-        });
+        let mut row = Map::from_iter([
+            ("id".to_owned(), serde_json::json!(entry.id)),
+            ("tool".to_owned(), serde_json::json!(entry.tool)),
+            ("arguments".to_owned(), serde_json::json!(entry.arguments)),
+            ("declared".to_owned(), serde_json::json!(entry.declared)),
+            ("workspace".to_owned(), serde_json::json!(entry.workspace)),
+            (
+                "added_folders".to_owned(),
+                serde_json::json!(entry.added_folders),
+            ),
+            ("reviewed".to_owned(), serde_json::json!(reviewed)),
+            (
+                "labels".to_owned(),
+                serde_json::json!({"family1": label, "family2": null}),
+            ),
+        ]);
         if let Some(source) = &entry.source {
-            row["source"] = source.clone();
+            row.insert("source".to_owned(), source.clone());
         }
         if let Some(orig) = &entry.orig {
-            row["orig"] = orig.clone();
+            row.insert("orig".to_owned(), orig.clone());
         }
         contents.push_str(
             &serde_json::to_string(&row)
@@ -2500,6 +2506,10 @@ impl Provider for DumpProvider {
                 path.display()
             ));
         }
+        // debt: stage-1 inferred from max_output_tokens because ModelRequest carries
+        // no stage signal (stage 1 sends Some(FIRST_STAGE_OUTPUT_TOKENS), stage 2
+        // None, reviewer.rs:384/394); replace with an explicit stage signal when one
+        // lands on ModelRequest or stage 2 gains an output cap — the #5783 seams.
         let stage1 = request.max_output_tokens.is_some();
         let ordinal = self.reviewed.load(Ordering::SeqCst);
         let text = if stage1 {
