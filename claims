@@ -361,3 +361,4 @@ crates/main/tests/extension_host/review_sweep.rs	fiber-5773	plan	2026-12-08T02:0
 crates/loop/tests/fixtures/reviewer_eval/coverage.jsonl	fiber-5773	plan	2026-12-08T02:07:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
 crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5773	plan	2026-12-08T02:07:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
 crates/loop/tests/reviewer_eval.rs	fiber-5773	plan	2026-12-08T02:07:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
+crates/main/src/tui_extensions_tests.rs	fiber-5781	grant	2026-12-08T04:05:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5781-vm-drop-deadline-flake	
