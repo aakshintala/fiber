@@ -451,3 +451,8 @@ crates/main/tests/screen_looks/search_look.rs	fiber-5682	plan	2026-12-08T07:34:0
 crates/main/tests/screens/snapshots/	fiber-5682	plan	2026-12-08T07:34:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
 crates/tui/src/view/snapshots/	fiber-5682	plan	2026-12-08T07:34:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
 docs/tui.md	fiber-5682	plan	2026-12-08T07:34:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
+crates/tui/src/rebind.rs	fiber-5682	grant	2026-12-08T07:37:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
+crates/tui/src/app/hooks_view.rs	fiber-5682	grant	2026-12-08T07:37:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
+crates/tui/src/release_notes.rs	fiber-5682	grant	2026-12-08T07:37:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
+crates/main/tests/providers/quota_fetch_session.rs	fiber-5682	grant	2026-12-08T07:37:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
+crates/main/tests/screen_looks/swapped_panels_look.rs	fiber-5682	grant	2026-12-08T07:37:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
