@@ -536,3 +536,4 @@ crates/worktree/src/lib_tests.rs:625-626	fiber-5297	plan	2026-12-08T13:24:07Z	ro
 docs/events.md:364-365	fiber-5297	plan	2026-12-08T13:24:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-other-repo	
 docs/invocation.md:779-780	fiber-5297	plan	2026-12-08T13:24:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-other-repo	
 run/fiber-5682-snapshot-list.md	fiber-5682	grant	2026-12-08T13:31:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
+crates/tui/src/context_view.rs	fiber-5682	plan	2026-12-08T13:47:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
