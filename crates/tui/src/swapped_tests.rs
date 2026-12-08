@@ -406,6 +406,43 @@ fn model_picker_esc_target_skips_a_row_beyond_the_buffer() {
 }
 
 #[test]
+fn swapped_body_uses_shared_inset_and_blank_row_at_narrow_widths() {
+    for (width, body_width) in [(4, 0), (5, 1), (6, 2)] {
+        let area = Rect::new(0, 0, width, 6);
+        let mut shown = frame(2);
+        shown.rows = vec![vec![("abcdef".to_owned(), None, Ink::Plain)]];
+        let mut buf = Buffer::empty(area);
+        let mut targets = Vec::new();
+        render(&shown, area, &mut buf, &mut targets);
+
+        assert_eq!(text(&buf, 1), "", "one blank row follows the title");
+        assert_eq!(
+            text(&buf, 2).chars().count(),
+            usize::from(body_width),
+            "the body is clipped to its available width"
+        );
+        let row = targets
+            .iter()
+            .find(|target| target.id == TargetId::View(Spot::Row(0)))
+            .expect("drawn body row has a hit target");
+        assert_eq!(row.rect, Rect::new(area.x + 2, area.y + 2, body_width, 1));
+    }
+}
+
+#[test]
+fn swapped_body_row_is_cut_on_one_display_line_at_the_inset_edge() {
+    let area = Rect::new(0, 0, 10, 6);
+    let mut shown = frame(1);
+    shown.rows = vec![vec![("abcdefghijklmnop".to_owned(), None, Ink::Plain)]];
+    let mut buf = Buffer::empty(area);
+    render(&shown, area, &mut buf, &mut Vec::new());
+
+    assert_eq!(text(&buf, 1), "");
+    assert_eq!(text(&buf, 2), "  abcdef");
+    assert_eq!(text(&buf, 3), "");
+}
+
+#[test]
 fn surface_selection_separates_action_controls_without_focusing_the_gap() {
     let area = Rect::new(0, 0, 40, 7);
     let mut shown = frame(3);

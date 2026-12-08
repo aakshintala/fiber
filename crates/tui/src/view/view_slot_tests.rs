@@ -168,16 +168,16 @@ fn body_text_geometry_respects_area_origin_gutter_and_surface_inset() {
 
     // Terminal-owned selection and gutter precede replacement body text
     // (`docs/tui.md`, "The slots").
-    assert_eq!(crate::view::view_slot::body_text_x(&frame, area), 10);
-    assert_eq!(crate::view::view_slot::body_width(&frame, area), 20);
+    assert_eq!(crate::view::view_slot::body_text_x(&frame, area), 12);
+    assert_eq!(crate::view::view_slot::body_width(&frame, area), 16);
 
     frame.list = List::gutter();
-    assert_eq!(crate::view::view_slot::body_text_x(&frame, area), 12);
-    assert_eq!(crate::view::view_slot::body_width(&frame, area), 18);
-
-    frame.list = List::default().gutter_surface();
     assert_eq!(crate::view::view_slot::body_text_x(&frame, area), 14);
     assert_eq!(crate::view::view_slot::body_width(&frame, area), 14);
+
+    frame.list = List::default().gutter_surface();
+    assert_eq!(crate::view::view_slot::body_text_x(&frame, area), 16);
+    assert_eq!(crate::view::view_slot::body_width(&frame, area), 10);
 }
 
 #[test]
