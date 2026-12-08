@@ -361,6 +361,8 @@ class FiberAgentBehaviorTest(unittest.TestCase):
                 self.assertEqual(
                     environment.commands,
                     [
+                        *ADAPTER.probe_commands(),
+                        ADAPTER.probe_control_command(),
                         "printf '%s' 'fix file; do not run shell' "
                         "| /tmp/fiber-bin/fiber ask --model codex/gpt-6-luna - "
                         "> /tmp/fiber-events/events.jsonl"
@@ -955,50 +957,103 @@ class EventsDownloadTest(FakeFiberHomeTest):
 
 
 class AllowlistProbeTest(FakeFiberHomeTest):
-    def test_setup_runs_probe_without_image_tools(self):
+    def _run_only(self, environment, events_output):
+        async def run():
+            agent = ADAPTER.FiberAgent()
+            agent.options = SimpleNamespace(events_output=events_output)
+            await agent.run("fix file; do not run shell", environment, None)
+
+        asyncio.run(run())
+
+    def _passing_run(self, environment):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        events_output = str(Path(tmp.name) / "events.jsonl")
+        self._run_only(environment, events_output)
+        return events_output
+
+    def _assert_run_refuses_ask(self, environment):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        events_output = str(Path(tmp.name) / "events.jsonl")
+        with self.assertRaises(RuntimeError):
+            self._run_only(environment, events_output)
+        self.assertFalse(
+            any("fiber ask " in command for command in environment.commands)
+        )
+        self.assertEqual(environment.downloads, [])
+
+    def test_run_opens_with_probe_before_ask(self):
         self._prepare_trial()
         environment = FakeEnvironment()
         self.addCleanup(environment.cleanup)
-        self._run_setup(environment)
+        events_output = self._passing_run(environment)
         joined = "\n".join(environment.commands)
         for token in ("python3", "curl", "wget"):
             self.assertNotIn(token, joined)
-        self.assertIn("command -v bash", environment.commands)
-        self.assertIn("/tmp/fiber-bin/fiber --version", environment.commands)
-        self.assertTrue(
-            any("/dev/tcp/chatgpt.com/443" in command for command in environment.commands)
+        self.assertEqual(
+            environment.commands[:4],
+            [
+                "command -v bash",
+                "/tmp/fiber-bin/fiber --version",
+                "timeout 10 bash -c "
+                "'cat < /dev/null > /dev/tcp/chatgpt.com/443'",
+                "timeout 10 bash -c "
+                "'cat < /dev/null > /dev/tcp/example.com/443'",
+            ],
         )
-        self.assertTrue(
-            any("example.com" in command for command in environment.commands)
+        asks = [
+            command for command in environment.commands if "fiber ask " in command
+        ]
+        self.assertEqual(len(asks), 1)
+        self.assertEqual(environment.commands[-1], asks[0])
+        self.assertEqual(
+            environment.downloads,
+            [("/tmp/fiber-events/events.jsonl", Path(events_output))],
         )
-        # A setup-only run holds the probe and no ask at all; the probe
-        # runs after the test -f gates, so the binary it checks exists.
-        self.assertFalse(
-            any("fiber ask " in command for command in environment.commands)
-        )
-        probe_index = environment.commands.index("command -v bash")
-        gate_index = environment.commands.index("test -f /tmp/fiber-bin/fiber")
-        self.assertLess(gate_index, probe_index)
 
-    def test_setup_refuses_without_bash(self):
+    def test_run_refuses_without_bash(self):
         self._prepare_trial()
         environment = FakeEnvironment(fail_prefixes=("command -v",))
         self.addCleanup(environment.cleanup)
-        with self.assertRaises(RuntimeError):
-            self._run_setup(environment)
-        self.assertFalse(
-            any("fiber ask " in command for command in environment.commands)
-        )
+        self._assert_run_refuses_ask(environment)
 
-    def test_setup_refuses_open_control_host(self):
+    def test_run_refuses_unreachable_model_host(self):
+        self._prepare_trial()
+        environment = FakeEnvironment(fail_prefixes=("timeout 10 bash",))
+        self.addCleanup(environment.cleanup)
+        self._assert_run_refuses_ask(environment)
+
+    def test_run_refuses_open_control_host(self):
         self._prepare_trial()
         environment = FakeEnvironment(control_reachable=True)
         self.addCleanup(environment.cleanup)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        events_output = str(Path(tmp.name) / "events.jsonl")
         with self.assertRaises(RuntimeError) as caught:
-            self._run_setup(environment)
+            self._run_only(environment, events_output)
         self.assertIn("example.com", str(caught.exception))
         self.assertFalse(
             any("fiber ask " in command for command in environment.commands)
+        )
+        self.assertEqual(environment.downloads, [])
+
+    def test_run_passes_probe_then_asks_and_downloads(self):
+        self._prepare_trial()
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        events_output = self._passing_run(environment)
+        asks = [
+            command for command in environment.commands if "fiber ask " in command
+        ]
+        self.assertEqual(len(asks), 1)
+        self.assertIn(
+            "/tmp/fiber-bin/fiber ask --model codex/gpt-6-luna -", asks[0]
+        )
+        self.assertEqual(
+            environment.downloads,
+            [("/tmp/fiber-events/events.jsonl", Path(events_output))],
         )
 
 
