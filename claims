@@ -467,3 +467,7 @@ crates/main/tests/session_turns/continue_session.rs	fiber-5297	plan	2026-12-08T0
 crates/main/tests/hub_daemon/hub_resume.rs	fiber-5297	plan	2026-12-08T05:57:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-other-repo	
 docs/events.md	fiber-5297	plan	2026-12-08T05:57:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-other-repo	
 docs/invocation.md	fiber-5297	plan	2026-12-08T05:57:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-other-repo	
+crates/main/tests/hub_daemon/shutdown.rs	fiber-5157	grant	2026-12-08T05:58:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-remainder	
+crates/main/tests/hub_daemon/socket.rs	fiber-5157	grant	2026-12-08T05:58:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-remainder	
+crates/main/tests/support/mod.rs	fiber-5157	grant	2026-12-08T05:58:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-remainder	
+crates/main/tests/screens/terminal.rs	fiber-5157	grant	2026-12-08T05:58:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-remainder	
