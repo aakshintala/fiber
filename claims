@@ -529,3 +529,7 @@ crates/tui/src/swapped.rs::Ink::Heading	fiber-5682	plan	2026-12-08T12:05:45Z	rou
 crates/tui/src/skills_view.rs:638	fiber-5682	plan	2026-12-08T12:05:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
 crates/tui/src/tools_view.rs:499	fiber-5682	plan	2026-12-08T12:05:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
 crates/tui/src/usage_view.rs	fiber-5682	plan	2026-12-08T12:05:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
+crates/tui/src/scope_switches.rs	fiber-5682	plan	2026-12-08T12:06:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
+crates/tui/src/turn/opened.rs	fiber-5682	plan	2026-12-08T12:06:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
+crates/tui/src/quota_view.rs	fiber-5682	plan	2026-12-08T12:06:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
+crates/tui/src/usage_view_tests.rs	fiber-5682	plan	2026-12-08T12:06:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
