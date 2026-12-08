@@ -834,7 +834,7 @@ fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
         text: "The agent: sure".to_owned(),
     };
     let rebuilt = rebuild(&entry).unwrap();
-    assert_eq!(rebuilt.reviewed.len(), 1);
+    assert_eq!(rebuilt.reviewed.len(), 2);
     match &rebuilt.reviewed[0].input {
         Input::User { text, .. } => assert_eq!(text, "The agent: sure"),
         other @ (Input::Assistant { .. }
@@ -849,6 +849,31 @@ fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
         matches!(&rebuilt.reviewed[0].shown, r#loop::Shown::Reply(raw) if raw == "sure"),
         "shown keeps the raw reply without its prefix"
     );
+    let last = rebuilt
+        .reviewed
+        .last()
+        .expect("the entry's own call is appended after its reply");
+    assert!(
+        matches!(
+            &last.shown,
+            r#loop::Shown::Call(action) if action.0.as_str() == entry.id.as_str()
+        ),
+        "the appended call carries the entry's id"
+    );
+    let expected = r#loop::render_tool_call_text(
+        &entry.tool,
+        &serde_json::Value::Object(entry.arguments.clone()),
+    );
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text.as_bytes(), expected.as_bytes()),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the appended call rebuilds as a user item, not {other:?}")
+        }
+    }
 }
 
 #[test]
@@ -865,17 +890,22 @@ fn an_allow_at_stage_one_sends_the_stored_prefix() {
     assert_eq!(requests.len(), 1);
     let conversation = texts(&requests[0].conversation);
     assert_eq!(conversation[0], "hi");
+    let expected = r#loop::render_tool_call_text(
+        &entry.tool,
+        &serde_json::Value::Object(entry.arguments.clone()),
+    );
+    assert_eq!(conversation[1], expected.as_str(), "{}", conversation[1]);
     assert!(
-        conversation[1].contains("Call under review:"),
+        conversation[2].contains("Call under review:"),
         "{}",
-        conversation[1]
+        conversation[2]
     );
     assert!(
-        conversation[1].contains("Workspace root:"),
+        conversation[2].contains("Workspace root:"),
         "{}",
-        conversation[1]
+        conversation[2]
     );
-    assert!(!conversation[2].is_empty());
+    assert!(!conversation[3].is_empty());
 }
 
 /// A rewritten entry's stage-1 conversation names the extensions that
