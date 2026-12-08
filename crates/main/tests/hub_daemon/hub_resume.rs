@@ -1249,8 +1249,8 @@ fn a_hub_prompt_into_a_different_repository_is_refused_io_failed() {
     let hub = Arc::new(Mutex::new(None));
     let client = connect_hub(&setup, &hub);
     // The hub spawns the resume in the workspace; the spawned child runs
-    // the shared identity check and refuses before anything starts (the
-    // `hub -> worktree` edge is still open on #5297, so no hub-side check).
+    // the shared identity check and refuses before anything starts; the hub
+    // has no check of its own (RULING-5297-5).
     client.send(&prompt("c_prompt", &id, "two"));
     let refused = until_hub(&client, "the prompt refusal", |line| {
         line["kind"] == "command_rejected"
