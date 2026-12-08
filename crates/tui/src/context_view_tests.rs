@@ -474,6 +474,7 @@ fn a_completed_compaction_clears_tool_results_and_the_largest_list() {
         json!({"outcome": "completed"}),
     ));
     assert_eq!(fold.results, 0);
+    assert!(fold.results_history.is_empty());
     assert!(fold.largest.is_empty());
 }
 
@@ -489,6 +490,7 @@ fn failed_and_cancelled_compactions_keep_tool_results_and_the_largest_list() {
             json!({"outcome": outcome}),
         ));
         assert_eq!(fold.results, 6, "{outcome}");
+        assert_eq!(fold.results_history.len(), 1, "{outcome}");
         assert_eq!(fold.largest.len(), 1, "{outcome}");
     }
 }
@@ -638,7 +640,7 @@ fn with_a_rate_the_view_shows_each_category_and_sizes_results_in_tokens() {
     assert!(shown.contains("read  ~6 tokens"), "{shown}");
     assert_eq!(frame.title, "Context");
     assert_eq!(frame.command, "/context");
-    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
+    assert_eq!(frame.footer, "↑↓ move · Esc close");
     assert_eq!(
         frame.below,
         ["Sizes are approximate: bytes at the session's own tokens-per-byte rate."]
@@ -796,7 +798,7 @@ fn the_context_view_snapshot_is_rendered_through_the_shared_frame() {
         List::default(),
         80,
     );
-    assert_eq!(view.footer, "↑↓/PgUp/PgDn move · Esc close");
+    assert_eq!(view.footer, "↑↓ move · Esc close");
     assert!(view.footer_action);
 
     let area = Rect::new(0, 0, 80, 24);
@@ -810,7 +812,7 @@ fn the_context_view_snapshot_is_rendered_through_the_shared_frame() {
     assert_eq!(esc_targets.len(), 1);
     assert_eq!(
         esc_targets.first().map(|target| target.rect),
-        Some(Rect::new(20, 23, 9, 1))
+        Some(Rect::new(10, 23, 9, 1))
     );
     let screen = (0..area.height)
         .map(|y| {
@@ -823,4 +825,99 @@ fn the_context_view_snapshot_is_rendered_through_the_shared_frame() {
         .collect::<Vec<_>>()
         .join("\n");
     insta::assert_snapshot!("context_80x24", screen);
+}
+
+#[test]
+fn root_breakdown_actions_exclude_messages_and_the_footer_tracks_the_selection() {
+    let fold = fold_with_sizes(4, 5, 6);
+    let sized = Some(Sized {
+        total: 20,
+        window: 100,
+        trigger: Compaction::Unknown,
+    });
+    let initial = frame(&fold, rate(), sized, List::default(), 80);
+    let category_at = |name: &str| {
+        initial
+            .rows
+            .iter()
+            .position(|row| {
+                row.iter()
+                    .map(|(text, _, _)| text.as_str())
+                    .collect::<String>()
+                    .contains(name)
+            })
+            .expect("category row")
+    };
+    let action_rows = [
+        category_at("system prompt"),
+        category_at("tool definitions"),
+        category_at("tool results"),
+    ];
+    for at in action_rows {
+        assert_eq!(
+            initial.rows[at].iter().find_map(|(_, spot, _)| *spot),
+            Some(Spot::Row(at)),
+            "action row {at} must map to its visible row"
+        );
+        let mut list = List::default();
+        list.select(at, initial.rows.len(), initial.rows.len());
+        assert_eq!(
+            frame(&fold, rate(), sized, list, 80).footer,
+            "↑↓ move · Enter open · Esc close"
+        );
+    }
+    let messages = category_at("messages");
+    assert!(
+        initial.rows[messages]
+            .iter()
+            .all(|(_, spot, _)| spot.is_none())
+    );
+    let mut list = List::default();
+    list.select(messages, initial.rows.len(), initial.rows.len());
+    let messages_frame = frame(&fold, rate(), sized, list, 80);
+    assert_eq!(messages_frame.footer, "↑↓ move · Esc close");
+    assert_eq!(messages_frame.list.selected(), usize::MAX);
+}
+
+#[test]
+fn largest_shell_results_show_distinct_command_summaries() {
+    let mut fold = ContextFold::default();
+    for (at, command) in [
+        "cargo test -p tui",
+        "git status --short",
+        "cat crates/tui/Cargo.toml",
+        "ls crates/tui/src",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let action = format!("shell-{at}");
+        fold.fold(&envelope(
+            "tool_call_requested",
+            Some(&action),
+            json!({"name": "shell", "arguments": {"command": command}}),
+        ));
+        fold.fold(&completed(
+            Some(&action),
+            vec![text_part("x".repeat(10 + at))],
+        ));
+    }
+    let shown = text(
+        &fold,
+        Rate::default(),
+        Some(Sized {
+            total: 100,
+            window: 100,
+            trigger: Compaction::Unknown,
+        }),
+        100,
+    );
+    for command in [
+        "cargo test -p tui",
+        "git status --short",
+        "cat crates/tui/Cargo.toml",
+        "ls crates/tui/src",
+    ] {
+        assert!(shown.contains(command), "missing {command:?} in {shown}");
+    }
 }

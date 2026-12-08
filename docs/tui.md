@@ -3690,9 +3690,12 @@ Each built-in swapped view has a `view:<name>` slot. It receives source values a
 
 | Field | What it holds |
 |---|---|
-| `preamble`, `system`, `tools`, `results` | Folded source byte counts |
-| `largest` | The largest results, each with its tool name and byte count |
-| `names` | Tool names by action id |
+| `preamble`, `system`, `tools`, `results` | Whether a preamble is known and the folded source byte counts |
+| `system_prompt` | The exact prompt sent in the latest preamble, when present |
+| `tool_definitions` | The latest preamble's raw `tools` records, in source order |
+| `largest` | The five largest results, each with its tool, call summary, optional action id and text-byte count |
+| `results_history` | Every result since the latest completed compaction, with its tool, summary, optional action id, raw content parts and text-byte count |
+| `names`, `summaries` | Pending tool names and call summaries by action id |
 | `forked` | Whether the session was forked |
 | `rate` | `input_bytes` and `input_tokens` when known |
 | `sized` | When known, `total`, `window` and `trigger` (`at` with `tokens`, `off` or `unknown`) |

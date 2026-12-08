@@ -191,6 +191,9 @@ impl App {
         ) {
             self.reseat_running_list();
         }
+        if matches!(view, SessionView::Context) {
+            self.reseat_context_list();
+        }
         Effect::None
     }
 
@@ -223,6 +226,30 @@ impl App {
         {
             list.rest_on(&takes, rows, height);
         }
+    }
+
+    /// Opens a context breakdown with its first actionable category focused.
+    fn reseat_context_list(&mut self) {
+        let Some((rows, height)) = self.session_view_list_metrics() else {
+            return;
+        };
+        let takes = self.context_action_rows();
+        if let Some(Open::Context(list)) = self.session_views.open.as_mut() {
+            list.rest_on(&takes, rows, height);
+        }
+    }
+
+    /// The context view's actionable rows in the current frame.
+    fn context_action_rows(&self) -> Vec<usize> {
+        self.session_view_screen(0)
+            .into_iter()
+            .flat_map(|frame| frame.rows.into_iter().enumerate())
+            .filter_map(|(at, row)| {
+                row.iter()
+                    .any(|(_, spot, _)| matches!(spot, Some(Spot::Row(_))))
+                    .then_some(at)
+            })
+            .collect()
     }
 
     /// Opens Changed files and fetches `rank` from the displayed
@@ -394,6 +421,16 @@ impl App {
             }
             return Some(Effect::None);
         }
+        if matches!(self.session_views.open, Some(Open::Context(_))) {
+            let takes = self.context_action_rows();
+            if let Some(Open::Context(list)) = self.session_views.open.as_mut() {
+                list.key_over(key, rows, height, &takes);
+                if *key == Key::PageUp || *key == Key::PageDown {
+                    list.rest_on(&takes, rows, height);
+                }
+            }
+            return Some(Effect::None);
+        }
         if let Some(Open::Files(list)) = self.session_views.open.as_ref() {
             if *key == Key::CtrlG {
                 // Ctrl+G opens the chosen file in the editor at its first
@@ -456,6 +493,14 @@ impl App {
         {
             list.wheel(up, rows, height, 3);
             list.rest_on(&takes, rows, height);
+            return Some(Effect::None);
+        }
+        if matches!(self.session_views.open, Some(Open::Context(_))) {
+            let takes = self.context_action_rows();
+            if let Some(Open::Context(list)) = self.session_views.open.as_mut() {
+                list.wheel(up, rows, height, 3);
+                list.rest_on(&takes, rows, height);
+            }
             return Some(Effect::None);
         }
         if let Some(
@@ -529,6 +574,18 @@ impl App {
                 return Effect::None;
             }
             return self.call_view_click(&spot);
+        }
+        if let Spot::Row(at) = spot
+            && matches!(self.session_views.open, Some(Open::Context(_)))
+        {
+            let takes = self.context_action_rows();
+            if takes.contains(&at)
+                && let Some((rows, height)) = self.session_view_list_metrics()
+                && let Some(Open::Context(list)) = self.session_views.open.as_mut()
+            {
+                list.select(at, rows, height);
+            }
+            return Effect::None;
         }
         if let Some(Open::Rewind(_)) = self.session_views.open {
             return self.rewind_click(spot);

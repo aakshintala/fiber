@@ -596,8 +596,9 @@ fn slash_context_opens_the_view_and_clears_the_draft() {
         shown.contains("50 tokens · 50% of the 100 window"),
         "{shown}"
     );
-    app.on_key(Key::Down, now());
-    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), 1);
+    let frame = app.session_view_screen(0).unwrap();
+    assert_eq!(frame.footer, "↑↓ move · Esc close");
+    assert_eq!(frame.list.selected(), usize::MAX);
     assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
     assert!(!app.session_view_open());
 }
@@ -638,16 +639,66 @@ fn context_folds_the_preamble_rate_total_compaction_and_tool_results() {
 fn clicking_a_context_row_selects_it() {
     let mut app = attached(100, 40);
     app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
     app.on_line(context_status(50, 100));
     open_context(&mut app);
+    let frame = app.session_view_screen(100).unwrap();
+    let row = frame
+        .rows
+        .iter()
+        .position(|row| {
+            row.iter()
+                .map(|(text, _, _)| text.as_str())
+                .collect::<String>()
+                .contains("tool definitions")
+        })
+        .expect("tool definitions row");
     let (_, targets) = screen(&app, 100, 40);
     assert!(
         targets
             .iter()
-            .any(|target| { target.id == TargetId::View(ViewSpot::Row(1)) })
+            .any(|target| { target.id == TargetId::View(ViewSpot::Row(row)) })
     );
-    app.on_click(TargetId::View(ViewSpot::Row(1)));
-    assert_eq!(app.session_view_screen(100).unwrap().list.selected(), 1);
+    app.on_click(TargetId::View(ViewSpot::Row(row)));
+    assert_eq!(app.session_view_screen(100).unwrap().list.selected(), row);
+}
+
+#[test]
+fn context_selection_moves_only_over_actionable_categories() {
+    let mut app = attached(100, 40);
+    app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    let frame = app.session_view_screen(100).unwrap();
+    let row_for = |name: &str| {
+        frame
+            .rows
+            .iter()
+            .position(|row| {
+                row.iter()
+                    .map(|(text, _, _)| text.as_str())
+                    .collect::<String>()
+                    .contains(name)
+            })
+            .expect("context category row")
+    };
+    let prompt = row_for("system prompt");
+    let definitions = row_for("tool definitions");
+    let results = row_for("tool results");
+    let messages = row_for("messages");
+    assert_eq!(frame.list.selected(), prompt);
+    for next in [definitions, results, prompt] {
+        app.on_key(Key::Down, now());
+        assert_eq!(app.session_view_screen(100).unwrap().list.selected(), next);
+    }
+    app.on_click(TargetId::View(ViewSpot::Row(messages)));
+    assert_eq!(
+        app.session_view_screen(100).unwrap().list.selected(),
+        prompt
+    );
 }
 
 #[test]
@@ -1807,7 +1858,7 @@ fn clicking_a_row_tail_only_selects_the_row() {
 
 #[test]
 fn a_non_row_click_in_a_usage_quota_or_context_view_selects_nothing() {
-    for view in [SessionView::Usage, SessionView::Quota, SessionView::Context] {
+    for view in [SessionView::Usage, SessionView::Quota] {
         let mut app = attached(80, 24);
         app.outbox.link = crate::app::Link::Up;
         app.on_line(usage_line(SESSION, "g1", "model/m", None));
@@ -1839,6 +1890,33 @@ fn a_non_row_click_in_a_usage_quota_or_context_view_selects_nothing() {
         assert!(app.session_view_open());
         assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
     }
+    let mut app = attached(80, 24);
+    app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    let selected = app.session_view_screen(80).unwrap().list.selected();
+    let messages = app
+        .session_view_screen(80)
+        .unwrap()
+        .rows
+        .iter()
+        .position(|row| {
+            row.iter()
+                .map(|(text, _, _)| text.as_str())
+                .collect::<String>()
+                .contains("messages")
+        })
+        .expect("messages row");
+    assert_eq!(
+        app.on_click(TargetId::View(ViewSpot::Row(messages))),
+        Effect::None
+    );
+    assert_eq!(
+        app.session_view_screen(80).unwrap().list.selected(),
+        selected
+    );
 }
 
 #[test]

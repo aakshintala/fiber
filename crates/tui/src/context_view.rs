@@ -34,11 +34,15 @@ pub(crate) struct ContextFold {
     /// a zero size is unknown, not known zero, and the view shows the
     /// total alone (`docs/tui.md`, "Swapped views").
     preamble: bool,
+    system_prompt: Option<String>,
+    tool_definitions: Vec<serde_json::Value>,
     system: u64,
     tools: u64,
     results: u64,
+    results_history: Vec<Largest>,
     largest: Vec<Largest>,
     names: BTreeMap<String, String>,
+    summaries: BTreeMap<String, String>,
     forked: bool,
 }
 
@@ -48,11 +52,15 @@ impl ContextFold {
         match envelope.kind() {
             EventKind::SessionStarted => {
                 self.preamble = false;
+                self.system_prompt = None;
+                self.tool_definitions.clear();
                 self.system = 0;
                 self.tools = 0;
                 self.results = 0;
+                self.results_history.clear();
                 self.largest.clear();
                 self.names.clear();
+                self.summaries.clear();
                 self.forked = envelope
                     .payload
                     .get("forked_from")
@@ -60,17 +68,24 @@ impl ContextFold {
             }
             EventKind::PreambleBuilt => {
                 self.preamble = true;
-                self.system = envelope
+                self.system_prompt = envelope
                     .payload
                     .get("system_prompt")
                     .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned);
+                self.system = self
+                    .system_prompt
+                    .as_ref()
                     .map_or(0, |prompt| byte_count(prompt.len()));
-                self.tools = envelope
+                self.tool_definitions = envelope
                     .payload
                     .get("tools")
                     .and_then(serde_json::Value::as_array)
-                    .into_iter()
-                    .flatten()
+                    .cloned()
+                    .unwrap_or_default();
+                self.tools = self
+                    .tool_definitions
+                    .iter()
                     .filter(|tool| {
                         tool.get("deferred").and_then(serde_json::Value::as_bool) == Some(false)
                     })
@@ -88,6 +103,13 @@ impl ContextFold {
                         .and_then(serde_json::Value::as_str),
                 ) {
                     self.names.insert(action.0.clone(), name.to_owned());
+                    let arguments = envelope
+                        .payload
+                        .get("arguments")
+                        .cloned()
+                        .unwrap_or(serde_json::Value::Null);
+                    self.summaries
+                        .insert(action.0.clone(), crate::format::summary(name, &arguments));
                 }
             }
             EventKind::ToolCallCompleted => self.tool_completed(envelope),
@@ -99,8 +121,10 @@ impl ContextFold {
                     == Some("completed") =>
             {
                 self.results = 0;
+                self.results_history.clear();
                 self.largest.clear();
                 self.names.clear();
+                self.summaries.clear();
             }
             EventKind::FiberStarted
             | EventKind::FiberExited
@@ -179,24 +203,38 @@ impl ContextFold {
     }
 
     fn tool_completed(&mut self, envelope: &Envelope) {
-        let bytes = envelope
+        let content = envelope
             .payload
             .get("content")
             .and_then(serde_json::Value::as_array)
-            .into_iter()
-            .flatten()
+            .cloned()
+            .unwrap_or_default();
+        let bytes = content
+            .iter()
             .filter(|part| part.get("type").and_then(serde_json::Value::as_str) == Some("text"))
             .filter_map(|part| part.get("text").and_then(serde_json::Value::as_str))
             .fold(0u64, |total, text| {
                 total.saturating_add(byte_count(text.len()))
             });
         self.results = self.results.saturating_add(bytes);
-        let tool = envelope
-            .action_id
+        let action = envelope.action_id.as_ref().map(|action| action.0.as_str());
+        let requested_tool = action.and_then(|action| self.names.remove(action));
+        let summary = action
+            .and_then(|action| self.summaries.remove(action))
+            .unwrap_or_default();
+        let call = requested_tool
             .as_ref()
-            .and_then(|action| self.names.remove(&action.0))
-            .unwrap_or_else(|| "tool".to_owned());
-        self.keep_largest(Largest { tool, bytes });
+            .and_then(|_| action.map(str::to_owned));
+        let tool = requested_tool.unwrap_or_else(|| "tool".to_owned());
+        let result = Largest {
+            tool,
+            summary,
+            action: call,
+            content,
+            bytes,
+        };
+        self.results_history.push(result.clone());
+        self.keep_largest(result);
     }
 
     fn keep_largest(&mut self, result: Largest) {
@@ -211,14 +249,26 @@ impl ContextFold {
     pub(crate) fn slot_value(&self) -> serde_json::Value {
         serde_json::json!({
             "preamble": self.preamble,
+            "system_prompt": self.system_prompt,
+            "tool_definitions": self.tool_definitions,
             "system": self.system,
             "tools": self.tools,
             "results": self.results,
+            "results_history": self.results_history.iter().map(|result| serde_json::json!({
+                "tool": result.tool,
+                "summary": result.summary,
+                "action": result.action,
+                "content": result.content,
+                "bytes": result.bytes,
+            })).collect::<Vec<_>>(),
             "largest": self.largest.iter().map(|largest| serde_json::json!({
                 "tool": largest.tool,
+                "summary": largest.summary,
+                "action": largest.action,
                 "bytes": largest.bytes,
             })).collect::<Vec<_>>(),
             "names": self.names,
+            "summaries": self.summaries,
             "forked": self.forked,
         })
     }
@@ -229,6 +279,12 @@ impl ContextFold {
 pub(crate) struct Largest {
     /// The tool name, or `tool` when it is unknown.
     pub(crate) tool: String,
+    /// The call's ledger summary, when known.
+    pub(crate) summary: String,
+    /// The originating tool-call action id, when the request was observed.
+    pub(crate) action: Option<String>,
+    /// The raw result content parts, preserving text and non-text parts.
+    pub(crate) content: Vec<serde_json::Value>,
     /// The result's text size in bytes.
     pub(crate) bytes: u64,
 }
@@ -460,9 +516,14 @@ pub(crate) fn frame(
                 } else {
                     u128::from(tokens) * 100 / u128::from(sized.total)
                 };
+                let at = rows.len();
                 rows.push(indented(vec![
                     ("■ ".to_owned(), None, Ink::Role(role_of(category))),
-                    (format!("{:<20}", label(category)), None, Ink::Plain),
+                    (
+                        format!("{:<20}", label(category)),
+                        (category != Category::Messages).then_some(Spot::Row(at)),
+                        Ink::Plain,
+                    ),
                     (format!("~{} {}%", compact(tokens), share), None, Ink::Muted),
                 ]));
             }
@@ -497,9 +558,20 @@ pub(crate) fn frame(
                     || format!("{} bytes", about(result.bytes)),
                     |tokens| format!("~{} tokens", about(tokens)),
                 );
+                let name = if result.summary.is_empty() {
+                    result.tool.clone()
+                } else {
+                    format!("{} {}", result.tool, result.summary)
+                };
+                let row_width = usize::from(width.saturating_sub(10));
+                let name = crate::text::cut(
+                    &name,
+                    row_width.saturating_sub(crate::format::width(&size)),
+                    "…",
+                );
                 rows.push(indented(vec![
                     ("  ".to_owned(), None, Ink::Plain),
-                    (result.tool.clone(), None, Ink::Muted),
+                    (name, None, Ink::Muted),
                     ("  ".to_owned(), None, Ink::Plain),
                     (size, None, Ink::Plain),
                 ]));
@@ -511,6 +583,15 @@ pub(crate) fn frame(
             Ink::Muted,
         )));
     }
+    let selected_has_action = rows.iter().any(|row| {
+        row.iter()
+            .any(|(_, spot, _)| matches!(spot, Some(Spot::Row(at)) if *at == list.selected()))
+    });
+    let list = if selected_has_action {
+        list
+    } else {
+        list.blur()
+    };
     Frame {
         footer_action: true,
         joins: Vec::new(),
@@ -522,7 +603,11 @@ pub(crate) fn frame(
         gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
-        footer: "↑↓/PgUp/PgDn move · Esc close".to_owned(),
+        footer: if selected_has_action {
+            "↑↓ move · Enter open · Esc close".to_owned()
+        } else {
+            "↑↓ move · Esc close".to_owned()
+        },
     }
 }
 

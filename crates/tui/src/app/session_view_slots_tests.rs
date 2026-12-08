@@ -204,7 +204,19 @@ fn input_context_has_folded_values_and_rate() {
         SessionView::Context,
         "view:context",
         &[
-            "preamble", "system", "tools", "results", "largest", "names", "forked", "rate", "flat",
+            "preamble",
+            "system",
+            "tools",
+            "results",
+            "largest",
+            "names",
+            "summaries",
+            "system_prompt",
+            "tool_definitions",
+            "results_history",
+            "forked",
+            "rate",
+            "flat",
         ],
     );
     assert!(input.value.get("sized").is_none());
@@ -231,7 +243,10 @@ fn context_input_projects_rate_and_sized_source_values() {
         json!({
             "reason": "start", "model": "model/m", "context_window": 512,
             "trigger_at": 400, "thinking": "high", "tool_choice": "auto",
-            "cache_lifetime": "5m", "system_prompt": "", "tools": [],
+            "cache_lifetime": "5m", "system_prompt": "exact system prompt", "tools": [
+                {"name": "read", "registered_by": "builtin", "deferred": false,
+                    "definition": {"type": "object", "properties": {"path": {"type": "string"}}}}
+            ],
         }),
         None,
     ));
@@ -246,6 +261,21 @@ fn context_input_projects_rate_and_sized_source_values() {
         }),
         Some(ACTION),
     ));
+    app.on_line(event(
+        "tool_call_requested",
+        json!({"name": "read", "arguments": {"path": "notes.md"}}),
+        Some("a_result"),
+    ));
+    app.on_line(event(
+        "tool_call_completed",
+        json!({"status": "completed", "content": [{"type": "text", "text": "done"}]}),
+        Some("a_result"),
+    ));
+    app.on_line(event(
+        "tool_call_requested",
+        json!({"name": "shell", "arguments": {"command": "printf pending"}}),
+        Some("a_pending"),
+    ));
     let _ = app.open_session_view(SessionView::Context);
 
     let (slot, input, _) = projected(&app);
@@ -257,6 +287,26 @@ fn context_input_projects_rate_and_sized_source_values() {
     assert_eq!(
         input.value["sized"],
         json!({"total": 125, "window": 512, "trigger": {"kind": "at", "tokens": 400}})
+    );
+    assert_eq!(input.value["system_prompt"], "exact system prompt");
+    assert_eq!(
+        input.value["tool_definitions"],
+        json!([{"name": "read", "registered_by": "builtin", "deferred": false,
+            "definition": {"type": "object", "properties": {"path": {"type": "string"}}}}])
+    );
+    assert_eq!(
+        input.value["largest"],
+        json!([{"tool": "read", "summary": "notes.md", "action": "a_result", "bytes": 4}])
+    );
+    assert_eq!(
+        input.value["results_history"],
+        json!([{"tool": "read", "summary": "notes.md", "action": "a_result",
+            "content": [{"type": "text", "text": "done"}], "bytes": 4}])
+    );
+    assert_eq!(input.value["names"], json!({"a_pending": "shell"}));
+    assert_eq!(
+        input.value["summaries"],
+        json!({"a_pending": "printf pending"})
     );
 }
 
