@@ -611,17 +611,3 @@ crates/loop/src/reviewer/shown_tests.rs	fiber-5785	plan	2026-12-07T23:11:43Z	rou
 crates/main/tests/support/review_sweep.rs	fiber-5785	plan	2026-12-07T23:11:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5785-sweep-shows-call	
 crates/main/tests/extension_host/review_sweep.rs	fiber-5785	plan	2026-12-07T23:11:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5785-sweep-shows-call	
 crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5785	plan	2026-12-07T23:11:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5785-sweep-shows-call	
-crates/tui/src/event_loop_tests.rs:4502-4502	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/tui/src/event_loop_tests.rs:4503-4504	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/tui/src/event_loop_tests.rs:4506-4519	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/tui/src/event_loop_tests.rs:4526-4526	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/tui/src/event_loop_tests.rs:4533-4533	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/tui/src/event_loop_tests.rs:4573-4573	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/tui/src/event_loop_tests.rs:4689-4689	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/tui/src/event_loop_tests.rs:4839-4840	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/tui/src/event_loop_tests.rs:4841-4841	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/tui/src/event_loop_tests.rs:4842-4843	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/tui/src/event_loop_tests.rs:4882-4909	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/tui/src/event_loop_tests.rs:4910-4911	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/tui/src/event_loop_tests.rs:4948-4948	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
-crates/tui/src/event_loop_tests.rs:4957-4957	fiber-5774	plan	2026-12-07T23:33:46Z	Amoghs-MacBook-Pro:/Users/aakshintala/work/fiber-worktrees/fix/5774-mac-scroll-timeouts	
