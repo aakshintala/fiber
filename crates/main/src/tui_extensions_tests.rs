@@ -3,8 +3,8 @@ use super::*;
 use contract::clock::{Clock, Wake};
 use fakes::clock::FakeClock;
 use tui::ext::{
-    AnswerDisposition, Decision, FocusedInput, KeyOutcome, LayoutInput, LedgerResult, RawRect,
-    RawSpan, TuiCommand, TurnCardState, TurnGroupState, ValueInput,
+    AnswerDisposition, Decision, FocusedInput, HandlerResult, KeyOutcome, LayoutInput,
+    LedgerResult, RawRect, RawSpan, TuiCommand, TurnCardState, TurnGroupState, ValueInput,
 };
 use tui::layout::Region;
 
@@ -1057,6 +1057,9 @@ fn dropping_vm_thread_does_not_wait_for_worker_owned_vm_drop() {
 fn hanging_renderer_misses_its_deadline() {
     const CALLBACK: std::time::Duration = std::time::Duration::from_millis(50);
     const WAIT: std::time::Duration = std::time::Duration::from_millis(100);
+    // Pins prompt abandon once the fake advance passes the worker's
+    // deadline: any full wall-budget burn fails here.
+    const TIGHT: std::time::Duration = std::time::Duration::from_millis(25);
 
     let dir = fakes::TempDir::new("fiber-tui-hanging-renderer");
     let sources = config::Sources {
@@ -1082,6 +1085,7 @@ fn hanging_renderer_misses_its_deadline() {
         )),
     );
     let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
     let (result_tx, result_rx) = std::sync::mpsc::channel();
     let call = std::thread::Builder::new()
         .name("tui-hanging-renderer-test".to_owned())
@@ -1090,6 +1094,11 @@ fn hanging_renderer_misses_its_deadline() {
             assert!(notices.is_empty(), "load notices: {notices:?}");
             let builtin = move |_: &Input<'_>, _width| {
                 let _started = started_tx.send(());
+                // Holds the loader here until the test has advanced past
+                // the worker's deadline, so the budget read below sees the
+                // advance on every run instead of racing it. The test owns
+                // the sender: its panic drops it and releases this wait.
+                let _released = release_rx.recv();
                 Vec::new()
             };
             let input = Input::Notice(tui::ext::Notice {
@@ -1116,11 +1125,15 @@ fn hanging_renderer_misses_its_deadline() {
         reason = "the test advances its fake clock only after the renderer requested builtin"
     )]
     clock.advance(CALLBACK);
+    // Releases the loader only after the advance: its budget read lands
+    // past the worker's deadline on every run, so the first render
+    // abandons promptly instead of burning its wall budget.
+    let _released = release_tx.send(());
     #[allow(
         clippy::disallowed_methods,
-        reason = "the test bounds a potentially wedged renderer at twice its declared callback deadline"
+        reason = "the test bounds the answer below the full wall budget the losing interleave burns"
     )]
-    let result = result_rx.recv_timeout(CALLBACK + CALLBACK);
+    let result = result_rx.recv_timeout(TIGHT);
     let Ok((decision, notices, second, second_notices)) = result else {
         drop(call);
         panic!("hanging renderer did not answer inside two declared deadlines: {result:?}");
@@ -4529,6 +4542,82 @@ fn unseen_ctx() -> SessionCtx {
         session_id: Some(contract::SessionId("s".into())),
         halves: None,
     }
+}
+
+#[test]
+fn key_and_slot_results_cross_the_terminal_adapter_unchanged() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "a",
+        None,
+        Some(concat!(
+            "fiber.slot('view:inspector',{timeout=100,render=function() return {} end,",
+            "on_key={timeout=100,run=function() return {open='overlay:prompt',value={via='focused key'}} end},",
+            "on_click={timeout=100,run=function() return {open='overlay:prompt',value={via='click'}} end}})\n",
+            "fiber.slot('overlay:prompt',{timeout=100,render=function() return {} end})\n",
+            "fiber.key('ctrl+o',{timeout=100,run=function() ",
+            "return {open='view:inspector',value={via='global key'}} end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+
+    assert_eq!(
+        renderer.run_key_result(&ctx(None), "ctrl+o", false),
+        HandlerResult::Open {
+            extension: "a".to_owned(),
+            slot: "view:inspector".to_owned(),
+            value: json!({"via": "global key"}),
+        }
+    );
+    assert_eq!(
+        renderer.on_key_result(&ctx(None), "view:inspector", FocusedInput::Key("enter"),),
+        HandlerResult::Open {
+            extension: "a".to_owned(),
+            slot: "overlay:prompt".to_owned(),
+            value: json!({"via": "focused key"}),
+        }
+    );
+    assert_eq!(
+        renderer.on_click_result(&ctx(None), "view:inspector", "confirm"),
+        HandlerResult::Open {
+            extension: "a".to_owned(),
+            slot: "overlay:prompt".to_owned(),
+            value: json!({"via": "click"}),
+        }
+    );
+    assert!(renderer.take_pending().is_empty());
+}
+
+#[test]
+fn command_open_result_crosses_the_terminal_adapter_unchanged() {
+    let (_dir, loader) = fixture();
+    package(
+        &loader,
+        "a",
+        None,
+        Some(concat!(
+            "fiber.slot('view:inspector',{timeout=100,render=function() return {} end})\n",
+            "fiber.command('inspect',{timeout=100,run=function() ",
+            "return {open='view:inspector',value={title='Run',steps={'build','test'}}} ",
+            "end})",
+        )),
+    );
+    let (renderer, notices) = loader.load();
+    assert!(notices.is_empty(), "{notices:?}");
+
+    let result = renderer.run_tui_command_result(&home_ctx(), "inspect", "");
+
+    assert_eq!(
+        result,
+        HandlerResult::Open {
+            extension: "a".to_owned(),
+            slot: "view:inspector".to_owned(),
+            value: json!({"title": "Run", "steps": ["build", "test"]}),
+        }
+    );
+    assert!(renderer.take_pending().is_empty());
 }
 
 #[test]

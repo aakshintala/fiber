@@ -1230,10 +1230,22 @@ fn a_click_on_a_failed_logins_line_opens_the_login_view() {
         "content": [{"type": "text", "text": "go"}]}]});
     let failed = json!({"outcome": "failed", "error": {"code": "authentication_failed",
         "message": "The key was refused."}});
-    let mut lp = attached(vec![
-        session("turn_started", started, None),
-        session("turn_completed", failed, None),
-    ]);
+    // The settled login footer needs an 80-column row to draw on one
+    // line: at the default 60x12 the overlay drops it for its chrome.
+    let (mut lp, _) = new_loop(TestBackend::new(80, 24), None);
+    lp.app.set_size(80, 24);
+    lp.screen
+        .resize(80, 24)
+        .unwrap_or_else(|err| panic!("resize: {err}"));
+    lp.app
+        .attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
+    feed(
+        &mut lp,
+        vec![
+            session("turn_started", started, None),
+            session("turn_completed", failed, None),
+        ],
+    );
     lp.app
         .set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
     let line = row_of(&lp, "✗ The key was refused.");
@@ -1244,7 +1256,7 @@ fn a_click_on_a_failed_logins_line_opens_the_login_view() {
     let shown = shown(&lp);
     assert!(shown.contains("Log in"), "{shown}");
     assert!(
-        shown.contains("↑↓ move · Enter log in · Esc close"),
+        shown.contains("↑↓ move · PgUp/PgDn page · Enter log in · Space log in · Esc close"),
         "{shown}"
     );
 }

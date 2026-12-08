@@ -3501,6 +3501,70 @@ fn session_forked_flags_require_each_other_parent_delegate_id_and_prompt() {
 }
 
 #[test]
+fn session_hub_fork_requires_its_sequence_and_accepts_parentless_flags() {
+    let (_, missing_seq) = usage(&[
+        "fiber",
+        "session",
+        "--id",
+        "s_0123456789abcdef",
+        "--workspace",
+        "/w",
+        "--forked-from",
+        "s_aaaaaaaaaaaaaaaa",
+    ]);
+    assert!(missing_seq.contains("--forked-seq"), "{missing_seq}");
+
+    let Invocation::Run(Some(Commands::Session(args)), _) = parse_from([
+        "fiber",
+        "session",
+        "--id",
+        "s_0123456789abcdef",
+        "--workspace",
+        "/w",
+        "--forked-from",
+        "s_aaaaaaaaaaaaaaaa",
+        "--forked-seq",
+        "41",
+    ]) else {
+        panic!("a parentless hub fork with a sequence must parse");
+    };
+    assert_eq!(args.forked_from.as_deref(), Some("s_aaaaaaaaaaaaaaaa"));
+    assert_eq!(args.forked_seq, Some(41));
+    assert!(args.parent.is_none());
+    assert!(args.prompt.is_none());
+}
+
+#[test]
+fn session_hub_fork_refuses_delegate_only_flags() {
+    for extra in [
+        vec!["--prompt", "hi"],
+        vec!["--delegate-id", "j_bbbbbbbbbbbbbbbb"],
+        vec!["--model", "test/model"],
+    ] {
+        let mut argv = vec![
+            "fiber",
+            "session",
+            "--id",
+            "s_0123456789abcdef",
+            "--workspace",
+            "/w",
+            "--forked-from",
+            "s_aaaaaaaaaaaaaaaa",
+            "--forked-seq",
+            "41",
+        ];
+        argv.extend(extra);
+        let (_, said) = usage(&argv);
+        assert!(
+            said.contains("--parent")
+                || said.contains("--prompt")
+                || said.contains("--forked-from"),
+            "{said}"
+        );
+    }
+}
+
+#[test]
 fn ask_credential_without_resume_is_a_usage_error() {
     let message = sentence(&["fiber", "ask", "--credential", "home", "hi"]);
     assert!(

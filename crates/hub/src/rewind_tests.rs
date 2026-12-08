@@ -3246,3 +3246,34 @@ fn a_failed_old_exit_retry_is_never_repeated() {
         "a failed retry attaches nothing"
     );
 }
+
+#[test]
+fn a_hub_fork_binds_a_parentless_child_at_the_requested_point() {
+    let temp = Temp::new();
+    let workspace = temp.workspace();
+    let source = id(10);
+    write_log(&temp.dir, &source, &workspace, None, &[]);
+    let source_dir = temp.dir.join("projects/-w/sessions").join(&source);
+    let source_log = source_dir.join("events.jsonl");
+    let before = fs::read(&source_log).unwrap();
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let probe = starter.clone();
+    let hub = temp.hub(starter);
+    let seq = 7;
+    let crate::start::Outcome::Accepted { session_id, first } =
+        crate::start::run_fork(&hub, &workspace, &SessionId(source.clone()), seq)
+    else {
+        panic!("the child binds")
+    };
+    assert!(first.is_none());
+    assert_eq!(
+        probe.forked(),
+        [(
+            session_id.clone(),
+            PathBuf::from(&workspace),
+            SessionId(source),
+            seq,
+        )]
+    );
+    assert_eq!(fs::read(source_log).unwrap(), before);
+}

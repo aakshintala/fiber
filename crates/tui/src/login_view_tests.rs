@@ -260,7 +260,9 @@ fn probe_height(rows: usize) -> u16 {
         body: (0..rows).map(|_| blank()).collect(),
         footer: Some(overlay::legend(&[
             ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
             ("Enter", "log in"),
+            ("Space", "log in"),
             ("Esc", "close"),
         ])),
         prefer: 96,
@@ -337,6 +339,42 @@ fn the_list_marks_key_and_browser() {
 }
 
 #[test]
+fn tag_targets_cover_only_drawn_tags() {
+    // Secrets carry no tag, so a secrets-only list has tag_width 0 and
+    // pushes no tag target: every body target covers a drawn cell.
+    let secret = LoginTarget {
+        name: "acme.api_key".to_owned(),
+        kind: LoginKind::Secret,
+        label: None,
+    };
+    let lonely = Login::open(&ctx(&fake_with(vec![secret])));
+    let (framed, _) = lonely.list_framed(Rect::new(0, 0, 80, 24));
+    assert!(!framed.body.is_empty());
+    for row in &framed.body {
+        assert!(
+            row.targets.iter().all(|(start, end, _)| start < end),
+            "no degenerate tag target: {:?}",
+            row.targets
+                .iter()
+                .map(|(start, end, _)| (*start, *end))
+                .collect::<Vec<_>>()
+        );
+    }
+    // Above the edge, a tagged provider keeps its tag target over the
+    // drawn tag: the name column spans the widest name ("acme.api_key",
+    // 12), so "key" sits at 16..19 and "browser" at 16..23.
+    let mixed = Login::open(&ctx(&fake_with(targets())));
+    let (framed, _) = mixed.list_framed(Rect::new(0, 0, 80, 24));
+    let covered: Vec<(u16, u16)> = framed
+        .body
+        .iter()
+        .flat_map(|row| row.targets.iter().map(|(start, end, _)| (*start, *end)))
+        .collect();
+    assert!(covered.contains(&(16, 19)), "{covered:?}");
+    assert!(covered.contains(&(16, 23)), "{covered:?}");
+}
+
+#[test]
 fn the_wrapped_list_footer_keeps_a_focused_row_in_the_body_window() {
     let fake = fake_with(many_targets());
     let mut login = Login::open(&ctx_h(&fake, 12));
@@ -352,8 +390,53 @@ fn the_wrapped_list_footer_keeps_a_focused_row_in_the_body_window() {
         &screen,
         &["p00", "p01", "p02"],
         "p03",
-        &["↑↓ move", "Enter log in", "Esc close"],
+        &["↑↓ move/PgUp/PgDn page", "Enter/Space, Esc close"],
     );
+}
+
+#[test]
+fn the_list_footer_groups_shared_keys_only_below_overlay_width() {
+    for width in [39, 40, 41] {
+        let login = super::shared_list_footer(true, width);
+        let logout = super::shared_list_footer(false, width);
+        let login_text: String = login
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
+        let logout_text: String = logout
+            .spans
+            .iter()
+            .map(|span| span.content.as_ref())
+            .collect();
+        if width < 40 {
+            assert!(
+                login_text.contains("↑↓ move/PgUp/PgDn page"),
+                "{login_text}"
+            );
+            assert!(
+                login_text.contains("Enter/Space, Esc close"),
+                "{login_text}"
+            );
+            assert!(
+                logout_text.contains("↑↓ move/PgUp/PgDn page"),
+                "{logout_text}"
+            );
+            assert!(
+                logout_text.contains("Enter/Space, Esc close"),
+                "{logout_text}"
+            );
+            assert!(!login_text.contains("Enter log in"), "{login_text}");
+            assert!(!logout_text.contains("Enter delete"), "{logout_text}");
+        } else {
+            assert!(login_text.contains("Enter log in"), "{login_text}");
+            assert!(login_text.contains("Space log in"), "{login_text}");
+            assert!(logout_text.contains("Enter delete"), "{logout_text}");
+            assert!(logout_text.contains("Space delete"), "{logout_text}");
+            assert!(!login_text.contains("Enter/Space log in"), "{login_text}");
+            assert!(!logout_text.contains("Enter/Space delete"), "{logout_text}");
+        }
+    }
 }
 
 #[test]
@@ -661,11 +744,11 @@ fn page_down_lands_on_a_drawn_target() {
 fn scrolled_click_targets_name_the_rows_under_them() {
     let fake = fake_with(targets());
     let login = at(&fake, 5);
-    // Tall enough every target pushes a target; scrolled to the last
-    // secret only its target is pushed, on the row that draws it.
+    // Tall enough every target row shows; at 10 rows only the last
+    // secret shows, with each visible text fragment on its drawn row.
     for (height, pushed) in [(24, 3), (10, 1)] {
         let (buf, targets) = overlaid(&login, 80, height);
-        let mut rows = 0;
+        let mut rows = std::collections::BTreeSet::new();
         for target in &targets {
             let TargetId::View(Spot::Row(at)) = target.id else {
                 continue;
@@ -676,9 +759,9 @@ fn scrolled_click_targets_name_the_rows_under_them() {
             let name = login.targets[t].name.clone();
             let row: String = (0..80).map(|x| buf[(x, target.rect.y)].symbol()).collect();
             assert!(row.contains(&name), "row {at} misses {name}: {row}");
-            rows += 1;
+            rows.insert(at);
         }
-        assert_eq!(rows, pushed, "height {height}");
+        assert_eq!(rows.len(), pushed, "height {height}");
     }
 }
 
@@ -825,7 +908,7 @@ fn keys_on_a_failed_read_do_nothing() {
 fn the_window_maths_saturate() {
     // The list overlay's chrome is eight rows: shorter than it no body
     // row shows, at nine rows tall exactly one does.
-    let footer = super::shared_list_footer(true);
+    let footer = super::shared_list_footer(true, 80);
     let shown_at = |height| {
         super::shared_shown_body_rows(super::area_from_size(height, 80), "Log in", &footer)
     };
@@ -1597,7 +1680,7 @@ fn key_focus_shows_the_dots_with_the_cursor() {
     assert_eq!(dots.trim(), "••••••", "{dots:?}");
     assert!(
         rows.iter()
-            .any(|row| row.contains("Tab key or label · Enter submit · Esc back")),
+            .any(|row| row.contains("Tab/Shift+Tab move · Enter save · Esc back")),
         "{rows:?}"
     );
     assert!(!rows.iter().any(|row| row.contains("sk-abc")), "{rows:?}");
@@ -3995,7 +4078,7 @@ fn wheel_after_keyboard_outside_the_window_steps_from_what_is_visible() {
     }
     let (stored, selected) = (login.top, login.selected);
     assert_eq!(stored, 0, "the keys never move the stored top");
-    let footer = super::shared_list_footer(true);
+    let footer = super::shared_list_footer(true, 80);
     let shown = super::shared_shown_body_rows(super::area_from_size(12, 80), "Log in", &footer);
     let rows = login.body_len(80);
     let end = rows.saturating_sub(shown);
@@ -4084,4 +4167,151 @@ fn wheel_up_at_the_top_and_over_a_panel_step_moves_nothing() {
         (0, 1),
         "the wheel over a panel step keeps the rows"
     );
+}
+
+#[test]
+fn each_login_state_names_its_handled_key_actions_in_the_footer() {
+    let fake = fake_with(targets());
+    let mut rows = Login::open(&ctx(&fake));
+    assert_eq!(
+        login_footer_text(&rows),
+        "↑↓ move · PgUp/PgDn page · Enter log in · Space log in · Esc close"
+    );
+
+    open_key_panel(&mut rows, &fake);
+    assert_eq!(
+        login_footer_text(&rows),
+        "Tab/Shift+Tab move · Enter save · Esc back"
+    );
+    press(&mut rows, &fake, &[Key::Tab, Key::BackTab]);
+    assert_eq!(
+        login_footer_text(&rows),
+        "Tab/Shift+Tab move · Enter save · Esc back"
+    );
+
+    let mut secret = Login::open(&ctx(&fake));
+    open_secret_panel(&mut secret, &fake);
+    assert_eq!(login_footer_text(&secret), "Enter submit · Esc back");
+
+    let mut browser = waiting(&fake, LoginTicket(1));
+    assert_eq!(login_footer_text(&browser), "Esc back");
+    let _ = browser.step(
+        LoginTicket(1),
+        crate::login_worker::LoginStep::Open("https://example.test/login".to_owned()),
+    );
+    assert_eq!(login_footer_text(&browser), "y copy URL · Esc back");
+    let _ = browser.step(
+        LoginTicket(1),
+        crate::login_worker::LoginStep::Code {
+            url: "https://example.test/device".to_owned(),
+            code: "123456".to_owned(),
+        },
+    );
+    assert_eq!(login_footer_text(&browser), "y copy URL · Esc back");
+    let _ = browser.step(
+        LoginTicket(1),
+        crate::login_worker::LoginStep::Done(Ok(Stored {
+            path: "credentials/codex/alice@example.com".to_owned(),
+            replaced: false,
+        })),
+    );
+    assert_eq!(login_footer_text(&browser), "Esc back");
+    let _ = browser.step(
+        LoginTicket(1),
+        crate::login_worker::LoginStep::Host(Ok(vec![crate::configure::HostGap {
+            name: "HOST".to_owned(),
+            env: None,
+        }])),
+    );
+    assert_eq!(login_footer_text(&browser), "Enter save · Esc back");
+
+    let mut reviewer = waiting(&fake, LoginTicket(2));
+    let _ = reviewer.step(
+        LoginTicket(2),
+        crate::login_worker::LoginStep::Done(Ok(Stored {
+            path: "credentials/codex/alice@example.com".to_owned(),
+            replaced: false,
+        })),
+    );
+    let _ = reviewer.step(
+        LoginTicket(2),
+        crate::login_worker::LoginStep::Reviewer(Ok(choices(&["m1", "m2"], Some("m1")))),
+    );
+    assert_eq!(
+        login_footer_text(&reviewer),
+        "↑↓ move · Enter/Space save · Esc back"
+    );
+    let _ = press(&mut reviewer, &fake, &[Key::Enter]);
+    assert_eq!(login_footer_text(&reviewer), "Esc back");
+
+    let mut failed = waiting(&fake, LoginTicket(3));
+    let _ = failed.step(
+        LoginTicket(3),
+        crate::login_worker::LoginStep::Done(Err(ConfigureError {
+            code: ErrorCode::Usage,
+            message: "login failed".to_owned(),
+        })),
+    );
+    assert_eq!(login_footer_text(&failed), "Esc back");
+}
+
+#[test]
+fn login_list_targets_cover_only_drawn_names_tags_saved_marks_and_the_trailing_esc_label() {
+    let mut configured = targets();
+    configured[0].label = Some("work".to_owned());
+    let fake = fake_with(configured);
+    let login = Login::open(&ctx(&fake));
+    let (buf, targets) = overlaid(&login, 80, 24);
+    let mut acme: Vec<_> = targets
+        .iter()
+        .filter(|target| target.id == TargetId::View(Spot::Row(1)))
+        .collect();
+    acme.sort_by_key(|target| target.rect.x);
+    assert_eq!(acme.len(), 3);
+    let text_at = |rect: Rect| {
+        (rect.x..rect.right())
+            .map(|x| buf[(x, rect.y)].symbol())
+            .collect::<String>()
+    };
+    assert_eq!(text_at(acme[0].rect), "acme");
+    assert_eq!(text_at(acme[1].rect), "key");
+    assert_eq!(text_at(acme[2].rect), "✓ work");
+
+    let esc = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Esc))
+        .expect("the list's Esc action is clickable");
+    assert_eq!(text_at(esc.rect), "Esc close");
+    assert_eq!(
+        targets
+            .iter()
+            .filter(|target| target.rect.y == esc.rect.y)
+            .map(|target| target.id)
+            .collect::<Vec<_>>(),
+        [TargetId::View(Spot::Esc)]
+    );
+
+    let mut clicked = Login::open(&ctx(&fake));
+    assert!(matches!(
+        clicked.click(Spot::Row(1), &ctx(&fake)),
+        Act::Stay
+    ));
+    assert!(panel_open(&clicked));
+}
+
+fn login_footer_text(login: &Login) -> String {
+    let area = Rect::new(0, 0, 80, 24);
+    let framed = login
+        .step_framed(area)
+        .map(|(framed, _)| framed)
+        .unwrap_or_else(|| login.list_framed(area).0);
+    framed
+        .footer
+        .expect("login footer")
+        .spans
+        .iter()
+        .map(|span| span.content.as_ref())
+        .collect::<String>()
+        .trim_end()
+        .to_owned()
 }

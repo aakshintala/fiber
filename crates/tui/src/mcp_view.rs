@@ -268,7 +268,8 @@ impl Mcp {
             gutter_mark: ratatui::style::Style::default(),
             below,
             field: None,
-            footer: "↑↓ move · Enter reconnect or log in · Esc close".to_owned(),
+            footer: "Enter/Space reconnect or log in · ↑↓/PageUp/PageDown move · Esc close"
+                .to_owned(),
         }
     }
 

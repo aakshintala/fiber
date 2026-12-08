@@ -210,6 +210,19 @@ impl<B: Backend> Screen<B> {
     pub(crate) fn last(&self) -> Option<&(Buffer, Option<Position>)> {
         self.last.as_ref()
     }
+
+    /// The last frame drawn, painted with the look's colours: what the
+    /// terminal shows. The scroll oracle compares against this, not the
+    /// diff accumulator, whose cells go stale where the diff emits
+    /// nothing.
+    #[cfg(test)]
+    pub(crate) fn painted_last(&self) -> Option<Buffer> {
+        self.last.as_ref().map(|(cells, _)| {
+            let mut painted = cells.clone();
+            self.look.paint(&mut painted);
+            painted
+        })
+    }
 }
 
 impl<B: Backend> Drop for Screen<B> {

@@ -916,17 +916,35 @@ fn search_results_ready(grid: &Grid) -> bool {
             return false;
         }
     }
-    let Some(hint) = row_with_or(&grid.rows, "Enter jumps to the match") else {
-        return false;
-    };
+    let footer_text = "↑↓/j/k, PageUp/PageDown move · Enter jump · Ctrl+F close · Esc close";
     // settled: "the result rows, labels and inks" passes this predicate to wait_screen.
-    let Some(footer) = row_with_or(&grid.rows, "Esc close") else {
+    let Some(footer) = row_with_or(&grid.rows, footer_text) else {
         return false;
     };
+    let hint = footer;
     let Some(esc) = col_at_or(grid, footer, "Esc") else {
         return false;
     };
-    if !(0..23).all(|dx| grid.cell(first + dx, hint).dim) {
+    for key in ["↑↓/j/k", "PageUp/PageDown", "Enter", "Ctrl+F", "Esc"] {
+        let Some(x) = col_at_or(grid, footer, key) else {
+            return false;
+        };
+        if !(0..key.chars().count() as u16).all(|dx| grid.cell(x + dx, footer).bold) {
+            return false;
+        }
+    }
+    for word in ["move", "jump"] {
+        let Some(x) = col_at_or(grid, footer, word) else {
+            return false;
+        };
+        if !(0..word.chars().count() as u16).all(|dx| grid.cell(x + dx, footer).dim) {
+            return false;
+        }
+    }
+    let Some(ctrl_close) = col_at_or(grid, footer, "Ctrl+F close") else {
+        return false;
+    };
+    if !(7..13).all(|dx| grid.cell(ctrl_close + dx, footer).dim) {
         return false;
     }
     // settled: "the result rows, labels and inks" checks the footer ink in this predicate.

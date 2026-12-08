@@ -536,6 +536,9 @@ impl App {
             };
             return Some(self.toggle_rail());
         }
+        if self.unwritable().is_some() && *key == Key::AltDigit(0) {
+            return Some(self.on_action("go_home"));
+        }
         if let Key::AltDigit(digit) = key {
             self.clear_rail_focus();
             let number = usize::from(*digit);

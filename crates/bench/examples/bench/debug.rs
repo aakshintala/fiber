@@ -1,7 +1,8 @@
-//! The debug pass (`docs/performance.md`, "Measuring"): each timing and busy
-//! workload runs once more in a home whose `diagnostics.level` is `debug`,
-//! and the diagnostic-log lines its homes wrote are tallied per operation.
-//! The pass is never a sample: its numbers are reported and never gated.
+//! The debug pass (`docs/performance.md`, "Measuring"): each timing
+//! workload, each busy workload and the streaming workload run once more
+//! in a home whose `diagnostics.level` is `debug`, and the diagnostic-log
+//! lines its homes wrote are tallied per operation. The pass is never a
+//! sample: its numbers are reported and never gated.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -14,6 +15,7 @@ use serde_json::{Map, Value, json};
 use crate::busy;
 use crate::home::{DiagnosticLogs, Home};
 use crate::idle;
+use crate::streaming;
 
 /// One workload's debug run.
 pub(crate) struct Run {
@@ -58,8 +60,8 @@ fn attach_spans(samples: idle::Samples) -> idle::Samples {
 }
 
 /// The workloads the debug pass repeats, in selection order: each timing
-/// workload and each busy workload. `fsyncs` is not among them: it runs
-/// once, under strace, and rewrites `config.json`.
+/// workload, each busy workload and the streaming workload. `fsyncs` is
+/// not among them: it runs once, under strace, and rewrites `config.json`.
 pub(crate) fn debug_workloads(args: &crate::Args) -> Vec<&'static idle::Workload> {
     crate::selected(args)
         .into_iter()
@@ -69,6 +71,9 @@ pub(crate) fn debug_workloads(args: &crate::Args) -> Vec<&'static idle::Workload
                 || busy::WORKLOADS
                     .iter()
                     .any(|turn| turn.name == workload.name)
+                || streaming::WORKLOADS
+                    .iter()
+                    .any(|stream| stream.name == workload.name)
         })
         .collect()
 }

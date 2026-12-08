@@ -364,6 +364,7 @@ fn draw_frame(
 ) -> Rect {
     match frame {
         Frame::Report => report(targets, buf),
+        Frame::ExtensionOverlay => draw_extension_overlay(app, area, buf, targets),
         Frame::Quit => quit::draw(app, area, buf, targets),
         Frame::Clear => clear::draw(app, area, buf, targets),
         Frame::HooksOffer => hooks_offer::draw(app, area, buf, targets),
@@ -376,6 +377,119 @@ fn draw_frame(
             home::question::draw_command_delete_question(app, &question, scroll, area, buf, targets)
         }
     }
+}
+
+/// Draws an extension-owned view through the shared swapped frame.
+fn draw_extension_view(app: &App, area: Rect, buf: &mut Buffer, targets: &mut Vec<Target>) {
+    let Some(active) = app.extension_surface() else {
+        return;
+    };
+    let slot = active.slot.clone();
+    let title = slot.strip_prefix("view:").unwrap_or(&slot).to_owned();
+    let mut frame = crate::swapped::Frame {
+        title: title.clone(),
+        command: format!("/{title}"),
+        rows: Vec::new(),
+        joins: Vec::new(),
+        list: crate::swapped::List::default().blur(),
+        gutter_mark: Style::default(),
+        below: Vec::new(),
+        field: None,
+        footer: "Esc close".to_owned(),
+        footer_action: false,
+        chrome: None,
+    };
+    let bound = notice_rows::frame_bound(app);
+    let Some((_, projected)) = app.extension_view_input(bound.flat) else {
+        return;
+    };
+    let input = crate::ext::Input::View(projected);
+    let builtin = |_: &crate::ext::Input<'_>, _| Vec::new();
+    let fitted = bound.slot_lines(
+        crate::ext::SlotDraw::Paint,
+        &slot,
+        &input,
+        view_slot::body_width(&frame, area),
+        &builtin,
+    );
+    if let Some(lines) = &fitted {
+        frame.rows = vec![Vec::new(); lines.len()];
+    }
+    let view = fitted
+        .as_deref()
+        .map(|lines| (lines.as_slice(), bound.cache.as_ref()));
+    let mut frame_targets = Vec::new();
+    crate::swapped::render_with_view(&frame, view, area, buf, &mut frame_targets);
+    targets.extend(
+        frame_targets
+            .into_iter()
+            .filter(|target| !matches!(target.id, TargetId::View(crate::swapped::Spot::Row(_)))),
+    );
+    crate::swapped::select_frame_with_view(
+        app,
+        &frame,
+        area,
+        buf,
+        fitted.as_deref().map(Vec::as_slice),
+    );
+}
+
+/// Draws an extension-owned overlay through the shared floating frame.
+fn draw_extension_overlay(
+    app: &App,
+    area: Rect,
+    buf: &mut Buffer,
+    targets: &mut Vec<Target>,
+) -> Rect {
+    if area.is_empty() {
+        return Rect::default();
+    }
+    let Some(active) = app.extension_surface() else {
+        return Rect::default();
+    };
+    let slot = active.slot.clone();
+    let title = slot.strip_prefix("overlay:").unwrap_or(&slot).to_owned();
+    let bound = notice_rows::frame_bound(app);
+    let input = crate::ext::Input::View(crate::ext::ValueInput::new(
+        serde_json::json!({"value": active.value.clone(), "flat": bound.flat}),
+        bound.flat,
+    ));
+    let width = to_u16(overlay::question_inner(area.width));
+    let lines = bound.slot_lines(
+        crate::ext::SlotDraw::Paint,
+        &slot,
+        &input,
+        width,
+        &|_, _| Vec::new(),
+    );
+    let body = lines
+        .as_deref()
+        .into_iter()
+        .flatten()
+        .map(|line| overlay::Row {
+            spans: line.line.spans.clone(),
+            right: Vec::new(),
+            targets: line
+                .clicks
+                .iter()
+                .map(|(range, key)| (range.start, range.end, TargetId::Extension(*key)))
+                .collect(),
+            barred: false,
+        })
+        .collect();
+    let frame = overlay::Overlay {
+        title: Some((title, None)),
+        close: None,
+        body,
+        footer: Some(overlay::Row {
+            spans: vec![Span::raw("Esc close")],
+            right: Vec::new(),
+            targets: Vec::new(),
+            barred: false,
+        }),
+        prefer: 71,
+    };
+    overlay::draw(buf, area, &frame, overlay::Place::Centre, targets)
 }
 
 /// Draws the open framed surfaces, bottom first, so the one on top draws
@@ -519,7 +633,12 @@ fn render_frame(
     // "Notices").
     if app.swapped_view_open() && app.on_home() {
         let mut targets = Vec::new();
-        let slab = crate::swapped::draw(app, area, buf, &mut targets);
+        let slab = if app.extension_view_open() {
+            draw_extension_view(app, area, buf, &mut targets);
+            None
+        } else {
+            crate::swapped::draw(app, area, buf, &mut targets)
+        };
         note_swapped(app, slab);
         let slab =
             notice_rows::overlay(app, area, buf, &mut targets, &notice_rows::frame_bound(app));
@@ -578,6 +697,9 @@ fn render_frame(
             bottom = request::draw_noted(app, &panel, input_area, bottom, buf, &mut targets);
         } else {
             box_top = input_box::draw(app, input_area, &mut bottom, buf, &mut targets);
+            if app.unwritable().is_some() {
+                draw_read_only_fork_action(input_area, box_top, buf, &mut targets);
+            }
         }
         status_rows::draw_widget(app, input_area, buf, &mut bottom, &mut targets);
     }
@@ -646,7 +768,12 @@ fn render_frame(
         // The notice rows sit below it in the reserved rows, and the
         // overlay draws over it (`docs/tui.md`, "Notices").
         None if app.swapped_view_open() => {
-            let slab = crate::swapped::draw(app, conversation, buf, &mut targets);
+            let slab = if app.extension_view_open() {
+                draw_extension_view(app, conversation, buf, &mut targets);
+                None
+            } else {
+                crate::swapped::draw(app, conversation, buf, &mut targets)
+            };
             note_swapped(app, slab);
             // The call's view keeps the find bar over its rows: the
             // bar's state opens through Ctrl+F while the view is open
@@ -801,6 +928,12 @@ fn render_frame(
             slab,
         );
     }
+    if app.unwritable().is_some()
+        && let Some(slab) = home::draw_read_only_picker(app, area, buf, &mut targets)
+    {
+        drop_conversation_targets(&mut targets);
+        app.frames().note(Surface::WorkspacePicker, slab);
+    }
     // The surfaces that draw a frame of their own go up bottom first, so
     // the one on top draws last. The import report draws over the
     // conversation: one overlay with both counts, no notices
@@ -852,6 +985,27 @@ fn put_spans(buf: &mut Buffer, area: Rect, bottom: &mut u16, spans: Vec<Span<'_>
     }
     *bottom = row;
     Some(Rect::new(area.x, row, x.saturating_sub(area.x), 1))
+}
+
+/// Draws the read-only fork action over the right edge of its bar.
+fn draw_read_only_fork_action(area: Rect, row: u16, buf: &mut Buffer, targets: &mut Vec<Target>) {
+    const LABEL: &str = "Fork to continue ›";
+    if row < area.y || row >= area.bottom() || area.is_empty() {
+        return;
+    }
+    let width = to_u16(crate::text::width(LABEL)).min(area.width);
+    let rect = Rect::new(area.right().saturating_sub(width), row, width, 1);
+    buf.set_stringn(
+        rect.x,
+        rect.y,
+        LABEL,
+        usize::from(rect.width),
+        Style::new().fg(Role::Secondary.color()),
+    );
+    targets.push(Target {
+        id: TargetId::Home(crate::home::Spot::Workspace),
+        rect,
+    });
 }
 
 /// Puts `text` on the row above `bottom` and moves `bottom` up to it,
@@ -1011,3 +1165,7 @@ mod tool_group_nesting_tests;
 #[cfg(test)]
 #[path = "hook_rewrite_tests.rs"]
 mod hook_rewrite_tests;
+
+#[cfg(test)]
+#[path = "view/read_only_fork_action_tests.rs"]
+mod read_only_fork_action_tests;

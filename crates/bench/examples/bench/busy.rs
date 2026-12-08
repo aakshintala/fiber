@@ -155,8 +155,9 @@ fn quiescent_anon_kib_of(pid: u32, sleep: impl FnMut(Duration)) -> Result<u64, S
 }
 
 /// An `openai-responses` stream of `events`, then its completion reporting
-/// `input` and `output` tokens.
-fn stream(events: &[Value], input: usize, output: usize) -> Response {
+/// `input` and `output` tokens. The streaming workload builds its long
+/// reply on the same shape, so one scripted stream covers both.
+pub(crate) fn stream(events: &[Value], input: usize, output: usize) -> Response {
     let mut body = String::new();
     let done = json!({"type": "response.completed", "response": {
         "id": "resp_1", "status": "completed",

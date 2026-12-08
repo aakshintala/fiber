@@ -2,7 +2,7 @@
 //! runs").
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -416,6 +416,24 @@ pub struct RenderOut {
     pub lines: Vec<Vec<Span>>,
     /// Whether the item's animation continues.
     pub continues: bool,
+}
+
+/// The result of a TUI command or key/click handler. Boolean and nil
+/// returns retain their established handled/not-handled behavior; an open
+/// request carries the registered slot and its unmodified JSON value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TuiHandlerResult {
+    /// The handler returned `true`, `false`, or `nil` (`nil` maps to false).
+    Handled(bool),
+    /// The handler opened one of this extension's registered view or overlay slots.
+    Open {
+        /// The full slot name, such as `view:inspector`.
+        slot: String,
+        /// The value table returned by the handler.
+        value: Value,
+    },
+    /// The active view or overlay's own key or click handler requested close.
+    Close,
 }
 
 /// One raw region rectangle from the `layout` slot. The terminal checks
@@ -1099,7 +1117,7 @@ impl TuiVm {
         }
     }
 
-    // The shared deadline/arm/resume/off/match for key and click
+    // The shared deadline/arm/resume/off/match for command and input
     // callbacks: the caller looked up the handler and built the arg.
     fn run_callback(
         &mut self,
@@ -1108,7 +1126,8 @@ impl TuiVm {
         arg: Table,
         resume_msg: &'static str,
         shape_msg: &'static str,
-    ) -> Result<bool, Error> {
+        close_slot: Option<&str>,
+    ) -> Result<TuiHandlerResult, Error> {
         let thread = self.lua.create_thread(run).map_err(lua_error)?;
         self.deadline.arm(&thread).map_err(lua_error)?;
         // `None` when the timeout is too large to add to an `Instant`: such
@@ -1128,13 +1147,15 @@ impl TuiVm {
             self.off = true;
         }
         match result? {
-            mlua::Value::Boolean(handled) => Ok(handled),
-            mlua::Value::Nil => Ok(false),
+            mlua::Value::Boolean(handled) => Ok(TuiHandlerResult::Handled(handled)),
+            mlua::Value::Nil => Ok(TuiHandlerResult::Handled(false)),
+            mlua::Value::Table(returned) => {
+                callback_result_from(&self.lua, &self.slots, returned, close_slot, shape_msg)
+            }
             mlua::Value::LightUserData(_)
             | mlua::Value::Integer(_)
             | mlua::Value::Number(_)
             | mlua::Value::String(_)
-            | mlua::Value::Table(_)
             | mlua::Value::Function(_)
             | mlua::Value::Thread(_)
             | mlua::Value::UserData(_)
@@ -1143,17 +1164,18 @@ impl TuiVm {
         }
     }
 
-    /// Runs the `raw` binding's `run` with `session_id`, and returns
-    /// whether it handled the key. Only `true` handles; `false` and `nil`
-    /// do not, and any other value is the existing wrong-shape failure.
-    /// An action-only or unknown `raw` name is a programming error, not
-    /// the person's: it answers not-handled with no notice (`docs/tui.md`,
-    /// "When an extension fails").
+    /// Runs the `raw` binding's `run` with `session_id`. Boolean and nil
+    /// returns retain their established handled/not-handled behavior; an
+    /// open table returns a registered extension view or overlay. A close
+    /// table is not valid from a global key binding. An action-only or
+    /// unknown `raw` name is a programming error, not the person's: it
+    /// answers not-handled with no notice (`docs/tui.md`, "When an extension
+    /// fails").
     ///
     /// A timeout switches the VM off: every later call is [`Error::TuiOff`].
     /// It takes no builtin and no width: a key callback receives only its
     /// session.
-    pub fn run_key(&mut self, raw: &str, session_id: &str) -> Result<bool, Error> {
+    pub fn run_key(&mut self, raw: &str, session_id: &str) -> Result<TuiHandlerResult, Error> {
         if self.off {
             return Err(Error::TuiOff);
         }
@@ -1161,7 +1183,7 @@ impl TuiVm {
             KeyReg::Run { raw: name, .. } => name == raw,
             KeyReg::Action { raw: name, .. } => name == raw,
         }) else {
-            return Ok(false);
+            return Ok(TuiHandlerResult::Handled(false));
         };
         let (timeout, run) = (*timeout, run.clone());
         let arg = self
@@ -1177,23 +1199,27 @@ impl TuiVm {
             timeout,
             arg,
             "a key handler makes no host call",
-            "a key handler returns only true, false or nil",
+            "a key handler returns only true, false, nil or a valid open table",
+            None,
         )
     }
 
     /// Runs the focused `slot`'s `on_key` handler with one key, text or paste
-    /// value and the session on screen. The input table has `session_id` and
-    /// exactly one of `key`, `text` or `paste`. Only `true` handles; `false`
-    /// and `nil` do not, and any other value is the existing wrong-shape
-    /// failure. A slot with no handler or an unknown slot is not handled.
-    /// A yielded handler makes no host call. A timeout switches the VM off:
-    /// every later call is [`Error::TuiOff`].
+    /// value and the session on screen. Boolean and nil returns retain their
+    /// handled/not-handled behavior. An open table names one of this
+    /// extension's registered views or overlays; `{ close = true }` is
+    /// accepted only for a view or overlay slot's own handler. A slot with
+    /// no handler or an unknown slot is not handled.
+    ///
+    /// The input table has `session_id` and exactly one of `key`, `text` or
+    /// `paste`. A yielded handler makes no host call. A timeout switches the
+    /// VM off: every later call is [`Error::TuiOff`].
     pub fn run_on_key(
         &mut self,
         slot: &str,
         event: OnKeyInput<'_>,
         session_id: Option<&str>,
-    ) -> Result<bool, Error> {
+    ) -> Result<TuiHandlerResult, Error> {
         if self.off {
             return Err(Error::TuiOff);
         }
@@ -1202,7 +1228,7 @@ impl TuiVm {
             .get(slot)
             .and_then(|registered| registered.on_key.as_ref())
         else {
-            return Ok(false);
+            return Ok(TuiHandlerResult::Handled(false));
         };
         let (timeout, run) = (on_key.timeout, on_key.run.clone());
         let arg = self
@@ -1225,27 +1251,29 @@ impl TuiVm {
             timeout,
             arg,
             "an on_key handler makes no host call",
-            "an on_key handler returns only true, false or nil",
+            "an on_key handler returns only true, false, nil, a valid open table or an allowed close table",
+            Some(slot),
         )
     }
 
-    /// Runs the `slot` click handler with the clicked `id` and `session_id`,
-    /// and returns whether it handled the click. Only `true` handles;
-    /// `false` and `nil` do not, and any other value is the existing
-    /// wrong-shape failure. A yielded handler makes no host call, like a
-    /// key handler. A slot with no handler, or an unknown slot, is a
+    /// Runs the `slot` click handler with the clicked `id` and `session_id`.
+    /// Boolean and nil returns retain their handled/not-handled behavior. An
+    /// open table names one of this extension's registered views or
+    /// overlays; `{ close = true }` is accepted only for a view or overlay
+    /// slot's own handler. A slot with no handler, or an unknown slot, is a
     /// terminal fallback, not a failure: it answers not-handled with no
     /// notice (`docs/tui.md`, "When an extension fails").
     ///
-    /// A home call sends no `session_id` key and Lua reads nil: no previous
-    /// session's identity is reused. A timeout switches the VM off: every
-    /// later call is [`Error::TuiOff`].
+    /// A yielded handler makes no host call, like a key handler. A home call
+    /// sends no `session_id` key and Lua reads nil: no previous session's
+    /// identity is reused. A timeout switches the VM off: every later call
+    /// is [`Error::TuiOff`].
     pub fn run_click(
         &mut self,
         slot: &str,
         id: &str,
         session_id: Option<&str>,
-    ) -> Result<bool, Error> {
+    ) -> Result<TuiHandlerResult, Error> {
         if self.off {
             return Err(Error::TuiOff);
         }
@@ -1254,7 +1282,7 @@ impl TuiVm {
             .get(slot)
             .and_then(|registered| registered.on_click.as_ref())
         else {
-            return Ok(false);
+            return Ok(TuiHandlerResult::Handled(false));
         };
         let (timeout, run) = (click.timeout, click.run.clone());
         let arg = self
@@ -1273,17 +1301,19 @@ impl TuiVm {
             timeout,
             arg,
             "a click handler makes no host call",
-            "a click handler returns only true, false or nil",
+            "a click handler returns only true, false, nil, a valid open table or an allowed close table",
+            Some(slot),
         )
     }
 
     /// Runs the `name` command with `args` and the session on screen. The
     /// command receives `{ session_id, args }`, with no `session_id` key
-    /// on home (`docs/extensions.md`, "Commands and screens"). Its return
-    /// value is ignored: `true`, `false` and `nil` pass, and any other
-    /// value is the existing wrong-shape failure. A `run` that yields
-    /// makes no host call, like a key handler. An unknown `name` is a
-    /// stale dispatch, not a failure: it answers done with no notice
+    /// on home (`docs/extensions.md`, "Commands and screens"). Its legacy
+    /// boolean or nil return is ignored by the terminal. It may instead
+    /// return an open table for one of this extension's registered views or
+    /// overlays. A close table is not valid from a command. A `run` that
+    /// yields makes no host call, like a key handler. An unknown `name` is
+    /// a stale dispatch, not a failure: it answers done with no notice
     /// (`docs/tui.md`, "When an extension fails").
     ///
     /// A home call sends no `session_id` key and Lua reads nil: no previous
@@ -1294,12 +1324,12 @@ impl TuiVm {
         name: &str,
         session_id: Option<&str>,
         args: &str,
-    ) -> Result<(), Error> {
+    ) -> Result<TuiHandlerResult, Error> {
         if self.off {
             return Err(Error::TuiOff);
         }
         let Some(registered) = self.commands.get(name) else {
-            return Ok(());
+            return Ok(TuiHandlerResult::Handled(false));
         };
         let (timeout, run) = (registered.timeout, registered.run.clone());
         let arg = self
@@ -1318,9 +1348,9 @@ impl TuiVm {
             timeout,
             arg,
             "a command handler makes no host call",
-            "a command handler returns only true, false or nil",
+            "a command handler returns only true, false, nil or a valid open table",
+            None,
         )
-        .map(|_| ())
     }
 
     /// Calls the renderer of `slot` for `session_id` with `input`, an object,
@@ -1505,6 +1535,90 @@ fn lua_error(e: mlua::Error) -> Error {
 
 fn shape(what: impl Into<String>) -> Error {
     Error::TuiShape(what.into())
+}
+
+/// Decodes a callback table without invoking a metamethod. Open requests
+/// name only view and overlay slots registered in this VM; a close request
+/// can come only from a registered extension view or overlay's own
+/// key/click handler, and the terminal applies it only to the active slot.
+fn callback_result_from(
+    lua: &Lua,
+    slots: &BTreeMap<String, Slot>,
+    returned: Table,
+    close_slot: Option<&str>,
+    shape_msg: &'static str,
+) -> Result<TuiHandlerResult, Error> {
+    let mut fields = BTreeSet::new();
+    for pair in returned.pairs::<mlua::Value, mlua::Value>() {
+        let (key, _) = pair.map_err(lua_error)?;
+        let mlua::Value::String(key) = key else {
+            return Err(shape(shape_msg));
+        };
+        let key = key.to_str().map_err(|_| shape(shape_msg))?.to_owned();
+        fields.insert(key);
+    }
+
+    if fields.len() == 2 && fields.contains("open") && fields.contains("value") {
+        let slot = match returned.raw_get::<mlua::Value>("open").map_err(lua_error)? {
+            mlua::Value::String(slot) => slot.to_str().map_err(|_| shape(shape_msg))?.to_owned(),
+            mlua::Value::Nil
+            | mlua::Value::Boolean(_)
+            | mlua::Value::LightUserData(_)
+            | mlua::Value::Integer(_)
+            | mlua::Value::Number(_)
+            | mlua::Value::Table(_)
+            | mlua::Value::Function(_)
+            | mlua::Value::Thread(_)
+            | mlua::Value::UserData(_)
+            | mlua::Value::Error(_)
+            | mlua::Value::Other(_) => return Err(shape(shape_msg)),
+        };
+        if !extension_view_slot(&slot) || !slots.contains_key(&slot) {
+            return Err(shape(shape_msg));
+        }
+        let value = match returned
+            .raw_get::<mlua::Value>("value")
+            .map_err(lua_error)?
+        {
+            mlua::Value::Table(value) => lua
+                .from_value::<Value>(mlua::Value::Table(value))
+                .map_err(|_| shape(shape_msg))?,
+            mlua::Value::Nil
+            | mlua::Value::Boolean(_)
+            | mlua::Value::LightUserData(_)
+            | mlua::Value::Integer(_)
+            | mlua::Value::Number(_)
+            | mlua::Value::String(_)
+            | mlua::Value::Function(_)
+            | mlua::Value::Thread(_)
+            | mlua::Value::UserData(_)
+            | mlua::Value::Error(_)
+            | mlua::Value::Other(_) => return Err(shape(shape_msg)),
+        };
+        return Ok(TuiHandlerResult::Open { slot, value });
+    }
+
+    if fields.len() == 1
+        && fields.contains("close")
+        && close_slot.is_some_and(|slot| extension_view_slot(slot) && slots.contains_key(slot))
+        && matches!(
+            returned
+                .raw_get::<mlua::Value>("close")
+                .map_err(lua_error)?,
+            mlua::Value::Boolean(true)
+        )
+    {
+        return Ok(TuiHandlerResult::Close);
+    }
+
+    Err(shape(shape_msg))
+}
+
+fn extension_view_slot(slot: &str) -> bool {
+    ["view:", "overlay:"].iter().any(|prefix| {
+        slot.strip_prefix(prefix)
+            .is_some_and(|suffix| !suffix.is_empty())
+    })
 }
 
 /// Reads one validated callback registration from a slot table.
