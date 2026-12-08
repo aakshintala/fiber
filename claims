@@ -364,11 +364,6 @@ crates/mcp	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lane
 crates/support/src/clock.rs	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
 crates/support/src/group.rs	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
 crates/main/src/session_command.rs	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
-crates/mcp/src/server.rs:556-557	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
-crates/mcp/src/server.rs:646-647	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
-crates/mcp/src/start_tests.rs:675-676	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
-crates/mcp/src/wait.rs:273-273	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
-crates/mcp/src/wait.rs:286-286	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
 docs/testing/fakes.md	fiber-5456	plan	2026-12-08T05:53:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/worktree/src/lib.rs	fiber-5297	plan	2026-12-08T05:57:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-other-repo	
 crates/worktree/src/lib_tests.rs	fiber-5297	plan	2026-12-08T05:57:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-other-repo	
@@ -522,3 +517,15 @@ xtask/tests/models-dev.json:14078-14079	fiber-5791	plan	2026-12-08T06:17:20Z	rou
 xtask/tests/models-dev.json:14418-14418	fiber-5791	plan	2026-12-08T06:17:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5791-catalog-ergo-thinking	
 xtask/tests/models-dev.json:14442-14442	fiber-5791	plan	2026-12-08T06:17:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5791-catalog-ergo-thinking	
 xtask/tests/models_dev.rs:261-262	fiber-5791	plan	2026-12-08T06:17:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5791-catalog-ergo-thinking	
+crates/mcp/src/server.rs:198-199	fiber-4379	plan	2026-12-08T06:22:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/server.rs:325-325	fiber-4379	plan	2026-12-08T06:22:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/server.rs:556-557	fiber-4379	plan	2026-12-08T06:22:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/server.rs:576-576	fiber-4379	plan	2026-12-08T06:22:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/server.rs:646-647	fiber-4379	plan	2026-12-08T06:22:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/server.rs:712-712	fiber-4379	plan	2026-12-08T06:22:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/server.rs:721-726	fiber-4379	plan	2026-12-08T06:22:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/server_tests.rs:1024-1024	fiber-4379	plan	2026-12-08T06:22:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/server_tests.rs:1165-1166	fiber-4379	plan	2026-12-08T06:22:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/start_tests.rs:675-676	fiber-4379	plan	2026-12-08T06:22:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/wait.rs:273-273	fiber-4379	plan	2026-12-08T06:22:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+crates/mcp/src/wait.rs:286-286	fiber-4379	plan	2026-12-08T06:22:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
