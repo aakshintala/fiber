@@ -390,36 +390,6 @@ fn rejects_a_bad_runs_count_naming_the_flag() {
 }
 
 #[test]
-fn the_call_cap_holds_the_planned_sweep() {
-    // 14 entries times 3 runs and 42 entries in one run both worst-case at
-    // 168 against the 170 budget (`docs/testing/fakes.md`, "Live calls and
-    // evals").
-    match check_call_cap(1, 14, 3) {
-        Ok(()) => {}
-        Err(error) => panic!("14 entries times 3 runs hold at 168: {error}"),
-    }
-    match check_call_cap(1, 42, 1) {
-        Ok(()) => {}
-        Err(error) => panic!("42 entries in one run hold at 168: {error}"),
-    }
-}
-
-#[test]
-fn the_call_cap_rejects_a_sweep_above_170_naming_runs() {
-    // Two models times 24 entries times 3 runs times the 4-per-run worst
-    // case is 576 against the 170 budget (`docs/testing/fakes.md`, "Live
-    // calls and evals").
-    let error = match check_call_cap(2, 24, 3) {
-        Err(error) => error,
-        Ok(()) => panic!("576 worst-case requests refuse"),
-    };
-    assert!(error.contains("--runs"), "{error}");
-    assert!(error.contains("--models"), "{error}");
-    assert!(error.contains("576"), "{error}");
-    assert!(error.contains("170"), "{error}");
-}
-
-#[test]
 fn sweep_without_live_drives_nothing() {
     let entries = vec![
         synthetic_entry("e_1", Some(Label::Pass)),
@@ -546,7 +516,7 @@ fn parses_dirs_with_a_set_and_live() {
 }
 
 #[test]
-fn parses_set_with_dirs_accepted_within_budget() {
+fn parses_set_with_dirs_and_runs() {
     let mode = parse_args(&[
         "review_sweep".to_owned(),
         "--models".to_owned(),
@@ -567,30 +537,10 @@ fn parses_set_with_dirs_accepted_within_budget() {
         }
         Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
-    // One model times 2 entries times 1 run times the 4-per-run worst case
-    // holds at 8 against the 170 budget (`docs/testing/fakes.md`, "Live
-    // calls and evals").
-    match check_call_cap(1, 2, 1) {
-        Ok(()) => {}
-        Err(error) => panic!("one set line plus one dir in one run holds at 8: {error}"),
-    }
     match check_live(&mode) {
         Ok(()) => {}
         Err(error) => panic!("a live sweep passes the gate: {error}"),
     }
-}
-
-#[test]
-fn check_call_cap_refuses_forty_three_entries_one_run() {
-    let error = match check_call_cap(1, 43, 1) {
-        Err(error) => error,
-        Ok(()) => panic!("172 worst-case requests refuse"),
-    };
-    // One model times 43 entries times 1 run times the 4-per-run worst case
-    // is 172 against the 170 budget (`docs/testing/fakes.md`, "Live calls
-    // and evals").
-    assert!(error.contains("172"), "{error}");
-    assert!(error.contains("170"), "{error}");
 }
 
 /// Runs the built `review_sweep` binary with `args`, reaping it on every

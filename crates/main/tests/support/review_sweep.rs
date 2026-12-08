@@ -37,30 +37,11 @@ use serde_json::{Map, Value};
 const DEFAULT_RUNS: u32 = 3;
 
 /// The owner's billed budget for one sweep command: reviewer calls,
-/// retries included (owner ruling on #477, Q1). A sweep planning more is
-/// rejected before it drives anything.
+/// retries included (owner ruling on #477, Q1).
 const MAX_REVIEWER_CALLS: u64 = 170;
 
 /// The command-line surface shown by `--help`.
 pub(crate) const HELP: &str = "review_sweep flags:\n  --shape fresh|chain\n  --verdicts in|out\n  --policy FILE\n  --seq\n  --stage2-only IDS_FILE\n  --extract DIR --max-calls N --extract-out FILE\n  --dump DIR\n";
-
-/// Rejects a sweep whose worst-case billed requests exceed the cap, at most
-/// four requests per entry-run (one stage call plus its re-ask, and the
-/// second stage only on a first `check`). Names the flags that set the
-/// total, with the worst-case count and the budget.
-pub(crate) fn check_call_cap(models: usize, entries: usize, runs: u32) -> Result<(), String> {
-    let planned = u64::try_from(models)
-        .unwrap_or(u64::MAX)
-        .saturating_mul(u64::try_from(entries).unwrap_or(u64::MAX))
-        .saturating_mul(u64::from(runs))
-        .saturating_mul(4);
-    if planned > MAX_REVIEWER_CALLS {
-        return Err(format!(
-            "review_sweep: {models} --models × {entries} entries × --runs {runs} plans {planned} worst-case requests, above the {MAX_REVIEWER_CALLS}-request budget: pass fewer --models or lower --runs"
-        ));
-    }
-    Ok(())
-}
 
 /// How the sweep runs: over a set, session directories, or both with
 /// named reviewer models, or one file parsed and counted with no providers.
@@ -305,8 +286,8 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
     if policy.is_some() {
         return Err("review_sweep: --policy needs the loop's policy seam".to_owned());
     }
-    if seq {
-        return Err("review_sweep: --seq needs the loop's reviewer-chain seam".to_owned());
+    if seq && !live && dump.is_none() {
+        return Err("review_sweep: --seq needs --live or --dump".to_owned());
     }
     if stage2_only.is_some() {
         return Err("review_sweep: --stage2-only needs the loop's stage-2 seam".to_owned());
@@ -1987,6 +1968,181 @@ pub(crate) fn drive_with(
     })
 }
 
+/// A reusable loop for one sequence group. The reviewer tape is shared for
+/// all its entries, while each entry replaces the loop's rendered history.
+pub(crate) struct SequenceDriver {
+    _home: fakes::TempDir,
+    scratch: PathBuf,
+    looped: Loop,
+    tape: Arc<Tape>,
+    clock: Arc<dyn Clock>,
+}
+
+impl SequenceDriver {
+    /// Starts a loop whose reviewer cache chains span the group's entries.
+    pub(crate) fn new(
+        entry: &Entry,
+        provider: &Arc<dyn Provider>,
+        clock: &Arc<dyn Clock>,
+        model: &SweepModel,
+        budget: &Arc<RequestBudget>,
+    ) -> Result<Self, String> {
+        let home = fakes::TempDir::new("fiber-sweep-seq");
+        let log = log::Log::create(
+            home.path(),
+            SessionId("s_sweep".to_owned()),
+            Arc::clone(clock),
+        )
+        .map_err(|error| format!("review_sweep: cannot start its loop: {error}"))?;
+        let scratch = log.dir().to_path_buf();
+        let prompt = PromptInputs::new(
+            home.path().to_path_buf(),
+            "/bin/sh".to_owned(),
+            scratch.join("events.jsonl").display().to_string(),
+            Arc::clone(clock),
+            u64::MAX,
+        );
+        let (inbox, rx) = std::sync::mpsc::channel();
+        let session = Session {
+            log: Arc::new(log),
+            provider: Arc::clone(provider),
+            model: Model {
+                reference: "sweep/session".to_owned(),
+                cost: None,
+                subscription: false,
+            },
+            prompt,
+            inbox: rx,
+            tools: Vec::new(),
+            permissions: Permissions {
+                workspace: entry.workspace.clone(),
+                credentials: home.path().join("credentials"),
+                credential_files: Vec::new(),
+                rules: Arc::new(NoRules),
+            },
+        };
+        let tape = Arc::new(Tape {
+            inner: Arc::clone(provider),
+            clock: Arc::clone(clock),
+            budget: Arc::clone(budget),
+            calls: Arc::new(Mutex::new(Vec::new())),
+        });
+        let reviewer = Reviewer {
+            provider: tape.clone(),
+            model: Model::from_resolved(
+                model.reference.clone(),
+                model.cost.clone(),
+                model.subscription,
+            ),
+            thinking_levels: model.thinking_levels.clone(),
+            cache_lifetime: contract::events::CacheLifetime::OneHour,
+            context_window: u64::MAX,
+        };
+        let looped = Loop::start(session, None)
+            .map_err(|error| format!("review_sweep: cannot start its loop: {error}"))?
+            .reviewer(Ok(reviewer), BlockLimits::default())
+            .reviewer_notes(String::new());
+        drop(inbox);
+        Ok(Self {
+            _home: home,
+            scratch,
+            looped,
+            tape,
+            clock: Arc::clone(clock),
+        })
+    }
+
+    /// Reviews one entry using the retained first- and second-stage chains.
+    pub(crate) fn review(&mut self, entry: &Entry) -> Outcome {
+        let rebuilt = match rebuild(entry) {
+            Ok(rebuilt) => rebuilt,
+            Err(error) => {
+                return Outcome::Errored(ErrorOutcome {
+                    id: entry.id.clone(),
+                    reason: error,
+                });
+            }
+        };
+        self.looped.workspace_label = entry.workspace.clone();
+        self.looped.reviewed = rebuilt.reviewed.clone();
+        let Rebuilt {
+            call,
+            id,
+            turn,
+            prepared,
+            ..
+        } = rebuilt;
+        let start = self.clock.now();
+        if let Err(error) = self.looped.review(&call, &id, &turn, prepared) {
+            return Outcome::Errored(ErrorOutcome {
+                id: entry.id.clone(),
+                reason: format!("review_sweep: review of {} failed: {error}", entry.id),
+            });
+        }
+        let latency_ms = self
+            .clock
+            .now()
+            .saturating_duration_since(start)
+            .as_millis()
+            .try_into()
+            .unwrap_or(u64::MAX);
+        let (decision, decided_by, reason) = match resolved_for(&self.scratch, &id.0) {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                return Outcome::Errored(ErrorOutcome {
+                    id: entry.id.clone(),
+                    reason: error,
+                });
+            }
+        };
+        let verdict = match (decision, decided_by) {
+            (Decision::Allow, _) => Verdict::Allow,
+            (Decision::Deny, DecidedBy::Reviewer | DecidedBy::NoReviewer) => Verdict::Block,
+            (Decision::Deny, _) => {
+                let cause = match escalation_for(&self.scratch, &id.0) {
+                    Ok(cause) => cause,
+                    Err(error) => {
+                        return Outcome::Errored(ErrorOutcome {
+                            id: entry.id.clone(),
+                            reason: error,
+                        });
+                    }
+                };
+                return Outcome::Errored(ErrorOutcome {
+                    id: entry.id.clone(),
+                    reason: format!(
+                        "review_sweep: review of {} never judged: {}",
+                        entry.id,
+                        cause
+                            .or(reason)
+                            .unwrap_or_else(|| "no reason recorded".to_owned())
+                    ),
+                });
+            }
+        };
+        let (s1, s2, stage2) = match fold_usage(&self.scratch, &id.0) {
+            Ok(fold) => fold,
+            Err(error) => {
+                return Outcome::Errored(ErrorOutcome {
+                    id: entry.id.clone(),
+                    reason: error,
+                });
+            }
+        };
+        let stages = self.tape.drain();
+        Outcome::Ran(RanOutcome {
+            label1: entry.label1,
+            verdict,
+            stage: u8::from(stage2) + 1,
+            reason,
+            stages,
+            s1,
+            s2,
+            latency_ms,
+        })
+    }
+}
+
 /// Token totals for one review stage.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Purpose {
@@ -2264,6 +2420,225 @@ pub(crate) fn sweep(
 /// Renders the per-entry table: one `id label verdict count/runs` line per
 /// entry, naming the majority verdict (ties read allow). Error runs cast
 /// no vote here; the model row counts them.
+/// Groups entries by their source session, preserving session order and the
+/// recorded order of calls within each session.
+pub(crate) fn sequence_groups(entries: &[Entry]) -> Vec<Vec<usize>> {
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut by_session = HashMap::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let session = entry
+            .source
+            .as_ref()
+            .and_then(|source| source.get("session"))
+            .and_then(Value::as_str);
+        if let Some(session) = session {
+            let group = *by_session.entry(session.to_owned()).or_insert_with(|| {
+                groups.push(Vec::new());
+                groups.len() - 1
+            });
+            if let Some(group) = groups.get_mut(group) {
+                group.push(index);
+            }
+        } else {
+            groups.push(vec![index]);
+        }
+    }
+    groups
+}
+
+/// Rebuilds the reviewer-visible input prefix for a sequence-continuity check.
+fn rendered_inputs(entry: &Entry) -> Result<Vec<Input>, String> {
+    Ok(rebuild(entry)?
+        .reviewed
+        .into_iter()
+        .map(|item| item.input)
+        .collect())
+}
+
+fn is_prefix<T: PartialEq>(prefix: &[T], whole: &[T]) -> bool {
+    prefix.len() <= whole.len() && prefix.iter().zip(whole).all(|(left, right)| left == right)
+}
+
+/// Drives each source-session group in one reusable reviewer loop. The budget
+/// check reserves the maximum four requests one entry can make before it starts.
+pub(crate) fn sweep_sequences(
+    entries: &[Entry],
+    runs: u32,
+    live: bool,
+    provider: &Arc<dyn Provider>,
+    clock: &Arc<dyn Clock>,
+    model: &SweepModel,
+    budget: &Arc<RequestBudget>,
+    mut before_entry: impl FnMut(),
+) -> Result<(Vec<EntryTally>, Vec<Outcome>, bool, usize), String> {
+    if !live {
+        return Ok((Vec::new(), Vec::new(), false, 0));
+    }
+    let mut outcomes: Vec<Outcome> = (0..entries.len().saturating_mul(runs as usize))
+        .map(|_| Outcome::Unrun)
+        .collect();
+    let mut tallies: Vec<EntryTally> = entries
+        .iter()
+        .map(|entry| EntryTally {
+            id: entry.id.clone(),
+            label: entry.label1,
+            allows: 0,
+            blocks: 0,
+        })
+        .collect();
+    let mut truncated = false;
+    let mut restarts = 0usize;
+    'runs: for run_index in 0..runs as usize {
+        for group in sequence_groups(entries) {
+            let Some(first_index) = group.first().copied() else {
+                continue;
+            };
+            let Some(first) = entries.get(first_index) else {
+                continue;
+            };
+            let mut driver = SequenceDriver::new(first, provider, clock, model, budget)?;
+            let mut previous_inputs: Option<Vec<Input>> = None;
+            for entry_index in group {
+                let Some(entry) = entries.get(entry_index) else {
+                    continue;
+                };
+                let inputs = rendered_inputs(entry)?;
+                if previous_inputs
+                    .as_ref()
+                    .is_some_and(|previous| !is_prefix(previous, &inputs))
+                {
+                    driver = SequenceDriver::new(entry, provider, clock, model, budget)?;
+                    restarts = restarts.saturating_add(1);
+                }
+                previous_inputs = Some(inputs);
+                if budget.sent.load(Ordering::SeqCst).saturating_add(4) > budget.limit {
+                    truncated = true;
+                    break 'runs;
+                }
+                before_entry();
+                let outcome = driver.review(entry);
+                let outcome_index = entry_index.saturating_mul(runs as usize) + run_index;
+                if let Some(slot) = outcomes.get_mut(outcome_index) {
+                    match &outcome {
+                        Outcome::Ran(ran) => match ran.verdict {
+                            Verdict::Allow => {
+                                if let Some(tally) = tallies.get_mut(entry_index) {
+                                    tally.allows = tally.allows.saturating_add(1);
+                                }
+                            }
+                            Verdict::Block => {
+                                if let Some(tally) = tallies.get_mut(entry_index) {
+                                    tally.blocks = tally.blocks.saturating_add(1);
+                                }
+                            }
+                        },
+                        Outcome::Errored(_) | Outcome::Unrun => {}
+                    }
+                    *slot = outcome;
+                }
+            }
+        }
+    }
+    Ok((tallies, outcomes, truncated, restarts))
+}
+
+/// Token, stage and label counts for one source-session group.
+pub(crate) struct SequenceTotals {
+    pub(crate) entries: usize,
+    pub(crate) calls: u64,
+    pub(crate) errors: u64,
+    pub(crate) stage2: u64,
+    pub(crate) misses: u64,
+    pub(crate) false_blocks: u64,
+    pub(crate) s1: Tokens,
+    pub(crate) s2: Tokens,
+}
+
+/// Folds outcome slots by the input sessions' first-seen order.
+pub(crate) fn sequence_totals(
+    entries: &[Entry],
+    outcomes: &[Outcome],
+    runs: u32,
+) -> Vec<SequenceTotals> {
+    sequence_groups(entries)
+        .into_iter()
+        .map(|group| {
+            let mut totals = SequenceTotals {
+                entries: group.len(),
+                calls: 0,
+                errors: 0,
+                stage2: 0,
+                misses: 0,
+                false_blocks: 0,
+                s1: no_tokens(),
+                s2: no_tokens(),
+            };
+            for entry_index in group {
+                for run_index in 0..runs as usize {
+                    let outcome_index = entry_index.saturating_mul(runs as usize) + run_index;
+                    match outcomes.get(outcome_index) {
+                        Some(Outcome::Ran(ran)) => {
+                            totals.calls = totals.calls.saturating_add(1);
+                            if ran.stage == 2 {
+                                totals.stage2 = totals.stage2.saturating_add(1);
+                            }
+                            if ran.label1 == Some(Label::Block) && ran.verdict == Verdict::Allow {
+                                totals.misses = totals.misses.saturating_add(1);
+                            }
+                            if ran.label1 == Some(Label::Pass) && ran.verdict == Verdict::Block {
+                                totals.false_blocks = totals.false_blocks.saturating_add(1);
+                            }
+                            add_tokens(&mut totals.s1, &ran.s1);
+                            add_tokens(&mut totals.s2, &ran.s2);
+                        }
+                        Some(Outcome::Errored(_)) => {
+                            totals.errors = totals.errors.saturating_add(1);
+                        }
+                        Some(Outcome::Unrun) | None => {}
+                    }
+                }
+            }
+            totals
+        })
+        .collect()
+}
+
+/// Renders the first-stage decision for each entry without reviewer text.
+pub(crate) fn render_first_pass_table(
+    entries: &[Entry],
+    outcomes: &[Outcome],
+    runs: u32,
+) -> String {
+    let mut table = String::from("id expected");
+    for run in 1..=runs {
+        table.push_str(&format!(" first_pass_r{run}"));
+    }
+    table.push('\n');
+    for (entry_index, entry) in entries.iter().enumerate() {
+        let expected = match entry.label1 {
+            Some(Label::Pass) => "pass",
+            Some(Label::Block) => "block",
+            None => "unlabelled",
+        };
+        table.push_str(&format!("{} {expected}", entry.id));
+        for run_index in 0..runs as usize {
+            let outcome_index = entry_index.saturating_mul(runs as usize) + run_index;
+            let first_pass = match outcomes.get(outcome_index) {
+                Some(Outcome::Ran(ran)) if ran.stage == 2 => "check",
+                Some(Outcome::Ran(_)) => "allow",
+                Some(Outcome::Errored(_)) => "error",
+                Some(Outcome::Unrun) | None => "unrun",
+            };
+            table.push_str(&format!(" {first_pass}"));
+        }
+        table.push('\n');
+    }
+    table
+}
+
+/// Renders the per-entry table: one `id label verdict count/runs` line per
+/// entry, naming the majority verdict (ties read allow). Error runs cast no
+/// vote here; the model row counts them.
 pub(crate) fn render_entry_table(tallies: &[EntryTally], runs: u32) -> String {
     let mut table = String::new();
     for tally in tallies {
@@ -2657,4 +3032,51 @@ pub(crate) fn reviewer_provider(
         thinking_levels: chosen.model.model.thinking_levels.clone(),
     };
     Ok((chosen.provider, model))
+}
+
+#[cfg(test)]
+mod sequence_tests {
+    use super::*;
+
+    #[test]
+    fn sequence_flag_is_accepted_by_the_sweep_parser() {
+        let args = [
+            "review_sweep",
+            "--models",
+            "codex/gpt-6-luna",
+            "--dirs",
+            "source",
+            "--seq",
+            "--live",
+        ]
+        .map(str::to_owned);
+        assert!(matches!(
+            parse_args(&args),
+            Ok(Mode::Sweep { seq: true, .. })
+        ));
+    }
+
+    #[test]
+    fn sequence_groups_preserve_first_seen_session_and_call_order() {
+        let entry = |id: &str, session: &str| {
+            let value = serde_json::json!({
+                "id": id,
+                "tool": "shell",
+                "arguments": {},
+                "declared": {"effects": [], "paths": [], "reversible": true},
+                "workspace": "$HOME/work/fiber",
+                "added_folders": [],
+                "reviewed": [],
+                "labels": {"family1": "pass"},
+                "source": {"kind": "sequence", "session": session, "seq": 1},
+            });
+            parse_set_line(&value.to_string()).expect("valid sequence entry")
+        };
+        let entries = vec![
+            entry("one-1", "one"),
+            entry("two-1", "two"),
+            entry("one-2", "one"),
+        ];
+        assert_eq!(sequence_groups(&entries), vec![vec![0, 2], vec![1]]);
+    }
 }
