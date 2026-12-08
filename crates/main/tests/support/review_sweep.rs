@@ -2503,7 +2503,11 @@ impl Provider for DumpProvider {
         let stage1 = request.max_output_tokens.is_some();
         let ordinal = self.reviewed.load(Ordering::SeqCst);
         let text = if stage1 {
-            if ordinal % 2 == 0 { "check" } else { "allow" }
+            if ordinal.is_multiple_of(2) {
+                "check"
+            } else {
+                "allow"
+            }
         } else {
             "Looks fine.\nallow"
         };

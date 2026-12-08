@@ -1,9 +1,8 @@
-//! Sweep core tests (`docs/testing/fakes.md`, "Live calls and evals"): the
-//! set-line parse, the `Prepared` + `Reviewed` rebuild, one entry driven
-//! through `Loop::review` on a scripted provider, and the miss/false-block
-//! fold with its table. No test constructs a real provider, reads config
-//! or env, or touches the network: the core takes the provider as a
-//! parameter.
+//! Sweep tests cover set-line parsing, the `Prepared` + `Reviewed` rebuild,
+//! one entry driven through `Loop::review` on a scripted provider, and the
+//! miss/false-block fold with its table. The offline `--dump` example test
+//! uses an empty credential store, a cleared provider-auth environment and
+//! a refused endpoint; no test calls a live provider or public network.
 
 #![allow(
     clippy::unwrap_used,
@@ -480,45 +479,38 @@ fn check_live_passes_a_check() {
 
 #[test]
 fn offline_dump_provider_runs_a_sweep_without_credentials() {
-    let setup = Setup::without_provider();
+    let setup = Setup::new();
+    let credentials = setup.home().join("credentials");
+    assert!(
+        !credentials.exists(),
+        "the test home has no credential store"
+    );
+    let provider_path = setup.home().join("extensions/fake/providers/fake.json");
+    let provider: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(provider_path).unwrap()).unwrap();
+    assert_eq!(
+        provider["models"][0]["base_url"], "http://127.0.0.1:1/v1",
+        "the configured provider endpoint refuses connections"
+    );
+
     let dump_dir = setup.root.path().join("requests");
     let dump_path = dump_dir.display().to_string();
-    let mode = parse_args(&[
-        "review_sweep".to_owned(),
-        "--models".to_owned(),
-        "scripted/reviewer.json".to_owned(),
-        "--set".to_owned(),
-        "unused.jsonl".to_owned(),
-        "--dump".to_owned(),
-        dump_path,
-    ])
-    .unwrap();
-    check_live(&mode).unwrap();
-
-    let model = reviewer_model_metadata(&setup.home(), "scripted/reviewer.json").unwrap();
-    assert_eq!(model.reference, "scripted/reviewer.json");
-    let dump = DumpProvider::new(&dump_dir).unwrap();
-    let provider: Arc<dyn contract::provider::Provider> = dump.clone();
-    let clock = clock();
-    let budget = Arc::new(RequestBudget::new());
-    let entries = [synthetic_entry("dump_01", Some(Label::Pass))];
-    let (tallies, outcomes, truncated) = sweep(&entries, 1, true, &budget, |entry| {
-        dump.begin_entry();
-        drive(entry, &provider, &clock, &model, &budget)
-    })
-    .unwrap();
-
-    assert!(!truncated);
-    assert_eq!(tallies.len(), 1);
-    assert_eq!(tallies[0].allows, 1);
-    assert!(matches!(
-        outcomes.as_slice(),
-        [Outcome::Ran(RanOutcome {
-            verdict: Verdict::Allow,
-            ..
-        })]
-    ));
-    assert_eq!(dump.error(), None);
+    let set = setup.root.path().join("set.jsonl");
+    std::fs::write(&set, entry_json("dump_01", "\"pass\"")).unwrap();
+    let set_path = set.display().to_string();
+    let output = run_sweep_with_home(
+        &[
+            "--models", "fake/m", "--set", &set_path, "--runs", "1", "--dump", &dump_path,
+        ],
+        &setup,
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "the offline dump succeeds: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     let request: serde_json::Value =
         serde_json::from_slice(&std::fs::read(dump_dir.join("1.json")).unwrap()).unwrap();
     assert!(request.is_object());
@@ -605,16 +597,36 @@ fn check_call_cap_refuses_forty_three_entries_one_run() {
 /// with the nextest timeout the outermost case (`docs/testing.md`, "Waits
 /// and timeouts"), and a hang fails naming the wait.
 fn run_sweep(args: &[&str]) -> std::process::Output {
+    run_sweep_with(args, |_| {})
+}
+
+/// Runs the example with only a test home, PATH and harness identity in its
+/// environment, leaving every provider authentication variable unset.
+fn run_sweep_with_home(args: &[&str], setup: &Setup) -> std::process::Output {
+    run_sweep_with(args, |command| {
+        command
+            .env_clear()
+            .envs(fakes::child_env())
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", setup.root.path())
+            .env("FIBER_HOME", setup.home());
+    })
+}
+
+fn run_sweep_with(
+    args: &[&str],
+    configure: impl FnOnce(&mut std::process::Command),
+) -> std::process::Output {
     use std::os::unix::process::CommandExt;
     let warmed = fakes::example_path("review_sweep", &["--bogus"], 2);
-    let child = std::process::Command::new(warmed.path())
+    let mut command = std::process::Command::new(warmed.path());
+    command
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .unwrap();
+        .stderr(std::process::Stdio::piped());
+    configure(&mut command);
+    let child = command.process_group(0).spawn().unwrap();
     let group = child.id();
     let watchdog = fakes::Watchdog::group(group);
     let (done, finished) = std::sync::mpsc::channel();
