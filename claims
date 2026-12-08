@@ -432,3 +432,7 @@ crates/extensions/src/lua/schedule_tests.rs:2087-2088	fiber-5705	plan	2026-12-08
 crates/extensions/src/lua/schedule_tests.rs:2127-2128	fiber-5705	plan	2026-12-08T04:46:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5705-schedule-hub-lock-cause	
 crates/extensions/src/lua/schedule_tests.rs:2327-2328	fiber-5705	plan	2026-12-08T04:46:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5705-schedule-hub-lock-cause	
 crates/extensions/src/lua/schedule_tests.rs:2713-2714	fiber-5705	plan	2026-12-08T04:46:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5705-schedule-hub-lock-cause	
+xtask/src/models_dev_table.rs	fiber-5791	grant	2026-12-08T04:59:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5791-catalog-ergo-thinking	
+xtask/tests/models_dev.rs	fiber-5791	grant	2026-12-08T04:59:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5791-catalog-ergo-thinking	
+providers/opencode/providers/opencode-zen.json	fiber-5791	grant	2026-12-08T04:59:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5791-catalog-ergo-thinking	
+xtask/tests/models-dev.json	fiber-5791	grant	2026-12-08T04:59:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5791-catalog-ergo-thinking	
