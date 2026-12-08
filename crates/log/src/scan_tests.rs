@@ -942,3 +942,75 @@ fn started_first_with_an_unopenable_log_is_corrupt() {
     std::os::unix::fs::symlink("events.jsonl", dir.join("events.jsonl")).unwrap();
     assert!(matches!(started_first(&dir), Err(FirstLineError::Corrupt)));
 }
+
+fn identified(roots: &[&str]) -> String {
+    json!({"kind": "workspace_identified", "payload": {"root_commits": roots}}).to_string()
+}
+
+#[test]
+fn workspace_identified_reads_the_last_event() {
+    let home = fakes::TempDir::new("log-scan-identified");
+    let dir = home.path().join("s");
+    write_log(
+        &dir,
+        format!(
+            "{}\n{}\n{}\n{}\n",
+            started(Some("/w"), None),
+            identified(&["a"]),
+            json!({"kind": "turn_started"}),
+            identified(&["b", "c"]),
+        )
+        .as_bytes(),
+    );
+    assert_eq!(
+        workspace_identified(&dir).as_deref(),
+        Some(["b".to_owned(), "c".to_owned()].as_slice())
+    );
+}
+
+#[test]
+fn workspace_identified_is_none_without_the_event() {
+    let home = fakes::TempDir::new("log-scan-identified-absent");
+    let dir = home.path().join("s");
+    write_log(
+        &dir,
+        format!(
+            "{}\n{}\n",
+            started(Some("/w"), None),
+            json!({"kind": "turn_started"})
+        )
+        .as_bytes(),
+    );
+    assert_eq!(workspace_identified(&dir), None);
+    assert_eq!(workspace_identified(&home.path().join("missing")), None);
+}
+
+#[test]
+fn workspace_identified_skips_a_malformed_event() {
+    let home = fakes::TempDir::new("log-scan-identified-malformed");
+    let dir = home.path().join("s");
+    // A later malformed line does not hide an earlier well-formed one.
+    write_log(
+        &dir,
+        format!(
+            "{}\n{}\n",
+            identified(&["a"]),
+            json!({"kind": "workspace_identified", "payload": {"root_commits": "x"}}),
+        )
+        .as_bytes(),
+    );
+    assert_eq!(
+        workspace_identified(&dir).as_deref(),
+        Some(["a".to_owned()].as_slice())
+    );
+    // A malformed line alone reads as absent, never as roots.
+    write_log(
+        &dir,
+        format!(
+            "{}\n",
+            json!({"kind": "workspace_identified", "payload": {"root_commits": [7]}}),
+        )
+        .as_bytes(),
+    );
+    assert_eq!(workspace_identified(&dir), None);
+}

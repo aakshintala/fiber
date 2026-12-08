@@ -362,6 +362,14 @@ the envelope's `ts`.
 | `worktree` | object | no | when the session runs in a worktree Fiber created for it, or for the session a rewind, a fork, or a `start` `continues` continues: `path` and `branch` (strings), and `repository` (string), the absolute path of the repository's git common directory, which a resume recreates a removed worktree from; `path` is also `workspace` (`docs/invocation.md`, "Isolation") |
 | `supervised` | boolean | no | true when a program drives the session (`docs/permissions.md`, "Supervised sessions"): fixed at `start`, kept across a resume; absent means false |
 
+#### `workspace_identified`
+
+Durable. The repository roots of the session's workspace, written once after `session_started` from a background thread, never on the startup path. A resume compares these roots with the repository now at the path and refuses `io_failed` when none matches (`docs/invocation.md`, "A resume whose workspace holds a different repository"). Absent for sessions recorded before this event, for workspaces that are not git repositories, have no commits, are shallow, or when the background write misses its deadline; a resume with no such event keeps legacy behavior.
+
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `root_commits` | array of strings | yes | the full lowercase hex ids of every root commit reachable from `HEAD`, sorted ascending, with no duplicates |
+
 #### `rewound`
 
 Durable. The last line of a session that was rewound ("Rewind" below).

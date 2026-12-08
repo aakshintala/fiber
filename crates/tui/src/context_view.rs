@@ -104,6 +104,7 @@ impl ContextFold {
             }
             EventKind::FiberStarted
             | EventKind::FiberExited
+            | EventKind::WorkspaceIdentified
             | EventKind::Rewound
             | EventKind::Moved
             | EventKind::TurnStarted

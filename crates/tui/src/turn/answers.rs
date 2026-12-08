@@ -250,6 +250,7 @@ pub(super) fn fold(turns: &mut [Turn], envelope: &Envelope) -> bool {
         EventKind::FiberStarted
         | EventKind::FiberExited
         | EventKind::SessionStarted
+        | EventKind::WorkspaceIdentified
         | EventKind::Rewound
         | EventKind::Moved
         | EventKind::TurnStarted

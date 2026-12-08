@@ -293,6 +293,7 @@ pub fn render_reviewed(
         // Every other kind adds nothing the reviewer reads. Each is
         // listed, so a new kind does not compile until it is placed.
         Event::FiberStarted(_) | Event::FiberExited(_) | Event::SessionStarted(_) => {}
+        Event::WorkspaceIdentified(_) => {}
         Event::Rewound(_) | Event::Moved(_) | Event::StepStarted(_) => {}
         Event::SteeringQueue(_)
         | Event::ShellCommand(_)

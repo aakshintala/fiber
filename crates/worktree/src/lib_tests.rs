@@ -623,3 +623,254 @@ fn each_error_maps_to_its_code() {
         ErrorCode::IoFailed
     );
 }
+
+/// A repository with two roots: an orphan branch merged with
+/// `--allow-unrelated-histories`, so the merge's history starts twice.
+fn two_root_repo(prefix: &str) -> fakes::TempDir {
+    let home = repo(prefix);
+    git(home.path(), &["checkout", "--quiet", "--orphan", "other"]);
+    fs::write(home.path().join("other.txt"), "other").unwrap();
+    git(home.path(), &["add", "."]);
+    git(home.path(), &["commit", "--quiet", "-m", "other"]);
+    git(home.path(), &["checkout", "--quiet", "main"]);
+    git(
+        home.path(),
+        &[
+            "merge",
+            "--quiet",
+            "--allow-unrelated-histories",
+            "other",
+            "-m",
+            "merge",
+        ],
+    );
+    home
+}
+
+#[test]
+fn normalize_roots_sorts_lowercases_dedups_and_drops_blanks() {
+    assert_eq!(normalize_roots(Vec::<&str>::new()), Vec::<String>::new());
+    assert_eq!(
+        normalize_roots(["a", "b"]),
+        vec!["a".to_owned(), "b".to_owned()]
+    );
+    assert_eq!(
+        normalize_roots(["b", "A", "b", "", "a"]),
+        vec!["a".to_owned(), "b".to_owned()]
+    );
+}
+
+#[test]
+fn batch_output_passes_on_any_commit_line() {
+    assert!(batch_output_has_commit(["abc commit 123", "def missing"]));
+    assert!(batch_output_has_commit(["def missing", "abc commit 123"]));
+    assert!(!batch_output_has_commit(["abc missing", "def missing"]));
+    assert!(!batch_output_has_commit(Vec::<&str>::new()));
+    assert!(!batch_output_has_commit(["abc blob 12"]));
+    assert!(!batch_output_has_commit(["garbage"]));
+}
+
+#[test]
+fn root_commits_lists_sorted_lowercase_full_hex_roots() {
+    let home = two_root_repo("worktree-roots-sorted");
+    let roots = root_commits(home.path()).expect("two roots");
+    assert_eq!(roots.len(), 2);
+    let mut sorted = roots.clone();
+    sorted.sort();
+    assert_eq!(roots, sorted, "roots are sorted ascending");
+    for root in &roots {
+        assert_eq!(root.len(), 40, "full hex: {root}");
+        assert!(root.chars().all(|c| c.is_ascii_hexdigit()), "hex: {root}");
+        assert_eq!(&root.to_lowercase(), root, "lowercase: {root}");
+    }
+    assert_ne!(roots[0], roots[1]);
+}
+
+#[test]
+fn root_commits_is_none_for_a_plain_directory_an_empty_repo_and_a_shallow_clone() {
+    let plain_parent = fakes::TempDir::new("worktree-roots-plain");
+    let plain = plain_parent.path().join("ws");
+    fs::create_dir(&plain).unwrap();
+    assert!(
+        root_commits(&plain).is_none(),
+        "a plain directory has no roots"
+    );
+
+    let empty = fakes::TempDir::new("worktree-roots-empty");
+    git(empty.path(), &["init", "--quiet"]);
+    assert!(
+        root_commits(empty.path()).is_none(),
+        "a repository with no commits has no roots"
+    );
+
+    let src = repo("worktree-roots-shallow-src");
+    let dst_parent = fakes::TempDir::new("worktree-roots-shallow");
+    let dst = dst_parent.path().join("dst");
+    // A local path clone ignores `--depth`: the `file://` form keeps it.
+    let src_url = format!("file://{}", src.path().display());
+    let status = Command::new("git")
+        .args([
+            "-c",
+            "protocol.file.allow=always",
+            "clone",
+            "--quiet",
+            "--depth",
+            "1",
+        ])
+        .arg(&src_url)
+        .arg(&dst)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "the shallow fixture clones");
+    assert_eq!(
+        git(&dst, &["rev-parse", "--is-shallow-repository"]),
+        "true",
+        "the fixture is actually shallow"
+    );
+    assert!(
+        root_commits(&dst).is_none(),
+        "a shallow repository is skipped"
+    );
+}
+
+#[test]
+fn root_commits_skips_a_hanging_git_past_its_deadline() {
+    let home = repo("worktree-roots-hang");
+    let dir = fakes::TempDir::new("worktree-roots-hang-git");
+    let script = dir.path().join("git");
+    fs::write(&script, "#!/bin/sh\nsleep 30\n").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(
+        root_commits_with(
+            script.to_str().unwrap(),
+            &support::clock::System,
+            Duration::from_millis(200),
+            home.path(),
+        )
+        .is_none(),
+        "a read past its deadline writes nothing"
+    );
+}
+
+#[test]
+fn check_identity_passes_when_any_recorded_root_is_present() {
+    let home = two_root_repo("worktree-identity-any");
+    let roots = root_commits(home.path()).expect("two roots");
+    assert_eq!(roots.len(), 2);
+    let fake = "f".repeat(40);
+    check_identity(home.path(), &roots).expect("all recorded roots present");
+    check_identity(home.path(), &[roots[0].clone(), fake.clone()])
+        .expect("the first recorded root present");
+    check_identity(home.path(), &[fake.clone(), roots[1].clone()])
+        .expect("the last recorded root present");
+}
+
+#[test]
+fn check_identity_refuses_a_different_repository() {
+    let home = repo("worktree-identity-same");
+    let roots = root_commits(home.path()).expect("roots");
+    let other_parent = fakes::TempDir::new("worktree-identity-other");
+    git(other_parent.path(), &["init", "--quiet"]);
+    fs::write(other_parent.path().join("file.txt"), "different").unwrap();
+    git(other_parent.path(), &["add", "."]);
+    git(other_parent.path(), &["commit", "--quiet", "-m", "first"]);
+    let other_roots = root_commits(other_parent.path()).expect("other roots");
+    assert_ne!(other_roots, roots, "the fixture holds different roots");
+    match check_identity(other_parent.path(), &roots).expect_err("no common roots") {
+        IdentityError::DifferentRepository { path } => {
+            assert_eq!(path, other_parent.path());
+        }
+        IdentityError::Failed(error) => {
+            panic!("expected DifferentRepository, found {error:?}")
+        }
+    }
+}
+
+#[test]
+fn check_identity_refuses_a_path_that_is_no_longer_a_git_repository() {
+    let home = repo("worktree-identity-was-git");
+    let roots = root_commits(home.path()).expect("roots");
+    let plain_parent = fakes::TempDir::new("worktree-identity-plain");
+    let workspace = plain_parent.path().join("ws");
+    fs::create_dir(&workspace).unwrap();
+    match check_identity(&workspace, &roots).expect_err("no git repository") {
+        IdentityError::DifferentRepository { path } => assert_eq!(path, workspace),
+        IdentityError::Failed(error) => {
+            panic!("expected DifferentRepository, found {error:?}")
+        }
+    }
+}
+
+#[test]
+fn check_identity_passes_without_running_git_when_nothing_is_recorded() {
+    let plain = fakes::TempDir::new("worktree-identity-unrecorded");
+    check_identity_with(
+        "fiber-no-such-git",
+        &support::clock::System,
+        WORKSPACE_IDENTITY_BOUND,
+        plain.path(),
+        &[],
+    )
+    .expect("an empty record skips the check");
+}
+
+#[test]
+fn check_identity_without_git_is_a_failed_git_missing() {
+    let home = repo("worktree-identity-no-git");
+    let roots = root_commits(home.path()).expect("roots");
+    match check_identity_with(
+        "fiber-no-such-git",
+        &support::clock::System,
+        WORKSPACE_IDENTITY_BOUND,
+        home.path(),
+        &roots,
+    )
+    .expect_err("git is missing")
+    {
+        IdentityError::Failed(error) => {
+            assert!(matches!(error, Error::GitMissing), "{error:?}");
+            assert_eq!(error.code(), ErrorCode::Usage);
+        }
+        IdentityError::DifferentRepository { .. } => {
+            panic!("expected a git-missing failure")
+        }
+    }
+}
+
+#[test]
+fn check_identity_passes_for_a_fresh_clone_with_the_same_roots() {
+    let src = two_root_repo("worktree-identity-clone-src");
+    let roots = root_commits(src.path()).expect("roots");
+    let dst_parent = fakes::TempDir::new("worktree-identity-clone");
+    let dst = dst_parent.path().join("dst");
+    let status = Command::new("git")
+        .args(["-c", "protocol.file.allow=always", "clone", "--quiet"])
+        .arg(src.path())
+        .arg(&dst)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "the clone fixture clones");
+    assert_eq!(root_commits(&dst).expect("clone roots"), roots);
+    check_identity(&dst, &roots).expect("a fresh clone agrees");
+}
+
+#[test]
+fn check_identity_passes_inside_a_linked_worktree_of_the_same_project() {
+    let home = repo("worktree-identity-linked");
+    let roots = root_commits(home.path()).expect("roots");
+    let path = add(home.path(), "fiber/x", "wt");
+    check_identity(&path, &roots).expect("a linked worktree shares its project roots");
+}
+
+#[test]
+fn identity_errors_carry_their_codes_and_message() {
+    let refused = IdentityError::DifferentRepository {
+        path: PathBuf::from("/w"),
+    };
+    assert_eq!(refused.code(), ErrorCode::IoFailed);
+    assert_eq!(refused.to_string(), "/w now holds a different repository");
+    let failed = IdentityError::Failed(Error::GitMissing);
+    assert_eq!(failed.code(), ErrorCode::Usage);
+}

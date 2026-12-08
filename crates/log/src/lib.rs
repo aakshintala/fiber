@@ -64,6 +64,7 @@ pub use read::{
 };
 pub use resolve::activity_ts;
 pub use resolve::{most_recent, most_recent_in, opening_ts, resolve};
+pub use scan::workspace_identified;
 pub use scan::{
     FirstLineError, Hold, MalformedWorktree, SessionLock, SessionStarted, Started, last_line_where,
     last_ts, remaining, session_bytes, started_first, started_sessions, started_sessions_in,

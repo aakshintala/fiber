@@ -804,6 +804,7 @@ impl Driver {
                 Event::FiberStarted(_)
                 | Event::FiberExited(_)
                 | Event::SessionStarted(_)
+                | Event::WorkspaceIdentified(_)
                 | Event::Rewound(_)
                 | Event::Moved(_)
                 | Event::TurnStarted(_)

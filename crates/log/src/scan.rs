@@ -333,6 +333,28 @@ fn started_in(dir: &Path) -> Option<SessionStarted> {
     SessionStarted::parse(&first)
 }
 
+/// The `root_commits` of the last `workspace_identified` event in `dir`'s
+/// log: `None` when the log has no such event, or when no such line holds
+/// an array of strings. A malformed identity line is skipped, so an
+/// earlier well-formed one still counts. Runs no git: both resume paths
+/// read the recorded ids here and check them with `worktree`.
+pub fn workspace_identified(dir: &Path) -> Option<Vec<String>> {
+    last_line_where(dir, |line| {
+        let value: Value = serde_json::from_slice(line).ok()?;
+        if contract::events::EventKind::from_name(value.get("kind")?.as_str()?)
+            != contract::events::EventKind::WorkspaceIdentified
+        {
+            return None;
+        }
+        let commits = value.get("payload")?.get("root_commits")?.as_array()?;
+        let mut roots = Vec::with_capacity(commits.len());
+        for commit in commits {
+            roots.push(commit.as_str()?.to_owned());
+        }
+        Some(roots)
+    })
+}
+
 /// The `ts` of the last complete line of `events.jsonl` in `dir`: `None`
 /// when the log is missing or empty, when the last complete line does not
 /// parse, or when it holds no numeric `ts`. Bytes after the last `\n` are

@@ -326,6 +326,7 @@ impl Rendered {
             | Event::KeeperStarted(_)
             | Event::KeeperBound(_)
             | Event::FiberExited(_)
+            | Event::WorkspaceIdentified(_)
             | Event::Rewound(_)
             | Event::Moved(_)
             | Event::StepStarted(_)
@@ -791,6 +792,7 @@ pub(crate) fn render(
         // records the jobs it named.
         | Event::JobsPendingNotified(_)
         | Event::FiberExited(_)
+        | Event::WorkspaceIdentified(_)
         | Event::Rewound(_)
         | Event::Moved(_)
         | Event::StepStarted(_)

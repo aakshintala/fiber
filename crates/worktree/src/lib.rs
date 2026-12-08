@@ -2,9 +2,9 @@
 //! and resolves a launch directory to its project, by running the `git`
 //! program (`docs/architecture.md`).
 
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Output, Stdio};
 use std::time::Duration;
 
 use contract::ErrorCode;
@@ -12,6 +12,12 @@ use support::clock::Clock;
 
 /// The shared bound for Git commands in worktree operations.
 pub const DELEGATE_WORKTREE_BOUND: Duration = Duration::from_secs(120);
+
+/// How long the workspace-identity reads wait: listing roots and the single
+/// batch check both finish far inside it. A miss skips the identity event
+/// rather than holding startup, and a resume check that misses it fails as a
+/// `Git` error rather than hanging the resume.
+pub const WORKSPACE_IDENTITY_BOUND: Duration = Duration::from_secs(10);
 
 /// What can go wrong inspecting, removing or creating a worktree.
 #[derive(Debug, thiserror::Error)]
@@ -388,6 +394,266 @@ fn spawn_failed(path: &Path, source: io::Error) -> Error {
             path: path.to_owned(),
             source,
         }
+    }
+}
+
+/// The roots of the repository at `path`: every root commit reachable from
+/// `HEAD`, lowercase full hex, sorted ascending, with no duplicates. `None`
+/// when the path is not a git repository, has no commits, is shallow, or
+/// when the read misses its deadline: the caller writes no identity event,
+/// and a resume with no recorded event keeps legacy behavior.
+pub fn root_commits(path: &Path) -> Option<Vec<String>> {
+    root_commits_with(
+        "git",
+        &support::clock::System,
+        WORKSPACE_IDENTITY_BOUND,
+        path,
+    )
+}
+
+/// `root_commits` with an injected git program, clock and deadline, for
+/// tests.
+pub(crate) fn root_commits_with(
+    program: &str,
+    clock: &dyn Clock,
+    bound: Duration,
+    path: &Path,
+) -> Option<Vec<String>> {
+    if is_shallow_with(program, clock, bound, path) {
+        return None;
+    }
+    let out = run_identity(
+        program,
+        clock,
+        bound,
+        path,
+        &["rev-list", "--max-parents=0", "HEAD"],
+    )?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(out.stdout).ok()?;
+    let roots = normalize_roots(text.lines().map(str::trim));
+    if roots.is_empty() {
+        return None;
+    }
+    Some(roots)
+}
+
+/// Lowercases, sorts ascending and dedups root ids, dropping blank lines: a
+/// fresh clone lists the same roots as the repository it came from whatever
+/// order `rev-list` walked.
+fn normalize_roots<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut roots: Vec<String> = lines
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
+/// Whether `git rev-parse --is-shallow-repository` says true for `path`.
+/// Any failure reads as not shallow: the root listing that follows fails the
+/// same way for a path that is not a repository at all.
+fn is_shallow_with(program: &str, clock: &dyn Clock, bound: Duration, path: &Path) -> bool {
+    let Some(out) = run_identity(
+        program,
+        clock,
+        bound,
+        path,
+        &["rev-parse", "--is-shallow-repository"],
+    ) else {
+        return false;
+    };
+    out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "true"
+}
+
+/// Runs one identity `git` read for `path` in `path`: stdin is null, and no
+/// lock is taken. `None` on any spawn failure or timeout, so the caller
+/// skips the event instead of holding startup.
+fn run_identity(
+    program: &str,
+    clock: &dyn Clock,
+    bound: Duration,
+    path: &Path,
+    args: &[&str],
+) -> Option<Output> {
+    let mut command = support::git::command(program);
+    command.arg("-C").arg(path).args(args);
+    support::git::output_bounded(&mut command, bound, clock).ok()
+}
+
+/// What `check_identity` found: the path still holds the recorded
+/// repository, or it does not, or the check itself failed.
+#[derive(Debug, thiserror::Error)]
+pub enum IdentityError {
+    /// The path exists but holds no repository with any recorded root: a
+    /// different repository was put where the session started, or the path
+    /// is no longer a git repository at all. The caller checks a missing
+    /// workspace first, so this never means a deleted path.
+    #[error("{path} now holds a different repository")]
+    DifferentRepository {
+        /// The workspace path that no longer holds the recorded repository.
+        path: PathBuf,
+    },
+    /// The check itself failed: git is missing, I/O failed, or the batch
+    /// check missed its deadline.
+    #[error(transparent)]
+    Failed(#[from] Error),
+}
+
+impl IdentityError {
+    /// The stable code a caller switches on: a different repository is
+    /// `io_failed`, like the missing-workspace refusal it sits beside.
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::DifferentRepository { .. } => ErrorCode::IoFailed,
+            Self::Failed(error) => error.code(),
+        }
+    }
+}
+
+/// Whether `path` still holds the recorded repository: any recorded root
+/// present as a commit object passes, so a fresh clone of the same
+/// repository agrees, as does a worktree move within one project. Refuses
+/// `DifferentRepository` when the path is a git repository sharing no
+/// recorded root, or when it is no longer a git repository at all. An empty
+/// `recorded` passes without running git, so sessions recorded before the
+/// identity event keep legacy behavior. The caller checks a missing
+/// workspace first, so this never reports a deleted path.
+pub fn check_identity(path: &Path, recorded: &[String]) -> Result<(), IdentityError> {
+    check_identity_with(
+        "git",
+        &support::clock::System,
+        WORKSPACE_IDENTITY_BOUND,
+        path,
+        recorded,
+    )
+}
+
+/// `check_identity` with an injected git program, clock and deadline, for
+/// tests.
+pub(crate) fn check_identity_with(
+    program: &str,
+    clock: &dyn Clock,
+    bound: Duration,
+    path: &Path,
+    recorded: &[String],
+) -> Result<(), IdentityError> {
+    if recorded.is_empty() {
+        return Ok(());
+    }
+    let mut command = support::git::command(program);
+    command
+        .arg("-C")
+        .arg(path)
+        .args(["cat-file", "--batch-check"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(source) => return Err(spawn_failed(path, source).into()),
+    };
+    let mut input = String::new();
+    for id in recorded {
+        input.push_str(id);
+        input.push('\n');
+    }
+    if let Some(mut stdin) = child.stdin.take()
+        && stdin.write_all(input.as_bytes()).is_err()
+    {
+        // The child already exited, for example when the path is not a git
+        // repository: its status below decides.
+    }
+    let status = wait_bounded(&mut child, clock, bound, path)?;
+    let mut stdout = Vec::new();
+    if let Some(mut pipe) = child.stdout.take()
+        && pipe.read_to_end(&mut stdout).is_err()
+    {
+        return Err(IdentityError::Failed(Error::Io {
+            path: path.to_owned(),
+            source: io::Error::other("could not read git cat-file output"),
+        }));
+    }
+    if !status.success() {
+        return Err(IdentityError::DifferentRepository {
+            path: path.to_owned(),
+        });
+    }
+    let text = String::from_utf8_lossy(&stdout);
+    if batch_output_has_commit(text.lines()) {
+        Ok(())
+    } else {
+        Err(IdentityError::DifferentRepository {
+            path: path.to_owned(),
+        })
+    }
+}
+
+/// Whether any `git cat-file --batch-check` line reports a commit: the
+/// recorded and current repositories share that root. A line reporting
+/// `missing`, another object type, or no type at all never passes.
+fn batch_output_has_commit<'a>(lines: impl IntoIterator<Item = &'a str>) -> bool {
+    lines
+        .into_iter()
+        .any(|line| line.split_whitespace().nth(1) == Some("commit"))
+}
+
+/// Waits for `child` up to `bound` on `clock`, killing it past the deadline.
+/// A spawn-status failure is an I/O error on the path; anything else the
+/// caller maps.
+fn wait_bounded(
+    child: &mut std::process::Child,
+    clock: &dyn Clock,
+    bound: Duration,
+    path: &Path,
+) -> Result<std::process::ExitStatus, Error> {
+    let started = clock.now();
+    let mut first_poll = true;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) => {}
+            Err(source) => {
+                match child.kill() {
+                    Ok(()) | Err(_) => {}
+                }
+                match child.wait() {
+                    Ok(_) | Err(_) => {}
+                }
+                return Err(Error::Io {
+                    path: path.to_owned(),
+                    source,
+                });
+            }
+        }
+        let elapsed = clock.now().saturating_duration_since(started);
+        if elapsed >= bound {
+            match child.kill() {
+                Ok(()) | Err(_) => {}
+            }
+            match child.wait() {
+                Ok(_) | Err(_) => {}
+            }
+            return Err(command_failed(
+                path,
+                "cat-file --batch-check",
+                io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "git command did not finish before its bound",
+                ),
+            ));
+        }
+        let interval = if first_poll {
+            first_poll = false;
+            Duration::from_millis(1)
+        } else {
+            Duration::from_millis(10)
+        };
+        clock.sleep(interval.min(bound.saturating_sub(elapsed)));
     }
 }
 

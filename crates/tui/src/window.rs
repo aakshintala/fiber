@@ -2578,6 +2578,7 @@ pub(crate) fn fold(part: &mut Part, envelope: &Envelope, recipients: &Recipients
         EventKind::FiberStarted
         | EventKind::FiberExited
         | EventKind::SessionStarted
+        | EventKind::WorkspaceIdentified
         | EventKind::Rewound
         | EventKind::Moved
         | EventKind::TurnStarted
@@ -2659,6 +2660,7 @@ pub(crate) fn fold(part: &mut Part, envelope: &Envelope, recipients: &Recipients
         EventKind::FiberStarted
         | EventKind::FiberExited
         | EventKind::SessionStarted
+        | EventKind::WorkspaceIdentified
         | EventKind::Rewound
         | EventKind::Moved
         | EventKind::TurnStarted

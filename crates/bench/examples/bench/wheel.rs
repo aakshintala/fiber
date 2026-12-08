@@ -162,6 +162,7 @@ fn typed(line: &Envelope, n: usize) -> Result<Typed, String> {
     let failure = |why: &str| format!("session line {n} ({}): {why}", line.kind.name());
     match line.kind() {
         EventKind::FiberStarted | EventKind::SessionStarted => Ok(None),
+        EventKind::WorkspaceIdentified => Ok(None),
         EventKind::ToolCallStarted => Ok(Some((
             Event::ToolCallStarted(ToolCallStarted {
                 always_reviewed: false,

@@ -630,6 +630,7 @@ impl Fold {
                 self.retrying = false;
             }
             Event::FiberExited(_)
+            | Event::WorkspaceIdentified(_)
             | Event::Rewound(_)
             | Event::Moved(_)
             | Event::SteeringApplied(_)
@@ -1173,6 +1174,7 @@ impl Observer {
             EventKind::FiberStarted
             | EventKind::FiberExited
             | EventKind::SessionStarted
+            | EventKind::WorkspaceIdentified
             | EventKind::Rewound
             | EventKind::Moved
             | EventKind::TurnStarted
