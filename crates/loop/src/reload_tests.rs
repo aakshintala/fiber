@@ -20,6 +20,78 @@ pub(super) fn fail_reload_write() -> bool {
 }
 
 #[test]
+fn reload_invalidates_the_background_note_but_accounts_a_late_reply() {
+    use crate::compaction::{
+        BackgroundCoverage, BackgroundOutput, BackgroundPending, BackgroundUsage,
+    };
+    use contract::provider::{Input, InputSize};
+    use contract::{GenerationId, Seq};
+
+    let mut w = world();
+    w.looped.ensure_preamble().unwrap();
+    w.looped.conversation = vec![Input::User {
+        text: "covered context".into(),
+        images: Vec::new(),
+    }];
+    let turn = TurnId("t_reload_background".into());
+    let coverage = BackgroundCoverage::new(
+        Seq(w.looped.log.count().saturating_sub(1)),
+        &w.looped.log.dir().display().to_string(),
+        &w.looped.model.reference,
+        &w.looped.cache_key,
+        w.looped.conversation.clone(),
+    );
+    let usage = BackgroundUsage {
+        turn: turn.clone(),
+        model: w.looped.model.reference.clone(),
+        prices: w.looped.model.cost.clone(),
+        subscription: w.looped.model.subscription,
+        lookup: w.looped.provider.cost_lookup(),
+    };
+    let (send, receive) = mpsc::channel();
+    w.looped.compaction.background =
+        Some(BackgroundPending::from_receiver(coverage, receive, usage));
+    let (ack, rx) = ack();
+    w.looped.apply_reload(prepared(), ack).unwrap();
+    assert!(
+        fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&rx, "the reload acknowledgement")
+            .unwrap()
+            .is_none()
+    );
+    assert!(w.looped.compaction.background.is_none());
+
+    let mut reply = fakes::reply("late reloaded note");
+    reply.generation_id = Some(GenerationId("g_reload_background".into()));
+    reply.tokens.input = 7;
+    reply.cost = Some(1.5);
+    reply.input_size = InputSize {
+        bytes: 12,
+        media: false,
+    };
+    send.send(BackgroundOutput { reply: Ok(reply) }).unwrap();
+    w.looped.compaction.trigger_at = None;
+    w.looped.check_context(&turn).unwrap();
+
+    let late_usage = log::read(w.looped.log.dir())
+        .unwrap()
+        .into_iter()
+        .find(|line| {
+            line.payload
+                .get("generation_id")
+                .is_some_and(|id| id == "g_reload_background")
+        })
+        .unwrap_or_else(|| panic!("the invalidated reply's usage was recorded"));
+    assert_eq!(late_usage.payload["model"], "fake/model");
+    assert_eq!(late_usage.payload["cost"], 1.5);
+    assert!(
+        w.looped.conversation.iter().all(
+            |input| !matches!(input, Input::User { text, .. } if text == "late reloaded note")
+        )
+    );
+}
+
+#[test]
 fn failed_reload_append_drops_the_ack_without_accepting_it() {
     let mut w = world();
     w.looped = w.looped.reloader(Arc::new(|_| Ok(prepared())));

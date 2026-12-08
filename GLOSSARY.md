@@ -202,6 +202,12 @@ The text a compaction restarts the model's context from, written by the session'
 own model, or by an extension's `before_compaction` hook.
 _Avoid_: summary
 
+### Background note
+
+A compaction note requested before the compaction boundary. It covers the durable
+session log through a recorded sequence number; later lines remain as the kept
+tail after the note.
+
 ### Prompt cache
 
 A provider's store of the start of a request, reused by a later request whose

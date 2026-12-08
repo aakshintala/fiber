@@ -213,9 +213,32 @@ impl Loop {
     pub(crate) fn write_reply(
         &mut self,
         reply: Reply,
+        opened: VecDeque<ActionId>,
+        turn: &TurnId,
+        message: &ActionId,
+    ) -> Result<(compaction::Calls, Finish), Error> {
+        self.write_reply_with_usage(reply, opened, turn, message, true)
+    }
+
+    /// Writes a background reply whose usage was recorded when the result
+    /// reached the loop thread.
+    pub(crate) fn write_reply_without_usage(
+        &mut self,
+        reply: Reply,
+        opened: VecDeque<ActionId>,
+        turn: &TurnId,
+        message: &ActionId,
+    ) -> Result<(compaction::Calls, Finish), Error> {
+        self.write_reply_with_usage(reply, opened, turn, message, false)
+    }
+
+    fn write_reply_with_usage(
+        &mut self,
+        reply: Reply,
         mut opened: VecDeque<ActionId>,
         turn: &TurnId,
         message: &ActionId,
+        record_usage: bool,
     ) -> Result<(compaction::Calls, Finish), Error> {
         let mut calls = Vec::new();
         let usage = reply.usage();
@@ -253,16 +276,18 @@ impl Loop {
                 }
             }
         }
-        let model = &self.model;
-        let recorded = usage::recorded(
-            usage,
-            reply.cost,
-            &model.reference,
-            model.cost.as_ref(),
-            model.subscription,
-        );
-        let lookup = self.provider.cost_lookup();
-        self.write_usage(recorded, lookup, Some(turn), Some(message))?;
+        if record_usage {
+            let model = &self.model;
+            let recorded = usage::recorded(
+                usage,
+                reply.cost,
+                &model.reference,
+                model.cost.as_ref(),
+                model.subscription,
+            );
+            let lookup = self.provider.cost_lookup();
+            self.write_usage(recorded, lookup, Some(turn), Some(message))?;
+        }
         self.append(
             &Event::AssistantMessageCompleted(AssistantMessageCompleted {
                 outcome: MessageOutcome::Completed,
