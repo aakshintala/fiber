@@ -674,6 +674,42 @@ fn a_failing_command_leaves_the_other_servers_tools_declared() {
 }
 
 #[test]
+fn startup_zombie_child_exit_with_held_stdout_stalls_the_join() {
+    // The sighting's interleaving: the bad child exits while its handshake
+    // is in flight, but a grandchild holds its stdout open, so the reader
+    // never sees EOF and the handshake never observes the exit. The sibling
+    // lists. On the base this stalls the startup join until the wall guard
+    // names the still-starting server; the fix makes the exit observable
+    // without needing the clock.
+    let good = Setup::new();
+    good.tools(&json!([{"name": "echo"}]));
+    good.result("echo", r#"{"content":[]}"#);
+    let mut bad = good.spec("bad");
+    bad.stdio_mut().command = "/bin/bash".to_owned();
+    let grandchild = good.dir.path().join("grandchild.pid");
+    let quoted = grandchild.display().to_string().replace('\'', "'\\''");
+    bad.stdio_mut().args = vec![
+        "-c".to_owned(),
+        format!("sleep 30 & echo $! > '{quoted}'; exit 1"),
+    ];
+    let started = good.start(vec![good.spec("good"), bad]);
+    assert_eq!(names(&started), ["mcp__good__echo"]);
+    assert_eq!(started.failed.len(), 1);
+    assert_eq!(started.failed[0].server, "bad");
+    started.servers.stop();
+    // The skipped group KILL leaves the grandchild alive by design (its pid
+    // may be reused, so no signal may use it): kill it here so no holder
+    // outlives the fixture. The write runs before the leader's exit, so the
+    // file is there once the start has failed.
+    let pid: u32 = std::fs::read_to_string(&grandchild)
+        .expect("grandchild pid")
+        .trim()
+        .parse()
+        .expect("a pid");
+    fakes::kill_pid(pid, "KILL").expect("the grandchild is killed");
+}
+
+#[test]
 fn a_server_that_misses_its_deadline_is_left_out() {
     let setup = Setup::new();
     // Silent: `sleep` answers nothing, so only the deadline ends the
