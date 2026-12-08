@@ -616,7 +616,7 @@ fn has_control_gap(frame: &Frame) -> bool {
 /// The rows a view of `height` shows for `frame`: the height less the
 /// header, the fixed rows, the control gap, the lines below, the field and the footer.
 pub(crate) fn rows_height(frame: &Frame, height: usize) -> usize {
-    let fixed = 2
+    let fixed = 3
         + top_rows(frame)
         + frame.below.len()
         + usize::from(frame.field.is_some())
@@ -1079,11 +1079,7 @@ pub(crate) fn render_with_view(
     if area.is_empty() {
         return;
     }
-    let body_inset = if frame.list.has_surface_selection() {
-        2
-    } else {
-        0
-    };
+    let body_inset = 2;
     let body_x = area.x.saturating_add(body_inset).min(area.right());
     let body_right = area.right().saturating_sub(body_inset).max(body_x);
     let body_width = body_right.saturating_sub(body_x);
@@ -1095,7 +1091,7 @@ pub(crate) fn render_with_view(
     let shown = rows_height(frame, usize::from(area.height)).saturating_sub(footer_extra);
     let footer_height = u16::try_from(footer_row_count).unwrap_or(u16::MAX);
     let footer = area.bottom().saturating_sub(footer_height);
-    let mut y = area.y.saturating_add(1);
+    let mut y = area.y.saturating_add(2);
     if let Some(chrome) = &frame.chrome {
         for spans in &chrome.top {
             if y >= footer {
@@ -1234,7 +1230,7 @@ pub(crate) fn render_with_view(
     if let Some((text, caret)) = &frame.field
         && y < footer
     {
-        field_in(text, *caret, Rect::new(area.x, y, area.width, 1), buf, "> ");
+        field_in(text, *caret, Rect::new(body_x, y, body_width, 1), buf, "> ");
     }
     if footer > area.y {
         draw_footer(
@@ -1254,6 +1250,7 @@ pub(crate) fn render_with_view(
 fn inline_x(frame: &Frame, area: Rect, inline: &Inline) -> u16 {
     let gutter = if frame.list.is_gutter() { GUTTER } else { 0 };
     area.x
+        .saturating_add(2)
         .saturating_add(crate::text::to_u16(gutter.saturating_add(inline.column)))
         .min(area.right())
 }

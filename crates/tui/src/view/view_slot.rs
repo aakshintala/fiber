@@ -40,11 +40,7 @@ pub(crate) fn lines(
 
 /// The first body-text column after the view's selection inset and gutter.
 pub(crate) fn body_text_x(frame: &Frame, area: Rect) -> u16 {
-    let inset = if frame.list.has_surface_selection() {
-        2
-    } else {
-        0
-    };
+    let inset = 2;
     let left = area.x.saturating_add(inset).min(area.right());
     let right = area.right().saturating_sub(inset).max(left);
     let gutter = if frame.list.is_gutter() {
@@ -57,12 +53,9 @@ pub(crate) fn body_text_x(frame: &Frame, area: Rect) -> u16 {
 
 /// The width of the body text after the view's selection inset and gutter.
 pub(crate) fn body_width(frame: &Frame, area: Rect) -> u16 {
-    let right = if frame.list.has_surface_selection() {
-        area.right().saturating_sub(2)
-    } else {
-        area.right()
-    };
-    right.saturating_sub(body_text_x(frame, area))
+    area.right()
+        .saturating_sub(2)
+        .saturating_sub(body_text_x(frame, area))
 }
 
 /// Paints one replacement line and its extension click targets in the
