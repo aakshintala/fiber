@@ -1,11 +1,13 @@
 import asyncio
 import importlib.util
+import io
 import json
 import os
 import shlex
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Literal, get_args, get_origin, get_type_hints
@@ -1606,6 +1608,79 @@ class CodexIdentityTest(FakeFiberHomeTest):
             environment.commands, ["git rev-parse --is-inside-work-tree"]
         )
 
+
+class GitIdentityLogTest(FakeFiberHomeTest):
+    SET_LINE = (
+        "fiber git identity: set repo-local user.name bench, "
+        "user.email bench@example.invalid"
+    )
+    SKIPPED_LINE = "fiber git identity: skipped (no work tree in exec cwd)"
+
+    def _captured_setup(self, agent, environment):
+        async def setup():
+            await agent.setup(environment)
+
+        stream = io.StringIO()
+        with redirect_stdout(stream):
+            asyncio.run(setup())
+        return stream.getvalue()
+
+    def test_fiber_logs_set_inside_repo(self):
+        self._prepare_trial(label="work")
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        self.assertEqual(
+            self._captured_setup(ADAPTER.FiberAgent(), environment),
+            self.SET_LINE + "\n",
+        )
+
+    def test_fiber_logs_skipped_outside_repo(self):
+        self._prepare_trial(label="work")
+        environment = FakeEnvironment(inside_repo=False)
+        self.addCleanup(environment.cleanup)
+        self.assertEqual(
+            self._captured_setup(ADAPTER.FiberAgent(), environment),
+            self.SKIPPED_LINE + "\n",
+        )
+
+    def test_codex_logs_set_inside_repo(self):
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        self.assertEqual(
+            self._captured_setup(
+                CODEX_AGENT.CodexBenchIdentity(), environment
+            ),
+            self.SET_LINE + "\n",
+        )
+
+    def test_codex_logs_skipped_outside_repo(self):
+        environment = FakeEnvironment(inside_repo=False)
+        self.addCleanup(environment.cleanup)
+        self.assertEqual(
+            self._captured_setup(
+                CODEX_AGENT.CodexBenchIdentity(), environment
+            ),
+            self.SKIPPED_LINE + "\n",
+        )
+
+    def test_log_never_carries_label_values(self):
+        label = "someone@example.invalid"
+        self._prepare_trial(label=label)
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        output = self._captured_setup(ADAPTER.FiberAgent(), environment)
+        self.assertEqual(output, self.SET_LINE + "\n")
+        self.assertNotIn(label, output)
+
+    def test_log_silent_on_set_failure(self):
+        self._prepare_trial(label="work")
+        environment = FakeEnvironment(fail_prefixes=("git config",))
+        self.addCleanup(environment.cleanup)
+        stream = io.StringIO()
+        with redirect_stdout(stream):
+            with self.assertRaises(RuntimeError):
+                asyncio.run(ADAPTER.FiberAgent().setup(environment))
+        self.assertEqual(stream.getvalue(), "")
 
 class AllowlistProbeTest(FakeFiberHomeTest):
     def _run_only(self, environment, events_output):
