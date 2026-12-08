@@ -172,6 +172,22 @@ fn texts(conversation: &[Input]) -> Vec<&str> {
 }
 
 #[test]
+fn notes_flag_is_accepted_for_sweeps() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--models".to_owned(),
+        "m".to_owned(),
+        "--set".to_owned(),
+        "set.jsonl".to_owned(),
+        "--notes".to_owned(),
+        "notes.txt".to_owned(),
+        "--dump".to_owned(),
+        "requests".to_owned(),
+    ]);
+    assert!(mode.is_ok(), "an explicit notes file is accepted: {mode:?}");
+}
+
+#[test]
 fn help_lists_sweep_configuration_flags() {
     let output = run_sweep(&["--help"]);
     assert_eq!(output.status.code(), Some(0));
