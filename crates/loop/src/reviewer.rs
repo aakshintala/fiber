@@ -747,7 +747,9 @@ impl Loop {
         let mut conversation = if let Some(sent) = self.reviewer_stage2_sent {
             let mut conversation = self.reviewer_stage2_chain.clone();
             let start = sent.min(first_stage.len());
-            conversation.extend_from_slice(&first_stage[start..]);
+            if let Some(new_material) = first_stage.get(start..) {
+                conversation.extend_from_slice(new_material);
+            }
             conversation
         } else {
             first_stage.to_vec()
