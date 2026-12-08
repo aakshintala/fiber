@@ -26,6 +26,21 @@ def load_adapter():
 
 
 ADAPTER = load_adapter()
+sys.modules.setdefault("fiber_agent", ADAPTER)
+
+
+def load_codex_agent():
+    path = Path(__file__).with_name("codex_agent.py")
+    spec = importlib.util.spec_from_file_location("codex_agent_tested", path)
+    if spec is None or spec.loader is None:
+        raise AssertionError("could not load the codex subclass module")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+CODEX_AGENT = load_codex_agent()
 
 
 def literal_choices(annotation):
@@ -64,6 +79,7 @@ class FakeEnvironment:
         control_reply=None,
         ask_stderr="",
         fail_stderr_download=False,
+        inside_repo=True,
     ):
         self.return_code = return_code
         self.fail_prefixes = tuple(fail_prefixes)
@@ -78,6 +94,7 @@ class FakeEnvironment:
         self.control_reply = control_reply
         self.ask_stderr = ask_stderr
         self.fail_stderr_download = fail_stderr_download
+        self.inside_repo = inside_repo
         self.commands = []
         self.uploads = []
         self.dir_uploads = []
@@ -266,6 +283,13 @@ class FakeEnvironment:
         if len(argv) == 2 and argv[1] == "--version":
             if self._resolve(argv[0]) is None:
                 raise AssertionError(f"unexpected version target: {argv[0]!r}")
+            return SimpleNamespace(return_code=0, stdout="", stderr="")
+        if argv[:2] == ["git", "rev-parse"] and argv[2:] == [
+            "--is-inside-work-tree",
+        ]:
+            code = 0 if self.inside_repo else 1
+            return SimpleNamespace(return_code=code, stdout="", stderr="")
+        if argv[:2] == ["git", "config"] and len(argv) == 4:
             return SimpleNamespace(return_code=0, stdout="", stderr="")
         if len(argv) == 4 and argv[1:3] == ["extension", "install"]:
             if self._resolve(argv[0]) is None:
@@ -748,6 +772,9 @@ class CredentialSetupTest(FakeFiberHomeTest):
                 "mv /tmp/fiber-config/config.json ~/.fiber/config.json",
                 "chmod 644 ~/.fiber/config.json",
                 "test -f ~/.fiber/config.json",
+                "git rev-parse --is-inside-work-tree",
+                'git config user.name "bench"',
+                'git config user.email "bench@example.invalid"',
                 "command -v bash",
                 "/tmp/fiber-bin/fiber --version",
                 ADAPTER.probe_commands()[2],
@@ -1467,6 +1494,117 @@ class AskStderrTest(FakeFiberHomeTest):
         )
         self.assertEqual(ADAPTER.redact_label("untouched", None), "untouched")
         self.assertEqual(ADAPTER.redact_label("untouched", ""), "untouched")
+
+
+class GitIdentityTest(FakeFiberHomeTest):
+    def test_git_identity_commands(self):
+        self.assertEqual(
+            ADAPTER.git_identity_commands(),
+            (
+                "git rev-parse --is-inside-work-tree",
+                'git config user.name "bench"',
+                'git config user.email "bench@example.invalid"',
+            ),
+        )
+        for command in ADAPTER.git_identity_commands()[1:]:
+            self.assertNotIn("--global", command)
+            self.assertNotIn("--system", command)
+            self.assertNotIn("--file", command)
+            self.assertNotIn(" -C", command)
+
+    def test_setup_sets_identity_inside_repo(self):
+        self._prepare_trial(label="work")
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        self._run_setup(environment)
+        self.assertLess(
+            environment.commands.index("test -f ~/.fiber/config.json"),
+            environment.commands.index("git rev-parse --is-inside-work-tree"),
+        )
+        self.assertLess(
+            environment.commands.index("git rev-parse --is-inside-work-tree"),
+            environment.commands.index('git config user.name "bench"'),
+        )
+        self.assertLess(
+            environment.commands.index('git config user.name "bench"'),
+            environment.commands.index('git config user.email "bench@example.invalid"'),
+        )
+
+    def test_setup_skips_identity_outside_repo(self):
+        self._prepare_trial(label="work")
+        environment = FakeEnvironment(inside_repo=False)
+        self.addCleanup(environment.cleanup)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+
+        async def setup_then_run():
+            agent = ADAPTER.FiberAgent()
+            await agent.setup(environment)
+            agent.options = SimpleNamespace(
+                events_output=str(Path(tmp.name) / "events.jsonl")
+            )
+            await agent.run("fix file; do not run shell", environment, None)
+
+        asyncio.run(setup_then_run())
+        self.assertIn(
+            "git rev-parse --is-inside-work-tree", environment.commands
+        )
+        self.assertFalse(
+            any("git config " in command for command in environment.commands)
+        )
+        self.assertEqual(
+            environment.commands.count("git rev-parse --is-inside-work-tree"), 1
+        )
+        self.assertTrue(
+            any("fiber ask " in command for command in environment.commands)
+        )
+
+    def test_identity_set_failure_refuses_setup(self):
+        self._prepare_trial(label="work")
+        environment = FakeEnvironment(fail_prefixes=("git config",))
+        self.addCleanup(environment.cleanup)
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_setup(environment)
+        message = str(caught.exception)
+        self.assertIn("fiber git identity setup failed", message)
+        self.assertIn("with status 1", message)
+        self.assertIn('git config user.name "bench"', message)
+        self.assertFalse(
+            any("fiber ask " in command for command in environment.commands)
+        )
+
+
+class CodexIdentityTest(FakeFiberHomeTest):
+    def test_subclass_overrides_only_setup(self):
+        own = CODEX_AGENT.CodexBenchIdentity.__dict__
+        self.assertIn("setup", own)
+        self.assertNotIn("install", own)
+        self.assertNotIn("run", own)
+        self.assertNotIn("configure", own)
+
+    def test_subclass_runs_parent_setup_then_helper(self):
+        agent = CODEX_AGENT.CodexBenchIdentity()
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        asyncio.run(agent.setup(environment))
+        self.assertEqual(agent.setup_calls, [environment])
+        self.assertEqual(agent.setup_command_count, 0)
+        self.assertIn("git rev-parse --is-inside-work-tree", environment.commands)
+        self.assertIn('git config user.name "bench"', environment.commands)
+        self.assertIn(
+            'git config user.email "bench@example.invalid"',
+            environment.commands,
+        )
+
+    def test_subclass_skips_identity_outside_repo(self):
+        agent = CODEX_AGENT.CodexBenchIdentity()
+        environment = FakeEnvironment(inside_repo=False)
+        self.addCleanup(environment.cleanup)
+        asyncio.run(agent.setup(environment))
+        self.assertEqual(agent.setup_calls, [environment])
+        self.assertEqual(
+            environment.commands, ["git rev-parse --is-inside-work-tree"]
+        )
 
 
 class AllowlistProbeTest(FakeFiberHomeTest):

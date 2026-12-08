@@ -32,7 +32,10 @@ place, so ``fiber ask`` finds the credential without a default.
 redirects ask's stderr to ``/tmp/fiber-events/ask.stderr``, always
 downloaded beside the events output. A non-zero ask exit raises with
 the redacted last lines of that capture: the setup-resolved label is
-replaced with a fixed marker, never echoed. ``run()``
+replaced with a fixed marker, never echoed. Setup ends with the guarded
+repo-local git identity: when the exec cwd is inside a work tree it
+sets ``user.name "bench"`` and ``user.email "bench@example.invalid"``
+there, otherwise it skips silently. ``run()``
 opens with the allowlist probe through the uploaded binary and bash
 ``/dev/tcp`` HTTP HEAD replies: the regex-log image ships no scripting
 runtime or download tools, so the probe uses only the already-present
@@ -358,6 +361,51 @@ def ask_stderr_tail(text: str, lines: int = ASK_STDERR_TAIL_LINES) -> str:
     return "\n".join(text.splitlines()[-lines:])
 
 
+GIT_IDENTITY_NAME = "bench"
+GIT_IDENTITY_EMAIL = "bench@example.invalid"
+
+
+def git_identity_commands() -> tuple[str, str, str]:
+    """Probe plus repo-local identity commands, run in order.
+
+    The probe runs with no cwd override: Harbor runs ``setup()`` in the
+    exec cwd, the same cwd the ask command later edits, which is the
+    task repo for task arms and no repo at all for regex-log (Harbor's
+    own aider agent runs bare git workspace commands the same way in
+    the installed Harbor source). Both set commands are repo-local:
+    no ``--global``, ``--system``, ``--file``, or ``-C`` flag.
+    """
+    return (
+        "git rev-parse --is-inside-work-tree",
+        f'git config user.name "{GIT_IDENTITY_NAME}"',
+        f'git config user.email "{GIT_IDENTITY_EMAIL}"',
+    )
+
+
+async def run_guarded_git_identity(environment: BaseEnvironment) -> None:
+    """Set the repo-local bench identity when inside a work tree.
+
+    Only when the probe succeeds do the two identity commands run, so
+    arms with no repo skip silently; a failing probe never fails setup.
+    Both arms share this helper: the fiber arm runs it as the final
+    ``setup()`` step, and the codex arm runs it after its parent setup.
+    Repos start with this identity so neither arm spends turns on a
+    missing git author identity.
+    """
+    probe, set_name, set_email = git_identity_commands()
+    probe_result = await environment.exec(command=probe)
+    if probe_result.return_code != 0:
+        return None
+    for command in (set_name, set_email):
+        result = await environment.exec(command=command)
+        if result.return_code != 0:
+            raise RuntimeError(
+                "fiber git identity setup failed "
+                f"with status {result.return_code}: {command}"
+            )
+    return None
+
+
 def extension_install_command() -> str:
     """The container command installing the uploaded provider extension."""
     return f"{CONTAINER_BINARY_PATH} extension install {CONTAINER_EXTENSION_PATH}"
@@ -629,6 +677,7 @@ class FiberAgent(BaseAgent):
                     "fiber container setup failed "
                     f"with status {result.return_code}: {command}"
                 )
+        await run_guarded_git_identity(environment)
         return None
 
     async def check_allowlist(self, environment: BaseEnvironment) -> None:
