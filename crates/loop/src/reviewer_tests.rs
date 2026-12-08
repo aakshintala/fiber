@@ -1797,6 +1797,87 @@ fn second_stage_extends_its_own_first_stage_request() {
     assert_eq!(second_stage.previous_end, Some(first_stage.len()));
 }
 
+/// Consecutive second-stage requests extend their own chain and exclude
+/// reviewer verdicts from the conversation.
+#[test]
+fn consecutive_stage2_requests_extend_their_own_chain_without_verdicts() {
+    let (mut looped, _home) = unrun_loop();
+    let tool: Arc<dyn contract::tool::Tool> = Arc::new(ReviewTool { note: None });
+    let prepared = crate::before_tool::Prepared {
+        tool,
+        arguments: Map::new(),
+        effects: contract::tool::Effects {
+            declared: contract::shapes::DeclaredEffects {
+                effects: vec![contract::shapes::Effect::Executes],
+                reversible: true,
+                paths: None,
+                confined: false,
+            },
+            subject: None,
+            prefix: None,
+            always_reviewed: false,
+            review_when_confined: false,
+            hosts: None,
+        },
+        rewritten: None,
+    };
+    let turn = TurnId("t_test".into());
+    let provider = Arc::new(fakes::ScriptedProvider::new(vec![
+        fakes::Scripted::text("STAGE2_VERDICT_ONE\nallow"),
+        fakes::Scripted::text("STAGE2_VERDICT_TWO\nallow"),
+    ]));
+    let endpoint = super::ReviewEndpoint {
+        provider: Arc::clone(&provider) as Arc<dyn Provider>,
+        reference: "fake/reviewer".into(),
+        cost: None,
+        subscription: false,
+        cache_lifetime: CacheLifetime::OneHour,
+        thinking: Some(contract::ThinkingLevel::Minimal),
+        second_thinking: Some(contract::ThinkingLevel::Medium),
+    };
+    let prompt = sections();
+
+    for (id, city, seq) in [
+        (ActionId("a_1".into()), "Paris", Seq(1)),
+        (ActionId("a_2".into()), "Rome", Seq(2)),
+    ] {
+        let mut current_call = call("shell");
+        current_call.arguments = json!({"city": city});
+        render_reviewed(
+            &mut looped.reviewed,
+            &Event::ToolCallRequested(current_call.clone()),
+            Some(&id),
+            Some(seq),
+            &mut PendingAsks::default(),
+        );
+        let under = super::UnderReview {
+            call: &current_call,
+            id: &id,
+            turn: &turn,
+            prepared: &prepared,
+        };
+        let (first_stage, _) = looped.review_conversation(&under, "first-pass", None);
+        looped
+            .send_stage2(&endpoint, &prompt, &first_stage, None)
+            .expect("the second-stage request sends");
+    }
+
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 2);
+    let first = &requests[0];
+    let second = &requests[1];
+    assert!(
+        second.conversation.starts_with(&first.conversation),
+        "each second-stage request extends the previous full second-stage request"
+    );
+    assert_eq!(second.previous_end, Some(first.conversation.len()));
+    for request in &requests {
+        let encoded = serde_json::to_string(request.conversation.as_ref()).unwrap();
+        assert!(!encoded.contains("STAGE2_VERDICT_ONE"));
+        assert!(!encoded.contains("STAGE2_VERDICT_TWO"));
+    }
+}
+
 /// A completed compaction invalidates the previous stage-one chain.
 #[test]
 fn compaction_restarts_the_reviewer_cache_chain() {
@@ -1838,6 +1919,27 @@ fn compaction_restarts_the_reviewer_cache_chain() {
     };
     let (first_stage, previous) = looped.review_conversation(&under, "first-pass", None);
     assert_eq!(previous, None);
+    let provider = Arc::new(fakes::ScriptedProvider::new(vec![
+        fakes::Scripted::text("FIRST_STAGE2_VERDICT\nallow"),
+        fakes::Scripted::text("AFTER_COMPACTION_VERDICT\nallow"),
+    ]));
+    let endpoint = super::ReviewEndpoint {
+        provider: Arc::clone(&provider) as Arc<dyn Provider>,
+        reference: "fake/reviewer".into(),
+        cost: None,
+        subscription: false,
+        cache_lifetime: CacheLifetime::OneHour,
+        thinking: Some(contract::ThinkingLevel::Minimal),
+        second_thinking: Some(contract::ThinkingLevel::Medium),
+    };
+    let prompt = sections();
+    looped
+        .send_stage2(&endpoint, &prompt, &first_stage, None)
+        .expect("the first second-stage request sends");
+    let first_stage2 = provider
+        .requests()
+        .pop()
+        .expect("the first request was captured");
     looped
         .write(
             &Event::CompactionCompleted(contract::events::CompactionCompleted {
@@ -1874,6 +1976,19 @@ fn compaction_restarts_the_reviewer_cache_chain() {
     assert!(
         !next_stage.starts_with(&first_stage),
         "the next stage-one request starts a fresh chain after compaction"
+    );
+    looped
+        .send_stage2(&endpoint, &prompt, &next_stage, None)
+        .expect("the post-compaction second-stage request sends");
+    let requests = provider.requests();
+    let next_stage2 = &requests[1];
+    assert!(next_stage2.conversation.starts_with(&next_stage));
+    assert_eq!(next_stage2.previous_end, Some(next_stage.len()));
+    assert!(
+        !next_stage2
+            .conversation
+            .starts_with(&first_stage2.conversation),
+        "the second-stage cache chain restarts after compaction"
     );
 }
 

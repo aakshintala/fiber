@@ -451,6 +451,43 @@ fn consecutive_stage1_requests_share_the_serialized_input_prefix() {
 }
 
 #[test]
+fn consecutive_stage2_requests_share_the_serialized_input_prefix_without_verdicts() {
+    let mut world = build(Build {
+        script: vec![
+            tool_reply("shell", json!({"city": "Paris"})),
+            tool_reply("shell", json!({"city": "Rome"})),
+            Scripted::text("Done."),
+        ],
+        tools: vec![Arc::new(ExecTool)],
+        reviewer_script: Some(vec![
+            Scripted::text("check"),
+            Scripted::text("STAGE2_VERDICT_ONE\nallow"),
+            Scripted::text("check"),
+            Scripted::text("STAGE2_VERDICT_TWO\nallow"),
+        ]),
+        ..plain_build()
+    });
+    prompt(&world, "go");
+    assert_eq!(turn(&mut world), Some(TurnOutcome::Completed));
+
+    let reviewer = world.reviewer.expect("a reviewer provider");
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 4, "two calls use two reviewer stages each");
+    let first = &requests[1];
+    let second = &requests[3];
+    let first_input = serialized_input_prefix(first);
+    let second_input = serialized_input_prefix(second);
+    assert!(
+        second_input.starts_with(&first_input),
+        "the second stage-two Responses input starts with the first full input"
+    );
+    assert_eq!(second.previous_end, Some(first.conversation.len()));
+    let second_input = String::from_utf8(second_input).unwrap();
+    assert!(!second_input.contains("STAGE2_VERDICT_ONE"));
+    assert!(!second_input.contains("STAGE2_VERDICT_TWO"));
+}
+
+#[test]
 fn review_calls_use_the_reviewer_factory_at_the_first_attempt() {
     let (session_gate, session_entered, session_release) = gate();
     let (reviewer_gate, reviewer_entered, reviewer_release) = gate();
