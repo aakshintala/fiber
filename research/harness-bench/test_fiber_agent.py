@@ -44,9 +44,13 @@ class FakeEnvironment:
     an image-building or layer operation cannot slip through unnoticed.
     Container paths starting with ~/ resolve under a temporary container
     home; /tmp paths are absolute staging paths; host paths never belong
-    in a command. The allowlist control host (example.com) is blocked, so
-    only a wide-open network answers it; pass ``control_reachable=True``
-    to simulate that failure mode.
+    in a command. The HTTP HEAD probes are judged by their reply bytes,
+    never the exit code: the allowlist host answers ``allowlist_reply``
+    (default ``HTTP/1.1 301``) and the control host answers
+    ``control_reply`` (default empty). Pass ``control_reachable=True`` to
+    simulate a wide-open network answering the control host, or pass
+    explicit reply strings to simulate a refused model host or an empty
+    network.
     """
 
     def __init__(
@@ -56,12 +60,20 @@ class FakeEnvironment:
         fail_upload=False,
         fail_download=False,
         control_reachable=False,
+        allowlist_reply="HTTP/1.1 301 Moved Permanently\r\n",
+        control_reply=None,
     ):
         self.return_code = return_code
         self.fail_prefixes = tuple(fail_prefixes)
         self.fail_upload = fail_upload
         self.fail_download = fail_download
         self.control_reachable = control_reachable
+        self.allowlist_reply = allowlist_reply
+        if control_reply is None:
+            control_reply = (
+                "HTTP/1.1 200 OK\r\n" if control_reachable else ""
+            )
+        self.control_reply = control_reply
         self.commands = []
         self.uploads = []
         self.downloads = []
@@ -170,21 +182,21 @@ class FakeEnvironment:
     async def exec(self, *, command):
         self.commands.append(command)
         if command.startswith(self.fail_prefixes):
-            return SimpleNamespace(return_code=1)
+            return SimpleNamespace(return_code=1, stdout="", stderr="")
         argv = shlex.split(command)
         if argv[:2] == ["mkdir", "-p"] and len(argv) >= 3:
             for raw in argv[2:]:
                 if self._resolve(raw) is None:
                     raise AssertionError(f"unexpected container path: {raw!r}")
                 self._mkdir(raw)
-            return SimpleNamespace(return_code=0)
+            return SimpleNamespace(return_code=0, stdout="", stderr="")
         if argv[0] == "chown" and len(argv) >= 2:
             target = argv[-1]
             if self._resolve(target) is None:
                 raise AssertionError(f"unexpected container path: {target!r}")
             if target not in self._nodes:
-                return SimpleNamespace(return_code=1)
-            return SimpleNamespace(return_code=0)
+                return SimpleNamespace(return_code=1, stdout="", stderr="")
+            return SimpleNamespace(return_code=0, stdout="", stderr="")
         if len(argv) >= 3 and argv[0] == "chmod" and _is_octal(argv[1]):
             mode = int(argv[1], 8)
             for raw in argv[2:]:
@@ -192,11 +204,11 @@ class FakeEnvironment:
                     raise AssertionError(f"unexpected container path: {raw!r}")
                 real = self._follow(raw)
                 if real is None:
-                    return SimpleNamespace(return_code=1)
+                    return SimpleNamespace(return_code=1, stdout="", stderr="")
             for raw in argv[2:]:
                 real = self._follow(raw)
                 self._nodes[real]["mode"] = mode
-            return SimpleNamespace(return_code=0)
+            return SimpleNamespace(return_code=0, stdout="", stderr="")
         if argv[:2] == ["ln", "-sf"] and len(argv) == 4:
             _, _, src, dst = argv
             if self._resolve(src) is None or self._resolve(dst) is None:
@@ -205,36 +217,44 @@ class FakeEnvironment:
             if dst_node is not None and dst_node["kind"] == "dir":
                 link = dst.rstrip("/") + "/" + Path(src).name
                 self._nodes[link] = {"kind": "symlink", "target": src}
-                return SimpleNamespace(return_code=0)
+                return SimpleNamespace(return_code=0, stdout="", stderr="")
             self._nodes[dst] = {"kind": "symlink", "target": src}
-            return SimpleNamespace(return_code=0)
+            return SimpleNamespace(return_code=0, stdout="", stderr="")
         if argv[:2] == ["test", "-f"] and len(argv) == 3:
             if self._resolve(argv[2]) is None:
                 raise AssertionError(f"unexpected container path: {argv[2]!r}")
             real = self._follow(argv[2])
             node = self._nodes.get(real) if real is not None else None
             code = 0 if node is not None and node["kind"] == "file" else 1
-            return SimpleNamespace(return_code=code)
+            return SimpleNamespace(return_code=code, stdout="", stderr="")
         if "example.com" in command:
-            # The allowlist control host is blocked: only a wide-open
-            # network answers it.
+            # The control HEAD probe is judged by its reply bytes, never
+            # the exit code: the exit stays 0 so a connect-only check
+            # would misread an empty reply as reachable.
             return SimpleNamespace(
-                return_code=0 if self.control_reachable else 1
+                return_code=0, stdout=self.control_reply, stderr=""
             )
         if argv[:2] == ["command", "-v"] and len(argv) == 3:
-            return SimpleNamespace(return_code=0)
+            return SimpleNamespace(return_code=0, stdout="", stderr="")
         if len(argv) == 2 and argv[1] == "--version":
             if self._resolve(argv[0]) is None:
                 raise AssertionError(f"unexpected version target: {argv[0]!r}")
-            return SimpleNamespace(return_code=0)
+            return SimpleNamespace(return_code=0, stdout="", stderr="")
         if "fiber ask " in command:
             if "/tmp/fiber-events/events.jsonl" in command:
                 self.seed_container_file(
                     "/tmp/fiber-events/events.jsonl", mode=0o600
                 )
-            return SimpleNamespace(return_code=self.return_code)
-        if "/dev/tcp/chatgpt.com/443" in command:
-            return SimpleNamespace(return_code=0)
+            return SimpleNamespace(
+                return_code=self.return_code, stdout="", stderr=""
+            )
+        if "/dev/tcp/chatgpt.com/80" in command:
+            # The allowlist HEAD probe is judged by its reply bytes,
+            # never the exit code: the exit stays 0 so a connect-only
+            # check would misread an empty reply as allowed.
+            return SimpleNamespace(
+                return_code=0, stdout=self.allowlist_reply, stderr=""
+            )
         raise AssertionError(f"unexpected container command: {command!r}")
 
 
@@ -616,10 +636,8 @@ class CredentialSetupTest(FakeFiberHomeTest):
                 "test -f /tmp/fiber-bin/fiber",
                 "command -v bash",
                 "/tmp/fiber-bin/fiber --version",
-                "timeout 10 bash -c "
-                "'cat < /dev/null > /dev/tcp/chatgpt.com/443'",
-                "timeout 10 bash -c "
-                "'cat < /dev/null > /dev/tcp/example.com/443'",
+                ADAPTER.probe_commands()[2],
+                ADAPTER.probe_control_command(),
                 "printf '%s' 'fix file; do not run shell' "
                 "| /tmp/fiber-bin/fiber ask --model codex/gpt-6-luna - "
                 "> /tmp/fiber-events/events.jsonl",
@@ -986,7 +1004,10 @@ class AllowlistProbeTest(FakeFiberHomeTest):
 
     def test_run_opens_with_probe_before_ask(self):
         self._prepare_trial()
-        environment = FakeEnvironment()
+        environment = FakeEnvironment(
+            allowlist_reply="HTTP/1.1 301 Moved Permanently\r\n",
+            control_reply="",
+        )
         self.addCleanup(environment.cleanup)
         events_output = self._passing_run(environment)
         joined = "\n".join(environment.commands)
@@ -997,12 +1018,21 @@ class AllowlistProbeTest(FakeFiberHomeTest):
             [
                 "command -v bash",
                 "/tmp/fiber-bin/fiber --version",
-                "timeout 10 bash -c "
-                "'cat < /dev/null > /dev/tcp/chatgpt.com/443'",
-                "timeout 10 bash -c "
-                "'cat < /dev/null > /dev/tcp/example.com/443'",
+                ADAPTER.probe_commands()[2],
+                ADAPTER.probe_control_command(),
             ],
         )
+        allow_probe = environment.commands[2]
+        control_probe = environment.commands[3]
+        for probe, host in (
+            (allow_probe, "chatgpt.com"),
+            (control_probe, "example.com"),
+        ):
+            self.assertIn(f"/dev/tcp/{host}/80", probe)
+            self.assertIn("HEAD /", probe)
+            self.assertIn(f"Host: {host}", probe)
+        self.assertIn("HTTP/1.1 301", environment.allowlist_reply)
+        self.assertEqual(environment.control_reply, "")
         asks = [
             command for command in environment.commands if "fiber ask " in command
         ]
@@ -1023,7 +1053,14 @@ class AllowlistProbeTest(FakeFiberHomeTest):
         self._prepare_trial()
         environment = FakeEnvironment(fail_prefixes=("timeout 10 bash",))
         self.addCleanup(environment.cleanup)
-        self._assert_run_refuses_ask(environment)
+        events_output = self._fresh_events_output()
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_only(environment, events_output)
+        self.assertIn("chatgpt.com", str(caught.exception))
+        self.assertFalse(
+            any("fiber ask " in command for command in environment.commands)
+        )
+        self.assertEqual(environment.downloads, [])
 
     def test_run_refuses_open_control_host(self):
         self._prepare_trial()
@@ -1032,7 +1069,58 @@ class AllowlistProbeTest(FakeFiberHomeTest):
         events_output = self._fresh_events_output()
         with self.assertRaises(RuntimeError) as caught:
             self._run_only(environment, events_output)
-        self.assertIn("example.com", str(caught.exception))
+        message = str(caught.exception)
+        self.assertIn("example.com", message)
+        self.assertIn("HTTP/1.1 200", message)
+        self.assertFalse(
+            any("fiber ask " in command for command in environment.commands)
+        )
+        self.assertEqual(environment.downloads, [])
+
+    def test_run_refuses_control_host_reply(self):
+        self._prepare_trial()
+        environment = FakeEnvironment(
+            allowlist_reply="HTTP/1.1 301 Moved Permanently\r\n",
+            control_reply="HTTP/1.1 200 OK\r\n",
+        )
+        self.addCleanup(environment.cleanup)
+        events_output = self._fresh_events_output()
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_only(environment, events_output)
+        message = str(caught.exception)
+        self.assertIn("example.com", message)
+        self.assertIn("HTTP/1.1 200", message)
+        self.assertFalse(
+            any("fiber ask " in command for command in environment.commands)
+        )
+        self.assertEqual(environment.downloads, [])
+
+    def test_run_refuses_empty_allowlist_reply(self):
+        self._prepare_trial()
+        environment = FakeEnvironment(allowlist_reply="", control_reply="")
+        self.addCleanup(environment.cleanup)
+        events_output = self._fresh_events_output()
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_only(environment, events_output)
+        message = str(caught.exception)
+        self.assertIn("chatgpt.com", message)
+        self.assertIn("''", message)
+        self.assertFalse(
+            any("fiber ask " in command for command in environment.commands)
+        )
+        self.assertEqual(environment.downloads, [])
+
+    def test_run_refuses_both_hosts_empty(self):
+        self._prepare_trial()
+        environment = FakeEnvironment(
+            allowlist_reply="\r\n", control_reply=""
+        )
+        self.addCleanup(environment.cleanup)
+        events_output = self._fresh_events_output()
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_only(environment, events_output)
+        message = str(caught.exception)
+        self.assertIn("chatgpt.com", message)
         self.assertFalse(
             any("fiber ask " in command for command in environment.commands)
         )
@@ -1040,7 +1128,10 @@ class AllowlistProbeTest(FakeFiberHomeTest):
 
     def test_run_passes_probe_then_asks_and_downloads(self):
         self._prepare_trial()
-        environment = FakeEnvironment()
+        environment = FakeEnvironment(
+            allowlist_reply="HTTP/1.1 301 Moved Permanently\r\n",
+            control_reply="",
+        )
         self.addCleanup(environment.cleanup)
         events_output = self._passing_run(environment)
         asks = [
