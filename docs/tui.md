@@ -4237,9 +4237,10 @@ same active slot replaces its value without reopening it or moving focus.
   text before the built-in box collapses it, so a replaced box sees the raw
   text (`docs/extensions.md`, "Commands and screens"). The handler
   returns whether it handled the key. A key it did not handle goes to the key
-  map as if no extension were there. For an extension-owned view or overlay,
-  the terminal currently routes only Esc and closes the surface itself. Other
-  keys keep their existing terminal routes until #5637 adds broader routing.
+  map as if no extension were there. An open extension-owned view or
+  overlay receives keys, typed text and pastes through its own `on_key`
+  before anything below sees them, under the Esc and second-Ctrl+C
+  rules below.
 - **Whole-screen bindings act before the built-in key map.** An eligible
   `run` binding runs before every built-in early path; an action binding
   runs before them where the Bindings table lists it for the context on
@@ -4267,9 +4268,8 @@ same active slot replaces its value without reopening it or moving focus.
   it does not handle go to the terminal, so scrolling and selection keep
   working. A `{ close = true }` result is accepted only from the active
   surface's own `on_key` or `on_click`, and cannot close another extension's
-  surface. The terminal handles Esc itself; until #5637 adds broader key
-  routing, clicks are the only extension input callbacks routed from an open
-  surface.
+  surface. Keys, typed text and pastes reach the open surface's own `on_key`
+  the same way, under the Esc and second-Ctrl+C rules above.
 
 A key that needs the kitty keyboard protocol, such as `shift+enter`, works
 once keyboard detection finishes ("Keys", "Rules"). An extension that binds

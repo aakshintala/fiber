@@ -807,9 +807,7 @@ impl App {
 
     pub(super) fn offer_focused_input(&mut self, input: FocusedInput<'_>) -> (bool, bool) {
         let top = self.top_surface();
-        let owner = if matches!(top, Surface::ExtensionView | Surface::ExtensionOverlay)
-            && matches!(input, FocusedInput::Key("esc"))
-        {
+        let owner = if matches!(top, Surface::ExtensionView | Surface::ExtensionOverlay) {
             self.extension_surface()
                 .map(|active| (active.extension.clone(), active.slot.clone()))
         } else {
@@ -835,14 +833,9 @@ impl App {
         let owner = owner
             .as_ref()
             .map(|(extension, slot)| (extension.as_str(), slot.as_str()));
-        let closes_on_esc = owner.is_some()
-            && matches!(input, FocusedInput::Key("esc"))
-            && matches!(&result, HandlerResult::Handled(_));
-        let handled = if closes_on_esc {
-            false
-        } else {
-            self.apply_handler_result(result, owner)
-        };
+        // A handled Esc keeps the surface open; an unhandled, erroring or
+        // timed-out one falls through to the built-in close below.
+        let handled = self.apply_handler_result(result, owner);
         (handled, noticed)
     }
 
