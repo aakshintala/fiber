@@ -59,3 +59,8 @@ crates/tui/src/app/doctor_view_tests.rs	fiber-5200	plan	2026-12-08T22:46:05Z	rou
 docs/tui.md	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
 docs/invocation.md	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
 crates/tui/src/app/config_views_tests.rs	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/tui/src/context_view.rs	fiber-5189	grant	2026-12-08T22:52:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+crates/tui/src/app/doctor_view.rs	fiber-5189	grant	2026-12-08T22:52:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+crates/tui/src/settings_view.rs	fiber-5189	grant	2026-12-08T22:52:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+crates/tui/src/view.rs	fiber-5189	grant	2026-12-08T22:52:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+crates/tui/src/rebind.rs	fiber-5189	grant	2026-12-08T22:52:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
