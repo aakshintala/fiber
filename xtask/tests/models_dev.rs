@@ -259,28 +259,23 @@ fn tinsel_alpha_free_accepts_its_max_only_thinking_row() {
     assert_eq!(tinsel["thinking_levels"], serde_json::json!(["max"]));
 }
 
-#[test]
-fn amazon_ergo_accepts_its_full_thinking_row() {
-    let dir = TempDir::new("xtask-models-dev-ergo-thinking");
+/// Builds a `--from` snapshot pinning the id's opencode entry (the test
+/// pins the entry so it does not depend on snapshot drift), generates,
+/// and asserts the Zen row yields exactly `levels`: a refusal fails the
+/// `code == 0` assertion and a dropped level fails the exact-levels
+/// assertion.
+fn assert_zen_thinking_levels(id: &str, entry: serde_json::Value, levels: &[&str]) {
+    let dir = TempDir::new("xtask-models-dev-zen-thinking");
     let mut catalog: serde_json::Value = serde_json::from_slice(include_bytes!("models-dev.json"))
         .expect("the committed models.dev snapshot is valid JSON");
-    // https://models.dev/api.json (fetched 2026-12-08): the live opencode
-    // entry names reasoning options low, medium, high, xhigh and max; the
-    // committed snapshot predates it, so the test adds the entry.
-    catalog["opencode"]["models"]["amazon-ergo-1.0"] = serde_json::json!({
-        "cost": {"cache_read": 0, "input": 0, "output": 0},
-        "limit": {"context": 1048576, "output": 131072},
-        "modalities": {"input": ["text"], "output": ["text"]},
-        "name": "Amazon Ergo 1.0",
-        "tool_call": true
-    });
+    catalog["opencode"]["models"][id] = entry;
     let snapshot = dir.path().join("models-dev.json");
     std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
 
     let (code, out) = models_dev(&dir, &["--from", snapshot.to_str().unwrap()]);
     assert_eq!(
         code, 0,
-        "the full amazon-ergo thinking row must generate successfully: {out}"
+        "the {id} thinking row must generate successfully: {out}"
     );
 
     let generated: serde_json::Value = serde_json::from_slice(
@@ -291,59 +286,46 @@ fn amazon_ergo_accepts_its_full_thinking_row() {
         .unwrap(),
     )
     .unwrap();
-    let ergo = generated["models"]
+    let model = generated["models"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|model| model["id"] == "amazon-ergo-1.0")
-        .expect("the generated Zen catalog includes amazon-ergo-1.0");
-    assert_eq!(
-        ergo["thinking_levels"],
-        serde_json::json!(["low", "medium", "high", "xhigh", "max"])
+        .find(|model| model["id"] == id)
+        .unwrap_or_else(|| panic!("the generated Zen catalog includes {id}"));
+    assert_eq!(model["thinking_levels"], serde_json::json!(levels));
+}
+
+#[test]
+fn amazon_ergo_accepts_its_full_thinking_row() {
+    // https://models.dev/api.json (fetched 2026-12-08): the live opencode
+    // entry names reasoning options low, medium, high, xhigh and max.
+    assert_zen_thinking_levels(
+        "amazon-ergo-1.0",
+        serde_json::json!({
+            "cost": {"cache_read": 0, "input": 0, "output": 0},
+            "limit": {"context": 1048576, "output": 131072},
+            "modalities": {"input": ["text"], "output": ["text"]},
+            "name": "Amazon Ergo 1.0",
+            "tool_call": true
+        }),
+        &["low", "medium", "high", "xhigh", "max"],
     );
 }
 
 #[test]
 fn deepseek_v4_1_flash_ultra_fast_accepts_its_low_high_max_thinking_row() {
-    let dir = TempDir::new("xtask-models-dev-ultra-fast-thinking");
-    let mut catalog: serde_json::Value = serde_json::from_slice(include_bytes!("models-dev.json"))
-        .expect("the committed models.dev snapshot is valid JSON");
     // https://models.dev/api.json (fetched 2026-12-08): the live opencode
-    // entry carries a reasoning toggle plus effort options low, high and
-    // max; the committed snapshot predates it, so the test adds the entry.
-    catalog["opencode"]["models"]["deepseek-v4.1-flash-ultra-fast"] = serde_json::json!({
-        "cost": {"cache_read": 0, "input": 0, "output": 0},
-        "limit": {"context": 1000000, "output": 384000},
-        "modalities": {"input": ["text", "image"], "output": ["text"]},
-        "name": "DeepSeek V4.1 Flash Ultra Fast",
-        "tool_call": true
-    });
-    let snapshot = dir.path().join("models-dev.json");
-    std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
-
-    let (code, out) = models_dev(&dir, &["--from", snapshot.to_str().unwrap()]);
-    assert_eq!(
-        code, 0,
-        "the low-high-max ultra-fast thinking row must generate successfully: {out}"
-    );
-
-    let generated: serde_json::Value = serde_json::from_slice(
-        &std::fs::read(
-            dir.path()
-                .join("providers/opencode/providers/opencode-zen.json"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    let ultra_fast = generated["models"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|model| model["id"] == "deepseek-v4.1-flash-ultra-fast")
-        .expect("the generated Zen catalog includes deepseek-v4.1-flash-ultra-fast");
-    assert_eq!(
-        ultra_fast["thinking_levels"],
-        serde_json::json!(["low", "high", "max"])
+    // entry carries a reasoning toggle plus effort options low, high and max.
+    assert_zen_thinking_levels(
+        "deepseek-v4.1-flash-ultra-fast",
+        serde_json::json!({
+            "cost": {"cache_read": 0, "input": 0, "output": 0},
+            "limit": {"context": 1000000, "output": 384000},
+            "modalities": {"input": ["text", "image"], "output": ["text"]},
+            "name": "DeepSeek V4.1 Flash Ultra Fast",
+            "tool_call": true
+        }),
+        &["low", "high", "max"],
     );
 }
 
