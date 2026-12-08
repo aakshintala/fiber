@@ -4,7 +4,7 @@
 //! embedded source and the launch version, so no test reads a file and
 //! nothing here touches the network.
 
-use crate::swapped::{rows_height, Frame, Ink, List, Spot};
+use crate::swapped::{Frame, Ink, List, Spot, rows_height};
 use crate::theme::Role;
 
 /// The bullet's marker: accent, as reply bullets draw

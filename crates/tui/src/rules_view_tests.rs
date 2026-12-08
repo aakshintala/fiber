@@ -8,13 +8,13 @@ use std::path::{Path, PathBuf};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use super::{fields_with_names, Ctx, Rules};
+use super::{Ctx, Rules, fields_with_names};
 use crate::configure::{Revoked, RuleRow, RulesScope, RulesSection};
 use crate::configure_fake::Fake;
 use crate::keys::{Edit, Key};
-use crate::mouse::{hit, TargetId};
+use crate::mouse::{TargetId, hit};
 use crate::settings_view::Act;
-use crate::swapped::{render, Ink, Spot};
+use crate::swapped::{Ink, Spot, render};
 use crate::theme::Role;
 
 /// One rule row: line `line` reading `text`.
@@ -198,11 +198,13 @@ fn named_session_is_shown_in_rule_row() {
         "review #688".to_owned(),
     )]);
     let rendered = rules.frame(80, None, &names);
-    assert!(rendered
-        .rows
-        .iter()
-        .flatten()
-        .any(|(cell, _, _)| { cell.contains("in review #688") }));
+    assert!(
+        rendered
+            .rows
+            .iter()
+            .flatten()
+            .any(|(cell, _, _)| { cell.contains("in review #688") })
+    );
 }
 
 #[test]
@@ -296,9 +298,11 @@ fn the_footer_esc_target_is_for_app_dispatch() {
         hit(&targets, esc.rect.x, esc.rect.y),
         Some(TargetId::View(Spot::Esc))
     );
-    assert!(targets
-        .iter()
-        .all(|target| target.id != TargetId::View(Spot::Close)));
+    assert!(
+        targets
+            .iter()
+            .all(|target| target.id != TargetId::View(Spot::Close))
+    );
     assert!(matches!(rules.click(Spot::Esc, &ctx(&fake)), Act::Stay));
 }
 

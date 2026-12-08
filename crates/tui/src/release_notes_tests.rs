@@ -10,8 +10,8 @@ use crate::keys::{Edit, Key};
 use crate::mouse::TargetId;
 use crate::swapped::{Frame, Ink, List, Spot as ViewSpot};
 use crate::theme::Role;
-use contract::clock::Clock;
 use contract::SessionId;
+use contract::clock::Clock;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
@@ -80,9 +80,11 @@ fn date_suffix_does_not_match() {
 
 #[test]
 fn longer_version_does_not_match() {
-    assert!(!sel(SOURCE, VERSION)
-        .expect("section")
-        .contains("longer version"));
+    assert!(
+        !sel(SOURCE, VERSION)
+            .expect("section")
+            .contains("longer version")
+    );
     let only_longer = "# Changelog\n\n## 0.0.10\n\n- Longer.\n";
     assert_eq!(sel(only_longer, VERSION), None);
 }
@@ -279,29 +281,34 @@ fn blank_lines_and_unicode_survive() {
         rows.iter().any(|row| row.contains("tail-unicode-sierra")),
         "unicode survives: {rows:?}"
     );
-    assert!(rows
-        .iter()
-        .any(|row| row.contains("Café") && row.contains("日本語")));
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("Café") && row.contains("日本語"))
+    );
 }
 
 #[test]
 fn fallback_names_the_releases_page() {
     let shown = frame(STUB, VERSION, List::default(), 80, 24);
     let rows = text_rows(&shown);
-    assert!(rows
-        .iter()
-        .any(|row| row.contains("No notes for this version")));
-    assert!(rows
-        .iter()
-        .any(|row| row.contains(contract::releases::RELEASES)));
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("No notes for this version"))
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.contains(contract::releases::RELEASES))
+    );
     let nightly = frame(SOURCE, NIGHTLY, List::default(), 80, 24);
     let rows = text_rows(&nightly);
-    assert!(rows
-        .iter()
-        .any(|row| row.contains("No notes for this version")));
-    assert!(rows
-        .iter()
-        .any(|row| row.contains(contract::releases::RELEASES)));
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("No notes for this version"))
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.contains(contract::releases::RELEASES))
+    );
 }
 
 #[test]
@@ -484,9 +491,11 @@ fn row_click_selects_and_pages_reach_the_wrapped_tail() {
     let mut app = attached_app(80, 24, VERSION, SOURCE);
     open_notes(&mut app);
     let (_, targets) = screen(&app, 80, 24);
-    assert!(targets
-        .iter()
-        .any(|target| target.id == TargetId::View(ViewSpot::Row(2))));
+    assert!(
+        targets
+            .iter()
+            .any(|target| target.id == TargetId::View(ViewSpot::Row(2)))
+    );
     assert_eq!(app.on_click(TargetId::View(ViewSpot::Row(2))), Effect::None);
     assert_eq!(app.session_view_screen(0).unwrap().list.selected(), 2);
     let rows = app.session_view_screen(0).unwrap().rows.len();

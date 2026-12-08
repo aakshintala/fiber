@@ -1,7 +1,7 @@
 //! Tests for the `/keys` screen: its fixed controls, capture, the swap
 //! prompts, reset, unbind and the failed save (`docs/tui.md`, "Bindings").
 
-use super::{columns, fits_from, heights, place, KeysScreen, Outcome};
+use super::{KeysScreen, Outcome, columns, fits_from, heights, place};
 use crate::bindings::BINDINGS;
 use crate::configure::KeyEdit;
 use crate::keyset::Keyset;
