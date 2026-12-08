@@ -356,7 +356,6 @@ crates/main/tests/support/review_sweep.rs	fiber-5456	plan	2026-12-07T22:25:26Z	r
 xtask/src/select/compiled_in_tests.rs	fiber-5456	plan	2026-12-07T22:25:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 scripts/check-docs	fiber-5456	plan	2026-12-07T22:25:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
 crates/main/src/tui_extensions_tests.rs	fiber-5781	grant	2026-12-08T04:05:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5781-vm-drop-deadline-flake	
-crates/main/src/tui_vm_thread.rs	fiber-5780	grant	2026-12-08T04:11:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5780-focus-timeout-flake	
 crates/loop/tests/fixtures/reviewer_eval/README.md:220-221	fiber-5773	plan	2026-12-08T04:35:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
 crates/loop/tests/fixtures/reviewer_eval/coverage.jsonl	fiber-5773	plan	2026-12-08T04:35:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
 crates/loop/tests/reviewer_eval.rs:659-660	fiber-5773	plan	2026-12-08T04:35:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
@@ -426,10 +425,6 @@ crates/mcp	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lane
 crates/support/src/clock.rs	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
 crates/support/src/group.rs	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
 crates/main/src/session_command.rs	fiber-4379	plan	2026-12-08T05:01:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
-crates/main/src/tui_extensions_tests.rs:5215-5218	fiber-5780	plan	2026-12-08T05:14:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5780-focus-timeout-flake	
-crates/main/src/tui_extensions_tests.rs:5229-5239	fiber-5780	plan	2026-12-08T05:14:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5780-focus-timeout-flake	
-crates/main/src/tui_extensions_tests.rs:5241-5241	fiber-5780	plan	2026-12-08T05:14:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5780-focus-timeout-flake	
-crates/main/src/tui_extensions_tests.rs:5251-5252	fiber-5780	plan	2026-12-08T05:14:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5780-focus-timeout-flake	
 crates/tui/src/app/commands.rs:810-812	fiber-5637	plan	2026-12-08T05:15:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5637-tui-extension-keys-focus	
 crates/tui/src/app/commands.rs:838-845	fiber-5637	plan	2026-12-08T05:15:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5637-tui-extension-keys-focus	
 crates/tui/src/app/commands_tests.rs:14-14	fiber-5637	plan	2026-12-08T05:15:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5637-tui-extension-keys-focus	
