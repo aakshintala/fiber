@@ -598,5 +598,3 @@ research/harness-bench/test_fiber_agent.py:995-995	fiber-4695	plan	2026-12-08T01
 research/harness-bench/test_fiber_agent.py:996-997	fiber-4695	plan	2026-12-08T01:07:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-trial-allowlist	
 research/harness-bench/test_fiber_agent.py:998-999	fiber-4695	plan	2026-12-08T01:07:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-trial-allowlist	
 research/harness-bench/test_fiber_agent.py:1002-1003	fiber-4695	plan	2026-12-08T01:07:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/4695-trial-allowlist	
-crates/fakes/src/hold_tests.rs	fiber-5752	grant	2026-12-08T01:10:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5752-hold-stand-down-flake	
-crates/fakes/src/hold.rs	fiber-5752	grant	2026-12-08T01:10:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5752-hold-stand-down-flake	
