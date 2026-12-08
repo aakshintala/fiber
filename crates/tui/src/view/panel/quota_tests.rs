@@ -58,19 +58,33 @@ fn window_share_is_left_and_floors_at_zero() {
 }
 
 #[test]
-fn threshold_colours_the_figure_and_bar_at_and_above_notice_at() {
-    for (used, expected) in [
-        (69.9, Role::Accent),
-        (70.0, Role::Error),
-        (70.1, Role::Error),
+fn notice_threshold_colors_figures_independently_of_bar_tiers() {
+    for (used, expected_figure) in [(69.9, Role::Text), (70.0, Role::Error), (70.1, Role::Error)] {
+        let rows = rows(&app(window(used), 70.0), 30);
+        let figure = rows[1].line.spans.last().unwrap();
+        assert_eq!(figure.style, style(expected_figure));
+        assert_eq!(rows[2].line.spans[0].style, style(Role::Accent));
+    }
+}
+
+#[test]
+fn bars_use_exact_remaining_share_tiers_independently_of_notice_line() {
+    for (used, expected_bar) in [
+        (75.0, Role::Accent),
+        (75.1, Role::Warning),
+        (90.0, Role::Warning),
+        (90.1, Role::Error),
     ] {
         let rows = rows(&app(window(used), 70.0), 30);
         let figure = rows[1].line.spans.last().unwrap();
-        assert_eq!(
-            figure.style,
-            style(if used < 70.0 { Role::Text } else { Role::Error })
-        );
-        assert_eq!(rows[2].line.spans[0].style, style(expected));
+        assert_eq!(figure.style, style(Role::Error), "{used}% used");
+        let fill = rows[2]
+            .line
+            .spans
+            .iter()
+            .find(|span| span.content.contains('▆') && span.style != style(Role::Rule))
+            .unwrap();
+        assert_eq!(fill.style, style(expected_bar), "{used}% used");
     }
 }
 
@@ -82,7 +96,7 @@ fn bar_rounds_and_keeps_one_cell_only_for_a_positive_share() {
         assert_eq!(
             spans
                 .iter()
-                .filter(|s| s.style == style(Role::Accent))
+                .filter(|span| span.style != style(Role::Rule))
                 .map(|s| s.content.chars().count())
                 .sum::<usize>(),
             filled
