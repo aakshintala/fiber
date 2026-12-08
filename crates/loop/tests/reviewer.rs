@@ -3340,7 +3340,34 @@ fn a_transient_stage_1_failure_retries_then_allows() {
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "allow");
     assert_eq!(resolved.payload["decided_by"], "reviewer");
-    assert_eq!(reviewer.requests().len(), 2);
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].conversation.len(), 4);
+    assert_eq!(requests[0].previous_end, None);
+    // The retry extends the complete first-stage request with this call's
+    // effects item and the first-pass instruction; the failed response is
+    // not part of the cache chain.
+    assert_eq!(requests[1].conversation.len(), 6);
+    assert_eq!(
+        &requests[1].conversation[..requests[0].conversation.len()],
+        &requests[0].conversation[..]
+    );
+    assert_eq!(
+        requests[1].previous_end,
+        Some(requests[0].conversation.len())
+    );
+    let appended = &requests[1].conversation[requests[0].conversation.len()..];
+    assert_eq!(appended.len(), 2);
+    assert!(user_text(&appended[0]).starts_with("Call under review:"));
+    assert!(user_text(&appended[1]).starts_with("## first-pass\n"));
+    assert!(
+        !requests[1]
+            .system_prompt
+            .contains("the reviewer was unavailable")
+    );
+    for input in requests[1].conversation.iter() {
+        assert!(!format!("{input:?}").contains("the reviewer was unavailable"));
+    }
     let id = resolved.action_id.as_ref().unwrap().0.clone();
     let review: Vec<_> = usages(&lines)
         .into_iter()
