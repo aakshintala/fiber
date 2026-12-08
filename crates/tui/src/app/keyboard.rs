@@ -7,7 +7,7 @@ use std::time::Instant;
 use std::rc::Rc;
 
 use super::{App, Effect, Surface};
-use crate::ext::{FocusedInput, KeyOutcome, SessionCtx};
+use crate::ext::{FocusedInput, SessionCtx};
 use crate::keymap::{KeyMap, KeyPress};
 use crate::keys::{Edit, Event, Key, default_event};
 use crate::keyset::{Context, KeysSetup, Keyset, Resolved, load};
@@ -80,6 +80,11 @@ impl Keyboard {
     /// Closes the key map before a swapped view takes the conversation.
     pub(super) fn close_keymap(&mut self) {
         self.keymap = None;
+    }
+
+    /// Closes the `/keys` screen while another swapped surface takes focus.
+    pub(super) fn close_screen(&mut self) {
+        self.screen = None;
     }
 
     /// Opens the key map overlay at its top.
@@ -306,7 +311,12 @@ impl App {
             context,
             Context::Overlay | Context::Picker | Context::Search
         ) && !(context == Context::Input && is_bare_typing(stroke));
-        if run_eligible && renderer.run_key(&ctx, &canonical, person_bound) == KeyOutcome::Handled {
+        if run_eligible
+            && self.apply_handler_result(
+                renderer.run_key_result(&ctx, &canonical, person_bound),
+                None,
+            )
+        {
             self.drain_key_notices(&renderer);
             return (Some((Effect::None, true)), false);
         }

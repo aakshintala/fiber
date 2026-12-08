@@ -15,6 +15,8 @@ use std::cell::RefCell;
 pub(crate) enum Frame {
     /// The accepted-import report.
     Report,
+    /// An extension-owned overlay.
+    ExtensionOverlay,
     /// The quit question.
     Quit,
     /// The clear question.
@@ -32,6 +34,7 @@ impl Frame {
     pub(crate) fn surface(self) -> Surface {
         match self {
             Self::Report => Surface::Report,
+            Self::ExtensionOverlay => Surface::ExtensionOverlay,
             Self::Quit => Surface::Quit,
             Self::Clear => Surface::Clear,
             Self::HooksOffer => Surface::HooksOffer,
@@ -44,6 +47,7 @@ impl Frame {
     pub(crate) fn from_surface(surface: Surface) -> Option<Self> {
         match surface {
             Surface::Report => Some(Self::Report),
+            Surface::ExtensionOverlay => Some(Self::ExtensionOverlay),
             Surface::Quit => Some(Self::Quit),
             Surface::Clear => Some(Self::Clear),
             Surface::HooksOffer => Some(Self::HooksOffer),
@@ -54,6 +58,7 @@ impl Frame {
             | Surface::Picker
             | Surface::ConfigView
             | Surface::SessionView
+            | Surface::ExtensionView
             | Surface::WorkspacePicker
             | Surface::Panel
             | Surface::Offer
@@ -84,6 +89,8 @@ pub(crate) enum Surface {
     Quit,
     /// The accepted-import report.
     Report,
+    /// An extension-owned floating overlay.
+    ExtensionOverlay,
     /// The `/keys` screen.
     KeysScreen,
     /// The key map.
@@ -94,6 +101,8 @@ pub(crate) enum Surface {
     ConfigView,
     /// A session view.
     SessionView,
+    /// An extension-owned swapped view.
+    ExtensionView,
     /// Home's delete question or import offer.
     DeleteQuestion,
     /// Home's workspace picker.
@@ -222,6 +231,7 @@ impl App {
             || self.model_picker_open()
             || self.keys_screen_open()
             || self.session_view_open()
+            || self.extension_view_open()
     }
 
     /// The surfaces open now, topmost first, ending with the input box.
@@ -231,6 +241,7 @@ impl App {
             (Surface::HooksOffer, self.hooks_offer_open()),
             (Surface::Quit, self.quit_open()),
             (Surface::Report, self.import_report_open()),
+            (Surface::ExtensionOverlay, self.extension_overlay_open()),
             (Surface::KeysScreen, self.keys_screen_open()),
             (Surface::Keymap, self.keymap_top().is_some()),
             (
@@ -242,6 +253,7 @@ impl App {
                 self.config_view_open() && !self.credential_view_open(),
             ),
             (Surface::SessionView, self.session_view_open()),
+            (Surface::ExtensionView, self.extension_view_open()),
             (Surface::DeleteQuestion, self.home_question_open()),
             (Surface::WorkspacePicker, self.home_picker_open()),
             (Surface::Panel, self.queue.open()),
@@ -295,6 +307,8 @@ impl App {
             | Surface::HooksOffer
             | Surface::Quit
             | Surface::Report
+            | Surface::ExtensionOverlay
+            | Surface::ExtensionView
             | Surface::Keymap
             | Surface::ConfigView
             | Surface::SessionView
@@ -350,6 +364,7 @@ impl App {
                 .or_else(|| self.config_view_key(key)),
             Surface::ConfigView => self.config_view_key(key),
             Surface::SessionView => self.session_view_key(key),
+            Surface::ExtensionOverlay | Surface::ExtensionView => self.extension_surface_key(key),
             Surface::DeleteQuestion => self.question_key(key),
             Surface::WorkspacePicker => self.picker_key(key),
             Surface::Panel => match self.queue.on_key(key) {

@@ -278,7 +278,8 @@ impl App {
     /// body. A released key, or a missing renderer, names nothing, so
     /// the click stays unhandled.
     pub(super) fn extension_click(&mut self, route: &ClickRoute) -> (bool, Effect) {
-        let Some((_, slot, id)) = self.screen.pages().ext.cache.click_target(route.id) else {
+        let Some((extension, slot, id)) = self.screen.pages().ext.cache.click_target(route.id)
+        else {
             return (false, Effect::None);
         };
         if slot == "approval" {
@@ -304,10 +305,18 @@ impl App {
             session_id: session,
             halves,
         };
-        let handled = renderer.on_click(&ctx, &slot, &id) == crate::ext::KeyOutcome::Handled;
+        let owner = self
+            .extension_surface()
+            .filter(|active| active.extension == extension && active.slot == slot)
+            .map(|active| (active.extension.clone(), active.slot.clone()));
+        let result = renderer.on_click_result(&ctx, &slot, &id);
         for (code, text) in renderer.take_pending() {
             self.push_notice(contract::ErrorCode::from_name(&code), text);
         }
+        let owner = owner
+            .as_ref()
+            .map(|(extension, slot)| (extension.as_str(), slot.as_str()));
+        let handled = self.apply_handler_result(result, owner);
         (handled, Effect::None)
     }
 

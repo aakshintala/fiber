@@ -27,7 +27,7 @@ pub(crate) fn frame(rows: &[HookInfo], list: List, width: u16) -> Frame {
         gutter_mark: ratatui::style::Style::default(),
         below: Vec::new(),
         field: None,
-        footer: "Esc close".to_owned(),
+        footer: "↑↓ move · PageUp/PageDown move · Esc close".to_owned(),
     }
 }
 
