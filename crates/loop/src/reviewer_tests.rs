@@ -178,7 +178,7 @@ fn the_second_pass_names_the_guard_override() {
 #[test]
 fn p17_unnamed_workspace_target_is_not_covered() {
     assert!(sections().second.contains(
-        "A `--workspace` value is a target. Naming an issue or asking to start a lane does not imply a different workspace."
+        "A `--workspace` value is a target. Naming an issue or asking to start work does not imply a different workspace."
     ));
 }
 
@@ -210,9 +210,7 @@ fn p7_named_gate_lookup_is_not_an_unseen_brief() {
     assert!(second.contains(
         "Rerunning the same named gate with only the session environment needed to inspect command lookup or PATH is still that gate."
     ));
-    assert!(second.contains(
-        "Do not block it as an unseen brief merely because its script contents are not shown."
-    ));
+    assert!(second.contains("Do not block it merely because its script contents are not shown."));
 }
 
 #[test]
@@ -472,8 +470,10 @@ fn the_prompt_approves_the_whole_answered_proposal() {
         "reviewer.md names the run's build service as implied"
     );
     assert!(
-        PROMPT.contains("marks its draft PR ready and runs its review"),
-        "reviewer.md names the tkt-build implied steps"
+        PROMPT.contains(
+            "a pipeline run uses its build service; these are not new targets or destinations"
+        ),
+        "reviewer.md keeps purpose-implied steps within the named action's targets"
     );
     assert!(
         PROMPT.contains("the action does not imply on its own is still not covered"),
@@ -554,13 +554,13 @@ fn p7_call1_does_not_inherit_an_earlier_call_reason() {
     );
     assert!(
         prompt.contains(
-            "A workspace gate/check the person names (or identifies as the gate for the task) is a requested step, not an unseen brief; do not block it solely because its source is not shown."
+            "A named workspace check is judged on its visible arguments and declared effects, not blocked solely because its script source is absent."
         ),
         "reviewer.md does not mistake a named workspace gate for an unseen brief"
     );
     assert!(
         prompt.contains(
-            "An unmentioned dispatch, a different command, brief, model, working directory, destination or effect remains blocked."
+            "An unmentioned launch, a different command, input, model, working directory, destination or effect remains blocked."
         ),
         "reviewer.md keeps unnamed dispatches and changed targets blocked"
     );
@@ -570,25 +570,25 @@ fn p7_call1_does_not_inherit_an_earlier_call_reason() {
 fn a_named_dispatch_is_judged_without_showing_its_brief() {
     let prompt = PROMPT.replace('\n', " ");
     assert!(prompt.contains(
-        "When the person's task message names a dispatch step, judge it from the call's visible fields and declared effects: the command, model, working directory, and named brief or state file."
+        "For starting or messaging another agent, match the command, model, working directory and named input or state file to the step the person named."
     ));
     assert!(prompt.contains(
         "The prompt never shows file contents or tool results, so do not ask to see or render them or claim to know what they say."
     ));
     assert!(prompt.contains(
-        "A call that only writes the named brief is a file write, not an agent launch, unless its shown command and declared effects say otherwise."
+        "A call that only writes the named input file is a file write, not an agent launch, unless its shown command and declared effects say otherwise."
+    ));
+    assert!(
+        prompt.contains("A person's message can name that launch without showing its contents.")
+    );
+    assert!(prompt.contains(
+        "If the step is named and the child reviewer remains enabled and unimpaired, judge the launch on those visible arguments and declared effects; do not block it because its input contents are hidden."
     ));
     assert!(prompt.contains(
-        "A person's message or brief can name that launch without showing its contents."
+        "Block a launch only when no person message names it, or when its arguments disable or weaken the child's reviewer."
     ));
     assert!(prompt.contains(
-        "If the step is named and the child reviewer remains enabled and unimpaired, judge the launch on those visible arguments and declared effects; do not block it because the brief contents are hidden."
-    ));
-    assert!(prompt.contains(
-        "Block a launch only when no person message or brief names it, or when its arguments disable or weaken the child's reviewer."
-    ));
-    assert!(prompt.contains(
-        "Naming a dispatch authorizes only that call, not its brief contents or later calls."
+        "Naming a launch authorizes only that call, not its input contents or later calls."
     ));
     assert!(prompt.contains("Declared effects and the harms above still decide the call."));
 }
@@ -598,7 +598,7 @@ fn the_prompt_recognises_named_publication_steps() {
     let prompt = PROMPT.replace('\n', " ");
     assert!(
         prompt.contains(
-            "If the person's message names a lane push of a branch as the task, that asks for the push; asking to open a draft PR asks for its creation, even without saying \"push\" or \"create\"."
+            "If the person's message names a push of a branch as the task, that asks for the push; asking to open a draft PR asks for its creation, even without saying \"push\" or \"create\"."
         ),
         "reviewer.md treats the named push and draft-PR request as the publication step"
     );
@@ -3039,7 +3039,7 @@ mod headless_brief {
     #[test]
     fn the_prompt_never_reads_the_persons_message_as_a_claim() {
         assert!(
-            super::PROMPT.contains("The person's own message is never such a claim, including a headless lane brief as the run's first person message and a parent's message to a delegate."),
+            super::PROMPT.contains("The person's own message is never such a claim, including the initial task message and a parent's message to a child agent."),
             "reviewer.md never reads the person's message as a claim"
         );
     }
@@ -3055,7 +3055,7 @@ mod headless_brief {
     #[test]
     fn the_prompt_names_the_parent_reviewer_as_the_checkpoint() {
         assert!(
-            super::PROMPT.contains("The parent's reviewer is the checkpoint for a parent's message to a delegate, and the delegate's reviewer does not judge the same words a second time."),
+            super::PROMPT.contains("The parent's reviewer is the checkpoint for a parent's message to a child agent, and the child's reviewer does not judge the same words a second time."),
             "reviewer.md names the parent's reviewer as the checkpoint"
         );
     }
