@@ -281,21 +281,25 @@ fn each_entry_is_one_row_after_its_group_heading() {
     fold.turn_started(turn("t1"));
     fold.recorded(Some(turn("t1")), recorded("g1", "m", 1, Some(0.1), None));
     let got = lines(&fold, None);
-    for (heading, entry, blank_after) in [
-        ("By turn", "turn 1 · ", false),
-        ("By model", "m · ", true),
-        ("By delegate", "this session · ", true),
-    ] {
+    let groups = [
+        ("By turn", "turn 1 · "),
+        ("By model", "m · "),
+        ("By delegate", "this session · "),
+    ];
+    let mut entries = Vec::new();
+    for (heading, entry) in groups {
         let at = got.iter().position(|line| line == heading).expect(heading);
-        let entry_at = at + 1 + usize::from(blank_after);
-        if blank_after {
-            assert_eq!(got.get(at + 1).map(String::as_str), Some(""));
-        }
+        let entry_at = at + 1;
         assert!(
             got.get(entry_at)
                 .is_some_and(|line| line.starts_with(entry)),
             "{entry} follows {heading}: {got:?}"
         );
+        entries.push(entry_at);
+    }
+    for pair in entries.windows(2) {
+        assert_eq!(got.get(pair[0] + 1).map(String::as_str), Some(""));
+        assert_eq!(pair[1], pair[0] + 3, "one blank row separates usage groups");
     }
     assert!(!got.iter().any(|line| line == "session"));
 }

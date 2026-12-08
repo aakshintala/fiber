@@ -606,10 +606,10 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
             vec![("acme".to_owned(), None, Ink::Heading)],
             vec![("non-heading".to_owned(), None, Ink::Strong)],
             vec![
-                ("m1  ".to_owned(), Some(Spot::Cell(1, 0)), Ink::Plain),
+                ("m1  ".to_owned(), Some(Spot::Cell(2, 0)), Ink::Plain),
                 (
                     " · review   ".to_owned(),
-                    Some(Spot::Cell(1, 1)),
+                    Some(Spot::Cell(2, 1)),
                     Ink::Muted,
                 ),
             ],
@@ -621,7 +621,7 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
         footer: "keys".to_owned(),
         chrome: None,
     };
-    let area = Rect::new(0, 0, 20, 5);
+    let area = Rect::new(0, 0, 20, 6);
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&frame, area, &mut buf, &mut targets);

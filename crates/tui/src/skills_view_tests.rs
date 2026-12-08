@@ -507,29 +507,29 @@ fn narrow_rows_cut_the_description_then_the_name_then_the_source() {
     let skills = opened(&fake, &[repository("review")]);
     // Only the description gives: the name and the source stay whole
     // while the description ends in `…`.
-    let row = &rows(&skills, 75, 22)[0];
+    let row = &rows(&skills, 79, 22)[0];
     assert!(row.contains("review · Test firs… · repo · seen"), "{row:?}");
     assert_eq!(row.matches("[on]").count(), 2, "{row:?}");
-    assert!(text::width(row) <= 75, "{row:?}");
+    assert!(text::width(row) <= 73, "{row:?}");
     // With the description gone, the name is cut while the source stays
     // whole.
-    let row = &rows(&skills, 63, 22)[0];
+    let row = &rows(&skills, 67, 22)[0];
     assert!(row.contains("rev… ·  · repo · seen"), "{row:?}");
     assert_eq!(row.matches("[on]").count(), 2, "{row:?}");
-    assert!(text::width(row) <= 63, "{row:?}");
+    assert!(text::width(row) <= 61, "{row:?}");
     // Last the source itself ends in `…`; both switches are still whole.
-    let row = &rows(&skills, 58, 22)[0];
+    let row = &rows(&skills, 62, 22)[0];
     assert!(row.contains("re… · seen"), "{row:?}");
     assert!(!row.contains("repo"), "{row:?}");
     assert_eq!(row.matches("[on]").count(), 2, "{row:?}");
-    assert!(text::width(row) <= 58, "{row:?}");
+    assert!(text::width(row) <= 56, "{row:?}");
 }
 
 #[test]
 fn a_long_shadow_list_is_cut_after_the_switches() {
     let fake = fake_with(off(&[], &[]));
     let skills = long_shadowed_view(&fake);
-    let row = &rows(&skills, 100, 22)[0];
+    let row = &rows(&skills, 104, 22)[0];
     // The clause moved past both switches, tail-cut with `…`.
     let everywhere = row.find("everywhere").expect("switches first");
     let shadows = row.find("shadows").expect("the clause");
@@ -537,7 +537,7 @@ fn a_long_shadow_list_is_cut_after_the_switches() {
     assert!(row.contains("shadows personal,"), "{row:?}");
     assert!(row.ends_with("…"), "{row:?}");
     assert_eq!(row.matches("[on]").count(), 2, "{row:?}");
-    assert!(text::width(row) <= 100, "{row:?}");
+    assert!(text::width(row) <= 98, "{row:?}");
 }
 
 #[test]
@@ -546,17 +546,17 @@ fn the_shadows_clause_drops_out_below_its_minimum() {
     let skills = long_shadowed_view(&fake);
     // At 67 columns the fixed fields and both switches leave exactly the
     // ` · shadows …` minimum, so the clause stays as that minimum.
-    let kept = &rows(&skills, 67, 22)[0];
+    let kept = &rows(&skills, 71, 22)[0];
     assert!(kept.contains("shadows"), "{kept:?}");
     assert!(kept.ends_with("…"), "{kept:?}");
     assert_eq!(kept.matches("[on]").count(), 2, "{kept:?}");
-    assert!(text::width(kept) <= 67, "{kept:?}");
+    assert!(text::width(kept) <= 65, "{kept:?}");
     // One column narrower leaves less than the minimum, so the clause is
     // left out and the switches stay whole.
-    let dropped = &rows(&skills, 66, 22)[0];
+    let dropped = &rows(&skills, 70, 22)[0];
     assert!(!dropped.contains("shadows"), "{dropped:?}");
     assert_eq!(dropped.matches("[on]").count(), 2, "{dropped:?}");
-    assert!(text::width(dropped) <= 66, "{dropped:?}");
+    assert!(text::width(dropped) <= 64, "{dropped:?}");
 }
 
 #[test]
@@ -572,16 +572,16 @@ fn a_long_own_source_is_cut_last_with_switches_whole() {
     let skills = opened(&fake, &[info]);
     // The description and the name are gone before the long source is
     // touched.
-    let row = &rows(&skills, 81, 22)[0];
+    let row = &rows(&skills, 85, 22)[0];
     assert!(row.contains("a-very-long-extension-name · seen"), "{row:?}");
     assert!(!row.contains("Checks a"), "{row:?}");
     assert_eq!(row.matches("[on]").count(), 2, "{row:?}");
-    assert!(text::width(row) <= 81, "{row:?}");
+    assert!(text::width(row) <= 79, "{row:?}");
     // Narrower still, the source itself ends in `…`.
-    let row = &rows(&skills, 70, 22)[0];
+    let row = &rows(&skills, 74, 22)[0];
     assert!(row.contains("a-very-long-ex… · seen"), "{row:?}");
     assert_eq!(row.matches("[on]").count(), 2, "{row:?}");
-    assert!(text::width(row) <= 70, "{row:?}");
+    assert!(text::width(row) <= 68, "{row:?}");
 }
 
 #[test]
@@ -659,17 +659,20 @@ fn many_shadows_keep_rows_shown_and_navigable() {
         skills.said = said.clone();
         for height in [24, 6, 5, 4, 3] {
             let frame = skills.frame(80, height);
-            assert!(rows_height(&frame, height) >= 1, "height {height}");
+            let shown = rows_height(&frame, height);
+            assert_eq!(
+                shown,
+                height.saturating_sub(3 + frame.below.len()),
+                "title, blank row, footer and below rows leave this many skill rows at {height}"
+            );
             let area = Rect::new(0, 0, 80, u16::try_from(height).unwrap_or(u16::MAX));
             let mut buf = Buffer::empty(area);
             let mut targets = Vec::new();
             render(&frame, area, &mut buf, &mut targets);
-            assert!(
-                targets
-                    .iter()
-                    .any(|target| matches!(target.id, TargetId::View(Spot::Row(_)))),
-                "height {height}"
-            );
+            let has_row_target = targets
+                .iter()
+                .any(|target| matches!(target.id, TargetId::View(Spot::Row(_))));
+            assert_eq!(has_row_target, shown > 0, "height {height}");
         }
         let frame = skills.frame(80, 5);
         assert_eq!(frame.below.len(), 2, "{frame:?}");
@@ -688,21 +691,21 @@ fn many_shadows_keep_rows_shown_and_navigable() {
     let mut skills = shadowed_view(&fake, 30);
     skills.said = vec!["Reaches the model at the next turn start.".to_owned()];
     let narrow = Ctx {
-        height: 6,
+        height: 7,
         ..ctx(&fake)
     };
     skills.reread(&narrow);
     let winner = skills.list.selected();
-    let frame = skills.frame(80, 6);
-    assert!(frame_has_row(&frame, 6, winner), "{frame:?}");
+    let frame = skills.frame(80, 7);
+    assert!(frame_has_row(&frame, 7, winner), "{frame:?}");
     skills.key(&Key::Down, &narrow);
     assert_eq!(skills.list.selected(), winner + 1);
-    let frame = skills.frame(80, 6);
-    assert!(frame_has_row(&frame, 6, winner + 1), "{frame:?}");
+    let frame = skills.frame(80, 7);
+    assert!(frame_has_row(&frame, 7, winner + 1), "{frame:?}");
     skills.key(&Key::Up, &narrow);
     assert_eq!(skills.list.selected(), winner);
-    let frame = skills.frame(80, 6);
-    assert!(frame_has_row(&frame, 6, winner), "{frame:?}");
+    let frame = skills.frame(80, 7);
+    assert!(frame_has_row(&frame, 7, winner), "{frame:?}");
 }
 
 /// Whether `frame` built for `height` draws row `at` with its click
@@ -1136,7 +1139,7 @@ fn the_text_wraps_to_the_width() {
     };
     let mut skills = opened(&fake, &[repository("tdd")]);
     skills.key(&Key::Enter, &narrow);
-    assert_eq!(skills.frame(20, 22).rows.len(), 3);
+    assert_eq!(skills.frame(20, 22).rows.len(), 4);
 }
 
 #[test]
@@ -1148,7 +1151,7 @@ fn a_new_width_rewraps_on_the_next_key() {
     };
     let mut skills = opened(&fake, &[repository("tdd")]);
     skills.key(&Key::Enter, &narrow);
-    assert_eq!(skills.frame(20, 22).rows.len(), 3);
+    assert_eq!(skills.frame(20, 22).rows.len(), 4);
     let wide = Ctx {
         width: 40,
         ..ctx(&fake)
@@ -1239,7 +1242,7 @@ fn detailed_infos() -> Vec<SkillInfo> {
 
 #[test]
 fn navigation_keeps_the_selected_row_visible_at_small_heights() {
-    for height in [6usize, 5] {
+    for height in [7usize, 6] {
         for key in [Key::PageDown, Key::Down] {
             let fake = fake_with(off(&[], &[]));
             let mut skills = opened(&fake, &detailed_infos());
@@ -1463,24 +1466,24 @@ fn initial_frame_selects_the_first_skill() {
     let area = Rect::new(0, 0, 160, 22);
     let mut buf = Buffer::empty(area);
     render(&frame, area, &mut buf, &mut Vec::new());
-    assert_eq!(buf[(0, 1)].symbol(), "›");
-    assert_eq!(buf[(1, 1)].symbol(), " ");
-    assert_eq!(buf[(0, 2)].symbol(), " ");
+    assert_eq!(buf[(2, 2)].symbol(), "›");
+    assert_eq!(buf[(3, 2)].symbol(), " ");
+    assert_eq!(buf[(2, 3)].symbol(), " ");
     for x in 0..160 {
         assert!(
-            !buf[(x, 1)].modifier.contains(Modifier::REVERSED),
+            !buf[(x, 2)].modifier.contains(Modifier::REVERSED),
             "no bar on the focused row"
         );
     }
-    let on = buf_col(&buf, 1, 160, "[on]");
+    let on = buf_col(&buf, 2, 160, "[on]");
     for dx in 0..4 {
-        let cell = &buf[(on + dx, 1)];
+        let cell = &buf[(on + dx, 2)];
         assert!(cell.modifier.contains(Modifier::BOLD), "[on] is bold");
         assert!(!cell.modifier.contains(Modifier::DIM), "[on] is not dim");
     }
-    let off = buf_col(&buf, 5, 160, "[off]");
+    let off = buf_col(&buf, 6, 160, "[off]");
     for dx in 0..5 {
-        let cell = &buf[(off + dx, 5)];
+        let cell = &buf[(off + dx, 6)];
         assert!(cell.modifier.contains(Modifier::DIM), "[off] is dim");
         assert!(!cell.modifier.contains(Modifier::BOLD), "[off] is not bold");
     }
@@ -1530,7 +1533,7 @@ fn resize_redraws_rows_details_and_text_at_the_new_width() {
     assert_eq!(full.below[0], description);
     // At a narrower width with no intervening key, the head cuts with
     // `…` while both switches stay reachable, and the details cut.
-    let narrow = skills.frame(64, 22);
+    let narrow = skills.frame(68, 22);
     let head: String = narrow.rows[0]
         .iter()
         .map(|(text, _, _)| text.clone())
@@ -1546,11 +1549,11 @@ fn resize_redraws_rows_details_and_text_at_the_new_width() {
     );
     assert!(narrow.below[0].len() < description.len(), "{narrow:?}");
     // The narrowed row fits its buffer, switches drawn, not clipped.
-    let area = Rect::new(0, 0, 64, 22);
+    let area = Rect::new(0, 0, 68, 22);
     let mut buf = Buffer::empty(area);
     render(&narrow, area, &mut buf, &mut Vec::new());
-    let off = buf_col(&buf, 2, 64, "[off]");
-    assert!(off + 5 <= 64, "the [off] switch is drawn whole");
+    let off = buf_col(&buf, 3, 68, "[off]");
+    assert!(off + 5 <= 68, "the [off] switch is drawn whole");
     // The text pane rewraps at the redraw's width too.
     let text_fake = text_fake(&"e".repeat(100));
     let mut entered = opened(&text_fake, &[repository("tdd")]);
