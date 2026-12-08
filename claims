@@ -26,3 +26,9 @@ skills_view.rs	fiber-5189	plan	2026-12-08T22:38:18Z	roundhouse-7010-plus-1:/srv/
 crates/tui/src/snapshots/tui__skills_view__tests__skills_80x24.snap	fiber-5189	plan	2026-12-08T22:38:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
 crates/tui/src/snapshots/tui__skills_view__tests__skills_text_80x24.snap	fiber-5189	plan	2026-12-08T22:38:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
 docs/tui.md	fiber-5189	plan	2026-12-08T22:38:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+crates/tui/src/quota_view.rs::frame	fiber-5195	plan	2026-12-08T22:40:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5195-view	
+crates/tui/src/quota_view_tests.rs	fiber-5195	plan	2026-12-08T22:40:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5195-view	
+crates/tui/src/view/panel/quota.rs::rows	fiber-5195	plan	2026-12-08T22:40:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5195-view	
+crates/tui/src/view/panel/quota_tests.rs	fiber-5195	plan	2026-12-08T22:40:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5195-view	
+crates/main/tests/providers/quota_fetch_session.rs	fiber-5195	plan	2026-12-08T22:40:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5195-view	
+docs/tui.md	fiber-5195	plan	2026-12-08T22:40:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5195-view	
