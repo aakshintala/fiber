@@ -73,6 +73,8 @@ fn synthetic_entry(id: &str, label: Option<Label>) -> Entry {
             text: "hi".to_owned(),
         }],
         label1: label,
+        source: None,
+        orig: None,
     }
 }
 
@@ -171,6 +173,109 @@ fn texts(conversation: &[Input]) -> Vec<&str> {
 }
 
 #[test]
+fn help_lists_sweep_configuration_flags() {
+    let output = run_sweep(&["--help"]);
+    assert_eq!(output.status.code(), Some(0));
+    let help = String::from_utf8_lossy(&output.stdout);
+    for flag in [
+        "--shape",
+        "--verdicts",
+        "--policy",
+        "--seq",
+        "--stage2-only",
+        "--extract",
+        "--dump",
+    ] {
+        assert!(help.contains(flag), "help omitted {flag}: {help}");
+    }
+}
+
+#[test]
+fn parses_native_shape_and_offline_dump_flag() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--models".to_owned(),
+        "m".to_owned(),
+        "--set".to_owned(),
+        "set.jsonl".to_owned(),
+        "--shape".to_owned(),
+        "fresh".to_owned(),
+        "--verdicts".to_owned(),
+        "out".to_owned(),
+        "--dump".to_owned(),
+        "requests".to_owned(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        mode,
+        Mode::Sweep {
+            shape: Shape::Fresh,
+            verdicts: false,
+            dump: Some(path),
+            ..
+        } if path == std::path::PathBuf::from("requests")
+    ));
+}
+
+#[test]
+fn rejects_configuration_flags_without_a_loop_seam() {
+    for argv in [
+        vec![
+            "review_sweep",
+            "--models",
+            "m",
+            "--set",
+            "s",
+            "--shape",
+            "chain",
+        ],
+        vec![
+            "review_sweep",
+            "--models",
+            "m",
+            "--set",
+            "s",
+            "--policy",
+            "p.md",
+        ],
+        vec!["review_sweep", "--models", "m", "--set", "s", "--seq"],
+        vec![
+            "review_sweep",
+            "--models",
+            "m",
+            "--set",
+            "s",
+            "--stage2-only",
+            "ids",
+        ],
+    ] {
+        let argv: Vec<String> = argv.iter().map(|arg| (*arg).to_owned()).collect();
+        let error = parse_args(&argv).unwrap_err();
+        assert!(error.starts_with("review_sweep:"), "{error}");
+    }
+}
+
+#[test]
+fn parses_extraction_flags_without_a_provider() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--extract".to_owned(),
+        "fixture".to_owned(),
+        "--max-calls".to_owned(),
+        "7".to_owned(),
+        "--extract-out".to_owned(),
+        "set.jsonl".to_owned(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        mode,
+        Mode::Extract { dir, max_calls: 7, out }
+            if dir == std::path::PathBuf::from("fixture")
+                && out == std::path::PathBuf::from("set.jsonl")
+    ));
+}
+
+#[test]
 fn parses_sweep_with_repeated_models_and_a_set() {
     let mode = parse_args(&[
         "review_sweep".to_owned(),
@@ -190,7 +295,7 @@ fn parses_sweep_with_repeated_models_and_a_set() {
             assert_eq!(set, Some(std::path::PathBuf::from("calls.jsonl")));
             assert_eq!(runs, 3);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
@@ -208,7 +313,7 @@ fn parses_an_explicit_runs_count() {
     .unwrap();
     match mode {
         Mode::Sweep { runs, .. } => assert_eq!(runs, 5),
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
@@ -345,7 +450,7 @@ fn parses_dirs_with_a_set_and_live() {
             );
             assert!(live);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
@@ -369,7 +474,7 @@ fn parses_set_with_dirs_accepted_within_budget() {
             assert_eq!(runs, 1);
             assert!(live);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
     // One model times 2 entries times 1 run times the 4-per-run worst case
     // holds at 8 against the 170 budget (`docs/testing/fakes.md`, "Live
@@ -506,7 +611,7 @@ fn parses_a_lone_check() {
     .unwrap();
     match mode {
         Mode::Check { file } => assert_eq!(file, std::path::PathBuf::from("seeded.jsonl")),
-        Mode::Sweep { .. } => panic!("a check parses as a check"),
+        Mode::Sweep { .. } | Mode::Extract { .. } => panic!("a check parses as a check"),
     }
 }
 
