@@ -27,8 +27,8 @@ use crate::{Error, LuaExtension};
 pub(crate) struct FunctionRef {
     /// The `call` command that registered the function.
     pub(crate) command: CommandId,
-    /// The function's key: `run`, `effects`, a provider or harness
-    /// function name, or a positional `"1"`.
+    /// The function's key: `run`, `effects`, a provider function name,
+    /// or a positional `"1"`.
     pub(crate) key: String,
     /// The owner's generation that registered it.
     pub(crate) generation: u64,

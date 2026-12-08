@@ -1138,9 +1138,8 @@ fn a_rejected_subscribe_then_an_accepted_message_is_delivered() {
     let result = send_message(&home, ID, FROM, "hello".into(), cancel);
     let mut stream = accept_message_peer(listener, &deadline);
     let (exchange, _) = read_exchange(&stream);
-    // The parent-bound socket of a delegate on another harness accepts only
-    // `message`, so a subscribe rejection before the message answer is
-    // skipped, not reported.
+    // The exchange ignores answers for other command ids, so a rejected
+    // subscribe is skipped before the message answer.
     writeln!(
         stream,
         "{}",

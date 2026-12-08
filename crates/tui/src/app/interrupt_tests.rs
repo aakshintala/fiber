@@ -399,38 +399,6 @@ fn an_interrupted_delegate_turn_closes_with_the_interrupted_line() {
 }
 
 #[test]
-fn another_harness_delegate_offers_no_delegate_targets() {
-    let mut app = home();
-    opened(&mut app);
-    app.on_line(session_line(
-        "job_started",
-        json!({"job_id": "j_9", "description": "x", "output_path": "/tmp/o"}),
-    ));
-    app.on_line(session_line(
-        "delegate_started",
-        json!({"job_id": "j_9", "delegate_session_id": DELEGATE_A,
-            "harness": "claude", "model": "m", "workspace": "/w"}),
-    ));
-    opened_item(&mut app, "j_9");
-    app.set_size(100, 30);
-    // The parent is idle and there is no transcript: nothing to interrupt.
-    let (text, targets, _) = frame(&app);
-    assert!(!text.contains("⏸ interrupt"), "{text}");
-    assert!(interrupt_targets(&targets).is_empty());
-    assert!(press(&mut app, "alt+i").is_empty());
-    // A busy parent is not the delegate's turn: nothing goes out, from
-    // the key or from the working line's click.
-    parent_turn(&mut app);
-    assert!(press(&mut app, "alt+i").is_empty());
-    assert_eq!(app.on_click(TargetId::Interrupt), Effect::None);
-    // The positive control: closing the view brings the parent's own
-    // interrupt back.
-    app.on_key(Key::Esc, now());
-    assert!(!app.item_open());
-    assert_eq!(cancels(&press(&mut app, "alt+i")), [SESSION]);
-}
-
-#[test]
 fn closing_and_reopening_the_view_keeps_the_targets_with_the_turn() {
     let mut app = running_view();
     app.on_key(Key::Esc, now());

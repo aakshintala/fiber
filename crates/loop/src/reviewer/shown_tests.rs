@@ -20,7 +20,7 @@ use contract::shapes::{Choice, ContentPart, Failure, Origin, Question, Sender, T
 use contract::{ActionId, CommandId, ErrorCode, RequestId, Seq, SessionId, TurnId};
 use serde_json::json;
 
-use super::{PendingAsks, REPLY_CAP, Reviewed, Shown, render_reviewed};
+use super::{PendingAsks, REPLY_CAP, Reviewed, Shown, render_reviewed, render_tool_call_text};
 
 fn driver() -> Sender {
     Sender {
@@ -202,6 +202,14 @@ fn a_call_is_shown_by_its_action() {
                 images: Vec::new(),
             },
         }],
+    );
+}
+
+#[test]
+fn shared_render_matches_the_pinned_call_line() {
+    assert_eq!(
+        render_tool_call_text("shell", &json!({"city": "Paris"})),
+        r#"Tool call: {"tool":"shell","arguments":{"city":"Paris"}}"#,
     );
 }
 

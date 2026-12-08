@@ -259,7 +259,7 @@ pub enum JobKind {
 pub struct DelegateStarted {
     /// The delegate's job.
     pub job_id: JobId,
-    /// The delegate's session; on another harness, that harness's own id.
+    /// The delegate's session.
     pub delegate_session_id: SessionId,
     /// The harness, such as `fiber`.
     pub harness: String,
@@ -321,12 +321,12 @@ pub struct DelegateFinished {
     /// directory that owns it: `artifacts/final.md` in the delegate's own
     /// directory, except when a hook returned artifact text for the
     /// finish, then that hook's `artifacts/<job_id>.txt` in the parent's.
-    /// Absent when no file was written or the harness is not Fiber.
+    /// Absent when no file was written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact: Option<String>,
     /// The final-message file's absolute path, which the wake and
-    /// `jobs wait` name. Absent when the file was not written, on another
-    /// harness, and on a line logged before the field existed.
+    /// `jobs wait` name. Absent when the file was not written and on a
+    /// line logged before the field existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact_absolute: Option<String>,
     /// When the delegate's turn ended on `ask_user`.

@@ -144,6 +144,17 @@ pub fn summary_skips(inside: &mut bool, event: &Event) -> bool {
     skipped
 }
 
+/// Renders the tool call line the reviewer sees (`docs/permissions.md`,
+/// "What it is shown").
+pub fn render_tool_call_text(name: &str, arguments: &Value) -> String {
+    let rendered = format!(
+        "{{\"tool\":{},\"arguments\":{}}}",
+        serde_json::to_string(name).unwrap_or_default(),
+        serde_json::to_string(arguments).unwrap_or_default(),
+    );
+    format!("Tool call: {rendered}")
+}
+
 /// Adds what `event` puts in what the reviewer is shown: each person's
 /// message, each tool call, and the reply each person message answers,
 /// nothing else. `seq` is the durable line's
@@ -240,15 +251,10 @@ pub fn render_reviewed(
                     Some(repair) => Value::Object(repair.repaired.clone()),
                     None => call.arguments.clone(),
                 };
-                let rendered = format!(
-                    "{{\"tool\":{},\"arguments\":{}}}",
-                    serde_json::to_string(&call.name).unwrap_or_default(),
-                    serde_json::to_string(&arguments).unwrap_or_default(),
-                );
                 reviewed.push(Reviewed {
                     shown: Shown::Call(action.clone()),
                     input: Input::User {
-                        text: format!("Tool call: {rendered}"),
+                        text: render_tool_call_text(&call.name, &arguments),
                         images: Vec::new(),
                     },
                 });

@@ -587,8 +587,20 @@ pub struct CompactionCompleted {
     pub instructions: Option<String>,
 }
 
-/// A compaction's note: the actions carrying it, or a note a hook wrote in their
-/// place.
+/// A background note's covered prefix and kept tail. Offsets refer to the
+/// conversation before compaction restarts it; the event stores no text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BackgroundTail {
+    /// The last durable event represented in the note request.
+    pub covered_through: crate::Seq,
+    /// The first conversation input not represented in the note request.
+    pub starts_at: usize,
+    /// Tail offsets already carried as the current turn's input before the note.
+    pub carried_inputs: Vec<usize>,
+}
+
+/// A compaction's note: the actions carrying it, the coverage and kept tail
+/// of a background note, or a note a hook wrote in their place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum Note {
@@ -596,6 +608,13 @@ pub enum Note {
     Actions {
         /// The actions carrying the note, in call order.
         note: Vec<ActionId>,
+    },
+    /// A background note and the uncovered tail it preserves.
+    Background {
+        /// The action carrying the note.
+        note: Vec<ActionId>,
+        /// The covered boundary and the tail after it.
+        tail: BackgroundTail,
     },
     /// A note a `before_compaction` hook wrote.
     Hook {
@@ -613,6 +632,7 @@ struct CompactionCompletedLine {
     outcome: Outcome,
     error: Option<Failure>,
     note: Option<Vec<ActionId>>,
+    tail: Option<BackgroundTail>,
     note_text: Option<String>,
     extension: Option<String>,
     tokens_before: u64,
@@ -623,14 +643,19 @@ impl TryFrom<CompactionCompletedLine> for CompactionCompleted {
     type Error = &'static str;
 
     fn try_from(line: CompactionCompletedLine) -> Result<Self, Self::Error> {
-        let note = match (line.note, line.note_text, line.extension) {
-            (None, None, None) => None,
-            (Some(note), None, None) => Some(Note::Actions { note }),
-            (None, Some(note_text), Some(extension)) => Some(Note::Hook {
+        let note = match (line.note, line.tail, line.note_text, line.extension) {
+            (None, None, None, None) => None,
+            (Some(note), None, None, None) => Some(Note::Actions { note }),
+            (Some(note), Some(tail), None, None) => Some(Note::Background { note, tail }),
+            (None, None, Some(note_text), Some(extension)) => Some(Note::Hook {
                 note_text,
                 extension,
             }),
-            _ => return Err("a compaction note is its actions or a hook's text, never both"),
+            _ => {
+                return Err(
+                    "a compaction note is its actions, a background note, or a hook's text, never both",
+                );
+            }
         };
         Ok(Self {
             outcome: line.outcome,

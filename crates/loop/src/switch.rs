@@ -259,6 +259,7 @@ impl Loop {
                 self.chosen = prepared.chosen;
                 continue;
             }
+            self.invalidate_background_note();
             self.write(
                 &Event::ModelChanged(contract::events::ModelChanged {
                     before,
