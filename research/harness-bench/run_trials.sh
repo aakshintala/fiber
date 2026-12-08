@@ -83,5 +83,5 @@ run_pair() {
 
 for task in "${tasks[@]}"; do
   run_pair "$task" "fiber_agent:FiberAgent" "$fiber_host" "fiber"
-  run_pair "$task" "codex" "$codex_host" "codex"
+  run_pair "$task" "codex_agent:CodexBenchIdentity" "$codex_host" "codex"
 done
