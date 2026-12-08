@@ -453,9 +453,9 @@ fn resume_session(
                 .and_then(|started| started.workspace)
                 .map(std::path::PathBuf::from)
         });
-    if let Some(workspace) = recorded_workspace
+    if let Some(ref workspace) = recorded_workspace
         && matches!(
-            std::fs::symlink_metadata(&workspace),
+            std::fs::symlink_metadata(workspace),
             Err(ref source) if source.kind() == io::ErrorKind::NotFound
         )
         && !recreatable(recorded.as_ref())
@@ -470,6 +470,19 @@ fn resume_session(
         };
         return ask_failed(Failure::from(error.failure));
     }
+    // The workspace exists here: refuse a different repository before the
+    // session folds its history or enters anything it made. The check runs
+    // alongside `enter_worktree` below and is joined before the fold: no
+    // recorded identity skips it, as do sessions from before the event.
+    let identity_check = match (&recorded_workspace, log::workspace_identified(dir.path())) {
+        (Some(workspace), Some(roots)) if std::fs::symlink_metadata(workspace).is_ok() => {
+            let workspace = workspace.clone();
+            Some(std::thread::spawn(move || {
+                worktree::check_identity(&workspace, &roots)
+            }))
+        }
+        (Some(_) | None, _) => None,
+    };
     let mut held =
         match enter_worktree(recorded, &home, &id, &clock, signals, &reads, enter_present) {
             Ok(held) => held,
@@ -487,6 +500,28 @@ fn resume_session(
                 );
             }
         };
+    if let Some(check) = identity_check {
+        let refused = match check.join() {
+            Ok(Ok(())) => None,
+            Ok(Err(error)) => Some(failed(error.code(), error)),
+            Err(_) => Some(failed(
+                ErrorCode::IoFailed,
+                "the workspace identity check failed",
+            )),
+        };
+        if let Some(failure) = refused {
+            drop(log);
+            return finish(
+                move || {
+                    if let Held::Made(isolation) = held {
+                        isolation.end();
+                    }
+                },
+                Err(failure),
+                |failure| crate::session_command::report(signals, failure),
+            );
+        }
+    }
     // A recreated worktree is the session's workspace: configuration
     // reads from there, as a new session's does. A kept worktree keeps
     // the launch directory, as today.

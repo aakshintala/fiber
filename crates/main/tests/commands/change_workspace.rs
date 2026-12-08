@@ -1621,3 +1621,80 @@ fn the_old_worktree_survives_the_move_and_a_later_prune_removes_it() {
     );
     hubbed.finish();
 }
+
+/// The roots raw `git` reports in `dir`: the independent oracle for recorded
+/// roots (not `worktree::root_commits`).
+fn git_roots(dir: &Path) -> Vec<String> {
+    fakes::git::git(dir, &["rev-list", "--max-parents=0", "HEAD"])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_moved_session_identifies_the_target_workspace_once() {
+    let setup = Setup::new();
+    let layout = Layout::new(&setup);
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    // Each repository gets its own root commit, so the two workspaces
+    // identify differently.
+    fs::write(layout.repo_a.join("a.txt"), "a").unwrap();
+    fakes::git::git(&layout.repo_a, &["add", "."]);
+    fakes::git::git(&layout.repo_a, &["commit", "--quiet", "-m", "first"]);
+    fs::write(layout.repo_b.join("b.txt"), "b").unwrap();
+    fakes::git::git(&layout.repo_b, &["add", "."]);
+    fakes::git::git(&layout.repo_b, &["commit", "--quiet", "-m", "first"]);
+    let roots_a = git_roots(&layout.repo_a);
+    let roots_b = git_roots(&layout.repo_b);
+    assert_ne!(roots_a, roots_b, "the two workspaces differ");
+    assert_eq!(roots_a.len(), 1);
+    assert_eq!(roots_b.len(), 1);
+
+    let hubbed = Hubbed::new(&setup, &[layout.repo_a.clone(), layout.repo_b.clone()]);
+    let client = hubbed.client();
+    client.send(&command(
+        "c_id_start",
+        None,
+        "start",
+        json!({"workspace": layout.repo_a}),
+    ));
+    let ack = wait_for_effect_after_accept(
+        "the start acknowledgement",
+        "c_id_start",
+        |what, got| client.next(what, got),
+        |line| line["payload"].get("result").is_some(),
+    );
+    let old = ack.last().unwrap()["payload"]["result"]["session_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    client.send(&subscribe_line("c_id_sub", &old));
+    until_ack(client, "the subscribe acknowledgement", "c_id_sub");
+    let child = hubbed.move_to("c_id_mv", &old, &layout.repo_b);
+    until_child_started(client, &child);
+    // The moved child identifies the target workspace, not the source.
+    let identified = until(client, "the moved child's workspace identity", |line| {
+        line["session_id"] == child && line["kind"] == "workspace_identified"
+    })
+    .into_iter()
+    .last()
+    .expect("the moved child's identity arrives");
+    assert_eq!(identified["payload"]["root_commits"], json!(roots_b));
+    assert!(
+        identified["seq"].as_u64().expect("a durable seq") > 0,
+        "the identity follows session_started"
+    );
+    // The child never copies the parent's event: exactly one identity line.
+    let child_log = session_log(&setup, &child);
+    assert_eq!(
+        child_log
+            .iter()
+            .filter(|line| line["kind"] == "workspace_identified")
+            .count(),
+        1,
+        "the moved child records the target once"
+    );
+    hubbed.close("c_id_close", &child, None);
+    hubbed.finish();
+}

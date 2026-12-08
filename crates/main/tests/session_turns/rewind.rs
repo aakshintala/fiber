@@ -1952,3 +1952,119 @@ fn a_rewind_rebuilds_seen_files_up_to_its_point() {
     hubbed.close("c_read_close", &after, None);
     hubbed.finish();
 }
+
+/// The roots raw `git` reports in `dir`: the independent oracle for recorded
+/// roots (not `worktree::root_commits`).
+fn git_roots(dir: &Path) -> Vec<String> {
+    fakes::git::git(dir, &["rev-list", "--max-parents=0", "HEAD"])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn a_rewound_session_identifies_its_own_workspace_once() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello(), hello(), hello(), hello()]).unwrap();
+    setup.provider(&server);
+    fakes::git::git(&setup.workspace(), &["init", "--quiet"]);
+    fs::write(setup.workspace().join("file.txt"), "x").unwrap();
+    fakes::git::git(&setup.workspace(), &["add", "."]);
+    fakes::git::git(&setup.workspace(), &["commit", "--quiet", "-m", "first"]);
+    let expected = git_roots(&setup.workspace());
+    assert_eq!(expected.len(), 1);
+
+    let hubbed = Hubbed::new(&setup);
+    let (old, _sub) = hubbed.start("c_id_start", "c_id_sub", "one");
+    hubbed.prompt("c_id_p2", &old, "two");
+
+    hubbed.client().send(&rewind("c_id_rw", &old, json!({})));
+    let ack = until_ack(hubbed.client(), "the rewind acknowledgement", "c_id_rw");
+    let next = ack.last().unwrap()["payload"]["result"]["new_session_id"]
+        .as_str()
+        .expect("the rewind answers with a session id")
+        .to_owned();
+    // The child's identity arrives live after its `session_started`: the
+    // child identifies its own workspace from a background thread.
+    let identified = until(hubbed.client(), "the child's workspace identity", |line| {
+        line["session_id"] == next && line["kind"] == "workspace_identified"
+    })
+    .into_iter()
+    .last()
+    .expect("the child's identity arrives");
+    assert_eq!(identified["payload"]["root_commits"], json!(expected));
+    assert!(
+        identified["seq"].as_u64().expect("a durable seq") > 0,
+        "the identity follows session_started"
+    );
+
+    hubbed.prompt("c_id_p3", &next, "three");
+    // The child never copies the parent's event: exactly one identity line.
+    let new_log = session_log(&setup, &next);
+    assert_eq!(
+        new_log
+            .iter()
+            .filter(|line| line["kind"] == "workspace_identified")
+            .count(),
+        1,
+        "the rewound session records its own workspace once"
+    );
+    hubbed.close("c_id_close_next", &next, None);
+    hubbed.close("c_id_close_old", &old, None);
+    hubbed.finish();
+}
+
+#[test]
+fn a_forked_session_identifies_its_own_workspace_once() {
+    let setup = Setup::new();
+    let server = ProviderServer::start([hello(), hello(), hello(), hello()]).unwrap();
+    setup.provider(&server);
+    fakes::git::git(&setup.workspace(), &["init", "--quiet"]);
+    fs::write(setup.workspace().join("file.txt"), "x").unwrap();
+    fakes::git::git(&setup.workspace(), &["add", "."]);
+    fakes::git::git(&setup.workspace(), &["commit", "--quiet", "-m", "first"]);
+    let expected = git_roots(&setup.workspace());
+    assert_eq!(expected.len(), 1);
+
+    let hubbed = Hubbed::new(&setup);
+    let (old, _sub) = hubbed.start("c_idf_start", "c_idf_sub", "one");
+    hubbed.prompt("c_idf_p2", &old, "two");
+    let parent_lines = session_log(&setup, &old);
+    let first_turn = parent_lines
+        .iter()
+        .find(|line| line["kind"] == "turn_started")
+        .unwrap()["seq"]
+        .as_u64()
+        .unwrap();
+    let point = first_turn - 1;
+
+    hubbed
+        .client()
+        .send(&rewind("c_idf_point", &old, json!({"seq": point})));
+    let ack = until_ack(hubbed.client(), "the point-based fork", "c_idf_point");
+    let next = ack.last().unwrap()["payload"]["result"]["new_session_id"]
+        .as_str()
+        .expect("the fork answers with a session id")
+        .to_owned();
+    let identified = until(hubbed.client(), "the forked child's identity", |line| {
+        line["session_id"] == next && line["kind"] == "workspace_identified"
+    })
+    .into_iter()
+    .last()
+    .expect("the forked child's identity arrives");
+    assert_eq!(identified["payload"]["root_commits"], json!(expected));
+
+    hubbed.prompt("c_idf_p3", &next, "check the boundary");
+    let new_log = session_log(&setup, &next);
+    assert_eq!(
+        new_log
+            .iter()
+            .filter(|line| line["kind"] == "workspace_identified")
+            .count(),
+        1,
+        "the forked child records its own workspace once"
+    );
+    hubbed.close("c_idf_close_next", &next, None);
+    hubbed.close("c_idf_close_old", &old, None);
+    hubbed.finish();
+}

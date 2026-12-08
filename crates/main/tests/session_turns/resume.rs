@@ -23,7 +23,7 @@ use std::thread;
 
 use contract::events::{
     Event, SessionStarted, ToolCallRequested, ToolCallStarted, TurnStarted, Variables,
-    VariablesSource,
+    VariablesSource, WorkspaceIdentified,
 };
 use contract::shapes::{ContentPart, DeclaredEffects, Origin, Sender};
 use contract::{ActionId, CommandId, SessionId, TurnId};
@@ -2342,5 +2342,377 @@ fn a_resume_refuses_a_write_when_the_file_changed_while_down() {
             .unwrap()
             .contains("changed since it was read"),
         "{completed}"
+    );
+}
+
+/// The roots raw `git` reports in `dir`: the independent oracle for recorded
+/// roots (not `worktree::root_commits`, so the test does not grade its own
+/// homework).
+fn git_roots(dir: &Path) -> Vec<String> {
+    fakes::git::git(dir, &["rev-list", "--max-parents=0", "HEAD"])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Turns `dir` into a git repository with one commit.
+fn init_repo(dir: &Path) {
+    fakes::git::git(dir, &["init", "--quiet"]);
+    fs::write(dir.join("file.txt"), "x").unwrap();
+    fakes::git::git(dir, &["add", "."]);
+    fakes::git::git(dir, &["commit", "--quiet", "-m", "first"]);
+}
+
+/// A session log by hand in `sessions` with `workspace` recorded, then
+/// `events`. The sessions directory is the caller's: a git workspace
+/// records under its common directory, not the workspace itself, so a
+/// session resumed after its workspace was replaced is still found.
+fn hand_built_in(
+    sessions: &Path,
+    id: &str,
+    workspace: &str,
+    events: Vec<(Event, Option<TurnId>, Option<ActionId>)>,
+) {
+    let log = log::Log::create(
+        sessions,
+        SessionId(id.into()),
+        fakes::clock::FakeClock::new(),
+    )
+    .unwrap();
+    log.append(
+        &Event::SessionStarted(SessionStarted {
+            workspace: workspace.to_owned(),
+            variables: Variables {
+                path: String::new(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+            parent: None,
+            forked_from: None,
+            rewind: None,
+            worktree: None,
+            supervised: false,
+        }),
+        None,
+        None,
+    )
+    .unwrap();
+    for (event, turn, action) in events {
+        log.append(&event, turn, action).unwrap();
+    }
+}
+
+/// The sessions directory of `workspace`'s current project.
+fn project_sessions(setup: &Setup, workspace: &Path) -> PathBuf {
+    log::sessions_dir(&setup.home(), &worktree::project(workspace))
+}
+
+#[test]
+fn a_fresh_session_records_its_workspace_identity_once() {
+    let setup = Setup::new_with_fa_root();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    init_repo(&setup.workspace());
+    let expected = git_roots(&setup.workspace());
+    assert_eq!(expected.len(), 1);
+
+    let running = start(&setup, &["ask", "one"]);
+    // The background thread streams the event live: waiting for it here
+    // proves it follows `session_started`, however the turn interleaves.
+    let mut streamed = Vec::new();
+    let identified = loop {
+        let line = setup
+            .deadline
+            .recv(&running.stdout)
+            .expect("waited until the deadline for workspace_identified");
+        if is_status(&line) {
+            continue;
+        }
+        let line: Value = serde_json::from_str(&line).unwrap();
+        streamed.push(line.clone());
+        if line["kind"] == "workspace_identified" {
+            break line;
+        }
+    };
+    assert_eq!(identified["payload"]["root_commits"], json!(expected));
+    assert!(
+        identified["seq"].as_u64().expect("a durable seq") > 0,
+        "the identity follows session_started: {identified:?}"
+    );
+
+    let finished = finish_output(running);
+    assert_eq!(finished.code, Some(0), "stderr: {}", finished.stderr);
+    streamed.extend(finished.lines);
+    assert_eq!(
+        streamed
+            .iter()
+            .filter(|line| line["kind"] == "workspace_identified")
+            .count(),
+        1,
+        "the identity is written exactly once"
+    );
+}
+
+#[test]
+fn a_resume_into_a_different_repository_is_refused_io_failed() {
+    let setup = Setup::new_with_fa_root();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    init_repo(&setup.workspace());
+    let roots = git_roots(&setup.workspace());
+    let workspace = fs::canonicalize(setup.workspace()).unwrap();
+    let sessions = project_sessions(&setup, &setup.workspace());
+    hand_built_in(
+        &sessions,
+        "s_5297diff",
+        &workspace.display().to_string(),
+        vec![(
+            Event::WorkspaceIdentified(WorkspaceIdentified {
+                root_commits: roots.clone(),
+            }),
+            None,
+            None,
+        )],
+    );
+    let log_path = sessions.join("s_5297diff").join("events.jsonl");
+    let before = fs::read(&log_path).unwrap();
+    // Swap the workspace for an unrelated repository at the same path.
+    fs::remove_dir_all(&workspace).unwrap();
+    fs::create_dir_all(&workspace).unwrap();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("other.txt"), "other").unwrap();
+    fakes::git::git(&workspace, &["add", "."]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "other"]);
+    assert_ne!(
+        git_roots(&workspace),
+        roots,
+        "the fixture holds different roots"
+    );
+
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_5297diff", "two"]);
+    assert_pre_session(&run, 1, "io_failed");
+    let message = run.last()["payload"]["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("now holds a different repository"),
+        "{message}"
+    );
+    assert!(
+        message.contains(&workspace.display().to_string()),
+        "{message}"
+    );
+    assert_eq!(fs::read(&log_path).unwrap(), before, "nothing starts");
+    assert!(server.requests().is_empty(), "no model call runs");
+}
+
+#[test]
+fn a_resume_into_the_same_repository_resumes() {
+    let setup = Setup::new_with_fa_root();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    init_repo(&setup.workspace());
+    let roots = git_roots(&setup.workspace());
+    let workspace = fs::canonicalize(setup.workspace()).unwrap();
+    let sessions = project_sessions(&setup, &setup.workspace());
+    hand_built_in(
+        &sessions,
+        "s_5297same",
+        &workspace.display().to_string(),
+        vec![(
+            Event::WorkspaceIdentified(WorkspaceIdentified {
+                root_commits: roots,
+            }),
+            None,
+            None,
+        )],
+    );
+
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_5297same", "two"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert_eq!(run.session_id(), "s_5297same");
+    assert_eq!(server.requests().len(), 1, "the resumed turn runs");
+    // A resume never identifies again: the log keeps its single event.
+    let log_path = sessions.join("s_5297same").join("events.jsonl");
+    let log = fs::read_to_string(&log_path).unwrap();
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.contains("\"workspace_identified\""))
+            .count(),
+        1,
+        "a resume writes no identity of its own"
+    );
+}
+
+#[test]
+fn a_resume_without_a_recorded_identity_keeps_legacy_behavior() {
+    let setup = Setup::new_with_fa_root();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    init_repo(&setup.workspace());
+    let workspace = fs::canonicalize(setup.workspace()).unwrap();
+    let sessions = project_sessions(&setup, &setup.workspace());
+    hand_built_in(
+        &sessions,
+        "s_5297legacy",
+        &workspace.display().to_string(),
+        vec![],
+    );
+    // Swap the workspace for an unrelated repository: with no recorded
+    // identity the resume skips the check, as sessions from before the
+    // event do.
+    fs::remove_dir_all(&workspace).unwrap();
+    fs::create_dir_all(&workspace).unwrap();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("other.txt"), "other").unwrap();
+    fakes::git::git(&workspace, &["add", "."]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "other"]);
+
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_5297legacy", "two"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert_eq!(run.session_id(), "s_5297legacy");
+}
+
+#[test]
+fn a_resume_into_a_deleted_workspace_keeps_no_longer_exists() {
+    let setup = Setup::new_with_fa_root();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    // The session runs in a subdirectory that is gone by resume time; the
+    // launch directory itself stands, so the run starts.
+    let gone = setup.workspace().join("gone");
+    fs::create_dir_all(&gone).unwrap();
+    init_repo(&gone);
+    let roots = git_roots(&gone);
+    let gone = fs::canonicalize(&gone).unwrap();
+    let sessions = project_sessions(&setup, &setup.workspace());
+    hand_built_in(
+        &sessions,
+        "s_5297gone",
+        &gone.display().to_string(),
+        vec![(
+            Event::WorkspaceIdentified(WorkspaceIdentified {
+                root_commits: roots,
+            }),
+            None,
+            None,
+        )],
+    );
+    fs::remove_dir_all(&gone).unwrap();
+
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_5297gone", "two"]);
+    assert_pre_session(&run, 1, "io_failed");
+    let message = run.last()["payload"]["error"]["message"].as_str().unwrap();
+    assert!(message.contains("no longer exists"), "{message}");
+    assert!(message.contains(&gone.display().to_string()), "{message}");
+    assert!(
+        !message.contains("different repository"),
+        "the missing path keeps its own refusal: {message}"
+    );
+    assert!(server.requests().is_empty(), "no model call runs");
+}
+
+#[test]
+fn a_resume_into_a_fresh_clone_of_the_same_repository_resumes() {
+    let setup = Setup::new_with_fa_root();
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let src = setup.root.path().join("src");
+    fs::create_dir_all(&src).unwrap();
+    init_repo(&src);
+    let roots = git_roots(&src);
+    fakes::git::git(
+        setup.root.path(),
+        &[
+            "clone",
+            "--quiet",
+            src.to_str().unwrap(),
+            setup.workspace().to_str().unwrap(),
+        ],
+    );
+    assert_eq!(git_roots(&setup.workspace()), roots);
+    let workspace = fs::canonicalize(setup.workspace()).unwrap();
+    let sessions = project_sessions(&setup, &setup.workspace());
+    hand_built_in(
+        &sessions,
+        "s_5297clone",
+        &workspace.display().to_string(),
+        vec![(
+            Event::WorkspaceIdentified(WorkspaceIdentified {
+                root_commits: roots,
+            }),
+            None,
+            None,
+        )],
+    );
+
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_5297clone", "two"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert_eq!(run.session_id(), "s_5297clone");
+}
+
+#[test]
+fn a_fresh_session_skips_identity_for_a_plain_empty_or_shallow_workspace() {
+    // A plain directory: no repository to identify.
+    let plain = Setup::new_with_fa_root();
+    let server = ProviderServer::start([hello(), hello(), hello()]).unwrap();
+    plain.provider(&server);
+    let run = plain.resume_run_in_workspace(&["ask", "one"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert!(
+        run.lines
+            .iter()
+            .all(|line| line["kind"] != "workspace_identified"),
+        "a plain directory writes no identity"
+    );
+
+    // A repository with no commits: no roots to record.
+    let empty = Setup::new_with_fa_root();
+    empty.provider(&server);
+    fakes::git::git(&empty.workspace(), &["init", "--quiet"]);
+    let run = empty.resume_run_in_workspace(&["ask", "one"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert!(
+        run.lines
+            .iter()
+            .all(|line| line["kind"] != "workspace_identified"),
+        "an empty repository writes no identity"
+    );
+
+    // A shallow clone: its roots are boundaries, not true roots.
+    let src = Setup::new_with_fa_root();
+    src.provider(&server);
+    init_repo(&src.workspace());
+    let shallow = Setup::new_with_fa_root();
+    shallow.provider(&server);
+    let url = format!("file://{}", src.workspace().display());
+    let status = Command::new("git")
+        .args([
+            "-c",
+            "protocol.file.allow=always",
+            "clone",
+            "--quiet",
+            "--depth",
+            "1",
+        ])
+        .arg(&url)
+        .arg(shallow.workspace())
+        .stdin(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "the shallow fixture clones");
+    assert_eq!(
+        fakes::git::git(
+            &shallow.workspace(),
+            &["rev-parse", "--is-shallow-repository"]
+        ),
+        "true",
+        "the fixture is actually shallow"
+    );
+    let run = shallow.resume_run_in_workspace(&["ask", "one"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert!(
+        run.lines
+            .iter()
+            .all(|line| line["kind"] != "workspace_identified"),
+        "a shallow repository writes no identity"
     );
 }

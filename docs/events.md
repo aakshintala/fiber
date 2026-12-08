@@ -364,7 +364,7 @@ the envelope's `ts`.
 
 #### `workspace_identified`
 
-Durable. The repository roots of the session's workspace, written once after `session_started` from a background thread, never on the startup path. A resume compares these roots with the repository now at the path and refuses `io_failed` when none matches (`docs/invocation.md`, "A resume whose workspace holds a different repository"). Absent for sessions recorded before this event, for workspaces that are not git repositories, have no commits, are shallow, or when the background write misses its deadline; a resume with no such event keeps legacy behavior.
+Durable. The repository roots of the session's workspace, written once after `session_started` from a background thread, never on the startup path. A resume compares these roots with the repository now at the path and refuses `io_failed` when none matches (`docs/invocation.md`, "Lifecycle"). Absent for sessions recorded before this event, for workspaces that are not git repositories, have no commits, are shallow, or when the background write misses its deadline; a resume with no such event keeps legacy behavior.
 
 | Key | Type | Required | Meaning |
 |---|---|---|---|

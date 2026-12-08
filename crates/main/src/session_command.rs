@@ -548,6 +548,38 @@ pub(crate) fn new_session(
     }
 }
 
+/// Identifies a new session's workspace in the background: roots are read
+/// off the startup path (up to 10 s) and a single `workspace_identified`
+/// follows `session_started`. Non-git, empty, shallow and timed-out
+/// workspaces write nothing, as does a session that exits first: the
+/// identity is optional, so a failed append never fails the session. A
+/// forked, rewound or moved session identifies its own workspace here;
+/// nothing copies its parent's event.
+fn spawn_workspace_identification(log: &Arc<Log>, workspace: &Path) {
+    let log = Arc::clone(log);
+    let workspace = workspace.to_path_buf();
+    std::thread::spawn(move || {
+        let Some(roots) = worktree::root_commits(&workspace) else {
+            return;
+        };
+        if log
+            .append(
+                &contract::events::Event::WorkspaceIdentified(
+                    contract::events::WorkspaceIdentified {
+                        root_commits: roots,
+                    },
+                ),
+                None,
+                None,
+            )
+            .is_err()
+        {
+            // The session exited first, or its directory went away with a
+            // provisional close: the identity is optional.
+        }
+    });
+}
+
 /// Builds and runs the session with an optional worktree. Every `Err` is
 /// reported by [`report`], after the worktree ends when one was created.
 #[allow(
@@ -1443,6 +1475,9 @@ pub(crate) fn assemble_session(
                     Err(code) => return Ok(Some(code)),
                     Ok(started) => started,
                 };
+                if started.is_ok() {
+                    spawn_workspace_identification(&log, &workspace);
+                }
                 finish(
                     started.map(|looped| {
                         let looped =
@@ -1874,7 +1909,10 @@ pub(crate) fn assemble_session(
                         })
                     }) {
                         Err(code) => return Ok(Some(code)),
-                        Ok(started) => started,
+                        Ok(started) => {
+                            spawn_workspace_identification(&log, &workspace);
+                            started
+                        }
                     }
                 }
             };
