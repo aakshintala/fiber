@@ -17,3 +17,12 @@ crates/main/tests/hub_daemon/hub_start_worktree.rs	fiber-5297	plan	2026-12-08T21
 docs/events.md	fiber-5297	plan	2026-12-08T21:09:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 docs/invocation.md	fiber-5297	plan	2026-12-08T21:09:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 crates/worktree/tests/fixtures/fake-git-hang/git	fiber-5297	grant	2026-12-08T21:53:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
+crates/tui/src/swapped.rs	fiber-5189	plan	2026-12-08T22:38:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+crates/tui/src/swapped_tests.rs	fiber-5189	plan	2026-12-08T22:38:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+crates/tui/src/skills_view.rs	fiber-5189	plan	2026-12-08T22:38:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+crates/tui/src/app/config_views.rs	fiber-5189	plan	2026-12-08T22:38:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+crates/tui/src/skills_view_tests.rs	fiber-5189	plan	2026-12-08T22:38:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+skills_view.rs	fiber-5189	plan	2026-12-08T22:38:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+crates/tui/src/snapshots/tui__skills_view__tests__skills_80x24.snap	fiber-5189	plan	2026-12-08T22:38:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+crates/tui/src/snapshots/tui__skills_view__tests__skills_text_80x24.snap	fiber-5189	plan	2026-12-08T22:38:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+docs/tui.md	fiber-5189	plan	2026-12-08T22:38:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
