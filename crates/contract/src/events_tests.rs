@@ -615,6 +615,13 @@ fn samples() -> Vec<(&'static str, Value)> {
             "supervised": true}),
         ),
         (
+            "workspace_identified",
+            json!({"root_commits": [
+                "0c1d9b8a2f3e4a5b6c7d8e9f0a1b2c3d4e5f6070",
+                "f7e6d5c4b3a29180706050403020100ffeeddccb",
+            ]}),
+        ),
+        (
             "rewound",
             json!({"new_session_id": "s2", "seq": 4, "from_session_id": "s1", "summary": "s"}),
         ),
@@ -2941,6 +2948,27 @@ fn a_session_started_omits_supervised_when_false_and_round_trips_when_true() {
     };
     assert!(present.supervised);
     assert_eq!(serde_json::to_value(&present).unwrap(), shown);
+}
+
+#[test]
+fn a_workspace_identified_round_trips_its_sorted_root_list() {
+    let payload = json!({"root_commits": [
+        "0c1d9b8a2f3e4a5b6c7d8e9f0a1b2c3d4e5f6070",
+        "f7e6d5c4b3a29180706050403020100ffeeddccb",
+    ]});
+    let Some(Event::WorkspaceIdentified(identified)) =
+        read("workspace_identified", payload.clone()).unwrap()
+    else {
+        panic!("not a workspace_identified");
+    };
+    assert_eq!(
+        identified.root_commits,
+        vec![
+            "0c1d9b8a2f3e4a5b6c7d8e9f0a1b2c3d4e5f6070".to_owned(),
+            "f7e6d5c4b3a29180706050403020100ffeeddccb".to_owned(),
+        ]
+    );
+    assert_eq!(serde_json::to_value(&identified).unwrap(), payload);
 }
 
 #[test]

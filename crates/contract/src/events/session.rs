@@ -79,6 +79,16 @@ pub struct SessionStarted {
     pub supervised: bool,
 }
 
+/// `workspace_identified`: the repository roots of the session's workspace,
+/// written once after `session_started` from a background thread, never on
+/// the startup path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceIdentified {
+    /// The full lowercase hex ids of every root commit reachable from `HEAD`,
+    /// sorted ascending, with no duplicates.
+    pub root_commits: Vec<String>,
+}
+
 /// A session's environment variables, without their values.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Variables {

@@ -2,9 +2,11 @@
 //! and resolves a launch directory to its project, by running the `git`
 //! program (`docs/architecture.md`).
 
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Output;
+use std::process::{Child, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use contract::ErrorCode;
@@ -12,6 +14,9 @@ use support::clock::Clock;
 
 /// The shared bound for Git commands in worktree operations.
 pub const DELEGATE_WORKTREE_BOUND: Duration = Duration::from_secs(120);
+
+/// How long a workspace identity read may run before it is skipped or refused.
+const WORKSPACE_IDENTITY_BOUND: Duration = Duration::from_secs(10);
 
 /// What can go wrong inspecting, removing or creating a worktree.
 #[derive(Debug, thiserror::Error)]
@@ -389,6 +394,300 @@ fn spawn_failed(path: &Path, source: io::Error) -> Error {
             source,
         }
     }
+}
+
+/// The root commits reachable from `HEAD`, in the form the durable identity
+/// event records. A shallow, empty or non-git workspace, and a read that
+/// exceeds its bound, has no identity to record.
+pub fn root_commits(path: &Path) -> Option<Vec<String>> {
+    root_commits_cancelled(path, &AtomicBool::new(false))
+}
+
+/// The root commits reachable from `HEAD`, unless `cancel` is set while Git
+/// is running. Cancellation kills and reaps that child before returning.
+pub fn root_commits_cancelled(path: &Path, cancel: &AtomicBool) -> Option<Vec<String>> {
+    root_commits_with_cancel(
+        "git",
+        &support::clock::System,
+        WORKSPACE_IDENTITY_BOUND,
+        path,
+        cancel,
+    )
+}
+
+/// The clock- and program-injected root read, for bounded-read tests.
+#[cfg(test)]
+fn root_commits_with(
+    program: &str,
+    clock: &dyn Clock,
+    bound: Duration,
+    path: &Path,
+) -> Option<Vec<String>> {
+    root_commits_with_cancel(program, clock, bound, path, &AtomicBool::new(false))
+}
+
+/// The clock-, program- and cancellation-injected root read.
+fn root_commits_with_cancel(
+    program: &str,
+    clock: &dyn Clock,
+    bound: Duration,
+    path: &Path,
+    cancel: &AtomicBool,
+) -> Option<Vec<String>> {
+    let started = clock.now();
+    let shallow = run_identity_command(
+        program,
+        clock,
+        started,
+        bound,
+        path,
+        &["rev-parse", "--is-shallow-repository"],
+        None,
+        Some(cancel),
+    )
+    .ok()??;
+    if shallow.status.success() && String::from_utf8_lossy(&shallow.stdout).trim() == "true" {
+        return None;
+    }
+    let roots = run_identity_command(
+        program,
+        clock,
+        started,
+        bound,
+        path,
+        &["rev-list", "--max-parents=0", "HEAD"],
+        None,
+        Some(cancel),
+    )
+    .ok()??;
+    if !roots.status.success() || cancel.load(Ordering::SeqCst) {
+        return None;
+    }
+    let text = String::from_utf8(roots.stdout).ok()?;
+    let mut roots: Vec<_> = text
+        .lines()
+        .map(str::trim)
+        .filter(|root| !root.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    roots.sort();
+    roots.dedup();
+    (!roots.is_empty()).then_some(roots)
+}
+
+/// A process output pipe drained while the child runs, so a large root list
+/// cannot fill a pipe and stall the bounded wait.
+type OutputReader = JoinHandle<io::Result<Vec<u8>>>;
+
+fn output_reader<R: Read + Send + 'static>(mut pipe: R) -> io::Result<OutputReader> {
+    std::thread::Builder::new()
+        .name("fiber-git-identity-output".to_owned())
+        .spawn(move || {
+            let mut bytes = Vec::new();
+            pipe.read_to_end(&mut bytes).map(|_| bytes)
+        })
+}
+
+fn read_output(reader: OutputReader) -> io::Result<Vec<u8>> {
+    reader
+        .join()
+        .map_err(|_| io::Error::other("git output reader panicked"))?
+}
+
+/// Runs one bounded git identity command, using `started` as the common
+/// deadline for a multi-command root read. `None` means cancellation.
+fn run_identity_command(
+    program: &str,
+    clock: &dyn Clock,
+    started: std::time::Instant,
+    bound: Duration,
+    path: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+    cancel: Option<&AtomicBool>,
+) -> io::Result<Option<Output>> {
+    if cancel.is_some_and(|cancel| cancel.load(Ordering::SeqCst)) {
+        return Ok(None);
+    }
+    let mut command = support::git::command(program);
+    command
+        .arg("-C")
+        .arg(path)
+        .args(args)
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn()?;
+    let stdout = match child
+        .stdout
+        .take()
+        .and_then(|pipe| output_reader(pipe).ok())
+    {
+        Some(reader) => reader,
+        None => {
+            stop_identity_child(&mut child);
+            return Err(io::Error::other("could not read git stdout"));
+        }
+    };
+    let stderr = match child
+        .stderr
+        .take()
+        .and_then(|pipe| output_reader(pipe).ok())
+    {
+        Some(reader) => reader,
+        None => {
+            stop_identity_child(&mut child);
+            let _ = read_output(stdout);
+            return Err(io::Error::other("could not read git stderr"));
+        }
+    };
+    let input_error = if let Some(input) = input {
+        match child.stdin.take() {
+            Some(mut stdin) => stdin.write_all(input).err(),
+            None => Some(io::Error::other("git stdin was not available")),
+        }
+    } else {
+        None
+    };
+
+    let mut first_poll = true;
+    let status = loop {
+        if cancel.is_some_and(|cancel| cancel.load(Ordering::SeqCst)) {
+            stop_identity_child(&mut child);
+            let _ = read_output(stdout);
+            let _ = read_output(stderr);
+            return Ok(None);
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(error) => {
+                stop_identity_child(&mut child);
+                let _ = read_output(stdout);
+                let _ = read_output(stderr);
+                return Err(error);
+            }
+        }
+        let elapsed = clock.now().saturating_duration_since(started);
+        if elapsed >= bound {
+            stop_identity_child(&mut child);
+            let _ = read_output(stdout);
+            let _ = read_output(stderr);
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "git command did not finish before its bound",
+            ));
+        }
+        let interval = if first_poll {
+            first_poll = false;
+            Duration::from_millis(1)
+        } else {
+            Duration::from_millis(10)
+        };
+        clock.sleep(interval.min(bound.saturating_sub(elapsed)));
+    };
+    let stdout = read_output(stdout)?;
+    let stderr = read_output(stderr)?;
+    if status.success()
+        && let Some(source) = input_error
+    {
+        return Err(source);
+    }
+    Ok(Some(Output {
+        status,
+        stdout,
+        stderr,
+    }))
+}
+
+/// Stops and reaps an identity-check child on cancellation or timeout.
+fn stop_identity_child(child: &mut Child) {
+    match child.kill() {
+        Ok(()) | Err(_) => {}
+    }
+    match child.wait() {
+        Ok(_) | Err(_) => {}
+    }
+}
+
+/// What `check_identity` found at the existing workspace path.
+#[derive(Debug, thiserror::Error)]
+pub enum IdentityError {
+    /// The path has no git repository sharing a recorded root.
+    #[error("{path} now holds a different repository")]
+    DifferentRepository {
+        /// The workspace path whose repository identity changed.
+        path: PathBuf,
+    },
+    /// Git could not complete the identity check.
+    #[error(transparent)]
+    Failed(#[from] Error),
+}
+
+/// Whether the repository at `path` still contains any recorded root commit.
+/// An empty list passes without starting Git, preserving legacy sessions.
+pub fn check_identity(path: &Path, recorded: &[String]) -> Result<(), IdentityError> {
+    check_identity_with(
+        "git",
+        &support::clock::System,
+        WORKSPACE_IDENTITY_BOUND,
+        path,
+        recorded,
+    )
+}
+
+/// The clock- and program-injected identity check, for bounded-read tests.
+#[cfg(test)]
+fn check_identity_with(
+    program: &str,
+    clock: &dyn Clock,
+    bound: Duration,
+    path: &Path,
+    recorded: &[String],
+) -> Result<(), IdentityError> {
+    if recorded.is_empty() {
+        return Ok(());
+    }
+    let mut input = Vec::new();
+    for root in recorded {
+        input.extend_from_slice(root.as_bytes());
+        input.push(b'\n');
+    }
+    let started = clock.now();
+    let output = run_identity_command(
+        program,
+        clock,
+        started,
+        bound,
+        path,
+        &["cat-file", "--batch-check"],
+        Some(&input),
+        None,
+    )
+    .map_err(|source| {
+        IdentityError::Failed(command_failed(path, "cat-file --batch-check", source))
+    })?
+    .ok_or_else(|| {
+        IdentityError::Failed(Error::Git {
+            path: path.to_owned(),
+            command: "cat-file --batch-check".to_owned(),
+            stderr: "identity check was cancelled".to_owned(),
+        })
+    })?;
+    if output.status.success()
+        && String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|line| line.split_ascii_whitespace().nth(1) == Some("commit"))
+    {
+        return Ok(());
+    }
+    Err(IdentityError::DifferentRepository {
+        path: path.to_owned(),
+    })
 }
 
 #[cfg(test)]

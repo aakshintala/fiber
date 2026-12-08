@@ -983,3 +983,36 @@ fn started_first_with_an_unopenable_log_is_corrupt() {
     std::os::unix::fs::symlink("events.jsonl", dir.join("events.jsonl")).unwrap();
     assert!(matches!(started_first(&dir), Err(FirstLineError::Corrupt)));
 }
+
+#[test]
+fn workspace_identified_reads_the_last_root_list_and_is_absent_without_the_event() {
+    let home = fakes::TempDir::new("log-workspace-identified");
+    let dir = home.path().join("with-identity");
+    let lines = [
+        json!({"kind": "session_started", "seq": 0, "payload": {"workspace": "/w"}}),
+        json!({"kind": "workspace_identified", "seq": 1, "payload": {
+            "root_commits": ["older"]
+        }}),
+        json!({"kind": "workspace_identified", "seq": 2, "payload": {
+            "root_commits": ["newer", "root"]
+        }}),
+    ];
+    let text = lines
+        .iter()
+        .map(Value::to_string)
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    write_log(&dir, text.as_bytes());
+    assert_eq!(
+        workspace_identified(&dir),
+        Some(vec!["newer".into(), "root".into()])
+    );
+
+    let without = home.path().join("without-identity");
+    write_log(
+        &without,
+        b"{\"kind\":\"session_started\",\"seq\":0,\"payload\":{\"workspace\":\"/w\"}}\n",
+    );
+    assert_eq!(workspace_identified(&without), None);
+}

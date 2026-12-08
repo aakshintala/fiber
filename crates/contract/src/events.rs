@@ -53,7 +53,7 @@ pub use session::{
     InputItem, Moved, NamedBy, Parent, QueuedMessage, Rewind, Rewound, SessionNamed,
     SessionStarted, SessionState, SessionStatus, ShellCommand, ShellCommandDelta,
     ShellCommandStarted, SteeringApplied, SteeringQueue, TurnCompleted, TurnOutcome, TurnStarted,
-    Variables, VariablesSource, Waiting, WaitingKind,
+    Variables, VariablesSource, Waiting, WaitingKind, WorkspaceIdentified,
 };
 
 use crate::{CommandId, Envelope, RequestId, SessionId};
@@ -127,6 +127,7 @@ section_kind!(ProcessBoundaryKind {
 });
 section_kind!(SessionAndTurnKind {
     SessionStarted,
+    WorkspaceIdentified,
     Rewound,
     Moved,
     TurnStarted,
@@ -526,6 +527,7 @@ kinds! {
     FiberStarted(FiberStarted) = "fiber_started", Durable, ProcessBoundary(FiberStarted);
     FiberExited(FiberExited) = "fiber_exited", Durable, ProcessBoundary(FiberExited);
     SessionStarted(SessionStarted) = "session_started", Durable, SessionAndTurn(SessionStarted);
+    WorkspaceIdentified(WorkspaceIdentified) = "workspace_identified", Durable, SessionAndTurn(WorkspaceIdentified);
     Rewound(Rewound) = "rewound", Durable, SessionAndTurn(Rewound);
     Moved(Moved) = "moved", Durable, SessionAndTurn(Moved);
     TurnStarted(TurnStarted) = "turn_started", Durable, SessionAndTurn(TurnStarted);

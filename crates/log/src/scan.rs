@@ -336,6 +336,27 @@ fn started_in(dir: &Path) -> Option<SessionStarted> {
     SessionStarted::parse(&first)
 }
 
+/// The roots in the last readable `workspace_identified` event in `dir`'s
+/// log. A missing or malformed event gives no identity. This scan runs no
+/// git; resume checks the returned roots through `worktree`.
+pub fn workspace_identified(dir: &Path) -> Option<Vec<String>> {
+    last_line_where(dir, |line| {
+        let value: Value = serde_json::from_slice(line).ok()?;
+        if contract::events::EventKind::from_name(value.get("kind")?.as_str()?)
+            != contract::events::EventKind::WorkspaceIdentified
+        {
+            return None;
+        }
+        value
+            .get("payload")?
+            .get("root_commits")?
+            .as_array()?
+            .iter()
+            .map(|root| root.as_str().map(str::to_owned))
+            .collect()
+    })
+}
+
 /// The `ts` of the last complete line of `events.jsonl` in `dir`: `None`
 /// when the log is missing or empty, when the last complete line does not
 /// parse, or when it holds no numeric `ts`. Bytes after the last `\n` are
