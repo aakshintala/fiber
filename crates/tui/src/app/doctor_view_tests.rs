@@ -212,7 +212,7 @@ fn slash_doctor_keeps_long_lines_whole_and_clips_them_without_wrapping() {
         .iter()
         .find(|line| line.contains("head:"))
         .expect("the report row is visible");
-    assert_eq!(report_row.chars().count(), usize::from(area.width));
+    assert_eq!(report_row.chars().count(), usize::from(area.width - 2));
     assert_eq!(
         screen.iter().filter(|line| line.contains('x')).count(),
         1,
