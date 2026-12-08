@@ -39,7 +39,6 @@ crates/tui/src/context_view.rs	fiber-5682	plan	2026-12-08T13:47:13Z	roundhouse-7
 crates/tui/src/context_view_tests.rs	fiber-5682	plan	2026-12-08T13:48:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
 crates/tui/src/skills_view_tests.rs	fiber-5682	plan	2026-12-08T14:04:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
 crates/tui/src/skills_view.rs	fiber-5682	plan	2026-12-08T14:19:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
-crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-477	grant	2026-12-08T14:24:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/sweep/477-snapshot	
 crates/tui/src/tools_view_tests.rs	fiber-5682	plan	2026-12-08T14:49:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5682-s2-shared-layout	
 crates/bench/examples/bench/wheel.rs:164-165	fiber-5297	plan	2026-12-08T17:25:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-other-repo	
 crates/contract/src/events.rs:56-56	fiber-5297	plan	2026-12-08T17:25:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-other-repo	
@@ -133,3 +132,4 @@ crates/worktree/src/lib.rs:393-394	fiber-5297	plan	2026-12-08T17:25:47Z	roundhou
 crates/worktree/src/lib_tests.rs:625-626	fiber-5297	plan	2026-12-08T17:25:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-other-repo	
 docs/events.md:364-365	fiber-5297	plan	2026-12-08T17:25:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-other-repo	
 docs/invocation.md:779-780	fiber-5297	plan	2026-12-08T17:25:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-other-repo	
+crates/loop/tests/fixtures/reviewer_eval/README.md:220-220	fiber-477	plan	2026-12-08T17:37:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/sweep/477-snapshot	
