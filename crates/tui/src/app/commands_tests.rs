@@ -11,7 +11,7 @@ use crate::ext::{
     Decision, Input as RendererInput, KeyOutcome, RawSpan, Renderer, SessionCtx, SessionVersion,
     TuiCommand,
 };
-use crate::keys::Key;
+use crate::keys::{Edit, Key};
 use crate::link::Line;
 use contract::ErrorCode;
 use serde_json::{Value, json};
@@ -3334,6 +3334,66 @@ fn focused_extension_input_requires_esc_and_an_extension_surface() {
 }
 
 #[test]
+fn extension_surface_keys_receives_key_text_and_paste_in_view() {
+    let value = json!({"title": "Inspector"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningCommand::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "view:inspector".to_owned(),
+        value.clone(),
+    ));
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionView);
+
+    // A key, typed text and a paste each reach the open view's `on_key`
+    // (`docs/tui.md`, "Input and focus").
+    assert_eq!(app.on_key(Key::Down, now()), Effect::None);
+    assert_eq!(app.on_key(Key::Char('x'), now()), Effect::None);
+    assert_eq!(app.on_edit(Edit::Paste("pasted".to_owned())), Effect::None);
+
+    assert_eq!(
+        renderer.focused.borrow().as_slice(),
+        &[
+            ("view:inspector".to_owned(), "down".to_owned()),
+            ("view:inspector".to_owned(), "x".to_owned()),
+            ("view:inspector".to_owned(), "pasted".to_owned()),
+        ]
+    );
+    assert!(app.extension_view_open());
+}
+
+#[test]
+fn extension_surface_keys_receives_key_text_and_paste_in_overlay() {
+    let value = json!({"message": "Confirm?"});
+    let mut app = attached();
+    let renderer = Rc::new(OpeningOverlay::new(value.clone()));
+    app.install_renderer(renderer.clone());
+    assert!(app.open_extension_surface(
+        "acme".to_owned(),
+        "overlay:prompt".to_owned(),
+        value.clone(),
+    ));
+    assert_eq!(app.top_surface(), crate::app::Surface::ExtensionOverlay);
+
+    // A key, typed text and a paste each reach the open overlay's `on_key`
+    // (`docs/tui.md`, "Input and focus").
+    assert_eq!(app.on_key(Key::Down, now()), Effect::None);
+    assert_eq!(app.on_key(Key::Char('x'), now()), Effect::None);
+    assert_eq!(app.on_edit(Edit::Paste("pasted".to_owned())), Effect::None);
+
+    assert_eq!(
+        renderer.keys.borrow().as_slice(),
+        &[
+            ("overlay:prompt".to_owned(), "down".to_owned()),
+            ("overlay:prompt".to_owned(), "x".to_owned()),
+            ("overlay:prompt".to_owned(), "pasted".to_owned()),
+        ]
+    );
+    assert!(app.extension_overlay_open());
+}
+
+#[test]
 fn replacing_an_extension_surface_requires_both_identity_parts() {
     use crate::mouse::TargetId;
 
@@ -3806,12 +3866,19 @@ impl Renderer for OpeningOverlay {
         slot: &str,
         input: crate::ext::FocusedInput<'_>,
     ) -> crate::ext::HandlerResult {
-        let crate::ext::FocusedInput::Key(key) = input else {
-            return crate::ext::HandlerResult::Handled(false);
+        let text = match input {
+            crate::ext::FocusedInput::Key(key) => key,
+            crate::ext::FocusedInput::Text(text) => text,
+            crate::ext::FocusedInput::Paste(text) => text,
         };
         self.keys
             .borrow_mut()
-            .push((slot.to_owned(), key.to_owned()));
+            .push((slot.to_owned(), text.to_owned()));
+        // Only Esc answers with a close: other keys, text and pastes
+        // fall through to the surfaces below.
+        if !matches!(input, crate::ext::FocusedInput::Key("esc")) {
+            return crate::ext::HandlerResult::Handled(false);
+        }
         if self.handled_esc.get() {
             crate::ext::HandlerResult::Handled(true)
         } else {
@@ -3959,12 +4026,14 @@ impl Renderer for OpeningCommand {
         slot: &str,
         input: crate::ext::FocusedInput<'_>,
     ) -> crate::ext::HandlerResult {
-        let crate::ext::FocusedInput::Key(key) = input else {
-            return crate::ext::HandlerResult::Handled(false);
+        let text = match input {
+            crate::ext::FocusedInput::Key(key) => key,
+            crate::ext::FocusedInput::Text(text) => text,
+            crate::ext::FocusedInput::Paste(text) => text,
         };
         self.focused
             .borrow_mut()
-            .push((slot.to_owned(), key.to_owned()));
+            .push((slot.to_owned(), text.to_owned()));
         crate::ext::HandlerResult::Handled(false)
     }
 }
