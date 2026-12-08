@@ -4,7 +4,7 @@
 //! embedded source and the launch version, so no test reads a file and
 //! nothing here touches the network.
 
-use crate::swapped::{Frame, Ink, List, Spot, rows_height};
+use crate::swapped::{rows_height, Frame, Ink, List, Spot};
 use crate::theme::Role;
 
 /// The bullet's marker: accent, as reply bullets draw
@@ -83,6 +83,13 @@ pub(crate) fn frame(
     let visible = rows_height(&frame, height);
     let last = frame.rows.len();
     frame.list.select(frame.list.selected(), last, visible);
+    if !frame.rows.is_empty() {
+        let last = frame.rows.len().saturating_sub(1);
+        let full = last.saturating_sub(visible.saturating_sub(1));
+        if frame.list.selected() == last && frame.list.top() > full {
+            frame.list.set_line_window(last, full);
+        }
+    }
     frame
 }
 
@@ -97,7 +104,9 @@ fn push_line(rows: &mut Vec<Vec<(String, Option<Spot>, Ink)>>, line: &str, width
     }
     if let Some(body) = line.strip_prefix(SOURCE_BULLET) {
         // The marker's display width, not its bytes: `•` takes one cell.
-        let body_width = width.saturating_sub(crate::format::width(BULLET)).max(1);
+        let body_width = width
+            .saturating_sub(4 + crate::format::width(BULLET))
+            .max(1);
         let mut wrapped = crate::format::wrap(body, body_width).into_iter();
         match wrapped.next() {
             Some(first) => {
@@ -118,7 +127,8 @@ fn push_line(rows: &mut Vec<Vec<(String, Option<Spot>, Ink)>>, line: &str, width
         }
         return;
     }
-    for row in crate::format::wrap(line, width) {
+    let body_width = width.saturating_sub(4).max(1);
+    for row in crate::format::wrap(line, body_width) {
         rows.push(vec![(row, None, Ink::Plain)]);
     }
 }
