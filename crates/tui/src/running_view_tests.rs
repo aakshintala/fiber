@@ -300,15 +300,15 @@ fn jobs_focus_is_drawn_on_an_action_row(app: &App, expected: usize) {
     crate::swapped::render(&frame, area, &mut buffer, &mut Vec::new());
     assert_eq!(
         (0..area.width)
-            .map(|x| buffer[(x, 1)].symbol())
+            .map(|x| buffer[(x, 2)].symbol())
             .collect::<String>()
             .trim(),
         "Jobs · 2 running"
     );
-    assert!(buffer[(0, 1)].modifier.contains(Modifier::BOLD));
-    assert!(!buffer[(0, 1)].modifier.contains(Modifier::REVERSED));
+    assert!(buffer[(2, 2)].modifier.contains(Modifier::BOLD));
+    assert!(!buffer[(2, 2)].modifier.contains(Modifier::REVERSED));
     assert!(
-        buffer[(0, u16::try_from(expected).unwrap() + 1)]
+        buffer[(2, u16::try_from(expected).unwrap() + 2)]
             .modifier
             .contains(Modifier::REVERSED)
     );
@@ -385,9 +385,9 @@ fn jobs_screen_has_a_title_only_header_and_a_clickable_footer_esc() {
     assert!(title.starts_with(" Running jobs  /jobs"), "{title:?}");
     assert!(!title.contains("Esc"), "{title:?}");
     assert_eq!(row_text(7), frame.footer);
-    assert_eq!(row_text(1).trim(), "Jobs · 2 running");
-    assert!(buffer[(0, 1)].modifier.contains(Modifier::BOLD));
-    assert!(!buffer[(0, 1)].modifier.contains(Modifier::REVERSED));
+    assert_eq!(row_text(2).trim(), "Jobs · 2 running");
+    assert!(buffer[(2, 2)].modifier.contains(Modifier::BOLD));
+    assert!(!buffer[(2, 2)].modifier.contains(Modifier::REVERSED));
 
     let esc_targets: Vec<_> = targets
         .iter()
