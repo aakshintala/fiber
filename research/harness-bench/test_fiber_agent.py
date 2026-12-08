@@ -223,6 +223,19 @@ class FakeEnvironment:
                 real = self._follow(raw)
                 self._nodes[real]["mode"] = mode
             return SimpleNamespace(return_code=0, stdout="", stderr="")
+        if argv[0] == "mv" and len(argv) == 3:
+            _, src, dst = argv
+            if self._resolve(src) is None or self._resolve(dst) is None:
+                raise AssertionError(f"unexpected move: {src!r} -> {dst!r}")
+            node = self._nodes.pop(src, None)
+            if node is None:
+                return SimpleNamespace(return_code=1, stdout="", stderr="")
+            dst_node = self._nodes.get(dst)
+            if dst_node is not None and dst_node["kind"] == "dir":
+                dst = dst.rstrip("/") + "/" + Path(src).name
+            self._ensure_parent(dst)
+            self._nodes[dst] = node
+            return SimpleNamespace(return_code=0, stdout="", stderr="")
         if argv[:2] == ["ln", "-sf"] and len(argv) == 4:
             _, _, src, dst = argv
             if self._resolve(src) is None or self._resolve(dst) is None:
@@ -647,7 +660,7 @@ class CredentialSetupTest(FakeFiberHomeTest):
 
         asyncio.run(setup_then_run())
 
-        self.assertEqual(len(environment.uploads), 3)
+        self.assertEqual(len(environment.uploads), 4)
         self.assertEqual(
             environment.container_mode("/tmp/fiber-secrets/codex/default"), 0o600
         )
@@ -674,6 +687,7 @@ class CredentialSetupTest(FakeFiberHomeTest):
                 "mkdir -p /tmp/fiber-secrets/codex ~/.fiber/credentials/codex",
                 "mkdir -p /tmp/fiber-bin /tmp/fiber-events",
                 "mkdir -p /tmp/fiber-ext",
+                "mkdir -p /tmp/fiber-config",
                 "chmod 700 ~/.fiber ~/.fiber/credentials "
                 "~/.fiber/credentials/codex "
                 "/tmp/fiber-secrets /tmp/fiber-secrets/codex",
@@ -689,6 +703,9 @@ class CredentialSetupTest(FakeFiberHomeTest):
                 "chmod 755 /tmp/fiber-bin/fiber-keeper",
                 "test -f /tmp/fiber-bin/fiber-keeper",
                 "/tmp/fiber-bin/fiber extension install /tmp/fiber-ext/codex",
+                "mv /tmp/fiber-config/config.json ~/.fiber/config.json",
+                "chmod 644 ~/.fiber/config.json",
+                "test -f ~/.fiber/config.json",
                 "command -v bash",
                 "/tmp/fiber-bin/fiber --version",
                 ADAPTER.probe_commands()[2],
@@ -725,7 +742,7 @@ class CredentialSetupTest(FakeFiberHomeTest):
 
         asyncio.run(setup_then_run())
 
-        self.assertEqual(len(environment.uploads), 3)
+        self.assertEqual(len(environment.uploads), 4)
         source, target = environment.uploads[0]
         self.assertEqual(source, host_entry)
         self.assertEqual(target, "/tmp/fiber-secrets/codex/default")
@@ -735,6 +752,9 @@ class CredentialSetupTest(FakeFiberHomeTest):
         keeper_source, keeper_target = environment.uploads[2]
         self.assertEqual(keeper_source, bindir / "fiber-keeper")
         self.assertEqual(keeper_target, "/tmp/fiber-bin/fiber-keeper")
+        config_source, config_target = environment.uploads[3]
+        self.assertEqual(config_source, self.fake_home / "config.json.upload")
+        self.assertEqual(config_target, "/tmp/fiber-config/config.json")
         chown_commands = [
             command
             for command in environment.commands
@@ -1064,6 +1084,80 @@ class KeeperSetupTest(FakeFiberHomeTest):
         self.assertIn("fiber-keeper", message)
         self.assertEqual(environment.commands, [])
         self.assertEqual(environment.uploads, [])
+
+
+class ContainerConfigTest(FakeFiberHomeTest):
+    def test_container_config_content(self):
+        self._prepare_trial(label="work")
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        self._run_setup(environment)
+        staged = self.fake_home / "config.json.upload"
+        self.assertEqual(
+            json.loads(staged.read_text(encoding="utf-8")),
+            {"providers": {"codex": {"credential": "work"}}},
+        )
+        self.assertIn(
+            (staged, "/tmp/fiber-config/config.json"),
+            [(source, target) for source, target in environment.uploads],
+        )
+        self.assertEqual(
+            environment.container_mode("~/.fiber/config.json"), 0o644
+        )
+
+    def test_container_config_steps_carry_no_label(self):
+        self._prepare_trial(label="work")
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        self._run_setup(environment)
+        config_commands = [
+            command
+            for command in environment.commands
+            if "/tmp/fiber-config" in command or ".fiber/config.json" in command
+        ]
+        self.assertEqual(
+            config_commands,
+            [
+                "mkdir -p /tmp/fiber-config",
+                "mv /tmp/fiber-config/config.json ~/.fiber/config.json",
+                "chmod 644 ~/.fiber/config.json",
+                "test -f ~/.fiber/config.json",
+            ],
+        )
+        for command in config_commands:
+            self.assertNotIn("work", command)
+
+    def test_container_config_failure_carries_no_label(self):
+        self._prepare_trial(label="work")
+        environment = FakeEnvironment(
+            fail_prefixes=("mv /tmp/fiber-config/config.json",)
+        )
+        self.addCleanup(environment.cleanup)
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_setup(environment)
+        message = str(caught.exception)
+        self.assertIn("mv /tmp/fiber-config/config.json", message)
+        self.assertNotIn("work", message)
+        self.assertNotIn(FAKE_CREDENTIAL_CONTENT, message)
+        self.assertFalse(
+            any("fiber ask " in command for command in environment.commands)
+        )
+
+    def test_setup_refuses_missing_label_before_any_change(self):
+        self._write_fake_host_credential("work")
+        bindir = self._write_fake_host_bin_dir()
+        self._patch_bin_dir_env(bindir)
+        self._patch_extension_src_env(self._write_fake_extension_src())
+        environment = FakeEnvironment()
+        self.addCleanup(environment.cleanup)
+        with self.assertRaises(RuntimeError) as caught:
+            self._run_setup(environment)
+        message = str(caught.exception)
+        self.assertIn('providers."codex".credential', message)
+        self.assertIn("config.json", message)
+        self.assertEqual(environment.commands, [])
+        self.assertEqual(environment.uploads, [])
+        self.assertEqual(environment.dir_uploads, [])
 
 
 class ProviderInstallTest(FakeFiberHomeTest):

@@ -21,7 +21,10 @@ the trial tests this branch's tree with no image change. Setup also
 uploads this tree's ``providers/codex`` dir from
 ``FIBER_CODEX_EXTENSION_SRC`` to ``/tmp/fiber-ext/codex`` and installs
 it with the uploaded binary, keeping the provider version matched to
-the binary. ``run()`` redirects the ``fiber ask`` event stream to
+the binary. Setup also stages the container ``config.json`` naming the
+resolved label at ``providers."codex".credential`` and moves it into
+place, so ``fiber ask`` finds the credential without a default.
+``run()`` redirects the ``fiber ask`` event stream to
 ``/tmp/fiber-events/events.jsonl`` and downloads it to the host path in
 ``FiberOptions.events_output``, where ``read_usage.py`` reads it. ``run()``
 opens with the allowlist probe through the uploaded binary and bash
@@ -103,6 +106,12 @@ CONTAINER_KEEPER_PATH = "/tmp/fiber-bin/fiber-keeper"
 FIBER_CODEX_EXTENSION_SRC_ENV = "FIBER_CODEX_EXTENSION_SRC"
 CONTAINER_EXTENSION_DIR = "/tmp/fiber-ext"
 CONTAINER_EXTENSION_PATH = "/tmp/fiber-ext/codex"
+# The container config holds the codex credential label, which is
+# configuration rather than a secret, so the agent user must read it.
+CONFIG_MODE = 0o644
+CONTAINER_CONFIG_DIR = "/tmp/fiber-config"
+CONTAINER_CONFIG_STAGING = "/tmp/fiber-config/config.json"
+CONTAINER_CONFIG_PATH = "~/.fiber/config.json"
 EVENTS_CONTAINER_DIR = "/tmp/fiber-events"
 EVENTS_CONTAINER_PATH = "/tmp/fiber-events/events.jsonl"
 DEFAULT_EVENTS_OUTPUT = "events.jsonl"
@@ -297,6 +306,33 @@ def codex_extension_src() -> Path:
     return path
 
 
+def container_config_text(label: str) -> str:
+    """The container ``config.json`` content naming the credential label.
+
+    The shape is exactly ``{"providers": {"codex": {"credential": ...}}}``
+    (``docs/configuration.md`` "Keys": ``providers."<name>".credential`` is
+    the credential label a new session uses).
+    """
+    return json.dumps({"providers": {"codex": {"credential": _check_label(label)}}})
+
+
+def host_config_staging_path(
+    home: str | os.PathLike[str] | None = None,
+) -> Path:
+    """The host staging file setup writes the container config through."""
+    return fiber_home(home) / "config.json.upload"
+
+
+def container_config_staging() -> str:
+    """The staging path of the container config file.
+
+    Setup uploads the host staging file here, then moves it to the
+    container config path, so the label (an email address) never appears
+    in an exec command, a log, or an error.
+    """
+    return CONTAINER_CONFIG_STAGING
+
+
 def extension_install_command() -> str:
     """The container command installing the uploaded provider extension."""
     return f"{CONTAINER_BINARY_PATH} extension install {CONTAINER_EXTENSION_PATH}"
@@ -472,7 +508,12 @@ class FiberAgent(BaseAgent):
         credential_pre, credential_post = credential_setup_commands(credential)
         binary_pre, binary_post = binary_setup_commands(binary, keeper)
         pre_upload = (
-            credential_pre + binary_pre + (f"mkdir -p {CONTAINER_EXTENSION_DIR}",)
+            credential_pre
+            + binary_pre
+            + (
+                f"mkdir -p {CONTAINER_EXTENSION_DIR}",
+                f"mkdir -p {CONTAINER_CONFIG_DIR}",
+            )
         )
         post_upload = credential_post + binary_post
         for command in pre_upload:
@@ -511,6 +552,15 @@ class FiberAgent(BaseAgent):
                 "fiber provider upload failed "
                 f"for {extension_src}: {type(error).__name__}"
             ) from error
+        host_staging = host_config_staging_path()
+        host_staging.write_text(container_config_text(label), encoding="utf-8")
+        try:
+            await environment.upload_file(host_staging, container_config_staging())
+        except Exception as error:
+            raise RuntimeError(
+                "fiber config upload failed "
+                f"for {host_staging}: {type(error).__name__}"
+            ) from error
         for command in post_upload:
             result = await environment.exec(command=command)
             if result.return_code != 0:
@@ -525,6 +575,18 @@ class FiberAgent(BaseAgent):
                 "fiber extension install failed "
                 f"with status {install_result.return_code}: {install_command}"
             )
+        config_post_upload = (
+            f"mv {container_config_staging()} {CONTAINER_CONFIG_PATH}",
+            f"chmod {CONFIG_MODE:o} {CONTAINER_CONFIG_PATH}",
+            f"test -f {CONTAINER_CONFIG_PATH}",
+        )
+        for command in config_post_upload:
+            result = await environment.exec(command=command)
+            if result.return_code != 0:
+                raise RuntimeError(
+                    "fiber container setup failed "
+                    f"with status {result.return_code}: {command}"
+                )
         return None
 
     async def check_allowlist(self, environment: BaseEnvironment) -> None:
