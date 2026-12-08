@@ -1218,11 +1218,66 @@ fn a_hub_prompt_into_a_different_repository_is_refused_io_failed() {
     init_repo(&setup.workspace());
     let roots = support::git_roots(&setup.workspace());
     assert_eq!(roots.len(), 1);
-    // The session joins its background identity write before exiting, so one
-    // ask records the event; a present event must follow `session_started`.
-    let (code, lines) = setup.run(&["ask", "one"]);
-    assert_eq!(code, Some(0));
-    let id = lines[0]["session_id"].as_str().unwrap().to_owned();
+    // The background thread streams the identity live: waiting for it here
+    // proves it arrives while the writing session is still alive, however the
+    // turn interleaves.
+    let mut command = setup.fiber_in_workspace(&["ask", "one"]);
+    let (mut child, watchdog) = support::spawn_watched(&mut command);
+    let group = child.id();
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let (err_tx, err_rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut reader = BufReader::new(stderr);
+        let mut buf = String::new();
+        match std::io::Read::read_to_string(&mut reader, &mut buf) {
+            Ok(_) | Err(_) => {}
+        }
+        match err_tx.send(buf) {
+            Ok(()) | Err(_) => {}
+        }
+    });
+    let (tx, stdout_rx) = mpsc::channel();
+    thread::spawn(move || {
+        for line in std::io::BufRead::lines(BufReader::new(stdout)) {
+            if tx.send(line.unwrap()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut streamed: Vec<Value> = Vec::new();
+    loop {
+        let line = setup
+            .deadline
+            .recv(&stdout_rx)
+            .expect("waited until the deadline for workspace_identified");
+        if support::is_status(&line) {
+            continue;
+        }
+        let line: Value = serde_json::from_str(&line).unwrap();
+        streamed.push(line.clone());
+        if line["kind"] == "workspace_identified" {
+            break;
+        }
+    }
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait()).unwrap());
+    let status = match setup.deadline.recv(&finished) {
+        Ok(status) => status.unwrap(),
+        Err(_) => support::expired(setup.deadline, group, &finished, "`fiber ask` to exit"),
+    };
+    assert!(
+        !fakes::group_alive(group),
+        "`fiber ask` left a process in its group behind"
+    );
+    watchdog.stand_down(setup.deadline.cleanup_phase());
+    let stderr = setup
+        .deadline
+        .recv(&err_rx)
+        .expect("waited until the deadline for stderr to close");
+    assert_eq!(status.code(), Some(0), "stderr: {stderr}");
+    drop(stdout_rx);
+    let id = streamed[0]["session_id"].as_str().unwrap().to_owned();
     let log = setup.log(&id);
     assert_eq!(
         log.iter()
@@ -1293,11 +1348,66 @@ fn a_hub_prompt_into_the_same_repository_resumes() {
     init_repo(&setup.workspace());
     let roots = support::git_roots(&setup.workspace());
     assert_eq!(roots.len(), 1);
-    // The session joins its background identity write before exiting, so one
-    // ask records the event; a present event must follow `session_started`.
-    let (code, lines) = setup.run(&["ask", "one"]);
-    assert_eq!(code, Some(0));
-    let id = lines[0]["session_id"].as_str().unwrap().to_owned();
+    // The background thread streams the identity live: waiting for it here
+    // proves it arrives while the writing session is still alive, however the
+    // turn interleaves.
+    let mut command = setup.fiber_in_workspace(&["ask", "one"]);
+    let (mut child, watchdog) = support::spawn_watched(&mut command);
+    let group = child.id();
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let (err_tx, err_rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut reader = BufReader::new(stderr);
+        let mut buf = String::new();
+        match std::io::Read::read_to_string(&mut reader, &mut buf) {
+            Ok(_) | Err(_) => {}
+        }
+        match err_tx.send(buf) {
+            Ok(()) | Err(_) => {}
+        }
+    });
+    let (tx, stdout_rx) = mpsc::channel();
+    thread::spawn(move || {
+        for line in std::io::BufRead::lines(BufReader::new(stdout)) {
+            if tx.send(line.unwrap()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut streamed: Vec<Value> = Vec::new();
+    loop {
+        let line = setup
+            .deadline
+            .recv(&stdout_rx)
+            .expect("waited until the deadline for workspace_identified");
+        if support::is_status(&line) {
+            continue;
+        }
+        let line: Value = serde_json::from_str(&line).unwrap();
+        streamed.push(line.clone());
+        if line["kind"] == "workspace_identified" {
+            break;
+        }
+    }
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait()).unwrap());
+    let status = match setup.deadline.recv(&finished) {
+        Ok(status) => status.unwrap(),
+        Err(_) => support::expired(setup.deadline, group, &finished, "`fiber ask` to exit"),
+    };
+    assert!(
+        !fakes::group_alive(group),
+        "`fiber ask` left a process in its group behind"
+    );
+    watchdog.stand_down(setup.deadline.cleanup_phase());
+    let stderr = setup
+        .deadline
+        .recv(&err_rx)
+        .expect("waited until the deadline for stderr to close");
+    assert_eq!(status.code(), Some(0), "stderr: {stderr}");
+    drop(stdout_rx);
+    let id = streamed[0]["session_id"].as_str().unwrap().to_owned();
     let log = setup.log(&id);
     assert_eq!(
         log.iter()

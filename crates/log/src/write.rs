@@ -256,6 +256,7 @@ impl Log {
                 session: inner.session_id.0.clone(),
             });
         }
+        // debt: join or cancel the identity write before writing moved/rewound, then remove this refusal
         if inner.terminal_written && matches!(event, Event::WorkspaceIdentified(_)) {
             // A `moved` or `rewound` line is already on the log: the old
             // process's background identity write landing after one would
