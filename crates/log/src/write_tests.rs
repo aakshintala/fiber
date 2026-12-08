@@ -1850,7 +1850,7 @@ fn identified_event() -> Event {
 
 fn rewound_event() -> Event {
     Event::Rewound(contract::events::Rewound {
-        new_session_id: SessionId("s_new".into()),
+        new_session_id: SessionId::parse("s_00000000000000e1").expect("canonical session ID"),
         seq: Seq(3),
         from_session_id: None,
         summary: None,
@@ -1883,7 +1883,7 @@ fn workspace_identified_is_refused_after_a_moved_line() {
     log.append(&identified_event(), None, None).unwrap();
     log.append(&moved_event(), None, None).unwrap();
     refused_after_terminal(&log);
-    let lines = crate::read(&sessions.path().join("s_1")).unwrap();
+    let lines = crate::read(&sessions.path().join("s_77ceec1a9c3f6d4a")).unwrap();
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[1].kind(), EventKind::Moved);
 }
@@ -1904,7 +1904,7 @@ fn workspace_identified_appends_after_a_fiber_exited_line() {
     let (sessions, log) = offer_log();
     log.append(&exited_event(), None, None).unwrap();
     log.append(&identified_event(), None, None).unwrap();
-    let lines = crate::read(&sessions.path().join("s_1")).unwrap();
+    let lines = crate::read(&sessions.path().join("s_77ceec1a9c3f6d4a")).unwrap();
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[1].kind(), EventKind::WorkspaceIdentified);
 }
@@ -1919,7 +1919,7 @@ fn other_events_still_append_after_a_terminal_line() {
     let (sessions, log) = offer_log();
     log.append(&exited_event(), None, None).unwrap();
     log.append(&started(), None, None).unwrap();
-    let lines = crate::read(&sessions.path().join("s_1")).unwrap();
+    let lines = crate::read(&sessions.path().join("s_77ceec1a9c3f6d4a")).unwrap();
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[1].kind(), EventKind::FiberStarted);
     // A `moved` line likewise keeps every later append but the background
@@ -1927,7 +1927,7 @@ fn other_events_still_append_after_a_terminal_line() {
     let (sessions, log) = offer_log();
     log.append(&moved_event(), None, None).unwrap();
     log.append(&started(), None, None).unwrap();
-    let lines = crate::read(&sessions.path().join("s_1")).unwrap();
+    let lines = crate::read(&sessions.path().join("s_77ceec1a9c3f6d4a")).unwrap();
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[1].kind(), EventKind::FiberStarted);
 }

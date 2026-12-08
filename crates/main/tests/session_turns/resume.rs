@@ -2474,7 +2474,7 @@ fn a_resume_into_a_different_repository_is_refused_io_failed() {
     let sessions = project_sessions(&setup, &setup.workspace());
     hand_built_in(
         &sessions,
-        "s_5297diff",
+        "s_52970000000000d1",
         &workspace.display().to_string(),
         vec![(
             Event::WorkspaceIdentified(WorkspaceIdentified {
@@ -2484,7 +2484,7 @@ fn a_resume_into_a_different_repository_is_refused_io_failed() {
             None,
         )],
     );
-    let log_path = sessions.join("s_5297diff").join("events.jsonl");
+    let log_path = sessions.join("s_52970000000000d1").join("events.jsonl");
     let before = fs::read(&log_path).unwrap();
     // Swap the workspace for an unrelated repository at the same path.
     fs::remove_dir_all(&workspace).unwrap();
@@ -2499,7 +2499,7 @@ fn a_resume_into_a_different_repository_is_refused_io_failed() {
         "the fixture holds different roots"
     );
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_5297diff", "two"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_52970000000000d1", "two"]);
     assert_pre_session(&run, 1, "io_failed");
     let message = run.last()["payload"]["error"]["message"].as_str().unwrap();
     assert!(
@@ -2525,7 +2525,7 @@ fn a_resume_into_the_same_repository_resumes() {
     let sessions = project_sessions(&setup, &setup.workspace());
     hand_built_in(
         &sessions,
-        "s_5297same",
+        "s_52970000000000d2",
         &workspace.display().to_string(),
         vec![(
             Event::WorkspaceIdentified(WorkspaceIdentified {
@@ -2536,12 +2536,12 @@ fn a_resume_into_the_same_repository_resumes() {
         )],
     );
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_5297same", "two"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_52970000000000d2", "two"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.session_id(), "s_5297same");
+    assert_eq!(run.session_id(), "s_52970000000000d2");
     assert_eq!(server.requests().len(), 1, "the resumed turn runs");
     // A resume never identifies again: the log keeps its single event.
-    let log_path = sessions.join("s_5297same").join("events.jsonl");
+    let log_path = sessions.join("s_52970000000000d2").join("events.jsonl");
     let log = fs::read_to_string(&log_path).unwrap();
     assert_eq!(
         log.lines()
@@ -2562,7 +2562,7 @@ fn a_resume_without_a_recorded_identity_keeps_legacy_behavior() {
     let sessions = project_sessions(&setup, &setup.workspace());
     hand_built_in(
         &sessions,
-        "s_5297legacy",
+        "s_52970000000000d3",
         &workspace.display().to_string(),
         vec![],
     );
@@ -2576,9 +2576,9 @@ fn a_resume_without_a_recorded_identity_keeps_legacy_behavior() {
     fakes::git::git(&workspace, &["add", "."]);
     fakes::git::git(&workspace, &["commit", "--quiet", "-m", "other"]);
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_5297legacy", "two"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_52970000000000d3", "two"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.session_id(), "s_5297legacy");
+    assert_eq!(run.session_id(), "s_52970000000000d3");
 }
 
 #[test]
@@ -2596,7 +2596,7 @@ fn a_resume_into_a_deleted_workspace_keeps_no_longer_exists() {
     let sessions = project_sessions(&setup, &setup.workspace());
     hand_built_in(
         &sessions,
-        "s_5297gone",
+        "s_52970000000000d4",
         &gone.display().to_string(),
         vec![(
             Event::WorkspaceIdentified(WorkspaceIdentified {
@@ -2608,7 +2608,7 @@ fn a_resume_into_a_deleted_workspace_keeps_no_longer_exists() {
     );
     fs::remove_dir_all(&gone).unwrap();
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_5297gone", "two"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_52970000000000d4", "two"]);
     assert_pre_session(&run, 1, "io_failed");
     let message = run.last()["payload"]["error"]["message"].as_str().unwrap();
     assert!(message.contains("no longer exists"), "{message}");
@@ -2643,7 +2643,7 @@ fn a_resume_into_a_fresh_clone_of_the_same_repository_resumes() {
     let sessions = project_sessions(&setup, &setup.workspace());
     hand_built_in(
         &sessions,
-        "s_5297clone",
+        "s_52970000000000d5",
         &workspace.display().to_string(),
         vec![(
             Event::WorkspaceIdentified(WorkspaceIdentified {
@@ -2654,9 +2654,9 @@ fn a_resume_into_a_fresh_clone_of_the_same_repository_resumes() {
         )],
     );
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_5297clone", "two"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_52970000000000d5", "two"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.session_id(), "s_5297clone");
+    assert_eq!(run.session_id(), "s_52970000000000d5");
 }
 
 #[test]
