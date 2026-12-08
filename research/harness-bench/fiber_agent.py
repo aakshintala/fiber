@@ -19,17 +19,23 @@ value. Setup also uploads the branch-built static fiber binary named by
 container path, so the trial tests this branch's tree with no image
 change. ``run()`` redirects the ``fiber ask`` event stream to
 ``/tmp/fiber-events/events.jsonl`` and downloads it to the host path in
-``FiberOptions.events_output``, where ``read_usage.py`` reads it. Setup
-ends with an allowlist probe through the uploaded binary and bash
-``/dev/tcp`` connects: the regex-log image ships no scripting runtime or
-download tools, so the probe uses only the already-present binary plus
-bash. The copies
+``FiberOptions.events_output``, where ``read_usage.py`` reads it. ``run()``
+opens with the allowlist probe through the uploaded binary and bash
+``/dev/tcp`` HTTP HEAD replies: the regex-log image ships no scripting
+runtime or download tools, so the probe uses only the already-present
+binary plus bash. The probe sends an HTTP HEAD over ``/dev/tcp`` to port
+80 and judges by the reply bytes, never the exit code, because Harbor's
+egress sidecar transparently proxies bare TCP connects (a connect-only
+probe succeeds for every host under any policy). Only at the start of
+``run()`` does the probe test the agent's real network. The copies
 die with their disposable task container. Credential bytes never enter a
 shell command, a log line, or an error: ``upload_file`` moves the bytes;
 every ``exec`` command and every raised error names paths only. Setup
 hardens the container directory modes, re-applies the destination modes,
 and refuses to let ``fiber ask`` start until both entries are present as
-regular files and the probe passes.
+regular files; the ``run()``-start probe refuses the model call unless the
+trial network is isolated to ``chatgpt.com`` (an ``HTTP/`` reply from the
+allowlist host and an empty reply from the control host).
 """
 
 from __future__ import annotations
@@ -262,30 +268,43 @@ def binary_setup_commands(
 
 
 def probe_commands() -> tuple[str, ...]:
-    """Allowlist probe commands, run after both uploads harden.
+    """Allowlist probe commands, run at the start of run().
 
     The regex-log image ships no scripting runtime or download tools, so
-    the probe uses only the uploaded binary and bash TCP connects: first
-    prove ``bash`` exists (POSIX shell has no TCP primitive and the
-    image's shell is unknown), then prove the branch-built binary runs,
-    then prove the allowlist host connects with a bounded wait. No model
-    call, login, or credential read.
+    the probe uses only the uploaded binary and bash: first prove ``bash``
+    exists (POSIX shell has no TCP primitive and the image's shell is
+    unknown), then prove the branch-built binary runs, then send an HTTP
+    HEAD to the allowlist host over ``/dev/tcp`` port 80 and print the
+    first reply line. A bare connect is not judged: Harbor's egress
+    sidecar transparently proxies every TCP connect, so only the reply
+    bytes tell an allowlisted host from a blocked one. No model call,
+    login, or credential read.
     """
     return (
         "command -v bash",
         f"{CONTAINER_BINARY_PATH} --version",
-        f"timeout 10 bash -c 'cat < /dev/null > /dev/tcp/{ALLOWLIST_HOST}/443'",
+        (
+            f"timeout 10 bash -c 'exec 3<>/dev/tcp/{ALLOWLIST_HOST}/80; "
+            f"printf \"HEAD / HTTP/1.0\\r\\nHost: {ALLOWLIST_HOST}\\r\\n"
+            "Connection: close\\r\\n\\r\\n\" >&3; "
+            "IFS= read -r line <&3; printf \"%s\" \"$line\"'"
+        ),
     )
 
 
 def probe_control_command() -> str:
-    """The negative allowlist check: the control host must NOT connect.
+    """The negative allowlist check: the control host must reply empty.
 
-    A zero exit means the trial network is wide open, so the caller treats
-    it as a failure. A refused (or timed-out) connect is the passing case.
+    The caller sends the same HTTP HEAD to the control host and judges by
+    the reply bytes, never the exit code: an empty reply is the passing
+    case, and any ``HTTP/`` (or other) reply means the trial network is
+    wide open.
     """
     return (
-        f"timeout 10 bash -c 'cat < /dev/null > /dev/tcp/{CONTROL_HOST}/443'"
+        f"timeout 10 bash -c 'exec 3<>/dev/tcp/{CONTROL_HOST}/80; "
+        f"printf \"HEAD / HTTP/1.0\\r\\nHost: {CONTROL_HOST}\\r\\n"
+        "Connection: close\\r\\n\\r\\n\" >&3; "
+        "IFS= read -r line <&3; printf \"%s\" \"$line\"'"
     )
 
 
@@ -423,29 +442,46 @@ class FiberAgent(BaseAgent):
                     "fiber container setup failed "
                     f"with status {result.return_code}: {command}"
                 )
-        await self.check_allowlist(environment)
         return None
 
     async def check_allowlist(self, environment: BaseEnvironment) -> None:
         """Probe the trial network through the uploaded binary and bash.
 
-        The allowlist host must connect; the control host must not. A
-        refused control connect is the passing case, so only its success
-        raises.
+        The first two probe commands (``bash`` presence, binary
+        ``--version``) are judged by exit status. The two HTTP HEAD
+        probes are judged by their reply bytes, never the exit code: the
+        allowlist host must reply with a line starting ``HTTP/`` and the
+        control host must reply empty. Any other combination raises
+        before any model call, naming the host and what came back.
         """
-        for command in probe_commands():
+        for command in probe_commands()[:2]:
             result = await environment.exec(command=command)
             if result.return_code != 0:
                 raise RuntimeError(
                     "fiber allowlist probe failed "
                     f"with status {result.return_code}: {command}"
                 )
+        allow_command = probe_commands()[2]
+        allow_result = await environment.exec(command=allow_command)
+        allow_reply = getattr(allow_result, "stdout", None) or ""
+        if not isinstance(allow_reply, str):
+            allow_reply = str(allow_reply)
         control = probe_control_command()
-        result = await environment.exec(command=control)
-        if result.return_code == 0:
+        control_result = await environment.exec(command=control)
+        control_reply = getattr(control_result, "stdout", None) or ""
+        if not isinstance(control_reply, str):
+            control_reply = str(control_reply)
+        if not allow_reply.lstrip().startswith("HTTP/"):
+            raise RuntimeError(
+                "fiber allowlist probe failed for "
+                f"{ALLOWLIST_HOST}: expected a reply starting with "
+                f"'HTTP/', got {allow_reply!r}"
+            )
+        if control_reply.strip() != "":
             raise RuntimeError(
                 "fiber allowlist probe reached the control host "
-                f"{CONTROL_HOST}; the trial network is not isolated "
+                f"{CONTROL_HOST}: expected an empty reply, got "
+                f"{control_reply!r}; the trial network is not isolated "
                 f"to {ALLOWLIST_HOST}"
             )
 
@@ -463,6 +499,7 @@ class FiberAgent(BaseAgent):
         environment: BaseEnvironment,
         context: AgentContext,
     ) -> None:
+        await self.check_allowlist(environment)
         result = await environment.exec(command=self.command_for(instruction))
         if result.return_code != 0:
             raise RuntimeError(f"fiber ask exited with status {result.return_code}")
