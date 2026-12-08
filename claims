@@ -46,3 +46,16 @@ crates/tui/src/app/session_views.rs	fiber-5192	grant	2026-12-08T22:41:19Z	roundh
 crates/tui/src/usage_view_tests.rs	fiber-5192	grant	2026-12-08T22:41:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
 crates/tui/src/app/session_views_tests.rs	fiber-5192	grant	2026-12-08T22:41:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
 crates/tui/src/snapshots/tui__usage_view__tests__usage_80x24.snap	fiber-5192	grant	2026-12-08T22:41:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
+crates/contract/src/feedback.rs	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/contract/src/feedback_tests.rs	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/cli/src/doctor.rs	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/cli/src/doctor/startup.rs	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/cli/src/doctor/doctor_tests.rs	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/main/src/main.rs	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/tui/src/home.rs	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/tui/src/app/config_views.rs	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/tui/src/app/doctor_view.rs	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/tui/src/app/doctor_view_tests.rs	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+docs/tui.md	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+docs/invocation.md	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/tui/src/app/config_views_tests.rs	fiber-5200	plan	2026-12-08T22:46:05Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
