@@ -60,7 +60,7 @@ fn global_and_project_lines_read_into_their_scopes_in_file_order() {
     assert_eq!(rules.global[1].added, Some(1_700_000_000_000));
     assert_eq!(
         rules.global[1].session_id,
-        Some(SessionId("s_0123456789abcdef".into()))
+        Some(SessionId::parse("s_0123456789abcdef").unwrap())
     );
     assert_eq!(rules.project.len(), 1);
     assert_eq!(rules.project[0].prefix, "npm publish");
@@ -101,7 +101,7 @@ fn a_symlinked_rules_file_errors() {
 fn remember_appends_an_allow_line_and_reads_back() {
     let home = home();
     let rules = files(&home, "proj");
-    let session = SessionId("s_0123456789abcdef".into());
+    let session = SessionId::parse("s_0123456789abcdef").unwrap();
     rules.remember("shell", "npm test", &session).unwrap();
     let project_file = home.path().join("projects/proj/rules");
     let first = std::fs::read_to_string(&project_file).unwrap();

@@ -1760,17 +1760,6 @@ pub(crate) fn title(row: &Row) -> String {
     }
 }
 
-/// Whether `id` has a session socket's shape: `s_` plus sixteen
-/// lowercase hex digits, the minted id form the hub counts and stops.
-pub(crate) fn valid_session_id(id: &str) -> bool {
-    id.strip_prefix("s_").is_some_and(|hex| {
-        hex.len() == 16
-            && hex
-                .bytes()
-                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-    })
-}
-
 /// The sessions a hub refusal names: every `s_` and 16 lowercase hex
 /// token inside backticks, once, in order. Both the dependents refusal
 /// and the stale cascade refusal name the root too, so the caller puts
@@ -1785,15 +1774,7 @@ pub(crate) fn dependents(message: &str) -> Vec<SessionId> {
         if segments.next().is_none() {
             break;
         }
-        let id = token
-            .strip_prefix("s_")
-            .filter(|hex| {
-                hex.len() == 16
-                    && hex
-                        .bytes()
-                        .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-            })
-            .map(|_| SessionId(token.to_owned()));
+        let id = SessionId::parse(token).ok();
         if let Some(id) = id
             && !out.contains(&id)
         {

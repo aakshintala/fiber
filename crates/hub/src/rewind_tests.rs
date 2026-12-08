@@ -88,8 +88,8 @@ fn exited_line(old: &str) -> Value {
 fn a_next_session_has_one_start_lock_and_each_session_its_own() {
     let temp = Temp::new();
     let hub = temp.hub(FakeStarter::bind_and_hold(&temp.dir));
-    let first = SessionId(id(2));
-    let other = SessionId(id(3));
+    let first = SessionId::parse((id(2)).as_str()).expect("canonical session ID");
+    let other = SessionId::parse((id(3)).as_str()).expect("canonical session ID");
     let lock = guard_for(&hub, &first);
     assert!(Arc::ptr_eq(&lock, &guard_for(&hub, &first)));
     assert!(!Arc::ptr_eq(&lock, &guard_for(&hub, &other)));
@@ -108,7 +108,13 @@ fn continued_names_the_rewound_session() {
         None,
         &[rewound_line(&old, &next)],
     );
-    assert_eq!(continued(&temp.dir, &SessionId(old)), Some(SessionId(next)));
+    assert_eq!(
+        continued(
+            &temp.dir,
+            &SessionId::parse((old).as_str()).expect("canonical session ID")
+        ),
+        Some(SessionId::parse((next).as_str()).expect("canonical session ID"))
+    );
 }
 
 #[test]
@@ -124,9 +130,21 @@ fn continued_ignores_anything_but_a_well_formed_rewound() {
         None,
         &[exited_line(&exited)],
     );
-    assert_eq!(continued(&temp.dir, &SessionId(exited)), None);
+    assert_eq!(
+        continued(
+            &temp.dir,
+            &SessionId::parse((exited).as_str()).expect("canonical session ID")
+        ),
+        None
+    );
     // A missing log starts nothing.
-    assert_eq!(continued(&temp.dir, &SessionId(id(2))), None);
+    assert_eq!(
+        continued(
+            &temp.dir,
+            &SessionId::parse((id(2)).as_str()).expect("canonical session ID")
+        ),
+        None
+    );
     // A `rewound` naming no minted session starts nothing.
     let odd = id(3);
     write_log(
@@ -139,7 +157,13 @@ fn continued_ignores_anything_but_a_well_formed_rewound() {
             "payload": {"new_session_id": "nope", "seq": 3, "jobs": []},
         })],
     );
-    assert_eq!(continued(&temp.dir, &SessionId(odd)), None);
+    assert_eq!(
+        continued(
+            &temp.dir,
+            &SessionId::parse((odd).as_str()).expect("canonical session ID")
+        ),
+        None
+    );
 }
 
 #[test]
@@ -149,7 +173,14 @@ fn start_connects_when_the_next_session_runs() {
     let hub = temp.hub(starter.clone());
     let next = id(2);
     let bound = crate::fake::FakeSession::bind(&temp.dir, &next);
-    assert!(reach(&hub, &SessionId(id(1)), &SessionId(next.clone())).is_ok());
+    assert!(
+        reach(
+            &hub,
+            &SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
+            &SessionId::parse((next.clone()).as_str()).expect("canonical session ID")
+        )
+        .is_ok()
+    );
     assert!(
         starter.rewound().is_empty(),
         "a running session is attached to"
@@ -175,11 +206,21 @@ fn start_resumes_a_next_session_with_a_log() {
     let next = id(2);
     write_log(&temp.dir, &from, &workspace, None, &[exited_line(&from)]);
     write_log(&temp.dir, &next, &workspace, None, &[exited_line(&next)]);
-    assert!(reach(&hub, &SessionId(from), &SessionId(next.clone())).is_ok());
+    assert!(
+        reach(
+            &hub,
+            &SessionId::parse((from).as_str()).expect("canonical session ID"),
+            &SessionId::parse((next.clone()).as_str()).expect("canonical session ID")
+        )
+        .is_ok()
+    );
     assert!(starter.rewound().is_empty(), "a logged session is resumed");
     assert_eq!(
         starter.resumed(),
-        vec![(SessionId(next), PathBuf::from(workspace))],
+        vec![(
+            SessionId::parse((next).as_str()).expect("canonical session ID"),
+            PathBuf::from(workspace)
+        )],
         "resumed in the workspace its own log recorded"
     );
 }
@@ -193,13 +234,20 @@ fn start_starts_a_next_session_without_a_log() {
     let from = id(1);
     let next = id(2);
     write_log(&temp.dir, &from, &workspace, None, &[exited_line(&from)]);
-    assert!(reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).is_ok());
+    assert!(
+        reach(
+            &hub,
+            &SessionId::parse((from.clone()).as_str()).expect("canonical session ID"),
+            &SessionId::parse((next.clone()).as_str()).expect("canonical session ID")
+        )
+        .is_ok()
+    );
     assert_eq!(
         starter.rewound(),
         vec![(
-            SessionId(next.clone()),
+            SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
             PathBuf::from(workspace),
-            SessionId(from)
+            SessionId::parse((from).as_str()).expect("canonical session ID")
         )],
         "started in the old session's workspace, for its rewind"
     );
@@ -223,10 +271,23 @@ fn two_starts_of_one_session_start_once() {
         .spawn({
             let hub = Arc::clone(&hub);
             let (from, next) = (from.clone(), next.clone());
-            move || reach(&hub, &SessionId(from), &SessionId(next))
+            move || {
+                reach(
+                    &hub,
+                    &SessionId::parse((from).as_str()).expect("canonical session ID"),
+                    &SessionId::parse((next).as_str()).expect("canonical session ID"),
+                )
+            }
         })
         .unwrap();
-    assert!(reach(&hub, &SessionId(from), &SessionId(next)).is_ok());
+    assert!(
+        reach(
+            &hub,
+            &SessionId::parse((from).as_str()).expect("canonical session ID"),
+            &SessionId::parse((next).as_str()).expect("canonical session ID")
+        )
+        .is_ok()
+    );
     assert!(other.join().unwrap().is_ok());
     assert_eq!(starter.rewound().len(), 1, "one starter call");
 }
@@ -293,7 +354,7 @@ fn a_slow_start_of_one_session_does_not_block_another() {
     let (release_tx, release) = mpsc::channel::<()>();
     let starter = GateStarter {
         inner: FakeStarter::bind_and_hold(&temp.dir),
-        held: SessionId(held.clone()),
+        held: SessionId::parse((held.clone()).as_str()).expect("canonical session ID"),
         entered: entered_tx,
         release: Mutex::new(Some(release)),
     };
@@ -303,7 +364,13 @@ fn a_slow_start_of_one_session_does_not_block_another() {
         .spawn({
             let hub = Arc::clone(&hub);
             let from = from.clone();
-            move || drop(reach(&hub, &SessionId(from), &SessionId(held)))
+            move || {
+                drop(reach(
+                    &hub,
+                    &SessionId::parse((from).as_str()).expect("canonical session ID"),
+                    &SessionId::parse((held).as_str()).expect("canonical session ID"),
+                ))
+            }
         })
         .unwrap();
     // The slow start is inside `rewind`, holding only its own session's
@@ -322,7 +389,11 @@ fn a_slow_start_of_one_session_does_not_block_another() {
             let (from, other) = (from.clone(), other.clone());
             move || {
                 done_tx
-                    .send(reach(&hub, &SessionId(from), &SessionId(other)))
+                    .send(reach(
+                        &hub,
+                        &SessionId::parse((from).as_str()).expect("canonical session ID"),
+                        &SessionId::parse((other).as_str()).expect("canonical session ID"),
+                    ))
                     .unwrap_or(());
             }
         })
@@ -353,7 +424,7 @@ fn a_rewind_in_flight_is_stopped_and_refused_when_the_store_lands() {
     let inner = FakeStarter::hang(&temp.dir);
     let starter = GateStarter {
         inner: inner.clone(),
-        held: SessionId(next.clone()),
+        held: SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
         entered: entered_tx,
         release: Mutex::new(Some(release)),
     };
@@ -363,7 +434,13 @@ fn a_rewind_in_flight_is_stopped_and_refused_when_the_store_lands() {
         .spawn({
             let hub = Arc::clone(&hub);
             let (from, next) = (from.clone(), next.clone());
-            move || reach(&hub, &SessionId(from), &SessionId(next))
+            move || {
+                reach(
+                    &hub,
+                    &SessionId::parse((from).as_str()).expect("canonical session ID"),
+                    &SessionId::parse((next).as_str()).expect("canonical session ID"),
+                )
+            }
         })
         .unwrap();
     assert!(
@@ -380,7 +457,10 @@ fn a_rewind_in_flight_is_stopped_and_refused_when_the_store_lands() {
     assert_eq!(hub.inflight_binds.load(Ordering::SeqCst), 0);
     assert_eq!(temp.clock.now(), temp.clock.origin());
     // The refused bind kills the session it started.
-    assert_eq!(inner.kills(), [SessionId(next)]);
+    assert_eq!(
+        inner.kills(),
+        [SessionId::parse((next).as_str()).expect("canonical session ID")]
+    );
 }
 
 #[test]
@@ -390,7 +470,11 @@ fn a_rewind_after_the_store_is_refused_at_entry() {
     let hub = temp.hub(inner.clone());
     hub.sessions_stopping.store(true, Ordering::SeqCst);
     // Admitted after the store: refused at once, the starter never run.
-    let Err(refused) = reach(&hub, &SessionId(id(1)), &SessionId(id(2))) else {
+    let Err(refused) = reach(
+        &hub,
+        &SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
+        &SessionId::parse((id(2)).as_str()).expect("canonical session ID"),
+    ) else {
         panic!("the rewind after the store is refused");
     };
     assert_eq!(refused, crate::connection::stopping());
@@ -417,7 +501,13 @@ fn a_rewind_passes_the_nested_stopping_refusal_through() {
         .spawn({
             let hub = Arc::clone(&hub);
             let (from, next) = (from.clone(), next.clone());
-            move || reach(&hub, &SessionId(from), &SessionId(next))
+            move || {
+                reach(
+                    &hub,
+                    &SessionId::parse((from).as_str()).expect("canonical session ID"),
+                    &SessionId::parse((next).as_str()).expect("canonical session ID"),
+                )
+            }
         })
         .unwrap();
     // The nested resume admitted behind the reach: two binds in flight.
@@ -483,7 +573,12 @@ fn a_rewind_lookup_failure_logs_lookup_cause() {
     const DETAIL: &str = "private lookup detail";
     let temp = Temp::new();
     let hub = temp.hub(FakeStarter::hang(&temp.dir));
-    let refused = reach(&hub, &SessionId(id(1)), &SessionId(id(2))).unwrap_err();
+    let refused = reach(
+        &hub,
+        &SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
+        &SessionId::parse((id(2)).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
     let log = temp.hub_log();
@@ -503,7 +598,12 @@ fn a_rewind_spawn_failure_logs_spawn_cause() {
     let hub = temp.hub(FailRewind {
         message: DETAIL.to_owned(),
     });
-    let refused = reach(&hub, &SessionId(from), &SessionId(next)).unwrap_err();
+    let refused = reach(
+        &hub,
+        &SessionId::parse((from).as_str()).expect("canonical session ID"),
+        &SessionId::parse((next).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
     let log = temp.hub_log();
@@ -521,7 +621,12 @@ fn a_failed_start_writes_a_diagnostic_without_the_detail() {
     });
     let from = id(1);
     write_log(&temp.dir, &from, &workspace, None, &[exited_line(&from)]);
-    let refused = reach(&hub, &SessionId(from), &SessionId(id(2))).unwrap_err();
+    let refused = reach(
+        &hub,
+        &SessionId::parse((from).as_str()).expect("canonical session ID"),
+        &SessionId::parse((id(2)).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
     let log = temp.hub_log();
@@ -565,7 +670,12 @@ fn a_start_the_new_process_refuses_is_refused_with_its_own_code() {
         let origin = temp.clock.origin();
         let starter = FakeStarter::exit_with(&temp.dir, failure(code.clone(), "msg"));
         let hub = temp.hub(starter.clone());
-        let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
+        let refused = reach(
+            &hub,
+            &SessionId::parse((from.clone()).as_str()).expect("canonical session ID"),
+            &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
+        )
+        .unwrap_err();
         assert_eq!(refused.code, code);
         assert_eq!(refused.message, "msg");
         assert_eq!(starter.rewound().len(), 1, "the start was attempted once");
@@ -595,7 +705,12 @@ fn a_start_message_that_names_the_new_session_is_not_forwarded() {
     let message = format!("Session `{from}` was not rewound for session `{next}`.");
     let starter = FakeStarter::exit_with(&temp.dir, failure(ErrorCode::InvalidArguments, &message));
     let hub = temp.hub(starter.clone());
-    let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
+    let refused = reach(
+        &hub,
+        &SessionId::parse((from.clone()).as_str()).expect("canonical session ID"),
+        &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::InvalidArguments);
     assert_eq!(refused.message, "The new session could not start.");
     assert!(
@@ -613,7 +728,12 @@ fn a_start_message_that_names_the_new_session_is_not_forwarded() {
         failure(ErrorCode::NoModel, "No model is configured."),
     );
     let hub = temp.hub(starter.clone());
-    let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
+    let refused = reach(
+        &hub,
+        &SessionId::parse((from.clone()).as_str()).expect("canonical session ID"),
+        &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::NoModel);
     assert_eq!(refused.message, "No model is configured.");
 }
@@ -628,7 +748,12 @@ fn a_start_that_exits_io_failed_is_refused_with_the_fixed_sentence() {
     let _held = hold_old_lock(&temp, &from);
     let starter = FakeStarter::exit_with(&temp.dir, failure(ErrorCode::IoFailed, "detail text"));
     let hub = temp.hub(starter.clone());
-    let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
+    let refused = reach(
+        &hub,
+        &SessionId::parse((from.clone()).as_str()).expect("canonical session ID"),
+        &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
     assert!(temp.hub_log().contains("cause=child_io_failed."));
@@ -644,7 +769,12 @@ fn a_rewind_that_exits_without_a_report_logs_ack_cause() {
     write_log(&temp.dir, &from, &workspace, None, &[exited_line(&from)]);
     let _held = hold_old_lock(&temp, &from);
     let hub = temp.hub(FakeStarter::exit_unreported(&temp.dir));
-    let refused = reach(&hub, &SessionId(from), &SessionId(next)).unwrap_err();
+    let refused = reach(
+        &hub,
+        &SessionId::parse((from).as_str()).expect("canonical session ID"),
+        &SessionId::parse((next).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
     let log = temp.hub_log();
@@ -661,7 +791,12 @@ fn a_start_that_never_binds_is_refused_io_failed() {
     write_log(&temp.dir, &from, &workspace, None, &[exited_line(&from)]);
     let _held = hold_old_lock(&temp, &from);
     let hub = temp.hub(FakeStarter::hang(&temp.dir));
-    let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
+    let refused = reach(
+        &hub,
+        &SessionId::parse((from.clone()).as_str()).expect("canonical session ID"),
+        &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
     assert!(
@@ -686,7 +821,12 @@ fn an_unreachable_run_directory_is_refused_io_failed() {
     let _held = hold_old_lock(&temp, &from);
     fs::write(temp.dir.join("run"), b"x").unwrap();
     let hub = temp.hub(FakeStarter::hang(&temp.dir));
-    let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
+    let refused = reach(
+        &hub,
+        &SessionId::parse((from.clone()).as_str()).expect("canonical session ID"),
+        &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
     assert!(temp.hub_log().contains("cause=bind_failed."));
@@ -704,7 +844,12 @@ fn a_refused_resume_of_the_new_session_keeps_its_code() {
     let origin = temp.clock.origin();
     let starter = FakeStarter::held_then_bind(&temp.dir, usize::MAX);
     let hub = temp.hub(starter.clone());
-    let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
+    let refused = reach(
+        &hub,
+        &SessionId::parse((from.clone()).as_str()).expect("canonical session ID"),
+        &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::SessionHeld);
     assert_eq!(refused.message, "The new session could not be resumed.");
     assert!(
@@ -868,9 +1013,9 @@ fn a_relayed_rewind_starts_and_redirects_before_the_next_command() {
     assert_eq!(
         starter.rewound(),
         vec![(
-            SessionId(next.clone()),
+            SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
             PathBuf::from(workspace),
-            SessionId(old.clone())
+            SessionId::parse((old.clone()).as_str()).expect("canonical session ID")
         )],
         "started once, in the old workspace, for its rewind"
     );
@@ -2158,7 +2303,13 @@ fn continued_names_a_moved_session() {
         None,
         &[moved_line(&old, &next, &target.to_string_lossy())],
     );
-    assert_eq!(continued(&temp.dir, &SessionId(old)), Some(SessionId(next)));
+    assert_eq!(
+        continued(
+            &temp.dir,
+            &SessionId::parse((old).as_str()).expect("canonical session ID")
+        ),
+        Some(SessionId::parse((next).as_str()).expect("canonical session ID"))
+    );
 }
 
 #[test]
@@ -2193,7 +2344,10 @@ fn continued_ignores_a_malformed_moved_line() {
             })],
         );
         assert_eq!(
-            continued(&temp.dir, &SessionId(old.clone())),
+            continued(
+                &temp.dir,
+                &SessionId::parse((old.clone()).as_str()).expect("canonical session ID")
+            ),
             None,
             "{name} starts nothing"
         );
@@ -2217,13 +2371,20 @@ fn a_moved_child_starts_in_the_source_workspace() {
         None,
         &[moved_line(&from, &next, &target.to_string_lossy())],
     );
-    assert!(reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).is_ok());
+    assert!(
+        reach(
+            &hub,
+            &SessionId::parse((from.clone()).as_str()).expect("canonical session ID"),
+            &SessionId::parse((next.clone()).as_str()).expect("canonical session ID")
+        )
+        .is_ok()
+    );
     assert_eq!(
         starter.rewound(),
         vec![(
-            SessionId(next.clone()),
+            SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
             PathBuf::from(workspace),
-            SessionId(from)
+            SessionId::parse((from).as_str()).expect("canonical session ID")
         )],
         "started once, in the old session's workspace, for its move"
     );
@@ -2238,7 +2399,12 @@ fn reach_without_a_logged_source_is_io_failed() {
     let temp = Temp::new();
     let starter = FakeStarter::bind_and_hold(&temp.dir);
     let hub = temp.hub(starter.clone());
-    let refused = reach(&hub, &SessionId(id(1)), &SessionId(id(2))).unwrap_err();
+    let refused = reach(
+        &hub,
+        &SessionId::parse((id(1)).as_str()).expect("canonical session ID"),
+        &SessionId::parse((id(2)).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
     assert!(
@@ -2269,10 +2435,23 @@ fn two_starts_of_one_moved_child_start_once() {
         .spawn({
             let hub = Arc::clone(&hub);
             let (from, next) = (from.clone(), next.clone());
-            move || reach(&hub, &SessionId(from), &SessionId(next))
+            move || {
+                reach(
+                    &hub,
+                    &SessionId::parse((from).as_str()).expect("canonical session ID"),
+                    &SessionId::parse((next).as_str()).expect("canonical session ID"),
+                )
+            }
         })
         .unwrap();
-    assert!(reach(&hub, &SessionId(from), &SessionId(next)).is_ok());
+    assert!(
+        reach(
+            &hub,
+            &SessionId::parse((from).as_str()).expect("canonical session ID"),
+            &SessionId::parse((next).as_str()).expect("canonical session ID")
+        )
+        .is_ok()
+    );
     assert!(other.join().unwrap().is_ok());
     assert_eq!(starter.rewound().len(), 1, "one starter call");
 }
@@ -2295,11 +2474,21 @@ fn a_moved_start_resumes_a_next_session_with_a_log() {
         &[moved_line(&from, &next, &target.to_string_lossy())],
     );
     write_log(&temp.dir, &next, &workspace, None, &[exited_line(&next)]);
-    assert!(reach(&hub, &SessionId(from), &SessionId(next.clone())).is_ok());
+    assert!(
+        reach(
+            &hub,
+            &SessionId::parse((from).as_str()).expect("canonical session ID"),
+            &SessionId::parse((next.clone()).as_str()).expect("canonical session ID")
+        )
+        .is_ok()
+    );
     assert!(starter.rewound().is_empty(), "a logged session is resumed");
     assert_eq!(
         starter.resumed(),
-        vec![(SessionId(next), PathBuf::from(workspace))],
+        vec![(
+            SessionId::parse((next).as_str()).expect("canonical session ID"),
+            PathBuf::from(workspace)
+        )],
         "resumed in the workspace its own log recorded"
     );
 }
@@ -2328,7 +2517,12 @@ fn a_moved_start_the_new_process_refuses_is_refused_with_its_own_code() {
         ),
     );
     let hub = temp.hub(starter.clone());
-    let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
+    let refused = reach(
+        &hub,
+        &SessionId::parse((from.clone()).as_str()).expect("canonical session ID"),
+        &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::ExtensionRequiredFailed);
     assert_eq!(refused.message, "the new process refused.");
     assert_eq!(starter.rewound().len(), 1, "the start was attempted once");
@@ -2351,7 +2545,12 @@ fn a_moved_start_that_never_binds_is_refused_io_failed() {
     );
     let _held = hold_old_lock(&temp, &from);
     let hub = temp.hub(FakeStarter::hang(&temp.dir));
-    let refused = reach(&hub, &SessionId(from.clone()), &SessionId(next.clone())).unwrap_err();
+    let refused = reach(
+        &hub,
+        &SessionId::parse((from.clone()).as_str()).expect("canonical session ID"),
+        &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     assert_eq!(refused.code, ErrorCode::IoFailed);
     assert_eq!(refused.message, "The new session could not start.");
     assert!(
@@ -2465,9 +2664,9 @@ fn a_relayed_change_workspace_starts_and_redirects_before_the_next_command() {
     assert_eq!(
         starter.rewound(),
         vec![(
-            SessionId(next.clone()),
+            SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
             PathBuf::from(workspace),
-            SessionId(old.clone())
+            SessionId::parse((old.clone()).as_str()).expect("canonical session ID")
         )],
         "started once, in the old workspace, for its move"
     );
@@ -2538,9 +2737,9 @@ fn a_relayed_change_workspace_names_the_accepted_child_despite_a_mismatched_log_
     assert_eq!(
         starter.rewound(),
         vec![(
-            SessionId(next.clone()),
+            SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
             PathBuf::from(workspace),
-            SessionId(old.clone())
+            SessionId::parse((old.clone()).as_str()).expect("canonical session ID")
         )],
         "the accepted child starts, not the logged one"
     );
@@ -2778,7 +2977,7 @@ fn a_failed_moved_child_retries_once_across_both_old_exit_paths() {
                     "the new process refused.",
                 ),
             ),
-            held: SessionId(next.clone()),
+            held: SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
             holding: Arc::new(AtomicBool::new(false)),
             entered: Arc::new(Mutex::new(None)),
             release: Arc::new(Mutex::new(None)),
@@ -2786,7 +2985,12 @@ fn a_failed_moved_child_retries_once_across_both_old_exit_paths() {
         let hub = temp.hub(starter.clone());
         // The move-time reach is the initial attempt: it fails, and the
         // old log still ends `moved`.
-        let refused = reach(&hub, &SessionId(old.clone()), &SessionId(next.clone())).unwrap_err();
+        let refused = reach(
+            &hub,
+            &SessionId::parse((old.clone()).as_str()).expect("canonical session ID"),
+            &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
+        )
+        .unwrap_err();
         assert_eq!(refused.code, ErrorCode::ExtensionRequiredFailed);
         // `docs/invocation.md`, "What the hub speaks": the hub retries the same child id once when the old process exits.
         assert_eq!(
@@ -2795,8 +2999,11 @@ fn a_failed_moved_child_retries_once_across_both_old_exit_paths() {
             "the move-time start was attempted once"
         );
         assert_eq!(
-            continued(&temp.dir, &SessionId(old.clone())),
-            Some(SessionId(next.clone())),
+            continued(
+                &temp.dir,
+                &SessionId::parse((old.clone()).as_str()).expect("canonical session ID")
+            ),
+            Some(SessionId::parse((next.clone()).as_str()).expect("canonical session ID")),
             "the old log stays ended"
         );
         // The redirect holds only the old session's level, with no relay
@@ -2827,7 +3034,11 @@ fn a_failed_moved_child_retries_once_across_both_old_exit_paths() {
                     if first_is_follow {
                         follow(&hub, &writer, &relays, &from);
                     } else {
-                        drop(retry_after_exit(&hub, &SessionId(from), &SessionId(next)));
+                        drop(retry_after_exit(
+                            &hub,
+                            &SessionId::parse((from).as_str()).expect("canonical session ID"),
+                            &SessionId::parse((next).as_str()).expect("canonical session ID"),
+                        ));
                     }
                     first_tx.send(()).unwrap_or(());
                 }
@@ -2856,7 +3067,11 @@ fn a_failed_moved_child_retries_once_across_both_old_exit_paths() {
                 let (from, next) = (old.clone(), next.clone());
                 move || {
                     if first_is_follow {
-                        drop(retry_after_exit(&hub, &SessionId(from), &SessionId(next)));
+                        drop(retry_after_exit(
+                            &hub,
+                            &SessionId::parse((from).as_str()).expect("canonical session ID"),
+                            &SessionId::parse((next).as_str()).expect("canonical session ID"),
+                        ));
                     } else {
                         follow(&hub, &writer, &relays, &from);
                     }
@@ -2889,8 +3104,11 @@ fn a_failed_moved_child_retries_once_across_both_old_exit_paths() {
             "one retry follows the initial attempt, however the callbacks interleave"
         );
         assert_eq!(
-            continued(&temp.dir, &SessionId(old.clone())),
-            Some(SessionId(next.clone())),
+            continued(
+                &temp.dir,
+                &SessionId::parse((old.clone()).as_str()).expect("canonical session ID")
+            ),
+            Some(SessionId::parse((next.clone()).as_str()).expect("canonical session ID")),
             "the old log stays ended"
         );
     }
@@ -3005,7 +3223,12 @@ fn a_failed_moved_child_retry_attaches_the_losing_callback() {
         let hub = temp.hub(starter.clone());
         // The move-time reach is the initial attempt: it fails, and the
         // old log still ends `moved` (`docs/invocation.md`, "What the hub speaks": the retry follows the initial attempt).
-        reach(&hub, &SessionId(old.clone()), &SessionId(next.clone())).unwrap_err();
+        reach(
+            &hub,
+            &SessionId::parse((old.clone()).as_str()).expect("canonical session ID"),
+            &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
+        )
+        .unwrap_err();
         assert_eq!(
             starter.attempts().len(),
             1,
@@ -3037,7 +3260,11 @@ fn a_failed_moved_child_retry_attaches_the_losing_callback() {
                     if first_is_follow {
                         follow(&hub, &writer, &relays, &from);
                     } else {
-                        drop(retry_after_exit(&hub, &SessionId(from), &SessionId(next)));
+                        drop(retry_after_exit(
+                            &hub,
+                            &SessionId::parse((from).as_str()).expect("canonical session ID"),
+                            &SessionId::parse((next).as_str()).expect("canonical session ID"),
+                        ));
                     }
                     first_tx.send(()).unwrap_or(());
                 }
@@ -3065,7 +3292,11 @@ fn a_failed_moved_child_retry_attaches_the_losing_callback() {
                 let (from, next) = (old.clone(), next.clone());
                 move || {
                     if first_is_follow {
-                        drop(retry_after_exit(&hub, &SessionId(from), &SessionId(next)));
+                        drop(retry_after_exit(
+                            &hub,
+                            &SessionId::parse((from).as_str()).expect("canonical session ID"),
+                            &SessionId::parse((next).as_str()).expect("canonical session ID"),
+                        ));
                     } else {
                         follow(&hub, &writer, &relays, &from);
                     }
@@ -3142,7 +3373,12 @@ fn a_failed_moved_child_retries_on_old_exit_before_the_feed_scan() {
             ),
         );
         let hub = temp.hub(starter.clone());
-        reach(&hub, &SessionId(old.clone()), &SessionId(next.clone())).unwrap_err();
+        reach(
+            &hub,
+            &SessionId::parse((old.clone()).as_str()).expect("canonical session ID"),
+            &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
+        )
+        .unwrap_err();
         // `docs/invocation.md`, "What the hub speaks": the retry follows the
         // initial attempt.
         assert_eq!(
@@ -3170,8 +3406,11 @@ fn a_failed_moved_child_retries_on_old_exit_before_the_feed_scan() {
             "one retry follows the initial attempt"
         );
         assert_eq!(
-            continued(&temp.dir, &SessionId(old.clone())),
-            Some(SessionId(next.clone())),
+            continued(
+                &temp.dir,
+                &SessionId::parse((old.clone()).as_str()).expect("canonical session ID")
+            ),
+            Some(SessionId::parse((next.clone()).as_str()).expect("canonical session ID")),
             "the old log stays ended"
         );
         let held = lock(&relays);
@@ -3214,7 +3453,12 @@ fn a_failed_old_exit_retry_is_never_repeated() {
         ),
     );
     let hub = temp.hub(starter.clone());
-    reach(&hub, &SessionId(old.clone()), &SessionId(next.clone())).unwrap_err();
+    reach(
+        &hub,
+        &SessionId::parse((old.clone()).as_str()).expect("canonical session ID"),
+        &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
+    )
+    .unwrap_err();
     let relays: Arc<Mutex<crate::relay::Relays>> =
         Arc::new(Mutex::new(crate::relay::Relays::default()));
     let level = json!({"id": "c_sub1", "command": "subscribe", "args": {"level": "full"}})
@@ -3226,14 +3470,14 @@ fn a_failed_old_exit_retry_is_never_repeated() {
     let writer: Arc<Mutex<UnixStream>> = Arc::new(Mutex::new(write));
     drop(retry_after_exit(
         &hub,
-        &SessionId(old.clone()),
-        &SessionId(next.clone()),
+        &SessionId::parse((old.clone()).as_str()).expect("canonical session ID"),
+        &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
     ));
     follow(&hub, &writer, &relays, &old);
     drop(retry_after_exit(
         &hub,
-        &SessionId(old.clone()),
-        &SessionId(next.clone()),
+        &SessionId::parse((old.clone()).as_str()).expect("canonical session ID"),
+        &SessionId::parse((next.clone()).as_str()).expect("canonical session ID"),
     ));
     // `docs/invocation.md`, "What the hub speaks": the hub retries the same child id once when the old process exits.
     assert_eq!(

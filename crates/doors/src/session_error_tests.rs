@@ -20,7 +20,7 @@ fn not_found(why: &str) -> io::Error {
 }
 
 fn id() -> SessionId {
-    SessionId("s_1".to_owned())
+    SessionId::parse("s_0000000000000001").expect("valid session ID")
 }
 
 fn json_error() -> serde_json::Error {
@@ -147,7 +147,7 @@ fn each_session_error_maps_to_its_code_sentence_and_record() {
             },
             ErrorCode::SessionHeld,
             format!(
-                "session s_1 runs schema version 3, this Fiber runs schema version \
+                "session s_0000000000000001 runs schema version 3, this Fiber runs schema version \
                  {SCHEMA_VERSION}; close the session or let it exit, then resume"
             ),
         ),
@@ -155,7 +155,7 @@ fn each_session_error_maps_to_its_code_sentence_and_record() {
             "session ended",
             SessionError::SessionEnded { id: id() },
             ErrorCode::Closing,
-            "session s_1 ended before its turn completed".to_owned(),
+            "session s_0000000000000001 ended before its turn completed".to_owned(),
         ),
         (
             "thread spawn",

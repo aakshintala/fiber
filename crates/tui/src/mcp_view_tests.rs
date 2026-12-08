@@ -224,7 +224,14 @@ fn footer_names_every_mcp_key_and_clips_the_esc_target_to_drawn_text() {
     let footer = "Enter/Space reconnect or log in · ↑↓/PageUp/PageDown move · Esc close";
     assert_eq!(frame.footer, footer);
 
-    for (width, drawn_esc_width) in [(59, 0), (60, 0), (61, 1), (68, 8), (69, 9), (70, 9)] {
+    for (width, x, drawn_esc_width) in [
+        (59, 0, 9),
+        (60, 0, 9),
+        (61, 0, 9),
+        (68, 0, 9),
+        (69, 60, 9),
+        (70, 60, 9),
+    ] {
         let area = ratatui::layout::Rect::new(0, 0, width, 24);
         let mut buffer = ratatui::buffer::Buffer::empty(area);
         let mut targets = Vec::new();
@@ -232,15 +239,15 @@ fn footer_names_every_mcp_key_and_clips_the_esc_target_to_drawn_text() {
         let esc = targets
             .iter()
             .find(|target| target.id == crate::mouse::TargetId::View(Spot::Esc));
-        if drawn_esc_width == 0 {
-            assert!(esc.is_none(), "no visible Esc text at width {width}");
-        } else {
-            assert_eq!(
-                esc.map(|target| target.rect),
-                Some(ratatui::layout::Rect::new(60, 23, drawn_esc_width, 1)),
-                "the Esc target covers only the drawn text at width {width}"
-            );
-        }
+        assert_eq!(
+            esc.map(|target| target.rect),
+            Some(ratatui::layout::Rect::new(x, 23, drawn_esc_width, 1,)),
+            "the Esc target covers only the drawn text at width {width}"
+        );
+        let drawn: String = (x..x + drawn_esc_width)
+            .map(|column| buffer[(column, 23)].symbol())
+            .collect();
+        assert_eq!(drawn, "Esc close", "drawn Esc label at width {width}");
     }
 }
 

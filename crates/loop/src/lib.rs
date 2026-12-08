@@ -14,7 +14,6 @@ use std::sync::mpsc::Receiver;
 
 use crate::shutdown::ReleaseDelegates;
 pub(crate) use completion::Step;
-use contract::ErrorCode;
 use contract::events::{
     CacheLifetime, CommandInfo, Event, Grant, Parent, PreambleReason, SessionStarted, ToolInfo,
     ToolReplaced, ToolState,
@@ -25,6 +24,7 @@ use contract::shapes::Failure;
 use contract::shapes::Worktree;
 use contract::steering;
 use contract::tool::Tool;
+use contract::{ErrorCode, SessionId};
 use log::Log;
 use serde_json::{Map, Value};
 use support::lock;
@@ -241,6 +241,8 @@ pub struct Loop {
     pub(crate) cancel: Arc<TurnCancel>,
     /// The root session's id, for providers that route by key.
     cache_key: String,
+    /// The root session id for rules that key by the session.
+    cache_key_id: SessionId,
     /// Steering messages and job notices taken and not yet written, in
     /// arrival order: held while the loop waited on an approval, taken by
     /// the end-of-turn check, or taken in the drain that is about to apply
@@ -334,7 +336,18 @@ pub struct Loop {
     /// How much of `reviewed` the previous reviewer request sent. A
     /// completed compaction resets it, as a resume and a model switch do:
     /// `None` means no earlier prefix may be reused.
+    /// The cursor covers the history in the most recent stage-one request;
+    /// `reviewer_chain` holds that request's full conversation.
     reviewer_sent: Option<usize>,
+    /// The most recent stage-one request's complete conversation. It is
+    /// valid only while `reviewer_sent` is `Some`.
+    reviewer_chain: Vec<Input>,
+    /// How much of the stage-one conversation the previous stage-two request
+    /// covered. `None` starts a new stage-two cache chain.
+    reviewer_stage2_sent: Option<usize>,
+    /// The most recent stage-two request's complete conversation, excluding
+    /// every reviewer reply.
+    reviewer_stage2_chain: Vec<Input>,
     /// `permission_resolved` lines phase A of a concurrent batch buffered
     /// instead of appending: phase C drains each call's lines in request
     /// order at write-back. `None` outside phase A, when `decided` appends.
@@ -668,8 +681,8 @@ impl Loop {
                 reason: PreambleReason::Start,
                 // A new session is its own root (`docs/prompt-cache.md`,
                 // "Cache markers and keys").
-                session: started.session_id.0.clone(),
-                root: started.session_id.0.clone(),
+                session: started.session_id.as_str().to_owned(),
+                root: started.session_id.as_str().to_owned(),
                 suspended: None,
                 held: Vec::new(),
                 conversation: Vec::new(),
@@ -736,6 +749,8 @@ impl Loop {
             credentials,
             mode,
         } = seed;
+        let session_id = SessionId::parse(&session_id).map_err(|_| Error::NoSessionStarted)?;
+        let cache_key_id = SessionId::parse(&root).map_err(|_| Error::NoSessionStarted)?;
         // The tracked state the log's lines describe, when the log holds
         // an opening message; without one the first turn writes it fresh
         // and rebuilds the state from it. Only the current context's
@@ -750,11 +765,8 @@ impl Loop {
             None => changes::State::empty(&prompt.home),
         };
         // `session_started` renders nothing into the conversation.
-        let diag = diag::SessionDiag::new(
-            &prompt.home,
-            contract::SessionId(session_id.clone()),
-            Arc::clone(log.clock()),
-        );
+        let diag =
+            diag::SessionDiag::new(&prompt.home, session_id.clone(), Arc::clone(log.clock()));
         let spend_trip = std::sync::Arc::new(std::sync::Mutex::new(usage::Tripwire::from_ledger(
             &ledger, None,
         )));
@@ -775,8 +787,9 @@ impl Loop {
             inbox: inbox::queue::Queue::new(inbox),
             cancel: Arc::new(TurnCancel::default()),
             cache_key: root,
-            reviewer_key: format!("{session_id}:reviewer"),
-            notes_key: format!("{session_id}:notes"),
+            cache_key_id,
+            reviewer_key: format!("{}:reviewer", session_id.as_str()),
+            notes_key: format!("{}:notes", session_id.as_str()),
             queued: VecDeque::new(),
             staged_orphans: jobs::StagedTail::default(),
             steering: Arc::new(steering::Queue::new()),
@@ -806,6 +819,9 @@ impl Loop {
             reviewed,
             pending_asks: carry.pending_asks.clone(),
             reviewer_sent: None,
+            reviewer_chain: Vec::new(),
+            reviewer_stage2_sent: None,
+            reviewer_stage2_chain: Vec::new(),
             decision_buffer: None,
             consecutive,
             session_blocks,
@@ -826,7 +842,7 @@ impl Loop {
             ledger,
             spend_trip,
             late_cost: late_cost::LateCost::default(),
-            lifecycle: lifecycle::State::new(reason, &contract::SessionId(session_id.clone())),
+            lifecycle: lifecycle::State::new(reason, &session_id),
             budget: None,
             is_delegate: mode == Mode::Delegate,
             retry: Retry::default(),

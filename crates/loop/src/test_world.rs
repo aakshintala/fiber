@@ -24,6 +24,29 @@ type ProviderWrapper =
 type WorkspacePrepare = Box<dyn FnOnce(&Path)>;
 type LoopWire = Box<dyn FnOnce(Loop) -> Loop>;
 
+/// Parses a canonical session ID or maps a readable fixture label to one.
+pub(crate) fn fixture_id(label: &str) -> SessionId {
+    if let Ok(id) = SessionId::parse(label) {
+        return id;
+    }
+    let suffix = label.strip_prefix("s_").unwrap_or(label);
+    let hex = if suffix
+        .bytes()
+        .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    {
+        format!("{suffix:0<16}")
+    } else {
+        let mut hex = String::new();
+        for byte in suffix.bytes().take(8) {
+            hex.push_str(&format!("{byte:02x}"));
+        }
+        hex.push_str(&"0".repeat(16 - hex.len()));
+        hex
+    };
+    SessionId::parse(&format!("s_{hex}"))
+        .expect("test fixture label maps to a canonical session ID")
+}
+
 enum ProviderChoice {
     Scripted,
     Injected(Arc<dyn Provider>),
@@ -65,7 +88,7 @@ impl Builder {
     pub(crate) fn new(script: Vec<Scripted>) -> Self {
         Self {
             script,
-            session_id: "s_test".into(),
+            session_id: "s_05c85dd431fb8428".into(),
             clock: None,
             events_path: None,
             workspace_path: WorkspacePath::Default,
@@ -188,7 +211,7 @@ impl Builder {
         let log = Arc::new(
             Log::create(
                 home.path(),
-                SessionId(session_id.clone()),
+                SessionId::parse(&session_id).expect("canonical session ID"),
                 Arc::clone(&dyn_clock),
             )
             .unwrap(),

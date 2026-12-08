@@ -301,11 +301,11 @@ fn ask_end(session: &Arc<SessionExtensions>) -> mpsc::Receiver<ContextAnswer> {
 fn ask_start(
     session: &Arc<SessionExtensions>,
     workspace: PathBuf,
+    id: contract::SessionId,
 ) -> mpsc::Receiver<ContextAnswer> {
     let (tx, rx) = mpsc::channel();
     let session = Arc::clone(session);
     std::thread::spawn(move || {
-        let id = contract::SessionId("s_4c1d".into());
         let cancel = fakes::CancelToken::new();
         let answer = session.session_start(&SessionStart {
             reason: StartReason::Start,
@@ -1623,8 +1623,9 @@ fn a_non_blocking_session_start_hook_past_its_timeout_adds_no_context() {
     let clock = FakeClock::new();
     let session = load(&setup, &[], clock.clone());
     let workspace = setup.workspace();
+    let id = contract::SessionId::parse("s_0000000000004c1d").expect("valid session ID");
     let answer = timed_out(
-        || ask_start(&session, workspace),
+        || ask_start(&session, workspace, id.clone()),
         &clock,
         &went,
         Duration::from_millis(50),
@@ -1839,7 +1840,7 @@ fn held_session_start(started: &str) {
     timer_fifo(&dir, "release.fifo");
     let clock = FakeClock::new();
     let session = load(&setup, &[], clock);
-    let id = contract::SessionId("s_4c1d".into());
+    let id = contract::SessionId::parse("s_0000000000004c1d").expect("valid session ID");
     let workspace = dir.display().to_string();
     let cancel = fakes::CancelToken::new();
     let (tx, rx) = mpsc::channel::<HeldArrival>();

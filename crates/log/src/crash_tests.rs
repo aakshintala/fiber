@@ -153,7 +153,7 @@ fn restore_runs_before_the_report_on_stderr() {
             mark_restored,
             fakes::clock::FakeClock::new(),
         );
-        attach(&contract::SessionId("s_test".to_owned()));
+        attach(&contract::SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"));
         panic!("boom");
     }
     let root = fakes::TempDir::new("fiber-crash");
@@ -170,7 +170,7 @@ fn restore_runs_before_the_report_on_stderr() {
     let reported = err.find("panicked at").unwrap();
     assert!(marked < reported, "restore runs first: {err}");
     // The report itself still lands in the crash file.
-    let path = home.join("crashes/s_test-1700000000000.txt");
+    let path = home.join("crashes/s_05c85dd431fb8428-1700000000000.txt");
     let contents = std::fs::read_to_string(&path).unwrap();
     assert!(contents.contains("boom"), "{contents}");
     assert!(contents.contains("stack backtrace:"), "{contents}");
@@ -180,7 +180,7 @@ fn restore_runs_before_the_report_on_stderr() {
 fn a_session_panic_on_the_writer_thread_writes_its_file_and_aborts() {
     if is_child("session") {
         child_hook();
-        attach(&contract::SessionId("s_test".to_owned()));
+        attach(&contract::SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"));
         // The main thread is blocked joining this one: the hook must not
         // need it, nor the log's thread, which does not exist here at all.
         let writer = std::thread::Builder::new()
@@ -205,7 +205,7 @@ fn a_session_panic_on_the_writer_thread_writes_its_file_and_aborts() {
     // The home did not exist: the hook created it, mode 0700.
     assert_eq!(mode(&home), 0o700);
     assert_eq!(mode(&home.join("crashes")), 0o700);
-    let path = home.join("crashes/s_test-1700000000000.txt");
+    let path = home.join("crashes/s_05c85dd431fb8428-1700000000000.txt");
     assert_eq!(mode(&path), 0o600);
     let contents = std::fs::read_to_string(&path).unwrap();
     assert!(contents.contains("writer"), "{contents}");
@@ -271,12 +271,12 @@ fn a_panic_with_no_session_names_its_file_by_process_id() {
 fn a_panic_leaves_the_session_log_untouched() {
     if is_child("untouched") {
         child_hook();
-        attach(&contract::SessionId("s_test".to_owned()));
+        attach(&contract::SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"));
         panic!("boom");
     }
     let root = fakes::TempDir::new("fiber-crash");
     let home = root.path().join("home");
-    let events = home.join("sessions/p/s_test/events.jsonl");
+    let events = home.join("sessions/p/s_05c85dd431fb8428/events.jsonl");
     std::fs::create_dir_all(events.parent().unwrap()).unwrap();
     std::fs::write(&events, "{\"seq\":1}\n").unwrap();
     let output = rerun(
@@ -299,7 +299,7 @@ fn a_panic_leaves_the_session_log_untouched() {
         .map(|entry| entry.unwrap().file_name().to_str().unwrap().to_owned())
         .collect();
     crashes.sort();
-    assert_eq!(crashes, ["s_test-1700000000000.txt"]);
+    assert_eq!(crashes, ["s_05c85dd431fb8428-1700000000000.txt"]);
 }
 
 #[test]
@@ -379,7 +379,7 @@ fn a_panic_with_a_failing_resolver_writes_no_file_and_aborts() {
 fn a_non_string_panic_still_writes_its_file_and_aborts() {
     if is_child("non_string") {
         child_hook();
-        attach(&contract::SessionId("s_test".to_owned()));
+        attach(&contract::SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"));
         std::panic::panic_any(7_u32);
     }
     let root = fakes::TempDir::new("fiber-crash");
@@ -390,7 +390,7 @@ fn a_non_string_panic_still_writes_its_file_and_aborts() {
         &home,
     );
     assert_aborted(&output);
-    let path = home.join("crashes/s_test-1700000000000.txt");
+    let path = home.join("crashes/s_05c85dd431fb8428-1700000000000.txt");
     let contents = std::fs::read_to_string(&path).unwrap();
     assert!(contents.contains("Box<dyn Any>"), "{contents}");
     assert!(contents.contains("stack backtrace:"), "{contents}");
@@ -423,14 +423,14 @@ fn install_creates_nothing_until_a_panic_happens() {
 fn a_panic_in_an_occupied_millisecond_writes_no_file_and_aborts() {
     if is_child("collision") {
         child_hook();
-        attach(&contract::SessionId("s_test".to_owned()));
+        attach(&contract::SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"));
         panic!("boom");
     }
     let root = fakes::TempDir::new("fiber-crash");
     let home = root.path().join("home");
     // The file this millisecond already holds another panic's report: the
     // file is opened `create_new`, so this panic gets no file.
-    let path = home.join("crashes/s_test-1700000000000.txt");
+    let path = home.join("crashes/s_05c85dd431fb8428-1700000000000.txt");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "another panic\n").unwrap();
     let output = rerun(

@@ -25,4 +25,4 @@ expression: frame
   ↓ ↑, j k         focus_next_prev      Move focus to the next or previous item
 › Shift+↓ Shift+↑  focus_project        Move to the first row of the next or
                                         previous project in the session list
-↑↓ move · Enter rebind · r reset · Delete unbind · Esc close
+↑↓/PgUp/PgDn move · Enter rebind · r reset · Delete/Backspace unbind · Esc close

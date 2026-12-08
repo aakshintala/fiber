@@ -18,7 +18,6 @@ use support::lock;
 use crate::connection::{Hub, Refused};
 use crate::feed::{Forgotten, invalid};
 use crate::recent::{self, Left, RecentRow};
-use crate::relay::valid_session_id;
 use crate::resume::not_found;
 
 /// Tries the archive path for a listing candidate without waiting for
@@ -102,7 +101,12 @@ fn archive_one(hub: &Hub, candidate: &RecentRow) -> Result<bool, Refused> {
     if !log::is_plain_dir(&dir) {
         return Err(not_found(session));
     }
-    if hub.feed.live().iter().any(|(id, _)| id == &session.0) {
+    if hub
+        .feed
+        .live()
+        .iter()
+        .any(|(id, _)| id.as_str() == session.as_str())
+    {
         return Err(held(session));
     }
     let sessions = dir.parent().unwrap_or_else(|| Path::new("")).to_path_buf();
@@ -122,7 +126,8 @@ fn archive_one(hub: &Hub, candidate: &RecentRow) -> Result<bool, Refused> {
     }
     let row = marked(candidate.clone());
     recent::append(&hub.home, &row).map_err(|error| io_failed(session, &error))?;
-    hub.feed.forget(&session.0, &project, Forgotten::Archived);
+    hub.feed
+        .forget(session.as_str(), &project, Forgotten::Archived);
     Ok(true)
 }
 
@@ -151,7 +156,12 @@ pub(crate) fn archive(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Val
     let _recent = lock(hub.feed.recent_mutation());
     // A running session's lock can be momentarily free, so the feed's
     // live set refuses it, not the lock probe alone.
-    if hub.feed.live().iter().any(|(id, _)| id == &session.0) {
+    if hub
+        .feed
+        .live()
+        .iter()
+        .any(|(id, _)| id.as_str() == session.as_str())
+    {
         return Err(held(&session));
     }
     #[cfg(test)]
@@ -175,7 +185,8 @@ pub(crate) fn archive(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Val
                 .unwrap_or_else(|| missing_row(hub, &dir, &session));
             recent::append(&hub.home, &row).map_err(|error| io_failed(&session, &error))?;
         }
-        hub.feed.forget(&session.0, &project, Forgotten::Archived);
+        hub.feed
+            .forget(session.as_str(), &project, Forgotten::Archived);
         let rows = recent::newest_first(recent::read_all(&hub.home));
         cascade_descendants(hub, &session, &rows);
         return Ok(None);
@@ -189,7 +200,8 @@ pub(crate) fn archive(hub: &Hub, args: &Map<String, Value>) -> Result<Option<Val
     // The index is derived state, not a second record of truth: a failed
     // append refuses without rolling back the log's event.
     recent::append(&hub.home, &row).map_err(|error| io_failed(&session, &error))?;
-    hub.feed.forget(&session.0, &project, Forgotten::Archived);
+    hub.feed
+        .forget(session.as_str(), &project, Forgotten::Archived);
     let rows = recent::newest_first(recent::read_all(&hub.home));
     cascade_descendants(hub, &session, &rows);
     Ok(None)
@@ -220,10 +232,7 @@ fn parse(args: &Map<String, Value>) -> Option<SessionId> {
         return None;
     }
     let session = args.get("session")?.as_str()?;
-    if !valid_session_id(session) {
-        return None;
-    }
-    Some(SessionId(session.to_owned()))
+    SessionId::parse(session).ok()
 }
 
 /// The session's newest derived row, in file order.
@@ -244,7 +253,7 @@ fn marked(mut row: RecentRow) -> RecentRow {
 /// opening record's workspace and the available name and status, then
 /// marked archived. Empty and absent defaults when no status survived.
 fn missing_row(hub: &Hub, dir: &Path, session: &SessionId) -> RecentRow {
-    let status = hub.feed.status_of(&session.0);
+    let status = hub.feed.status_of(session.as_str());
     let workspace = status
         .as_ref()
         .map(|status| status.workspace.clone())
@@ -291,7 +300,7 @@ fn project_of(dir: &Path) -> String {
 fn held(session: &SessionId) -> Refused {
     Refused {
         code: ErrorCode::SessionHeld,
-        message: format!("Session `{}` is held by another process.", session.0),
+        message: format!("Session `{}` is held by another process.", session.as_str()),
     }
 }
 
@@ -301,7 +310,7 @@ fn io_failed(session: &SessionId, error: &impl std::fmt::Display) -> Refused {
         code: ErrorCode::IoFailed,
         message: format!(
             "Session `{session}` could not be archived: {error}.",
-            session = session.0
+            session = session.as_str()
         ),
     }
 }

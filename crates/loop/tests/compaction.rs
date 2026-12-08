@@ -452,9 +452,9 @@ fn background_compaction_keeps_the_steps_after_coverage_in_live_and_rebuilt_cont
 
 #[test]
 fn a_resumed_estimate_waits_for_a_reply_before_starting_a_background_note() {
-    // 3,500 characters estimate to about 875 tokens, between the 800-token
-    // background threshold and 1,000-token trigger. Resume has no measurement.
-    let long_reply = "x".repeat(3_500);
+    // With the canonical 18-byte ID, non-reply input is 100 tokens under /tmp
+    // and 125 at a 55-byte TMPDIR. This 800-token reply keeps the estimate at 900–925.
+    let long_reply = "x".repeat(3_200);
     let mut session = session(
         vec![
             said(&long_reply, 10),
@@ -3941,8 +3941,16 @@ fn a_person_compaction_runs_session_start_with_reason_compaction() {
     assert_eq!(
         hooks.seen(),
         vec![
-            ("Start".to_owned(), "s_test".to_owned(), workspace.clone()),
-            ("Compaction".to_owned(), "s_test".to_owned(), workspace),
+            (
+                "Start".to_owned(),
+                "s_05c85dd431fb8428".to_owned(),
+                workspace.clone(),
+            ),
+            (
+                "Compaction".to_owned(),
+                "s_05c85dd431fb8428".to_owned(),
+                workspace
+            ),
         ]
     );
     let added = of_kind(&lines, "context_added");

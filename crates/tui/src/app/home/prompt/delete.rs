@@ -681,13 +681,13 @@ pub(super) fn validated_sets(
     let mut set = Vec::with_capacity(sessions.len());
     for id in sessions {
         let id = id.as_str().unwrap_or("");
-        if !contract::is_minted_session_id(id) {
+        let Ok(parsed) = SessionId::parse(id) else {
             return None;
-        }
+        };
         if !seen.insert(id) {
             return None;
         }
-        set.push(SessionId(id.to_owned()));
+        set.push(parsed);
     }
     if !seen.contains(target.0.as_str()) {
         return None;
@@ -697,7 +697,7 @@ pub(super) fn validated_sets(
     let mut held_order = Vec::with_capacity(held.len());
     for id in held {
         let id = id.as_str().unwrap_or("");
-        if !contract::is_minted_session_id(id) {
+        if SessionId::parse(id).is_err() {
             return None;
         }
         if !held_seen.insert(id) {

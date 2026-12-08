@@ -188,9 +188,9 @@ impl App {
         }
     }
 
-    /// Offers only Esc to an extension-owned view or overlay until the
-    /// wider key-routing contract is implemented. Other keys stay with
-    /// the terminal's established paths.
+    /// Closes an extension-owned view or overlay on Esc. Any other key
+    /// falls through to the surfaces below, as if no extension were
+    /// there: the focused slot already saw it through `on_key`.
     pub(super) fn extension_surface_key(&mut self, key: &Key) -> Option<Effect> {
         if !matches!(
             self.top_surface(),
@@ -203,7 +203,7 @@ impl App {
             self.edited();
             return Some(Effect::None);
         }
-        Some(Effect::None)
+        None
     }
 
     /// Closes an overlay when the attached session changes.

@@ -1276,12 +1276,23 @@ impl ModelPicker {
             footer: if open.mode == Mode::Scope {
                 vec![
                     ("↑↓", "move"),
+                    ("PgUp/PgDn", "page"),
                     ("Enter", "toggle"),
+                    ("Type", "filter"),
+                    ("Backspace", "erase"),
                     ("Ctrl+S", "save"),
+                    ("Ctrl+R", "refresh"),
                     ("Esc", "close"),
                 ]
             } else {
-                let mut footer = vec![("↑↓", "move"), ("←→", "levels"), ("Enter", "choose")];
+                let mut footer = vec![
+                    ("↑↓", "move"),
+                    ("PgUp/PgDn", "page"),
+                    ("←→", "levels"),
+                    ("Enter", "choose"),
+                    ("Type", "filter"),
+                    ("Backspace", "erase"),
+                ];
                 // The Tab entry names what Tab does next, as the count
                 // row's toggle does: hidden with no scope to show.
                 if !self.scoped.is_empty() {

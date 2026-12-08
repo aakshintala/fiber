@@ -51,7 +51,12 @@ impl Fixture {
 
     /// A new session `id`, its `session_started` written at seq 0.
     fn log(&self, id: &str) -> Log {
-        let log = Log::create(&self.sessions, SessionId(id.into()), self.clock.clone()).unwrap();
+        let log = Log::create(
+            &self.sessions,
+            SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID"),
+            self.clock.clone(),
+        )
+        .unwrap();
         let started = json!({
             "workspace": "/w",
             "variables": {"path": "/bin", "names": [], "source": "inherited"},
@@ -134,7 +139,8 @@ fn artifact(dir: &Path, name: &str, bytes: &[u8]) -> PathBuf {
 fn run_with(query: &str, dir: &Path, cancel: &dyn Cancel) -> Found {
     let text = Text::new(query).unwrap();
     let log = File::open(dir.join("events.jsonl")).unwrap();
-    let id = SessionId(dir.file_name().unwrap().to_string_lossy().into_owned());
+    let id = SessionId::parse((dir.file_name().unwrap().to_string_lossy().into_owned()).as_str())
+        .expect("canonical session ID");
     let mut out = Collect::new(100);
     let session = Session {
         id: &id,
@@ -191,7 +197,7 @@ impl Cancel for After {
 #[test]
 fn each_label_gives_a_hit_with_its_line_seq_and_time() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
     let message = fx.add(&log, "turn_started", prompt("keep the Needle here"));
     let input = fx.add(
         &log,
@@ -200,7 +206,7 @@ fn each_label_gives_a_hit_with_its_line_seq_and_time() {
     );
     let output = fx.add(&log, "tool_call_completed", completed("found NEEDLE", None));
     fx.add(&log, "text_completed", json!({"text": "nothing"}));
-    let found = run("needle", &fx.dir("s_1"));
+    let found = run("needle", &fx.dir("s_77ceec1a9c3f6d4a"));
     assert_eq!(
         hits(&found),
         [
@@ -213,16 +219,19 @@ fn each_label_gives_a_hit_with_its_line_seq_and_time() {
     assert!(found.problems.is_empty(), "{:?}", found.problems);
     let first = &found.hits[0];
     assert_eq!(first.ts, ORIGIN_MS + 2_000);
-    assert_eq!(first.session_id, SessionId("s_1".into()));
-    assert_eq!(first.log, fx.dir("s_1").join("events.jsonl"));
+    assert_eq!(
+        first.session_id,
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID")
+    );
+    assert_eq!(first.log, fx.dir("s_77ceec1a9c3f6d4a").join("events.jsonl"));
     assert_eq!(found.hits[1].ts, ORIGIN_MS + 1_000);
 }
 
 #[test]
 fn a_session_search_call_gives_no_hit_while_another_tools_does() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
-    let dir = fx.dir("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     // The tool's own call: its arguments, its rewritten arguments, its
     // output and its artifact all hold the query, and none gives a hit.
     artifact(&dir, "self_1.txt", b"full output: NEEDLE exhausted\n");
@@ -287,13 +296,13 @@ fn a_session_search_call_gives_no_hit_while_another_tools_does() {
 #[test]
 fn a_shell_command_gives_an_input_and_an_output_hit() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
     let seq = fx.add(
         &log,
         "shell_command",
         shell("echo needle", "needle", "artifacts/none"),
     );
-    let found = run("needle", &fx.dir("s_1"));
+    let found = run("needle", &fx.dir("s_77ceec1a9c3f6d4a"));
     assert_eq!(
         hits(&found),
         [
@@ -306,10 +315,10 @@ fn a_shell_command_gives_an_input_and_an_output_hit() {
 #[test]
 fn escaped_quotes_and_newlines_match_decoded() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
     let seq = fx.add(&log, "text_completed", json!({"text": "say \"hi\"\nthere"}));
     for query in ["\"HI\"\nthe", "\"hi\"", "\nthere"] {
-        let found = run(query, &fx.dir("s_1"));
+        let found = run(query, &fx.dir("s_77ceec1a9c3f6d4a"));
         assert_eq!(
             hits(&found),
             [(Label::Message, seq, "say \"hi\"\nthere".into(), None)],
@@ -321,12 +330,12 @@ fn escaped_quotes_and_newlines_match_decoded() {
 #[test]
 fn a_matching_torn_tail_gives_nothing() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
     fx.add(&log, "text_completed", json!({"text": "plain"}));
-    let dir = fx.dir("s_1");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     raw(
         &dir,
-        br#"{"kind":"text_completed","session_id":"s_1","ts":1,"schema_version":1,"seq":2,"payload":{"text":"needle"}}"#,
+        br#"{"kind":"text_completed","session_id":"s_77ceec1a9c3f6d4a","ts":1,"schema_version":1,"seq":2,"payload":{"text":"needle"}}"#,
     );
     let found = run("needle", &dir);
     assert_eq!(found, Found::default());
@@ -335,9 +344,9 @@ fn a_matching_torn_tail_gives_nothing() {
 #[test]
 fn a_matching_line_that_does_not_parse_is_listed_with_its_number() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
     fx.add(&log, "text_completed", json!({"text": "plain"}));
-    let dir = fx.dir("s_1");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     raw(&dir, b"{\"kind\":\"text_completed\" needle\n");
     let found = run("needle", &dir);
     assert!(found.hits.is_empty());
@@ -352,8 +361,8 @@ fn a_matching_line_that_does_not_parse_is_listed_with_its_number() {
 #[test]
 fn a_line_without_seq_gives_no_hit() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
-    let dir = fx.dir("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     raw(
         &dir,
         b"{\"kind\":\"text_completed\",\"session_id\":\"s_1\",\"ts\":1,\"schema_version\":1,\"payload\":{\"text\":\"needle\"}}\n",
@@ -366,8 +375,8 @@ fn a_line_without_seq_gives_no_hit() {
 #[test]
 fn an_artifact_hit_takes_the_naming_line_and_replaces_its_cut_output() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
-    let dir = fx.dir("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     let call = artifact(
         &dir,
         "call_1.txt",
@@ -409,8 +418,8 @@ fn an_artifact_hit_takes_the_naming_line_and_replaces_its_cut_output() {
 #[test]
 fn an_artifact_matches_even_when_the_cut_output_does_not() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
-    let dir = fx.dir("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     let call = artifact(&dir, "call_1.txt", b"deep needle\n");
     let seq = fx.add(
         &log,
@@ -427,8 +436,8 @@ fn an_artifact_matches_even_when_the_cut_output_does_not() {
 #[test]
 fn an_artifact_named_by_two_lines_takes_the_lower_seq() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
-    let dir = fx.dir("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     let job = artifact(&dir, "j1.out", b"job needle\n");
     let started = fx.add(
         &log,
@@ -460,8 +469,8 @@ fn an_artifact_named_by_two_lines_takes_the_lower_seq() {
 #[test]
 fn artifacts_that_are_not_named_text_give_no_hit() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
-    let dir = fx.dir("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     let outside = fx.sessions.join("outside.txt");
     fs::write(&outside, "needle outside").unwrap();
     artifact(&dir, "unnamed.txt", b"needle\n");
@@ -496,8 +505,8 @@ fn artifacts_that_are_not_named_text_give_no_hit() {
 #[test]
 fn a_linked_artifacts_directory_gives_no_hit_and_a_problem() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
-    let dir = fx.dir("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     let outside = fx.sessions.join("outside");
     fs::create_dir(&outside).unwrap();
     fs::write(outside.join("a.txt"), "needle").unwrap();
@@ -519,9 +528,9 @@ fn a_linked_artifacts_directory_gives_no_hit_and_a_problem() {
 #[test]
 fn an_unreadable_artifacts_directory_is_a_problem_and_log_search_continues() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
     let seq = fx.add(&log, "text_completed", json!({"text": "needle in the log"}));
-    let dir = fx.dir("s_1");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     let artifacts = dir.join("artifacts");
     assert_ne!(
         fs::metadata(&dir).unwrap().uid(),
@@ -531,7 +540,7 @@ fn an_unreadable_artifacts_directory_is_a_problem_and_log_search_continues() {
 
     let text = Text::new("needle").unwrap();
     let log_file = File::open(dir.join(EVENTS)).unwrap();
-    let id = SessionId("s_1".into());
+    let id = SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID");
     let session = Session {
         id: &id,
         dir: &dir,
@@ -559,8 +568,8 @@ fn an_unreadable_artifacts_directory_is_a_problem_and_log_search_continues() {
 #[test]
 fn an_unreadable_later_artifact_keeps_an_earlier_hit_when_not_cancelled() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
-    let dir = fx.dir("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     let earlier = artifact(&dir, "a.txt", b"needle in the readable artifact\n");
     let unreadable = artifact(&dir, "b.txt", b"needle in the unreadable artifact\n");
     let seq = fx.add(
@@ -601,8 +610,8 @@ fn an_unreadable_later_artifact_keeps_an_earlier_hit_when_not_cancelled() {
 #[test]
 fn a_newline_query_matches_across_artifact_lines() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
-    let dir = fx.dir("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     let file = artifact(&dir, "a.txt", b"zero\nends with ONE\nTWO starts\nthree\n");
     let seq = fx.add(
         &log,
@@ -624,8 +633,8 @@ fn a_newline_query_matches_across_artifact_lines() {
 #[test]
 fn a_newline_query_skips_an_artifact_with_a_late_nul() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
-    let dir = fx.dir("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     let mut late = b"one\ntwo\n".to_vec();
     late.extend(std::iter::repeat_n(b'a', 1 << 17));
     late.extend(b"\0");
@@ -669,61 +678,61 @@ fn an_artifact_search_stopped_before_the_end_admits_nothing() {
 #[test]
 fn the_name_is_the_latest_named_else_the_first_prompt() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
     fx.add(&log, "turn_started", prompt("first needle prompt"));
     fx.add(&log, "turn_started", prompt("second prompt"));
     fx.add(&log, "session_named", named(Some("old")));
     fx.add(&log, "session_named", named(Some("new name")));
-    let found = run("needle", &fx.dir("s_1"));
+    let found = run("needle", &fx.dir("s_77ceec1a9c3f6d4a"));
     assert_eq!(found.hits[0].name, "new name");
 
     // A cleared name falls back to the first turn's prompt.
     fx.add(&log, "session_named", named(None));
-    let found = run("needle", &fx.dir("s_1"));
+    let found = run("needle", &fx.dir("s_77ceec1a9c3f6d4a"));
     assert_eq!(found.hits[0].name, "first needle prompt");
 
     // No name and no turn: empty.
-    let other = fx.log("s_2");
+    let other = fx.log("s_549ae8b0f114acc4");
     fx.add(&other, "text_completed", json!({"text": "needle"}));
-    let found = run("needle", &fx.dir("s_2"));
+    let found = run("needle", &fx.dir("s_549ae8b0f114acc4"));
     assert_eq!(found.hits[0].name, "");
 
     // The first message of the first turn, its text parts joined; a part
     // of another type holds no text even with a `text` key.
-    fx.log("s_4");
+    fx.log("s_80534a5aa724e3ef");
     raw(
-        &fx.dir("s_4"),
+        &fx.dir("s_80534a5aa724e3ef"),
         concat!(
-            r#"{"kind":"turn_started","session_id":"s_4","ts":1,"schema_version":1,"seq":1,"payload":{"input":["#,
+            r#"{"kind":"turn_started","session_id":"s_80534a5aa724e3ef","ts":1,"schema_version":1,"seq":1,"payload":{"input":["#,
             r#"{"type":"shell_command","seq":0},"#,
             r#"{"type":"message","source":"driver","content":[{"type":"text","text":"one "},{"type":"unknown","text":"x"},{"type":"text","text":"needle"}]}"#,
             "]}}\n",
         )
         .as_bytes(),
     );
-    let found = run("needle", &fx.dir("s_4"));
+    let found = run("needle", &fx.dir("s_80534a5aa724e3ef"));
     assert_eq!(found.hits[0].name, "one needle");
 
     // A first turn with no message gives an empty name, never a later
     // turn's.
-    let third = fx.log("s_3");
+    let third = fx.log("s_7b8539d67beca0e3");
     fx.add(
         &third,
         "turn_started",
         json!({"input": [{"type": "shell_command", "seq": 0}]}),
     );
     fx.add(&third, "turn_started", prompt("later needle"));
-    let found = run("needle", &fx.dir("s_3"));
+    let found = run("needle", &fx.dir("s_7b8539d67beca0e3"));
     assert_eq!(found.hits[0].name, "");
 }
 
 #[test]
 fn the_first_matching_string_of_a_label_gives_its_snippet() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
     let input = json!({"input": [{"type": "message", "content": [text("plain"), text("first needle"), text("second needle")], "source": "driver"}]});
     let seq = fx.add(&log, "turn_started", input);
-    let found = run("needle", &fx.dir("s_1"));
+    let found = run("needle", &fx.dir("s_77ceec1a9c3f6d4a"));
     assert_eq!(
         hits(&found),
         [(Label::Message, seq, "first needle".into(), None)]
@@ -733,9 +742,9 @@ fn the_first_matching_string_of_a_label_gives_its_snippet() {
 #[test]
 fn a_missing_or_odd_artifacts_directory_lists_no_problem() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
     let seq = fx.add(&log, "text_completed", json!({"text": "needle"}));
-    let dir = fx.dir("s_1");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     fs::remove_dir(dir.join("artifacts")).unwrap();
     let want = [(Label::Message, seq, "needle".to_owned(), None)];
     let found = run("needle", &dir);
@@ -775,10 +784,10 @@ fn a_cancel_is_seen_at_a_match_across_lines() {
 #[test]
 fn a_cancel_is_seen_at_each_selected_line() {
     let fx = Fixture::new();
-    let log = fx.log("s_1");
+    let log = fx.log("s_77ceec1a9c3f6d4a");
     let first = fx.add(&log, "text_completed", json!({"text": "needle 1"}));
     fx.add(&log, "text_completed", json!({"text": "needle 2"}));
-    let dir = fx.dir("s_1");
+    let dir = fx.dir("s_77ceec1a9c3f6d4a");
     let counted = After::new(usize::MAX);
     assert_eq!(run_with("needle", &dir, &counted).total, 2);
     // The checks end with the last line's and the read of the end: a cancel

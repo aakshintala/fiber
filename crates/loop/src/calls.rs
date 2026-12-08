@@ -19,7 +19,7 @@ use contract::jobs::Taken;
 use contract::provider::ToolDefinition;
 use contract::shapes::{ContentPart, DeclaredEffects};
 use contract::tool::{Bound, Cancel, Effects, Output, Tool};
-use contract::{ActionId, RequestId, SessionId, TurnId};
+use contract::{ActionId, RequestId, TurnId};
 use serde_json::{Map, Value, json};
 
 use super::before_tool::Prepared;
@@ -27,7 +27,7 @@ use super::completion::{completed, denied, resolved};
 use super::permission::Verdict;
 use super::reviewer::{
     First, ReviewEndpoint, Sections, Stage1Worker, StagedSecond, StagedStage1, UnderReview,
-    fanout_stage1, read_first, read_second, reviewer_retry, sections, under_item,
+    fanout_stage1, read_first, read_second, reviewer_retry, sections,
 };
 use crate::asking::Release;
 use crate::inner_calls::{InnerRunning, InnerSlot};
@@ -841,8 +841,13 @@ impl Loop {
             cancel: Arc::clone(&self.cancel),
         };
         let mut sent = self.reviewer_sent;
+        let mut chain = if sent.is_some() {
+            self.reviewer_chain.clone()
+        } else {
+            Vec::new()
+        };
         let mut requests = Vec::new();
-        let mut metas: Vec<(ReviewerUse, usize)> = Vec::new();
+        let mut metas: Vec<(ReviewerUse, usize, Vec<contract::provider::Input>)> = Vec::new();
         for entry in pending.iter() {
             if !matches!(entry.outcome, PendingOutcome::NeedsReview) {
                 continue;
@@ -856,21 +861,30 @@ impl Loop {
                 turn,
                 prepared,
             };
-            let built =
-                self.build_stage1(&under, &endpoint, &prompt.shared, &prompt.first, None, sent);
+            let built = self.build_stage1(
+                &under,
+                &endpoint,
+                &prompt.shared,
+                &prompt.first,
+                None,
+                sent,
+                &chain,
+            );
             sent = Some(built.cut);
+            chain = built.request.conversation.to_vec();
+            metas.push((built.reviewer_use, built.cut, chain.clone()));
             requests.push(built.request);
-            metas.push((built.reviewer_use, built.cut));
         }
         let replies = fanout_stage1(&worker, requests);
         let mut made = metas
             .into_iter()
             .zip(replies)
-            .map(|((reviewer_use, cut), reply)| StagedStage1 {
+            .map(|((reviewer_use, cut, chain), reply)| StagedStage1 {
                 sent: vec![reply],
                 cancelled: false,
                 second: None,
                 reviewer_use,
+                chain,
                 cut,
             });
         let mut staged: Vec<Option<StagedStage1>> = Vec::with_capacity(pending.len());
@@ -884,8 +898,9 @@ impl Loop {
         // Phase C1: pre-send every second stage the first stages asked
         // for, in request order. Phase C2 writes everything back.
         self.prefetch_seconds(&pending, &mut staged, &endpoint, &prompt, turn)?;
-        // Phase C2: write everything back in request order.
-        self.write_back(&mut pending, staged, &endpoint, turn)
+        // Phase C2 writes everything back in request order, then commits the
+        // cursor and full chain for the last request in the batch once.
+        self.write_back(&mut pending, staged, sent, chain, &endpoint, turn)
     }
 
     /// Phase A of a concurrent batch: classifies every call in order and
@@ -1036,12 +1051,13 @@ impl Loop {
 
     /// Phase C1 of a concurrent batch: pre-sends every second stage the
     /// fanned-out first stages asked for, in request order, before any
-    /// call applies. Requests build from the fixed `reviewed` vec exactly
-    /// as the serial path builds them, so the bytes match; nothing
+    /// call applies. It stays serial because each send advances the shared
+    /// stage-two cache chain. Requests build from the fixed `reviewed` vec
+    /// exactly as the serial path builds them, so the bytes match; nothing
     /// records here. Write-back records every send's usage, in request
-    /// order, even for a call a cancel decides without applying. A grant installed
-    /// while an earlier call applies
-    /// moots an already sent reply instead of preventing its send.
+    /// order, even for a call a cancel decides without applying. A grant
+    /// installed while an earlier call applies moots an already sent reply
+    /// instead of preventing its send.
     fn prefetch_seconds(
         &mut self,
         pending: &[PendingCall],
@@ -1106,13 +1122,15 @@ impl Loop {
                                 staged.cancelled = true;
                                 break 'prefetch;
                             }
-                            let resent = self.resend_stage1(
+                            let (resent, chain) = self.resend_stage1(
                                 &under,
                                 endpoint,
                                 prompt,
                                 note.as_deref(),
                                 staged.cut,
+                                &staged.chain,
                             );
+                            staged.chain = chain;
                             staged.sent.push(resent);
                             continue;
                         }
@@ -1131,13 +1149,15 @@ impl Loop {
                             note = Some(format!(
                                 "Your reply could not be read: {unread}. Reply in the form the instructions give."
                             ));
-                            let resent = self.resend_stage1(
+                            let (resent, chain) = self.resend_stage1(
                                 &under,
                                 endpoint,
                                 prompt,
                                 note.as_deref(),
                                 staged.cut,
+                                &staged.chain,
                             );
+                            staged.chain = chain;
                             staged.sent.push(resent);
                         }
                     },
@@ -1153,14 +1173,8 @@ impl Loop {
             // The first stage asked for more: pre-send the second stage,
             // retrying and re-asking at most once each as the first stage
             // does.
-            let item = under_item(
-                prepared,
-                &entry.call.name,
-                &self.workspace_label,
-                self.changes.added(),
-            );
             let mut second = StagedSecond {
-                sent: vec![self.send_stage2(endpoint, prompt, &item, staged.cut, None)],
+                sent: vec![self.send_stage2(endpoint, prompt, &staged.chain, None)],
                 cancelled: false,
             };
             let mut retried = false;
@@ -1192,13 +1206,8 @@ impl Loop {
                                 second.cancelled = true;
                                 break;
                             }
-                            let resent = self.send_stage2(
-                                endpoint,
-                                prompt,
-                                &item,
-                                staged.cut,
-                                note.as_deref(),
-                            );
+                            let resent =
+                                self.send_stage2(endpoint, prompt, &staged.chain, note.as_deref());
                             second.sent.push(resent);
                             continue;
                         }
@@ -1216,13 +1225,8 @@ impl Loop {
                             note = Some(format!(
                                 "Your reply could not be read: {unread}. Reply in the form the instructions give."
                             ));
-                            let resent = self.send_stage2(
-                                endpoint,
-                                prompt,
-                                &item,
-                                staged.cut,
-                                note.as_deref(),
-                            );
+                            let resent =
+                                self.send_stage2(endpoint, prompt, &staged.chain, note.as_deref());
                             second.sent.push(resent);
                         }
                     },
@@ -1251,12 +1255,13 @@ impl Loop {
         &mut self,
         pending: &mut [PendingCall],
         staged: Vec<Option<StagedStage1>>,
+        sent: Option<usize>,
+        chain: Vec<contract::provider::Input>,
         endpoint: &ReviewEndpoint,
         turn: &TurnId,
     ) -> Result<Option<DecidedBatch>, Error> {
         let mut decided = Vec::with_capacity(pending.len());
         let mut staged = staged;
-        let mut committed = self.reviewer_sent;
         let mut index = 0;
         while index < pending.len() {
             // A cancel that landed while an earlier call applied ends this
@@ -1304,10 +1309,7 @@ impl Loop {
                 unreachable!("write-back visits each classified call once, in order");
             };
             let staged = staged.get_mut(index).and_then(Option::take);
-            let (decision, cut) = self.apply_entry(entry, staged, endpoint, turn)?;
-            if let Some(cut) = cut {
-                committed = Some(cut);
-            }
+            let (decision, _) = self.apply_entry(entry, staged, endpoint, turn)?;
             let Some(entry) = pending.get_mut(index) else {
                 unreachable!("write-back visits each classified call once, in order");
             };
@@ -1317,18 +1319,16 @@ impl Loop {
             // written, including for calls already decided — but a
             // decision line already written stays.
             if self.idle_left {
-                if committed != self.reviewer_sent {
-                    self.reviewer_sent = committed;
-                }
+                self.reviewer_sent = sent;
+                self.reviewer_chain = chain;
                 return Ok(None);
             }
             self.rejudge_remaining(not_yet_applied(&mut *pending, index))?;
             index += 1;
         }
         // One commit past the whole batch, after write-back.
-        if committed != self.reviewer_sent {
-            self.reviewer_sent = committed;
-        }
+        self.reviewer_sent = sent;
+        self.reviewer_chain = chain;
         Ok(Some(decided))
     }
 
@@ -1544,8 +1544,10 @@ impl Loop {
                 answered.grant = Some(grant);
             }
             RememberScope::Project => {
-                let session = SessionId(self.cache_key.clone());
-                match self.rules.remember(tool, &remembered.prefix, &session) {
+                match self
+                    .rules
+                    .remember(tool, &remembered.prefix, &self.cache_key_id)
+                {
                     Ok(()) => {
                         answered.rule = Some(remembered.grant(tool));
                     }

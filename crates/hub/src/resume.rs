@@ -167,7 +167,7 @@ pub(crate) fn delegate_job(dir: &Path) -> Option<(SessionId, JobId)> {
     let parent = first.payload.get("parent")?;
     let session = parent.get("session_id")?.as_str()?;
     let job = parent.get("delegate_id")?.as_str()?;
-    Some((SessionId(session.to_owned()), JobId(job.to_owned())))
+    Some((SessionId::parse(session).ok()?, JobId(job.to_owned())))
 }
 
 /// Whether the parent's log holds an open run for `job`: the latest
@@ -215,7 +215,7 @@ pub(crate) fn keeper_holds(dir: &Path) -> bool {
 /// Connects only to a session, never a keeper's crashed-session socket.
 pub(crate) fn connect_live(hub: &Hub, session: &SessionId) -> std::io::Result<UnixStream> {
     let found = crate::recent::lookup_logged(&hub.home, session);
-    guarded_connect(&hub.home.join("run").join(&session.0), &|| {
+    guarded_connect(&hub.home.join("run").join(session.as_str()), &|| {
         found.as_ref().is_some_and(|(_, dir)| keeper_holds(dir))
     })
 }
@@ -259,7 +259,7 @@ fn reach(
     // shares this one guard.
     let _admitted = hub.admit()?;
     let _timer = log::diag::timed(&hub.diag, Op::HubResume, None, None);
-    let socket = hub.home.join("run").join(&session.0);
+    let socket = hub.home.join("run").join(session.as_str());
     let _gate = support::lock(&hub.resume_gate);
     let deadline = hub.clock.now() + SHUTDOWN_BOUND;
     let mut trusted = trusted;
@@ -281,7 +281,7 @@ fn reach(
                 message: held.unwrap_or_else(|| {
                     format!(
                         "Session {} is still held by its exiting process.",
-                        session.0
+                        session.as_str()
                     )
                 }),
             });
@@ -326,13 +326,13 @@ fn attempt(
                     Severity::Warn,
                     Some(session),
                     "log_corrupt",
-                    &format!("Session {} has an unreadable log.", session.0),
+                    &format!("Session {} has an unreadable log.", session.as_str()),
                 );
                 return Step::Done(Err(Refused {
                     code: ErrorCode::LogCorrupt,
                     message: format!(
                         "The log of session `{}` does not start with its workspace.",
-                        session.0
+                        session.as_str()
                     ),
                 }));
             };
@@ -350,13 +350,13 @@ fn attempt(
                 Severity::Warn,
                 Some(session),
                 "log_corrupt",
-                &format!("Session {} has an unreadable log.", session.0),
+                &format!("Session {} has an unreadable log.", session.as_str()),
             );
             return Step::Done(Err(Refused {
                 code: ErrorCode::LogCorrupt,
                 message: format!(
                     "The log of session `{}` does not start with its workspace.",
-                    session.0
+                    session.as_str()
                 ),
             }));
         }
@@ -438,7 +438,7 @@ fn attempt(
                                 &start::code_name(&failure.code),
                                 &start::child_cause_log_line(
                                     "exited before it resumed",
-                                    &session.0,
+                                    session.as_str(),
                                     &failure.code,
                                 ),
                             );
@@ -478,9 +478,15 @@ fn attempt(
 
 /// The rejection for a session the hub cannot find: `session_not_found`.
 pub(crate) fn not_found(session: &SessionId) -> Refused {
+    not_found_raw(session.as_str())
+}
+
+/// The rejection for an unparsed session name the hub cannot find. The raw
+/// name stays outside `SessionId` until it has passed the parser.
+pub(crate) fn not_found_raw(session: &str) -> Refused {
     Refused {
         code: ErrorCode::SessionNotFound,
-        message: format!("No session `{}`.", session.0),
+        message: format!("No session `{session}`."),
     }
 }
 
@@ -556,7 +562,7 @@ fn io_failed(
     );
     Refused {
         code: ErrorCode::IoFailed,
-        message: format!("Session {} could not resume: {detail}", session.0),
+        message: format!("Session {} could not resume: {detail}", session.as_str()),
     }
 }
 

@@ -182,6 +182,48 @@ fn drawn(app: &App, width: u16, height: u16) -> Vec<Target> {
     crate::view::render(app, area, &mut buf, None)
 }
 
+/// The rectangle occupied by one footer action in the rendered screen.
+fn footer_action_rect(text: &str, action: &str) -> Rect {
+    let mut lines = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.trim_end().ends_with(action));
+    let (y, line) = lines
+        .next()
+        .unwrap_or_else(|| panic!("no footer action {action:?}: {text}"));
+    assert!(
+        lines.next().is_none(),
+        "more than one footer action {action:?}: {text}"
+    );
+    let line = line.trim_end();
+    let start = line.len().saturating_sub(action.len());
+    Rect::new(
+        u16::try_from(crate::format::width(&line[..start])).unwrap_or(u16::MAX),
+        u16::try_from(y).unwrap_or(u16::MAX),
+        u16::try_from(crate::format::width(action)).unwrap_or(u16::MAX),
+        1,
+    )
+}
+
+/// The shared Esc target covers exactly the visible footer action.
+fn assert_esc_target(text: &str, targets: &[Target], action: &str) {
+    let mut matching = targets
+        .iter()
+        .filter(|target| target.id == TargetId::View(Spot::Esc));
+    let target = matching.next().expect("the footer Esc action is clickable");
+    assert!(
+        matching.next().is_none(),
+        "multiple Esc targets: {targets:?}"
+    );
+    assert_eq!(target.rect, footer_action_rect(text, action));
+    assert!(
+        targets
+            .iter()
+            .all(|target| target.id != TargetId::View(Spot::Close)),
+        "{targets:?}"
+    );
+}
+
 /// Opens the picker.
 fn open(app: &mut App) {
     assert_eq!(app.on_key(Key::CtrlL, now()), Effect::None);
@@ -308,6 +350,16 @@ fn model_picker_targets_cover_rows_chips_and_buttons() {
 }
 
 #[test]
+fn the_picker_esc_target_covers_only_its_drawn_action() {
+    let mut app = attached(80, 60);
+    app.on_models(Ok(catalogue()));
+    open(&mut app);
+    let text = screen(&app, 80, 60);
+    let targets = drawn(&app, 80, 60);
+    assert_esc_target(&text, &targets, "Esc close");
+}
+
+#[test]
 fn the_picker_hides_the_cursor() {
     for mut app in [home(80, 24), attached(80, 24)] {
         app.on_models(Ok(catalogue()));
@@ -400,7 +452,6 @@ fn logged_out_rows_follow_models_and_filter_by_provider_name() {
     let model_at = text.find("m1").expect("model row");
     let provider_at = text.find("bedrock").expect("logged-out row");
     assert!(model_at < provider_at, "{text}");
-    assert!(text.contains("zed · not logged in"), "{text}");
     assert!(!text.contains("absent"), "{text}");
 
     type_filter(&mut app, "zed");
@@ -511,7 +562,11 @@ fn model_picker_marking() {
     assert!(!text.contains("[low]"), "{text}");
     assert!(!text.contains("ⓢ"), "{text}");
     assert!(
-        text.contains("↑↓ move · Enter toggle · Ctrl+S save · Esc close"),
+        text.contains("↑↓ move · PgUp/PgDn page · Enter toggle · Type filter · Backspace erase"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Ctrl+S save · Ctrl+R refresh · Esc close"),
         "{text}"
     );
     // The focused mark is bold and black on `accent`; an unfocused
@@ -567,8 +622,11 @@ fn the_filter_row_draws_the_query_bold_with_its_count() {
         view.footer,
         [
             ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
             ("←→", "levels"),
             ("Enter", "choose"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
             ("Ctrl+S", "session"),
             ("Ctrl+R", "refresh"),
             ("Esc", "close"),
@@ -602,7 +660,20 @@ fn footer_names_what_tab_does_next() {
     app.on_models(Ok(catalogue()));
     open(&mut app);
     let view = app.model_picker_view().expect("open");
-    assert!(!view.footer.iter().any(|(key, _)| *key == "Tab"));
+    assert_eq!(
+        view.footer,
+        [
+            ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
+            ("←→", "levels"),
+            ("Enter", "choose"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
+            ("Ctrl+S", "session"),
+            ("Ctrl+R", "refresh"),
+            ("Esc", "close"),
+        ]
+    );
     let text = screen(&app, 80, 24);
     assert!(text.contains("Enter choose"), "{text}");
     assert!(!text.contains("Tab"), "{text}");
@@ -623,7 +694,21 @@ fn footer_names_what_tab_does_next() {
     let view = app.model_picker_view().expect("open");
     // Count row contract (`docs/tui.md`, "The model picker"): "12 models" when every model shows.
     assert_eq!(view.count, "4 models");
-    assert!(view.footer.contains(&("Tab", "show scoped")));
+    assert_eq!(
+        view.footer,
+        [
+            ("↑↓", "move"),
+            ("PgUp/PgDn", "page"),
+            ("←→", "levels"),
+            ("Enter", "choose"),
+            ("Type", "filter"),
+            ("Backspace", "erase"),
+            ("Tab", "show scoped"),
+            ("Ctrl+S", "session"),
+            ("Ctrl+R", "refresh"),
+            ("Esc", "close"),
+        ]
+    );
     let text = screen(&app, 80, 24);
     assert!(text.contains("Tab show scoped"), "{text}");
 }

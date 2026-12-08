@@ -256,7 +256,7 @@ impl Script {
 fn envelope(seq: u64, kind: &str, payload: serde_json::Value) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_child".into()),
+        session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         ts: 0,
         schema_version: 1,
         turn_id: None,
@@ -374,7 +374,7 @@ impl Rig {
     ) {
         let (runner, stop) = Runner::new(
             self.job.clone(),
-            SessionId("s_child".into()),
+            SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
             self.events.clone(),
             Arc::clone(&self.clock) as Arc<dyn contract::clock::Clock>,
             BOUND,
@@ -458,7 +458,7 @@ impl Rig {
         });
         let (runner, stop) = Runner::new(
             self.job.clone(),
-            SessionId("s_child".into()),
+            SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
             events.clone(),
             Arc::clone(&self.clock) as Arc<dyn contract::clock::Clock>,
             bound,
@@ -475,9 +475,9 @@ impl Rig {
         let launched = Launched {
             worktree: None,
             depth: 1,
-            session_id: SessionId("s_child".into()),
+            session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
             job_id: self.job.clone(),
-            parent: SessionId("s_parent".into()),
+            parent: SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
             prompt: "hi".into(),
             workspace: self.events.parent().unwrap().to_path_buf(),
             added: Vec::new(),
@@ -1190,7 +1190,7 @@ fn a_delivered_line_is_in_the_output_file_before_its_fold() {
     let mut folds = Vec::new();
     script
         .watch(
-            &SessionId("s_child".into()),
+            &SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
             None,
             &mut |line: &Envelope| {
                 folds.push(serde_json::to_string(line).unwrap());
@@ -1232,7 +1232,11 @@ fn the_folded_signal_comes_after_on_line_returns() {
                     .recv_or_fail(&release_rx, "the test to release on_line");
             };
             watching
-                .watch(&SessionId("s_child".into()), None, &mut on_line)
+                .watch(
+                    &SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+                    None,
+                    &mut on_line,
+                )
                 .expect("the watch delivers its line");
         });
         Deadline::after(MUST_SUCCEED_WITHIN)
@@ -1681,7 +1685,7 @@ fn an_unknown_kind_with_a_valid_usage_payload_is_not_adopted_forwarded_or_folded
     let fold = Arc::new(Mutex::new(Fold::default()));
     Watcher {
         watch,
-        session_id: SessionId("s_child".into()),
+        session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         after: None,
         fold: Arc::clone(&fold),
         shared: Arc::clone(&shared),
@@ -2147,7 +2151,7 @@ fn hosted_disconnect_before_exit_reports_indeterminate() {
     );
     let (runner, _stop) = Runner::new(
         rig.job.clone(),
-        SessionId("s_child".into()),
+        SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         rig.events.clone(),
         Arc::clone(&rig.clock) as Arc<dyn contract::clock::Clock>,
         BOUND,
@@ -3964,7 +3968,7 @@ fn run_watch(
     let waker: Arc<dyn contract::clock::Wake> = Arc::new(Parker::new());
     Watcher {
         watch,
-        session_id: SessionId("s_child".into()),
+        session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         after: None,
         fold: Arc::new(Mutex::new(Fold::default())),
         shared: Arc::clone(shared),
@@ -4131,7 +4135,7 @@ fn the_fold_starts_from_the_run_boundary() {
     });
     let (runner, stop) = Runner::new(
         rig.job.clone(),
-        SessionId("s_child".into()),
+        SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         events.clone(),
         Arc::clone(&rig.clock) as Arc<dyn contract::clock::Clock>,
         BOUND,
@@ -4147,9 +4151,9 @@ fn the_fold_starts_from_the_run_boundary() {
     let launched = Launched {
         worktree: None,
         depth: 1,
-        session_id: SessionId("s_child".into()),
+        session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         job_id: rig.job.clone(),
-        parent: SessionId("s_parent".into()),
+        parent: SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
         prompt: "hi".into(),
         workspace: rig.events.parent().unwrap().to_path_buf(),
         added: Vec::new(),
@@ -4207,10 +4211,9 @@ fn minted_command_ids_carry_their_prefix_and_differ() {
 /// A `usage_recorded` envelope as a delegate writes it: `seq` orders the
 /// stream, the payload is the call's [`UsageRecorded`].
 fn usage_envelope(seq: u64, generation: &str, cost: Option<f64>) -> Envelope {
+    use contract::GenerationId;
     use contract::events::UsageRecorded;
     use contract::shapes::Tokens;
-    use contract::{GenerationId, SessionId as Sid};
-    let _ = Sid;
     let recorded = UsageRecorded {
         generation_id: GenerationId(generation.into()),
         model: "fake/m".into(),
@@ -4423,7 +4426,10 @@ fn the_watcher_tap_forwards_well_formed_usage_and_drops_malformed() {
     let (notice, usages) = take_report_with_usages(&rig, 1);
     assert_eq!(seen.lock().unwrap().as_slice(), ["g_1"]);
     assert_eq!(usages.len(), 1);
-    assert_eq!(usages[0].0, SessionId("s_child".into()));
+    assert_eq!(
+        usages[0].0,
+        SessionId::parse("s_efdc31613ea05900").expect("canonical session ID")
+    );
     assert_eq!(usages[0].1, "g_1");
     assert_eq!(notice.completed.status, Outcome::Completed);
     // After `fiber_exited` the runner starts no further watch
@@ -4479,7 +4485,7 @@ fn run_backfill(
     let waker: Arc<dyn contract::clock::Wake> = Arc::new(Parker::new());
     Watcher {
         watch,
-        session_id: SessionId("s_child".into()),
+        session_id: SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
         after,
         fold: Arc::new(Mutex::new(Fold::default())),
         shared: Arc::clone(&shared),
@@ -4498,8 +4504,8 @@ fn run_backfill(
     .run();
     let seen = seen.lock().unwrap().clone();
     assert!(
-        seen.iter()
-            .all(|(session, _)| *session == SessionId("s_child".into())),
+        seen.iter().all(|(session, _)| *session
+            == SessionId::parse("s_efdc31613ea05900").expect("canonical session ID")),
         "every forward names the delegate's session: {seen:?}"
     );
     seen
@@ -4567,7 +4573,10 @@ fn the_reap_replays_file_usage_the_socket_never_saw() {
     let _waited = waited;
     let (notice, usages) = take_report_with_usages(&rig, 1);
     assert_eq!(usages.len(), 1, "the file line forwards once: {usages:?}");
-    assert_eq!(usages[0].0, SessionId("s_child".into()));
+    assert_eq!(
+        usages[0].0,
+        SessionId::parse("s_efdc31613ea05900").expect("canonical session ID")
+    );
     assert_eq!(usages[0].1, "g_9");
     // The bare shell reports no `fiber_exited`, so the job ends without
     // a result; the forward is what this test proves.
@@ -4599,7 +4608,7 @@ fn raced_replays() -> Vec<String> {
     let (entered_tx, entered_rx) = mpsc::channel::<String>();
     let release = Arc::new(Barrier::new(2));
     let parked = Arc::new(AtomicBool::new(false));
-    let session = SessionId("s_child".into());
+    let session = SessionId::parse("s_efdc31613ea05900").expect("canonical session ID");
     let on_usage: super::UsageForward = {
         let seen = Arc::clone(&seen);
         let release = Arc::clone(&release);
@@ -4893,7 +4902,7 @@ fn sibling_arrivals_racing_a_publication_lose_no_delta_and_trip_once() {
                 for n in 0..4 {
                     let generation = format!("g_{thread}_{n}");
                     forward(
-                        SessionId("s_child".into()),
+                        SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
                         contract::events::UsageRecorded {
                             generation_id: contract::GenerationId(generation),
                             model: "fake/m".into(),

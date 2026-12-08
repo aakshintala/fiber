@@ -6,7 +6,7 @@
 //! from every site, once, in order.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, ExitStatus};
 use std::sync::{Arc, Mutex, Weak, mpsc};
 use std::thread::{Builder, JoinHandle};
@@ -42,7 +42,7 @@ const GIT_BRANCH_BOUND: Duration = Duration::from_secs(2);
 
 #[cfg(test)]
 fn status_git_fixture_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/status_git")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/status_git")
 }
 
 /// A classified subject, kept only on this watcher's queue.
@@ -1008,10 +1008,14 @@ impl Status {
     }
 }
 
+#[allow(
+    clippy::expect_used,
+    reason = "the watcher control event uses a canonical constant session ID"
+)]
 fn control(kind: &str) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId(String::new()),
+        session_id: SessionId::parse("s_0000000000000000").expect("canonical session ID"),
         ts: 0,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,
@@ -1031,7 +1035,7 @@ fn control(kind: &str) -> Envelope {
 pub(crate) fn spawn(looped: &Loop) -> Option<Status> {
     let jobs = looped.ending.jobs.clone();
     let workspace = looped.workspace.clone();
-    let project = project_of(looped.log.dir());
+    let project = log::project_of(looped.log.dir());
     let git_child = Arc::new(GitChild::default());
     let reader_git_child = Arc::clone(&git_child);
     let clock = support::clock::System;
@@ -1340,16 +1344,6 @@ impl Drop for Observer {
         self.fold.git_child.stop();
         self.reap_reader();
     }
-}
-
-/// The project key a session directory sits under: the name of its
-/// grandparent (`projects/<key>/sessions/<id>`); `""` when it has none.
-fn project_of(dir: &Path) -> String {
-    dir.parent()
-        .and_then(|sessions| sessions.parent())
-        .and_then(|project| project.file_name())
-        .map(|key| key.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }
 
 /// What an offer of `items` items says while it waits.

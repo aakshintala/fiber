@@ -478,7 +478,8 @@ fn lua_state_depth_limit_round_trips_inside_the_log_envelope() {
             };
             let envelope = contract::Envelope {
                 kind: contract::events::EventKind::ExtensionStateSet,
-                session_id: contract::SessionId("state".into()),
+                session_id: contract::SessionId::parse("s_0000000000000001")
+                    .expect("valid session ID"),
                 ts: 0,
                 schema_version: contract::SCHEMA_VERSION,
                 turn_id: None,

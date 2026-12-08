@@ -1532,7 +1532,7 @@ mod attribution_tests {
 
     #[test]
     fn refusal_messages_name_the_target_pid_and_peer_error() {
-        let target = contract::SessionId("s_fedcba9876543210".to_owned());
+        let target = contract::SessionId::parse("s_fedcba9876543210").expect("valid session ID");
         let local = Attribution::Local {
             peer_pid: support::peer::Pid(555),
             session_process_pids: vec![support::peer::Pid(20)],
@@ -1628,11 +1628,11 @@ mod refusal_tests {
     const OTHER: &str = "s_fedcba9876543210";
 
     fn owned_id() -> SessionId {
-        SessionId(OWNED.to_owned())
+        SessionId::parse(OWNED).expect("valid session ID")
     }
 
     fn other_id() -> SessionId {
-        SessionId(OTHER.to_owned())
+        SessionId::parse(OTHER).expect("valid session ID")
     }
 
     /// Scripted kernel reads: the refusal paths answer from these tables,
@@ -2316,7 +2316,7 @@ mod refusal_tests {
             .into_iter()
             .collect(),
             argvs: [
-                (host, session_argv(&opened.id.0)),
+                (host, session_argv(opened.id.as_str())),
                 (init, vec![b"/sbin/init".to_vec()]),
             ]
             .into_iter()

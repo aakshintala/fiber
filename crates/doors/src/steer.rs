@@ -118,7 +118,7 @@ pub fn steer(
     commit: &mut dyn FnMut() -> bool,
     on_queued: &mut dyn FnMut(),
 ) -> Steered {
-    let socket = home.join("run").join(&id.0);
+    let socket = home.join("run").join(id.as_str());
     let opened = match open(&socket, id, SubscribeLevel::Summary) {
         Ok(opened) => opened,
         Err(_) => return Steered::Gone,

@@ -68,7 +68,7 @@ pub(crate) fn take_fail_decision_write() -> bool {
 /// The `Error::Log` a faulted decision write returns.
 pub(crate) fn log_fault() -> Error {
     Error::Log(log::Error::Io {
-        path: std::path::PathBuf::from("s_test/events.jsonl"),
+        path: std::path::PathBuf::from("s_05c85dd431fb8428/events.jsonl"),
         source: std::io::Error::other("fiber-test write fault"),
     })
 }
@@ -1371,7 +1371,7 @@ fn build(setup: &Setup, home: fakes::TempDir, script: Vec<Answer>) -> World {
     let log = Arc::new(
         Log::create(
             home.path(),
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&dyn_clock),
         )
         .unwrap(),
@@ -1406,7 +1406,7 @@ fn build(setup: &Setup, home: fakes::TempDir, script: Vec<Answer>) -> World {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&dyn_clock),
@@ -1437,7 +1437,7 @@ fn build(setup: &Setup, home: fakes::TempDir, script: Vec<Answer>) -> World {
             log::diag::Level::Debug,
             Arc::clone(&dyn_clock),
         );
-        diag.attach(&SessionId("s_test".into()));
+        diag.attach(&SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"));
         looped = looped.diagnostics(Arc::new(diag));
     }
     if setup.no_reviewer {
@@ -1755,7 +1755,7 @@ fn op_records(world: &World) -> Vec<OpRecord> {
 }
 
 fn op_records_in(home: &std::path::Path) -> Vec<OpRecord> {
-    let path = home.join("logs").join("session-s_test.log");
+    let path = home.join("logs").join("session-s_05c85dd431fb8428.log");
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Vec::new();
     };
@@ -1830,7 +1830,7 @@ fn assert_tool_wire(records: &[OpRecord], tool: &str) {
 }
 
 fn kinds(world: &World) -> Vec<EventKind> {
-    log::read(&world.home.path().join("s_test"))
+    log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .iter()
         .map(|line| line.kind())
@@ -1864,7 +1864,7 @@ fn exit_and_resume(world: &mut World, request: &str, script: Vec<Answer>) {
     let log = Arc::new(
         Log::open(
             world.home.path(),
-            SessionId("s_test".into()),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
             Arc::clone(&dyn_clock),
         )
         .unwrap(),
@@ -1903,7 +1903,7 @@ fn exit_and_resume(world: &mut World, request: &str, script: Vec<Answer>) {
                 world
                     .home
                     .path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&dyn_clock),
@@ -1934,7 +1934,7 @@ fn exit_and_resume(world: &mut World, request: &str, script: Vec<Answer>) {
             log::diag::Level::Debug,
             Arc::clone(&dyn_clock),
         );
-        diag.attach(&SessionId("s_test".into()));
+        diag.attach(&SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"));
         looped = looped.diagnostics(Arc::new(diag));
     }
     if world.no_reviewer {
@@ -2001,7 +2001,7 @@ fn exit_and_resume(world: &mut World, request: &str, script: Vec<Answer>) {
 
 /// Every `permission_resolved` decision in the session log, with who decided.
 fn resolved_bys(world: &World) -> Vec<(String, String)> {
-    log::read(&world.home.path().join("s_test"))
+    log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(|line| line.kind() == EventKind::PermissionResolved)
@@ -3211,7 +3211,7 @@ fn dropping_suspended_state_closes_its_guard_once() {
         log::diag::Level::Debug,
         Arc::clone(&dyn_clock),
     );
-    diag.attach(&SessionId("s_test".into()));
+    diag.attach(&SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"));
     let timer = log::diag::timed(
         &diag,
         contract::diag::Op::ToolPermission,
@@ -3763,7 +3763,7 @@ fn a_compaction_selection_reviews_with_no_tool_stage() {
 
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
     assert_eq!(ops(&world, "tool.reviewer").len(), 1);
-    let turn_id = log::read(&world.home.path().join("s_test"))
+    let turn_id = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .find(|line| line.kind() == EventKind::TurnStarted)
@@ -3798,7 +3798,7 @@ fn headless_compaction_keeps_first_message_when_selection_omits_it() {
         .build();
 
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
-    let lines = log::read(&world.home.path().join("s_test")).unwrap();
+    let lines = log::read(&world.home.path().join("s_05c85dd431fb8428")).unwrap();
     let first_message = lines
         .iter()
         .find(|line| {
@@ -3839,7 +3839,7 @@ fn headless_compaction_keeps_first_message_when_selection_omits_it() {
         .turn_id
         .expect("a turn id");
     world.loop_mut().reviewer_compaction(&turn_id).unwrap();
-    let kept = log::read(&world.home.path().join("s_test"))
+    let kept = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .find(|line| line.kind() == EventKind::ReviewerKept)
@@ -3934,7 +3934,7 @@ fn headless_selection_failure_forces_first_and_caps_remaining_messages() {
     world.loop_mut().reviewer_compaction(&turn_id).unwrap();
     // `docs/permissions.md`, "At a compaction" promises the kept-message order and count.
     assert_eq!(kept_items(&world), vec![0, 2]);
-    let lines = log::read(&world.home.path().join("s_test")).unwrap();
+    let lines = log::read(&world.home.path().join("s_05c85dd431fb8428")).unwrap();
     let kept = lines
         .iter()
         .find(|line| line.kind() == EventKind::ReviewerKept)
@@ -3971,7 +3971,7 @@ fn compaction_fixture(answerable: bool, reply: ReviewReply) -> (World, TurnId, c
     let mut world = build(&setup, home, vec![text_answer("Done.", 0)]);
     prompt(&world, "seed");
     assert_eq!(turn(&mut world).unwrap(), Some(TurnOutcome::Completed));
-    let started = log::read(&world.home.path().join("s_test"))
+    let started = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .find(|line| line.kind() == EventKind::TurnStarted)
@@ -3997,7 +3997,7 @@ fn set_compaction_persons(world: &mut World, seq: contract::Seq, texts: &[&str])
 }
 
 fn kept_items(world: &World) -> Vec<u64> {
-    let lines = log::read(&world.home.path().join("s_test")).unwrap();
+    let lines = log::read(&world.home.path().join("s_05c85dd431fb8428")).unwrap();
     let kept = lines
         .iter()
         .rev()
@@ -4858,7 +4858,7 @@ fn a_cancel_mid_run_completes_cancelled_with_its_record() {
     let records = ops(&world, "tool.run");
     assert_eq!(records.len(), 1, "the entered run is timed");
     assert_tool_wire(&records, "atlas");
-    let completions: Vec<String> = log::read(&world.home.path().join("s_test"))
+    let completions: Vec<String> = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(|line| line.kind() == EventKind::ToolCallCompleted)
@@ -4999,14 +4999,14 @@ fn concurrent_runs_keep_independent_spans_in_request_order() {
         .position(|line| line.op == "tool.run" && line.tool.as_deref() == Some("atlas"));
     assert!(boreal_at < atlas_at, "the earlier return writes first");
     // Completions stay in request order, though the second run ended first.
-    let completed: Vec<String> = log::read(&world.home.path().join("s_test"))
+    let completed: Vec<String> = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(|line| line.kind() == EventKind::ToolCallCompleted)
         .map(|line| line.action_id.clone().map(|id| id.0).unwrap_or_default())
         .collect();
     assert_eq!(completed.len(), 2);
-    let requested: Vec<String> = log::read(&world.home.path().join("s_test"))
+    let requested: Vec<String> = log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(|line| line.kind() == EventKind::ToolCallRequested)
@@ -5017,7 +5017,7 @@ fn concurrent_runs_keep_independent_spans_in_request_order() {
 
 /// Every `tool_call_completed` status in the session log, in order.
 fn completed_statuses(world: &World) -> Vec<String> {
-    log::read(&world.home.path().join("s_test"))
+    log::read(&world.home.path().join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(|line| line.kind() == EventKind::ToolCallCompleted)
@@ -5272,7 +5272,7 @@ fn eight_nested_levels_run_and_the_ninth_is_refused() {
         );
     }
     assert!(
-        log::read(&world.home.path().join("s_test"))
+        log::read(&world.home.path().join("s_05c85dd431fb8428"))
             .unwrap()
             .iter()
             .filter(|line| line.kind() == EventKind::ToolCallCompleted)
@@ -5676,7 +5676,7 @@ fn info_runs_outer_work_with_no_timer() {
             .home
             .path()
             .join("logs")
-            .join("session-s_test.log")
+            .join("session-s_05c85dd431fb8428.log")
             .exists(),
         "no diagnostic file is written at info"
     );
@@ -5717,7 +5717,11 @@ fn a_failed_diagnostics_file_changes_no_output() {
         if broken {
             // The diagnostic file path becomes a directory: every
             // diagnostic write fails silently.
-            let path = world.home.path().join("logs").join("session-s_test.log");
+            let path = world
+                .home
+                .path()
+                .join("logs")
+                .join("session-s_05c85dd431fb8428.log");
             drop(std::fs::remove_file(&path));
             std::fs::create_dir_all(world.home.path().join("logs")).unwrap();
             std::fs::create_dir(&path).unwrap();
@@ -5859,7 +5863,7 @@ fn three_first_stages_fly_together_and_resolve_in_request_order() {
     assert_eq!(coral.ran(), 1);
     // The resolutions name the calls in request order, even though the
     // answers arrived in reverse.
-    let lines = log::read(&world.home.path().join("s_test")).unwrap();
+    let lines = log::read(&world.home.path().join("s_05c85dd431fb8428")).unwrap();
     let requested: Vec<String> = lines
         .iter()
         .filter(|line| line.kind() == EventKind::ToolCallRequested)
@@ -6016,7 +6020,7 @@ fn carried_hook_state_stays_with_its_already_decided_call() {
         )
         .expect("the batch runs");
     assert!(!done, "no cancel ends the batch");
-    let lines = log::read(&world.home.path().join("s_test")).unwrap();
+    let lines = log::read(&world.home.path().join("s_05c85dd431fb8428")).unwrap();
     let started: Vec<String> = lines
         .iter()
         .filter(|line| line.kind() == EventKind::ToolCallStarted)
@@ -6134,7 +6138,7 @@ fn a_second_blocks_count_lands_the_escalation_on_the_third_call() {
     assert_eq!(atlas.ran(), 1);
     assert_eq!(bruno.ran(), 0, "the denied call never ran");
     assert_eq!(coral.ran(), 1);
-    let lines = log::read(&world.home.path().join("s_test")).unwrap();
+    let lines = log::read(&world.home.path().join("s_05c85dd431fb8428")).unwrap();
     let actual = kinds(&world);
     let expected = [
         &[
@@ -6265,7 +6269,7 @@ fn a_mixed_batch_matches_the_serial_event_stream() {
             .into_iter()
             .map(|kind| kind.name().to_owned())
             .collect();
-        let lines = log::read(&world.home.path().join("s_test")).unwrap();
+        let lines = log::read(&world.home.path().join("s_05c85dd431fb8428")).unwrap();
         let resolved: Vec<(String, String)> = lines
             .iter()
             .filter(|line| line.kind() == EventKind::PermissionResolved)
@@ -6443,7 +6447,7 @@ fn a_grant_remembers_across_the_rest_of_the_batch() {
     );
     assert_eq!(atlas.ran(), 2, "both atlas calls ran");
     assert_eq!(bruno.ran(), 1);
-    let lines = log::read(&world.home.path().join("s_test")).unwrap();
+    let lines = log::read(&world.home.path().join("s_05c85dd431fb8428")).unwrap();
     let resolved: Vec<(String, String)> = lines
         .iter()
         .filter(|line| line.kind() == EventKind::PermissionResolved)

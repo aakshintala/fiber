@@ -12,12 +12,13 @@
 use contract::events::EventKind;
 use contract::{ActionId, Envelope, Seq, SessionId};
 
-use super::{Target, point_for, valid_session_id};
+use super::{Target, point_for};
 
 fn line(kind: &str, seq: u64, action: Option<&str>) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_0123456789abcdef".into()),
+        session_id: SessionId::parse(("s_0123456789abcdef".to_owned()).as_str())
+            .expect("canonical session ID"),
         ts: 1,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,
@@ -36,7 +37,8 @@ fn line(kind: &str, seq: u64, action: Option<&str>) -> Envelope {
 
 fn own_target() -> Target {
     Target {
-        session: SessionId("s_0123456789abcdef".into()),
+        session: SessionId::parse(("s_0123456789abcdef".to_owned()).as_str())
+            .expect("canonical session ID"),
         dir: std::path::PathBuf::from("/sessions/s_0123456789abcdef"),
         bound: None,
     }
@@ -44,7 +46,8 @@ fn own_target() -> Target {
 
 fn ancestor_target(to: u64) -> Target {
     Target {
-        session: SessionId("s_aaaaaaaaaaaaaaaa".into()),
+        session: SessionId::parse(("s_aaaaaaaaaaaaaaaa".to_owned()).as_str())
+            .expect("canonical session ID"),
         dir: std::path::PathBuf::from("/sessions/s_aaaaaaaaaaaaaaaa"),
         bound: Some(to),
     }
@@ -450,7 +453,7 @@ fn a_session_id_is_s_and_sixteen_lowercase_hex_digits() {
         ("0123456789abcdef", false),
         ("s_gggggggggggggggg", false),
     ] {
-        assert_eq!(valid_session_id(text), valid, "{text}");
+        assert_eq!(SessionId::parse(text).is_ok(), valid, "{text}");
     }
 }
 
@@ -581,7 +584,12 @@ mod closed_starts {
         let fake = FakeClock::new();
         let clock: Arc<dyn contract::clock::Clock> = fake.clone();
         let log = Arc::new(
-            log::Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap(),
+            log::Log::create(
+                home.path(),
+                SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+                Arc::clone(&clock),
+            )
+            .unwrap(),
         );
         let (inbox, rx) = mpsc::channel();
         let looped = Loop::start(
@@ -597,7 +605,7 @@ mod closed_starts {
                     home.path().to_path_buf(),
                     "/bin/sh".into(),
                     home.path()
-                        .join("s_test/events.jsonl")
+                        .join("s_05c85dd431fb8428/events.jsonl")
                         .display()
                         .to_string(),
                     clock,

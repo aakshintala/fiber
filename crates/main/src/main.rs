@@ -723,6 +723,10 @@ fn refresh_entry(
 }
 
 /// `fiber ask`: one session, one turn, its events on stdout.
+#[allow(
+    clippy::expect_used,
+    reason = "support::mint appends exactly 16 lowercase hexadecimal digits to the prefix"
+)]
 fn ask(
     overrides: Vec<String>,
     resume: Option<resume::Resuming>,
@@ -747,7 +751,8 @@ fn ask(
     match resume {
         Some(resuming) => resume::ask_resume(resuming, overrides, prompt, &signals, process),
         None => session_command::new_session(
-            SessionId(support::mint("s_")),
+            SessionId::parse(&support::mint("s_"))
+                .expect("support::mint creates a valid session id"),
             overrides,
             Some(prompt),
             true,

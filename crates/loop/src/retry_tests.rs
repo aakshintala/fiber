@@ -373,7 +373,7 @@ impl RetryRun {
         let log = Arc::new(
             Log::create(
                 home.path(),
-                SessionId("s_retry_deadline".into()),
+                SessionId::parse("s_3332b388f99acf1e").expect("canonical session ID"),
                 clock_for_loop.clone(),
             )
             .unwrap(),

@@ -4,7 +4,11 @@
 //! `crates/loop/src/process_tests.rs`, where `observe` is reachable; only
 //! the `fiber_started` tests, which need no `Summary`, stay here.
 
-#![allow(clippy::unwrap_used, reason = "test helpers; a failure is the test's")]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test helpers; a failure is the test's"
+)]
 
 use std::path::PathBuf;
 
@@ -25,11 +29,11 @@ impl Session {
         let root = fakes::TempDir::new("fiber-process");
         let log = Log::create(
             root.path(),
-            SessionId("s_1".into()),
+            SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
             fakes::clock::FakeClock::new(),
         )
         .unwrap();
-        let dir = root.path().join("s_1");
+        let dir = log.dir().to_path_buf();
         Self {
             dir,
             _root: root,

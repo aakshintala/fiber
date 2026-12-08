@@ -165,24 +165,28 @@ fn counts_span_projects_with_here_only_for_this_one() {
     let home = root.path().join("home");
     let here_repo = repo(root.path(), "here");
     let away_repo = repo(root.path(), "away");
-    let here_key = log::project_key(&worktree::project(&here_repo));
-    let away_key = log::project_key(&worktree::project(&away_repo));
+    let here_key = config::ProjectKey::for_project(&worktree::project(&here_repo))
+        .as_str()
+        .to_owned();
+    let away_key = config::ProjectKey::for_project(&worktree::project(&away_repo))
+        .as_str()
+        .to_owned();
     assert_ne!(here_key, away_key);
     seed(
         &home,
         &here_key,
-        "s_here",
+        "s_0000000000000001",
         here_repo.to_str().unwrap(),
         &["gh pr merge", "gh pr merge"],
     );
     seed(
         &home,
         &away_key,
-        "s_away",
+        "s_0000000000000002",
         away_repo.to_str().unwrap(),
         &["gh pr merge"],
     );
-    let dir = session_dir(&home, &here_key, "s_live");
+    let dir = session_dir(&home, &here_key, "s_0000000000000005");
     let found = session_items(&gather(
         &home,
         &dir,
@@ -208,24 +212,28 @@ fn colliding_legacy_slugs_file_by_distinct_resolved_identity_keys() {
     // `<tmp>/a-b` and `<tmp>/a/b` share a legacy slug but have distinct keys.
     let outside = repo(root.path(), "a-b");
     let inner = repo(&root.path().join("a"), "b");
-    let left = log::project_key(&worktree::project(&outside));
-    let right = log::project_key(&worktree::project(&inner));
+    let left = config::ProjectKey::for_project(&worktree::project(&outside))
+        .as_str()
+        .to_owned();
+    let right = config::ProjectKey::for_project(&worktree::project(&inner))
+        .as_str()
+        .to_owned();
     assert_ne!(left, right);
     seed(
         &home,
         &left,
-        "s_left",
+        "s_0000000000000001",
         outside.to_str().unwrap(),
         &["gh pr merge"],
     );
     seed(
         &home,
         &right,
-        "s_right",
+        "s_0000000000000002",
         inner.to_str().unwrap(),
         &["gh pr merge"],
     );
-    let dir = session_dir(&home, &right, "s_live");
+    let dir = session_dir(&home, &right, "s_0000000000000005");
     let found = session_items(&gather(&home, &dir, &inner, Topic::RoutineActions, None));
     assert_eq!(
         found,
@@ -243,23 +251,25 @@ fn a_recorded_workspace_that_is_gone_counts_away() {
     let root = fakes::TempDir::new("doors-notes-gone");
     let home = root.path().join("home");
     let here_repo = repo(root.path(), "here");
-    let here_key = log::project_key(&worktree::project(&here_repo));
+    let here_key = config::ProjectKey::for_project(&worktree::project(&here_repo))
+        .as_str()
+        .to_owned();
     let gone = root.path().join("gone");
     seed(
         &home,
         &here_key,
-        "s_gone",
+        "s_0000000000000004",
         gone.to_str().unwrap(),
         &["gh pr merge"],
     );
     seed(
         &home,
         &here_key,
-        "s_here",
+        "s_0000000000000001",
         here_repo.to_str().unwrap(),
         &["gh pr merge"],
     );
-    let dir = session_dir(&home, &here_key, "s_live");
+    let dir = session_dir(&home, &here_key, "s_0000000000000005");
     let found = session_items(&gather(
         &home,
         &dir,
@@ -283,15 +293,17 @@ fn one_escalation_reads_singular() {
     let root = fakes::TempDir::new("doors-notes-singular");
     let home = root.path().join("home");
     let here_repo = repo(root.path(), "here");
-    let here_key = log::project_key(&worktree::project(&here_repo));
+    let here_key = config::ProjectKey::for_project(&worktree::project(&here_repo))
+        .as_str()
+        .to_owned();
     seed(
         &home,
         &here_key,
-        "s_one",
+        "s_0000000000000001",
         here_repo.to_str().unwrap(),
         &["make lint"],
     );
-    let dir = session_dir(&home, &here_key, "s_live");
+    let dir = session_dir(&home, &here_key, "s_0000000000000005");
     let found = session_items(&gather(
         &home,
         &dir,
@@ -315,23 +327,25 @@ fn session_items_sort_by_count_then_prefix() {
     let root = fakes::TempDir::new("doors-notes-order");
     let home = root.path().join("home");
     let here_repo = repo(root.path(), "here");
-    let here_key = log::project_key(&worktree::project(&here_repo));
+    let here_key = config::ProjectKey::for_project(&worktree::project(&here_repo))
+        .as_str()
+        .to_owned();
     let workspace = here_repo.to_str().unwrap();
     seed(
         &home,
         &here_key,
-        "s_a",
+        "s_0000000000000001",
         workspace,
         &["b", "a", "c", "b", "a", "c"],
     );
     seed(
         &home,
         &here_key,
-        "s_b",
+        "s_0000000000000002",
         workspace,
         &["x", "x", "x", "z", "z", "y"],
     );
-    let dir = session_dir(&home, &here_key, "s_live");
+    let dir = session_dir(&home, &here_key, "s_0000000000000005");
     let found = session_items(&gather(
         &home,
         &dir,
@@ -352,15 +366,25 @@ fn session_items_sort_by_count_then_prefix() {
 fn capped_home(root: &Path, count: usize) -> (PathBuf, PathBuf, PathBuf) {
     let home = root.join("home");
     let workspace = repo(root, "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     let mut log = started(workspace.to_str().unwrap());
     for index in 0..count {
         let prefix = format!("p{index:02}");
         let seq = u64::try_from(index).unwrap() * 2 + 1;
-        log.push_str(&pair("s_cap", seq, &format!("r{index}"), &prefix));
+        log.push_str(&pair(
+            "s_0000000000000003",
+            seq,
+            &format!("r{index}"),
+            &prefix,
+        ));
     }
-    write_log(&session_dir(&home, &key, "s_cap"), log.as_bytes());
-    let dir = session_dir(&home, &key, "s_live");
+    write_log(
+        &session_dir(&home, &key, "s_0000000000000003"),
+        log.as_bytes(),
+    );
+    let dir = session_dir(&home, &key, "s_0000000000000005");
     (home, workspace, dir)
 }
 
@@ -1135,7 +1159,7 @@ fn allows_items(evidence: &[Evidence]) -> Vec<(String, u32, u32, String)> {
 
 /// Gathers the read-only topic with `shell`, through a workspace repo.
 fn gather_allows(home: &Path, key: &str, workspace: &Path, shell: &StubShell) -> Vec<Evidence> {
-    let dir = session_dir(home, key, "s_live");
+    let dir = session_dir(home, key, "s_0000000000000005");
     gather(home, &dir, workspace, Topic::ReadOnlyCommands, Some(shell))
 }
 
@@ -1146,7 +1170,9 @@ fn five_reviewer_allows_propose_with_their_text_and_counts() {
     let root = fakes::TempDir::new("doors-notes-query");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -1191,7 +1217,9 @@ fn four_allows_stay_silent_while_five_count() {
     let root = fakes::TempDir::new("doors-notes-threshold");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -1242,7 +1270,9 @@ fn a_deny_withholds_with_the_covered_reason_and_a_person_deny_too() {
     let root = fakes::TempDir::new("doors-notes-deny");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -1263,7 +1293,7 @@ fn a_deny_withholds_with_the_covered_reason_and_a_person_deny_too() {
     seed_calls(
         &home,
         &key,
-        "s_2",
+        "s_0000000000000002",
         workspace.to_str().unwrap(),
         &format!(
             "{}{}",
@@ -1314,7 +1344,9 @@ fn builtin_held_and_configured_subjects_stay_silent() {
     let root = fakes::TempDir::new("doors-notes-held");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -1363,7 +1395,9 @@ fn write_flagged_subjects_drop_while_literal_words_propose() {
     let root = fakes::TempDir::new("doors-notes-write-flag");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -1410,7 +1444,9 @@ fn one_word_valued_and_slash_subjects_stay_counted() {
     let root = fakes::TempDir::new("doors-notes-stays");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -1464,7 +1500,9 @@ fn allowed_redirects_keep_their_subject_while_other_redirects_drop() {
     let root = fakes::TempDir::new("doors-notes-redirect");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -1517,7 +1555,9 @@ fn whitespace_variants_share_one_subject_tally() {
     let root = fakes::TempDir::new("doors-notes-whitespace");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     // Three allows with single spaces and two with doubled spaces: the
     // classifier names one subject, so all five count together
     // (`docs/permissions.md`, "Setting up the notes": "Subjects are
@@ -1575,7 +1615,9 @@ fn an_unquoted_pipe_stays_silent() {
     let root = fakes::TempDir::new("doors-notes-pipe");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -1599,7 +1641,9 @@ fn ran_by_allows_alone_propose_nothing_but_ran_by_denies_withhold() {
     let root = fakes::TempDir::new("doors-notes-ran-by");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -1626,7 +1670,7 @@ fn ran_by_allows_alone_propose_nothing_but_ran_by_denies_withhold() {
     seed_calls(
         &home,
         &key,
-        "s_2",
+        "s_0000000000000002",
         workspace.to_str().unwrap(),
         &deny_call("c_1", 1, "acme-cli query --json", "reviewer", None, None),
     );
@@ -1652,7 +1696,9 @@ fn only_reviewer_allows_not_denies_people_or_ran_by_calls_count() {
         let root = fakes::TempDir::new("doors-notes-allow-filters");
         let home = root.path().join("home");
         let workspace = repo(root.path(), "here");
-        let key = log::project_key(&worktree::project(&workspace));
+        let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+            .as_str()
+            .to_owned();
         let body = match kind {
             "reviewer denies" => (0..5)
                 .map(|index| {
@@ -1700,7 +1746,9 @@ fn a_reviewer_block_on_a_ran_by_call_withholds() {
     let root = fakes::TempDir::new("doors-notes-block");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -1735,7 +1783,9 @@ fn a_rule_subject_attributes_a_hook_rewritten_deny_and_spares_outsiders() {
     let root = fakes::TempDir::new("doors-notes-rule");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     // The judged subject covers the query candidate, not the outsider.
     seed_calls(
         &home,
@@ -1800,7 +1850,9 @@ fn an_unparseable_deny_containing_the_command_withholds() {
     let root = fakes::TempDir::new("doors-notes-unparseable");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -1838,7 +1890,9 @@ fn an_outside_classified_deny_spares_the_candidate() {
     let root = fakes::TempDir::new("doors-notes-outside");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     // A denied `echo` names the candidate words, but the entry would never
     // cover an `echo` call: only the command path and flags disqualify
     // (`docs/permissions.md`, "Setting up the notes").
@@ -1890,7 +1944,9 @@ fn a_narrower_denied_command_withholds() {
     let root = fakes::TempDir::new("doors-notes-narrower");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     // The denied call runs under the candidate path with the same flags:
     // the entry would cover it, so it withholds.
     seed_calls(
@@ -1940,7 +1996,9 @@ fn a_flag_differing_deny_spares_the_candidate() {
     let root = fakes::TempDir::new("doors-notes-flag-differ");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     // Same command path, but the denied call's flag is not one the entry
     // would hold: the entry would not cover it, so it spares.
     seed_calls(
@@ -1983,7 +2041,9 @@ fn pipeline_denies_withhold_while_longer_names_spare() {
     let root = fakes::TempDir::new("doors-notes-contain");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     // Neither deny classifies. The pipeline names the candidate command
     // whole-word, so it withholds; the lookalike's longer name appears in
     // neither deny, so it proposes untouched.
@@ -2060,7 +2120,9 @@ fn a_longer_command_name_spares_in_unparseable_denies() {
     let root = fakes::TempDir::new("doors-notes-longer");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     // The unparseable deny names only `my-acme-cli`: the candidate name
     // appears inside it, but never whole-word, so it spares.
     seed_calls(
@@ -2108,7 +2170,9 @@ fn per_subject_here_counts_resolve_like_session_evidence() {
     let home = root.path().join("home");
     let here_repo = repo(root.path(), "here");
     let away_repo = repo(root.path(), "away");
-    let key = log::project_key(&worktree::project(&here_repo));
+    let key = config::ProjectKey::for_project(&worktree::project(&here_repo))
+        .as_str()
+        .to_owned();
     let here = here_repo.to_str().unwrap();
     let away = away_repo.to_str().unwrap();
     // Two allows recorded here, two recorded away, one with no recording.
@@ -2128,7 +2192,7 @@ fn per_subject_here_counts_resolve_like_session_evidence() {
     seed_calls(
         &home,
         &key,
-        "s_2",
+        "s_0000000000000002",
         away,
         &allow_calls(
             &["a_3", "a_4"],
@@ -2146,7 +2210,10 @@ fn per_subject_here_counts_resolve_like_session_evidence() {
         false,
         1,
     ));
-    write_log(&session_dir(&home, &key, "s_3"), log.as_bytes());
+    write_log(
+        &session_dir(&home, &key, "s_0000000000000003"),
+        log.as_bytes(),
+    );
     let shell = StubShell::new(
         "shell",
         &[(
@@ -2171,7 +2238,9 @@ fn missing_config_covers_nothing_while_malformed_config_fails_closed() {
     let root = fakes::TempDir::new("doors-notes-config");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -2193,7 +2262,7 @@ fn missing_config_covers_nothing_while_malformed_config_fails_closed() {
         )],
     );
     // No config file at all: the candidate proposes.
-    let dir = session_dir(&home, &key, "s_live");
+    let dir = session_dir(&home, &key, "s_0000000000000005");
     let found = allows_items(&gather(
         &home,
         &dir,
@@ -2235,7 +2304,9 @@ fn userinfo_commands_propose_verbatim_for_the_loop_to_redact() {
     let root = fakes::TempDir::new("doors-notes-userinfo");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -2266,7 +2337,9 @@ fn a_missing_a_foreign_and_an_other_topic_give_no_allows() {
     let root = fakes::TempDir::new("doors-notes-absent");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -2280,7 +2353,7 @@ fn a_missing_a_foreign_and_an_other_topic_give_no_allows() {
             1,
         ),
     );
-    let dir = session_dir(&home, &key, "s_live");
+    let dir = session_dir(&home, &key, "s_0000000000000005");
     let shell = StubShell::new(
         "shell",
         &[(
@@ -2393,7 +2466,9 @@ fn an_executes_verdict_with_no_builtin_rule_still_proposes() {
     let root = fakes::TempDir::new("doors-notes-c19-query");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -2412,7 +2487,7 @@ fn an_executes_verdict_with_no_builtin_rule_still_proposes() {
         "acme-cli query --json",
         "acme-cli query",
     )]);
-    let dir = session_dir(&home, &key, "s_live");
+    let dir = session_dir(&home, &key, "s_0000000000000005");
     let found = allows_items(&gather(
         &home,
         &dir,
@@ -2436,7 +2511,9 @@ fn builtin_classified_commands_stay_silent_under_c19() {
     let root = fakes::TempDir::new("doors-notes-c19-builtin");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -2464,7 +2541,7 @@ fn builtin_classified_commands_stay_silent_under_c19() {
         ("ls --json", "ls --json", "ls"),
         ("git push", "git push", "git push"),
     ]);
-    let dir = session_dir(&home, &key, "s_live");
+    let dir = session_dir(&home, &key, "s_0000000000000005");
     let found = allows_items(&gather(
         &home,
         &dir,
@@ -2480,7 +2557,9 @@ fn a_layer_file_without_entries_still_proposes() {
     let root = fakes::TempDir::new("doors-notes-no-entries-key");
     let home = root.path().join("home");
     let workspace = repo(root.path(), "here");
-    let key = log::project_key(&worktree::project(&workspace));
+    let key = config::ProjectKey::for_project(&worktree::project(&workspace))
+        .as_str()
+        .to_owned();
     seed_calls(
         &home,
         &key,
@@ -2503,7 +2582,7 @@ fn a_layer_file_without_entries_still_proposes() {
         "acme-cli query --json",
         "acme-cli query",
     )]);
-    let dir = session_dir(&home, &key, "s_live");
+    let dir = session_dir(&home, &key, "s_0000000000000005");
     let found = allows_items(&gather(
         &home,
         &dir,

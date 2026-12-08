@@ -477,7 +477,7 @@ fn a_resumed_run_sends_the_fixed_results_and_writes_no_call_started() {
     setup.provider(&server);
     hand_built(
         &setup,
-        "s_fixed1",
+        "s_8594f72ac76a7064",
         vec![
             (turn_started("one"), Some(t()), None),
             (requested("search"), Some(t()), Some(a("a_1"))),
@@ -486,9 +486,9 @@ fn a_resumed_run_sends_the_fixed_results_and_writes_no_call_started() {
         ],
     );
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_fixed1", "two"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_8594f72ac76a7064", "two"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.session_id(), "s_fixed1");
+    assert_eq!(run.session_id(), "s_8594f72ac76a7064");
     assert_eq!(run.lines[0]["payload"]["resumed"], true);
     assert_expected_kinds(&run.lines, RESUMED_OPENING_TEXT_TURN);
 
@@ -506,7 +506,7 @@ fn a_resumed_run_sends_the_fixed_results_and_writes_no_call_started() {
     let log = fs::read_to_string(
         setup
             .resume_sessions()
-            .join("s_fixed1")
+            .join("s_8594f72ac76a7064")
             .join("events.jsonl"),
     )
     .unwrap();
@@ -521,7 +521,7 @@ fn a_resumed_run_sends_the_fixed_results_and_writes_no_call_started() {
     assert_session_order(&log_lines);
     support::assert_session_process_boundaries(
         &log_lines,
-        "s_fixed1",
+        "s_8594f72ac76a7064",
         SESSION_FIRST_DOC,
         PROCESS_START_DOC,
         PROCESS_END_DOC,
@@ -541,7 +541,7 @@ fn resume_flag_beats_the_logs_last_model() {
     // recorded reference itself.
     hand_built(
         &setup,
-        "s_model1",
+        "s_14f487c4b8ffdcdc",
         vec![
             (
                 Event::PreambleBuilt(contract::events::PreambleBuilt {
@@ -585,8 +585,14 @@ fn resume_flag_beats_the_logs_last_model() {
         ],
     );
 
-    let run = setup
-        .resume_run_in_workspace(&["ask", "--resume", "s_model1", "--model", "fake/m1", "two"]);
+    let run = setup.resume_run_in_workspace(&[
+        "ask",
+        "--resume",
+        "s_14f487c4b8ffdcdc",
+        "--model",
+        "fake/m1",
+        "two",
+    ]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_expected_kinds(&run.lines, RESUMED_SWITCHED_OPENING_TEXT_TURN);
     let changed = run
@@ -622,11 +628,11 @@ fn resume_without_flag_keeps_recorded_model() {
     let setup = Setup::new_with_fa_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_models(&server, &["m1", "m2"], "fake/m1");
-    hand_built(&setup, "s_model1", vec![]);
+    hand_built(&setup, "s_14f487c4b8ffdcdc", vec![]);
     // The session used `fake/m2` before the crash.
-    record_switch(&setup, "s_model1", "fake/m1", "fake/m2");
+    record_switch(&setup, "s_14f487c4b8ffdcdc", "fake/m1", "fake/m2");
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_model1", "two"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_14f487c4b8ffdcdc", "two"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     // A resume that switches nothing records nothing: no `model_changed`.
     assert_expected_kinds(&run.lines, RESUMED_OPENING_TEXT_TURN);
@@ -648,14 +654,14 @@ fn resume_with_c_model_beats_the_logs_last_model() {
     let setup = Setup::new_with_fa_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_models(&server, &["m1", "m2"], "fake/m1");
-    hand_built(&setup, "s_model1", vec![]);
+    hand_built(&setup, "s_14f487c4b8ffdcdc", vec![]);
     // The session used `fake/m2` before the crash.
-    record_switch(&setup, "s_model1", "fake/m1", "fake/m2");
+    record_switch(&setup, "s_14f487c4b8ffdcdc", "fake/m1", "fake/m2");
 
     let run = setup.resume_run_in_workspace(&[
         "ask",
         "--resume",
-        "s_model1",
+        "s_14f487c4b8ffdcdc",
         "-c",
         "model=fake/m1",
         "two",
@@ -680,17 +686,17 @@ fn resume_with_an_unknown_model_fails_before_any_session_line() {
     let setup = Setup::new_with_fa_root();
     let server = ProviderServer::start([hello()]).unwrap();
     setup.provider_models(&server, &["m1", "m2"], "fake/m1");
-    hand_built(&setup, "s_model1", vec![]);
+    hand_built(&setup, "s_14f487c4b8ffdcdc", vec![]);
     let events = setup
         .resume_sessions()
-        .join("s_model1")
+        .join("s_14f487c4b8ffdcdc")
         .join("events.jsonl");
     let before = fs::read(&events).unwrap();
 
     let run = setup.resume_run_in_workspace(&[
         "ask",
         "--resume",
-        "s_model1",
+        "s_14f487c4b8ffdcdc",
         "--model",
         "fake/nope",
         "two",
@@ -805,13 +811,13 @@ fn resume_with_a_model_level_suffix_applies_it_for_the_session() {
     let setup = Setup::new_with_fa_root();
     let server = ProviderServer::start([hello()]).unwrap();
     provider_models_with_thinking(&setup, &server, &["m1", "m2"], "fake/m1");
-    hand_built(&setup, "s_model1", vec![]);
-    record_switch(&setup, "s_model1", "fake/m1", "fake/m2");
+    hand_built(&setup, "s_14f487c4b8ffdcdc", vec![]);
+    record_switch(&setup, "s_14f487c4b8ffdcdc", "fake/m1", "fake/m2");
 
     let run = setup.resume_run_in_workspace(&[
         "ask",
         "--resume",
-        "s_model1",
+        "s_14f487c4b8ffdcdc",
         "--model",
         "fake/m1:high",
         "two",
@@ -832,18 +838,18 @@ fn resume_with_a_level_the_new_model_does_not_declare_fails_first() {
     let setup = Setup::new_with_fa_root();
     let server = ProviderServer::start([hello()]).unwrap();
     provider_models_with_thinking(&setup, &server, &["m1", "m2"], "fake/m1");
-    hand_built(&setup, "s_model1", vec![]);
-    record_switch(&setup, "s_model1", "fake/m1", "fake/m2");
+    hand_built(&setup, "s_14f487c4b8ffdcdc", vec![]);
+    record_switch(&setup, "s_14f487c4b8ffdcdc", "fake/m1", "fake/m2");
     let events = setup
         .resume_sessions()
-        .join("s_model1")
+        .join("s_14f487c4b8ffdcdc")
         .join("events.jsonl");
     let before = fs::read(&events).unwrap();
 
     let run = setup.resume_run_in_workspace(&[
         "ask",
         "--resume",
-        "s_model1",
+        "s_14f487c4b8ffdcdc",
         "--model",
         "fake/m1:max",
         "two",
@@ -966,7 +972,7 @@ fn resume_failures_end_stdout_with_a_pre_session_fiber_exited() {
     setup.provider(&server);
     // Two sessions sharing the prefix `s_`: the id is `s_` plus hex, so a
     // manual pair under it is ambiguous.
-    for id in ["s_aaa", "s_aab"] {
+    for id in ["s_aaaaaaaaaaaaaaa1", "s_aaaaaaaaaaaaaaa2"] {
         hand_built(&setup, id, vec![]);
     }
 
@@ -982,10 +988,18 @@ fn resume_failures_end_stdout_with_a_pre_session_fiber_exited() {
         "usage",
     );
     // An ambiguous prefix is a usage error naming the matches.
-    let ambiguous = setup.resume_run_in_workspace(&["ask", "--resume", "s_aa", "x"]);
+    let ambiguous = setup.resume_run_in_workspace(&["ask", "--resume", "s_aaaaaaaaaaaaaaa", "x"]);
     assert_pre_session(&ambiguous, 2, "usage");
-    assert!(ambiguous.stderr.contains("s_aaa"), "{}", ambiguous.stderr);
-    assert!(ambiguous.stderr.contains("s_aab"), "{}", ambiguous.stderr);
+    assert!(
+        ambiguous.stderr.contains("s_aaaaaaaaaaaaaaa1"),
+        "{}",
+        ambiguous.stderr
+    );
+    assert!(
+        ambiguous.stderr.contains("s_aaaaaaaaaaaaaaa2"),
+        "{}",
+        ambiguous.stderr
+    );
     // An unknown id is `session_not_found`.
     assert_pre_session(
         &setup.resume_run_in_workspace(&["ask", "--resume", "s_nope", "x"]),
@@ -1596,7 +1610,7 @@ fn a_suspended_approval_is_refused_then_the_prompt_runs_next() {
     setup.provider(&server);
     hand_built(
         &setup,
-        "s_susp1",
+        "s_ab366bf75fb0f0b9",
         vec![
             (turn_started("one"), Some(t()), None),
             (msg_started(), Some(t()), Some(a("a_0"))),
@@ -1606,12 +1620,15 @@ fn a_suspended_approval_is_refused_then_the_prompt_runs_next() {
             (fiber_exit(Some("r_9")), None, None),
         ],
     );
-    let events = setup.resume_sessions().join("s_susp1").join("events.jsonl");
+    let events = setup
+        .resume_sessions()
+        .join("s_ab366bf75fb0f0b9")
+        .join("events.jsonl");
     let before = fs::read(&events).unwrap().len();
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_susp1", "next"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_ab366bf75fb0f0b9", "next"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.session_id(), "s_susp1");
+    assert_eq!(run.session_id(), "s_ab366bf75fb0f0b9");
     assert_eq!(run.lines[0]["payload"]["resumed"], true);
     // No `turn_started` for the finishing turn: it completes the
     // suspended one, then the prompt starts its own.
@@ -1650,7 +1667,7 @@ fn a_suspended_review_request_is_denied_by_cancel_on_resume() {
     setup.provider(&server);
     hand_built(
         &setup,
-        "s_susp2",
+        "s_82fe456b1c0d8e0b",
         vec![
             (turn_started("one"), Some(t()), None),
             (msg_started(), Some(t()), Some(a("a_0"))),
@@ -1660,12 +1677,15 @@ fn a_suspended_review_request_is_denied_by_cancel_on_resume() {
             (fiber_exit(Some("r_9")), None, None),
         ],
     );
-    let events = setup.resume_sessions().join("s_susp2").join("events.jsonl");
+    let events = setup
+        .resume_sessions()
+        .join("s_82fe456b1c0d8e0b")
+        .join("events.jsonl");
     let before = fs::read(&events).unwrap().len();
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_susp2", "next"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_82fe456b1c0d8e0b", "next"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
-    assert_eq!(run.session_id(), "s_susp2");
+    assert_eq!(run.session_id(), "s_82fe456b1c0d8e0b");
     assert_eq!(run.lines[0]["payload"]["resumed"], true);
     // No `turn_started` for the finishing turn: it completes the
     // suspended one, then the prompt starts its own.
@@ -1728,7 +1748,7 @@ fn a_turn_suspended_after_a_completed_compaction_re_raises_its_approval() {
     };
     hand_built(
         &setup,
-        "s_hand1",
+        "s_e680236e66874d79",
         vec![
             (opening("old-os"), Some(t()), None),
             (turn_started("early words"), Some(t()), None),
@@ -1767,7 +1787,7 @@ fn a_turn_suspended_after_a_completed_compaction_re_raises_its_approval() {
         ],
     );
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_hand1", "next"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_e680236e66874d79", "next"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let kinds = run.kinds();
     // The context's opening message is in the window: none is written.
@@ -1824,7 +1844,7 @@ fn an_unreadable_line_before_the_last_compaction_does_not_fail_the_resume() {
     };
     hand_built(
         &setup,
-        "s_unread1",
+        "s_4e8e104082d063e4",
         vec![
             (turn_started("early words"), Some(t()), None),
             (msg_started(), Some(t()), Some(a("a_0"))),
@@ -1834,7 +1854,7 @@ fn an_unreadable_line_before_the_last_compaction_does_not_fail_the_resume() {
     // A `reasoning_completed` line, a kind the pass never folds, whose envelope
     // reads but whose payload does not read as its kind (`text` is a
     // number, not a string).
-    let dir = setup.resume_sessions().join("s_unread1");
+    let dir = setup.resume_sessions().join("s_4e8e104082d063e4");
     let seq = fs::read_to_string(dir.join("events.jsonl"))
         .unwrap()
         .lines()
@@ -1843,7 +1863,7 @@ fn an_unreadable_line_before_the_last_compaction_does_not_fail_the_resume() {
         &dir,
         &contract::Envelope {
             kind: contract::events::EventKind::ReasoningCompleted,
-            session_id: SessionId("s_unread1".into()),
+            session_id: SessionId("s_4e8e104082d063e4".into()),
             ts: 1,
             schema_version: contract::SCHEMA_VERSION,
             turn_id: Some(t()),
@@ -1856,7 +1876,7 @@ fn an_unreadable_line_before_the_last_compaction_does_not_fail_the_resume() {
         let sessions = setup.resume_sessions();
         let log = log::Log::open(
             &sessions,
-            SessionId("s_unread1".into()),
+            SessionId("s_4e8e104082d063e4".into()),
             fakes::clock::FakeClock::new(),
         )
         .unwrap();
@@ -1905,7 +1925,7 @@ fn an_unreadable_line_before_the_last_compaction_does_not_fail_the_resume() {
         }
     }
 
-    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_unread1", "next"]);
+    let run = setup.resume_run_in_workspace(&["ask", "--resume", "s_4e8e104082d063e4", "next"]);
     // The resume reads only its window, so the prompt runs: the provider
     // is asked and the turn completes on the context after the compaction.
     // The unreadable line is an earlier process's, which `fiber_exited`
@@ -1913,7 +1933,7 @@ fn an_unreadable_line_before_the_last_compaction_does_not_fail_the_resume() {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let requests = server.requests();
     assert_eq!(requests.len(), 1, "stderr: {}", run.stderr);
-    assert_eq!(run.session_id(), "s_unread1");
+    assert_eq!(run.session_id(), "s_4e8e104082d063e4");
     assert_eq!(run.lines[0]["payload"]["resumed"], true);
     assert!(
         run.kinds().contains(&"turn_completed"),

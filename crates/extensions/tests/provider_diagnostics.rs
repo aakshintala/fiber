@@ -140,7 +140,7 @@ fn diagnosed(session: Arc<SessionExtensions>, sink: Arc<Sink>) -> (Arc<SessionEx
 }
 
 fn session_id() -> SessionId {
-    SessionId("s_4c1d".into())
+    SessionId::parse("s_0000000000004c1d").expect("valid session ID")
 }
 
 fn usage() -> Usage {

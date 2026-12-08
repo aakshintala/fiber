@@ -685,7 +685,14 @@ fn start_rewound(
 ) {
     let home = session.dir.parent().unwrap().to_path_buf();
     let clock = session.clock.clone();
-    let log = Arc::new(Log::create(&home, SessionId("s_late".into()), clock.clone()).unwrap());
+    let log = Arc::new(
+        Log::create(
+            &home,
+            SessionId::parse("s_9cb89e833c4968f2").expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
+    );
     let dir = log.dir().to_path_buf();
     let provider = Arc::new(ScriptedProvider::new(script));
     let (tx, rx) = mpsc::channel();
@@ -721,7 +728,7 @@ fn start_rewound(
         r#loop::Rewound {
             factory: None,
             from: contract::shapes::Point {
-                session_id: SessionId("s_test".into()),
+                session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
                 seq: from,
                 project: None,
             },

@@ -40,17 +40,6 @@ pub(crate) struct Target {
     pub(crate) bound: Option<u64>,
 }
 
-/// Whether `text` is a session id: `s_` followed by 16 lowercase hex
-/// digits. Checked before any path is built from it, so a path never
-/// leaves `sessions/`.
-fn valid_session_id(text: &str) -> bool {
-    let hex = text.strip_prefix("s_").unwrap_or("");
-    hex.len() == 16
-        && hex
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
 impl Loop {
     /// Takes `rewind` while idle (`docs/events.md`, "Rewind"): the refusals
     /// in order, then the optional summary, then the stop, then `rewound`
@@ -64,6 +53,10 @@ impl Loop {
     /// session, appends `rewound`, sets `rewound`, drains what came after,
     /// and only then accepts, so the acknowledgement is sent after
     /// `rewound` is written.
+    #[allow(
+        clippy::expect_used,
+        reason = "mint appends exactly 16 lowercase hexadecimal digits to the prefix"
+    )]
     pub(crate) fn take_rewind(
         &mut self,
         id: contract::CommandId,
@@ -144,7 +137,8 @@ impl Loop {
         self.close_admission();
         self.close_extension_starts();
         self.stop_jobs_for_rewind()?;
-        let new_session_id = SessionId(crate::mint("s_"));
+        let new_session_id =
+            SessionId::parse(&crate::mint("s_")).expect("mint creates a valid session id");
         // `rewound` names the point's session only for an ancestor point:
         // for this session's own point the key is absent.
         let from_session_id = (target.session != own).then(|| target.session.clone());
@@ -182,12 +176,12 @@ impl Loop {
                 bound: None,
             })),
             Some(from) => {
-                if !valid_session_id(&from.0) {
+                if SessionId::parse(from.as_str()).is_err() {
                     return Ok(Err(Rejection {
                         code: ErrorCode::InvalidArguments,
                         message: format!(
                             "{} is not a session id: one is `s_` followed by 16 lowercase hex digits.",
-                            from.0
+                            from.as_str()
                         ),
                     }));
                 }
@@ -209,7 +203,7 @@ impl Loop {
                         code: ErrorCode::InvalidArguments,
                         message: format!(
                             "Session {} is neither this session nor one it continues. To rewind it, send `rewind` for it through the hub.",
-                            from.0
+                            from.as_str()
                         ),
                     })),
                 }
@@ -310,7 +304,8 @@ pub(crate) fn point_for(
                     code: ErrorCode::NotStepBoundary,
                     message: format!(
                         "Line {} of session {} is not in this session's history.",
-                        seq.0, target.session.0
+                        seq.0,
+                        target.session.as_str()
                     ),
                 });
             }

@@ -33,17 +33,17 @@ fn real_sessions_answer_twice_with_their_latest_summary_and_parent() {
     let clock = FakeClock::new();
     let timed: Arc<dyn Clock> = clock.clone();
     let mut ids = [
-        contract::SessionId(mint("s_")),
-        contract::SessionId(mint("s_")),
+        contract::SessionId::parse(&(mint("s_"))).expect("valid session ID"),
+        contract::SessionId::parse(&(mint("s_"))).expect("valid session ID"),
     ];
-    ids.sort_by(|a, b| a.0.cmp(&b.0));
+    ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     let mut opened = Vec::new();
     let mut expected = Vec::new();
     for (index, id) in ids.iter().enumerate() {
         let log = Arc::new(Log::create(&sessions, id.clone(), timed.clone()).unwrap());
         let session = Session::open(
             &home,
-            &sessions.join(&id.0),
+            &sessions.join(id.as_str()),
             &log,
             timed.clone(),
             vec![],
@@ -166,7 +166,7 @@ fn delivered(rx: &Receiver<Result<(), contract::sessions::MessageError>>) {
 #[test]
 fn a_served_session_takes_the_message_into_its_inbox() {
     let opened = served();
-    let from = contract::SessionId(mint("s_"));
+    let from = contract::SessionId::parse(&(mint("s_"))).expect("valid session ID");
     let answered = message_on(
         &opened.home,
         &opened.clock,
@@ -194,7 +194,7 @@ fn a_served_session_takes_the_message_into_its_inbox() {
 fn a_send_leaves_clients_and_the_status_count_unchanged() {
     let opened = served();
     let socket = opened.socket.clone();
-    let from = contract::SessionId(mint("s_"));
+    let from = contract::SessionId::parse(&(mint("s_"))).expect("valid session ID");
     let target = opened.id.clone();
     opened.run(|opened, inbox| {
         let full = Client::connect(&socket).unwrap();
@@ -240,7 +240,7 @@ fn a_send_leaves_clients_and_the_status_count_unchanged() {
 fn a_send_after_close_is_rejected_closing() {
     let opened = served();
     let socket = opened.socket.clone();
-    let from = contract::SessionId(mint("s_"));
+    let from = contract::SessionId::parse(&(mint("s_"))).expect("valid session ID");
     let target = opened.id.clone();
     opened.run(|opened, inbox| {
         let closer = Client::connect(&socket).unwrap();
@@ -275,7 +275,7 @@ fn a_send_after_close_is_rejected_closing() {
 #[test]
 fn a_fiber_ask_session_is_closing_from_its_start() {
     let opened = served();
-    let from = contract::SessionId(mint("s_"));
+    let from = contract::SessionId::parse(&(mint("s_"))).expect("valid session ID");
     let target = opened.id.clone();
     opened
         .session

@@ -30,8 +30,14 @@ fn started_with_tools(
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(home.path().join("credentials")).unwrap();
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
+    let log = Arc::new(
+        Log::create(
+            home.path(),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            Arc::clone(&clock),
+        )
+        .unwrap(),
+    );
     let (_inbox, rx) = mpsc::channel::<Delivery>();
     let looped = Loop::start(
         crate::Session {
@@ -46,7 +52,7 @@ fn started_with_tools(
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,

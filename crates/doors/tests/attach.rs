@@ -118,7 +118,7 @@ fn refused(id: &SessionId) -> Failure {
         ErrorCode::SessionHeld,
         format!(
             "session {} is held by process 42; only one Fiber process may write a session",
-            id.0
+            id.as_str()
         ),
     )
 }
@@ -305,7 +305,7 @@ fn attach_prints_only_its_turn_and_leaves_the_session_up() {
     assert!(command.starts_with("c_"), "attach minted the command id");
     assert_ne!(command, "c_old");
     for line in &lines {
-        assert_eq!(line["session_id"], opened.id.0);
+        assert_eq!(line["session_id"], opened.id.as_str());
     }
     // The turn's own lines are durable; the `clients` line in their midst
     // is ephemeral, as `ask` prints it.
@@ -528,7 +528,11 @@ fn stand_in(
         assert_eq!(sub["command"], "subscribe");
         write_line(
             &mut writer,
-            &accepted(&sub, schema_version, &SessionId("s_stand".into())),
+            &accepted(
+                &sub,
+                schema_version,
+                &SessionId::parse("s_0000000000000001").expect("valid session ID"),
+            ),
         );
         line.clear();
         match reader.read_line(&mut line) {
@@ -550,7 +554,11 @@ fn stand_in(
         if prompted["command"] == "prompt" {
             write_line(
                 &mut writer,
-                &accepted(&prompted, schema_version, &SessionId("s_stand".into())),
+                &accepted(
+                    &prompted,
+                    schema_version,
+                    &SessionId::parse("s_0000000000000001").expect("valid session ID"),
+                ),
             );
         }
         behave(reader, sub, prompted, &mut writer);
@@ -579,7 +587,7 @@ fn stood_in(server: (JoinHandle<()>, Receiver<Vec<String>>), operation: &str) ->
 fn enveloped(kind: &str, payload: Value) -> String {
     serde_json::to_string(&serde_json::json!({
         "kind": kind,
-        "session_id": "s_stand",
+        "session_id": "s_0000000000000001",
         "ts": 0,
         "schema_version": SCHEMA_VERSION,
         "payload": payload,
@@ -590,7 +598,7 @@ fn enveloped(kind: &str, payload: Value) -> String {
 fn accepted(command: &Value, schema_version: u32, session: &SessionId) -> String {
     serde_json::to_string(&serde_json::json!({
         "kind": "command_accepted",
-        "session_id": session.0,
+        "session_id": session.as_str(),
         "ts": 0,
         "schema_version": schema_version,
         "payload": {"command_id": command["id"]},
@@ -610,8 +618,8 @@ fn a_different_schema_version_is_session_held_naming_both_versions() {
     let home = temp.0.join("h");
     let run = home.join("run");
     std::fs::create_dir_all(&run).unwrap();
-    let id = SessionId(mint("s_"));
-    let socket = run.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let socket = run.join(id.as_str());
     let server = stand_in(&socket, SCHEMA_VERSION + 1, |_, _, _, _| {});
 
     let finished = attach_on_thread(
@@ -653,8 +661,8 @@ fn a_connection_closed_before_the_turn_completes_is_a_failure() {
     let home = temp.0.join("h");
     let run = home.join("run");
     std::fs::create_dir_all(&run).unwrap();
-    let id = SessionId(mint("s_"));
-    let socket = run.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let socket = run.join(id.as_str());
     // The stand-in answers both commands, then drops the connection with no
     // turn and no `fiber_exited`.
     let server = stand_in(&socket, SCHEMA_VERSION, |_, _, _, _| {});
@@ -684,7 +692,7 @@ fn a_socket_that_refuses_returns_the_refusal() {
     let temp = Temp::new();
     let home = temp.0.join("h");
     let sessions = home.join("projects/p/sessions");
-    let id = SessionId(mint("s_"));
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
     // The lock is held, as a live session would hold it, but nothing
     // accepts on the socket.
     let _log = Log::create(&sessions, id.clone(), fakes::clock::FakeClock::new()).unwrap();
@@ -840,8 +848,8 @@ fn attach_with_a_label_sends_credential_before_the_prompt() {
     let home = temp.0.join("h");
     let run = home.join("run");
     std::fs::create_dir_all(&run).unwrap();
-    let id = SessionId(mint("s_"));
-    let socket = run.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let socket = run.join(id.as_str());
     // The fake session answers the credential, then the prompt, then the
     // prompt's turn, as the loop would: the read sequence is the order
     // attach sends them in.
@@ -853,7 +861,11 @@ fn attach_with_a_label_sends_credential_before_the_prompt() {
             assert_eq!(second["args"], serde_json::json!({"label": "home"}));
             write_line(
                 writer,
-                &accepted(&second, SCHEMA_VERSION, &SessionId("s_stand".into())),
+                &accepted(
+                    &second,
+                    SCHEMA_VERSION,
+                    &SessionId::parse("s_0000000000000001").expect("valid session ID"),
+                ),
             );
             let mut third = String::new();
             reader
@@ -876,7 +888,11 @@ fn attach_with_a_label_sends_credential_before_the_prompt() {
             assert_ne!(sub["id"], prompted["id"]);
             write_line(
                 writer,
-                &accepted(&prompted, SCHEMA_VERSION, &SessionId("s_stand".into())),
+                &accepted(
+                    &prompted,
+                    SCHEMA_VERSION,
+                    &SessionId::parse("s_0000000000000001").expect("valid session ID"),
+                ),
             );
             // The prompt's turn, as the loop writes it.
             let command = prompted["id"].as_str().unwrap();
@@ -927,8 +943,8 @@ fn attach_with_a_rejected_label_fails_printing_nothing() {
     let home = temp.0.join("h");
     let run = home.join("run");
     std::fs::create_dir_all(&run).unwrap();
-    let id = SessionId(mint("s_"));
-    let socket = run.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let socket = run.join(id.as_str());
     let server = stand_in(&socket, SCHEMA_VERSION, |mut reader, _, second, writer| {
         assert_eq!(second["command"], "credential");
         write_line(
@@ -978,8 +994,8 @@ fn a_different_schema_version_that_is_not_an_envelope_is_still_session_held() {
     let home = temp.0.join("h");
     let run = home.join("run");
     std::fs::create_dir_all(&run).unwrap();
-    let id = SessionId(mint("s_"));
-    let socket = run.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let socket = run.join(id.as_str());
     // Its own listener, not `stand_in`: the subscribe is answered with a
     // line that carries no `session_id` or `ts`, so it is not an envelope.
     // The version check runs on the raw line before any envelope parse,
@@ -1042,8 +1058,8 @@ fn a_line_that_is_not_an_envelope_is_not_printed() {
     let home = temp.0.join("h");
     let run = home.join("run");
     std::fs::create_dir_all(&run).unwrap();
-    let id = SessionId(mint("s_"));
-    let socket = run.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let socket = run.join(id.as_str());
     let server = stand_in(&socket, SCHEMA_VERSION, |_, _, prompted, writer| {
         let command = prompted["id"].as_str().unwrap();
         write_line(
@@ -1091,8 +1107,8 @@ fn a_kind_from_a_newer_build_inside_the_turn_prints_through_with_its_name() {
     let home = temp.0.join("h");
     let run = home.join("run");
     std::fs::create_dir_all(&run).unwrap();
-    let id = SessionId(mint("s_"));
-    let socket = run.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let socket = run.join(id.as_str());
     // The stand-in answers both commands, then writes a turn holding one
     // line whose kind no released build knows, between `turn_started` and
     // `turn_completed`. Unknown is never a known case, so the turn still
@@ -1148,8 +1164,8 @@ fn answers_for_another_command_do_not_end_the_credential_wait() {
     let home = temp.0.join("h");
     let run = home.join("run");
     std::fs::create_dir_all(&run).unwrap();
-    let id = SessionId(mint("s_"));
-    let socket = run.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let socket = run.join(id.as_str());
     // The fake session answers the credential with two wrong-id lines
     // first: a rejection and an acceptance for another command. Only the
     // credential's own rejection ends the wait; the strangers are ignored.
@@ -1216,8 +1232,8 @@ fn answers_for_another_command_do_not_end_the_prompt_wait() {
     let home = temp.0.join("h");
     let run = home.join("run");
     std::fs::create_dir_all(&run).unwrap();
-    let id = SessionId(mint("s_"));
-    let socket = run.join(&id.0);
+    let id = SessionId::parse(&(mint("s_"))).expect("valid session ID");
+    let socket = run.join(id.as_str());
     // The stand-in answers the prompt, then sends a rejection and an
     // acceptance for another command before the turn: the strangers are
     // skipped and the turn still completes.

@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use contract::SessionId;
 use contract::clock::{Clock, wall_ms};
 use fakes::Deadline;
 use serde_json::json;
@@ -77,7 +78,7 @@ impl Setup {
         self.select(cascade)
             .deletes
             .iter()
-            .map(|d| d.id.0.clone())
+            .map(|d| d.id.as_str().to_owned())
             .collect()
     }
 }
@@ -125,6 +126,10 @@ fn young_ts() -> u64 {
 
 fn row_ids(rows: &[SessionRow]) -> Vec<&str> {
     rows.iter().map(super::row_id).collect()
+}
+
+fn session_id(text: &str) -> SessionId {
+    SessionId::parse(text).expect("valid session ID")
 }
 
 #[test]
@@ -183,7 +188,7 @@ fn a_cascade_dependent_with_an_unreadable_last_line_is_still_deleted() {
     // One cascade delete covers both: the root's delete removes the
     // unreadable dependent too.
     assert_eq!(selected.deletes.len(), 1);
-    assert_eq!(selected.deletes[0].id.0, "s_00000000000000a1");
+    assert_eq!(selected.deletes[0].id.as_str(), "s_00000000000000a1");
     assert!(selected.deletes[0].cascade);
     assert_eq!(
         row_ids(&selected.rows),
@@ -201,7 +206,7 @@ fn a_cascade_dependent_with_an_unreadable_last_line_is_still_deleted() {
     } = dependent
     {
         assert_eq!(*age_days, None);
-        assert_eq!(*parent, "s_00000000000000a1");
+        assert_eq!(parent.as_str(), "s_00000000000000a1");
         assert_eq!(*delete, 0);
         assert_eq!(*dir, child);
         assert!(*bytes > 0);
@@ -269,7 +274,7 @@ fn a_young_fork_blocks_an_old_root_and_the_row_names_it() {
     assert_eq!(row_ids(&selected.rows), ["s_00000000000000a1"]);
     assert!(matches!(&selected.rows[0], SessionRow::Blocked { .. }));
     if let SessionRow::Blocked { blockers, .. } = &selected.rows[0] {
-        assert_eq!(blockers, &["s_00000000000000b2".to_owned()]);
+        assert_eq!(blockers, &[session_id("s_00000000000000b2")]);
     }
 }
 
@@ -297,7 +302,7 @@ fn a_young_moved_child_blocks_an_old_root_and_the_row_names_it() {
     assert_eq!(row_ids(&selected.rows), ["s_00000000000000a1"]);
     assert!(matches!(&selected.rows[0], SessionRow::Blocked { .. }));
     if let SessionRow::Blocked { blockers, .. } = &selected.rows[0] {
-        assert_eq!(blockers, &["s_00000000000000b2".to_owned()]);
+        assert_eq!(blockers, &[session_id("s_00000000000000b2")]);
     }
 }
 
@@ -319,7 +324,7 @@ fn with_cascade_one_delete_for_the_root_covers_the_young_moved_child() {
     );
     let selected = setup.select(true);
     assert_eq!(selected.deletes.len(), 1);
-    assert_eq!(selected.deletes[0].id.0, "s_00000000000000a1");
+    assert_eq!(selected.deletes[0].id.as_str(), "s_00000000000000a1");
     assert!(selected.deletes[0].cascade);
     assert_eq!(
         row_ids(&selected.rows),
@@ -327,7 +332,7 @@ fn with_cascade_one_delete_for_the_root_covers_the_young_moved_child() {
     );
     assert!(matches!(
         &selected.rows[1],
-        SessionRow::Continues { parent, .. } if parent == "s_00000000000000a1"
+        SessionRow::Continues { parent, .. } if parent.as_str() == "s_00000000000000a1"
     ));
 }
 
@@ -353,7 +358,7 @@ fn a_chain_of_old_through_young_blocks_both_old_sessions() {
     for row in &selected.rows {
         assert!(matches!(row, SessionRow::Blocked { .. }));
         if let SessionRow::Blocked { blockers, .. } = row {
-            assert_eq!(blockers, &["s_00000000000000c3".to_owned()]);
+            assert_eq!(blockers, &[session_id("s_00000000000000c3")]);
         }
     }
 }
@@ -373,7 +378,7 @@ fn old_root_plus_old_fork_without_cascade_deletes_the_fork_first() {
         selected
             .deletes
             .iter()
-            .map(|d| (d.id.0.as_str(), d.cascade))
+            .map(|d| (d.id.as_str(), d.cascade))
             .collect::<Vec<_>>(),
         [("s_00000000000000b2", false), ("s_00000000000000a1", false)]
     );
@@ -391,7 +396,7 @@ fn with_cascade_one_delete_for_the_root_covers_the_young_fork() {
     );
     let selected = setup.select(true);
     assert_eq!(selected.deletes.len(), 1);
-    assert_eq!(selected.deletes[0].id.0, "s_00000000000000a1");
+    assert_eq!(selected.deletes[0].id.as_str(), "s_00000000000000a1");
     assert!(selected.deletes[0].cascade);
     assert_eq!(
         row_ids(&selected.rows),
@@ -399,7 +404,7 @@ fn with_cascade_one_delete_for_the_root_covers_the_young_fork() {
     );
     assert!(matches!(
         &selected.rows[1],
-        SessionRow::Continues { parent, .. } if parent == "s_00000000000000a1"
+        SessionRow::Continues { parent, .. } if parent.as_str() == "s_00000000000000a1"
     ));
 }
 
@@ -450,7 +455,7 @@ fn in_project_scope_a_session_from_another_project_is_excluded_and_a_missing_wor
         selected
             .deletes
             .iter()
-            .map(|d| d.id.0.clone())
+            .map(|d| d.id.as_str().to_owned())
             .collect::<Vec<_>>(),
         ["s_00000000000000b2"]
     );
@@ -467,14 +472,14 @@ fn project_scope_rejects_non_candidate_directory_even_for_missing_workspace() {
     let sessions = log::sessions_dir(&home, &worktree::project(&workspace));
     let missing_workspace = "/definitely/not/on/disk/prune-scope-test";
     session_in(
-        &sessions.join("s_candidate_missing_workspace"),
+        &sessions.join("s_0000000000000001"),
         missing_workspace,
         None,
         old_ts(),
     );
     let non_candidate = home.join("projects/not-a-candidate/sessions");
     session_in(
-        &non_candidate.join("s_non_candidate_missing_workspace"),
+        &non_candidate.join("s_0000000000000002"),
         missing_workspace,
         None,
         old_ts(),
@@ -486,9 +491,9 @@ fn project_scope_rejects_non_candidate_directory_even_for_missing_workspace() {
         selected
             .deletes
             .iter()
-            .map(|delete| delete.id.0.as_str())
+            .map(|delete| delete.id.as_str())
             .collect::<Vec<_>>(),
-        ["s_candidate_missing_workspace"]
+        ["s_0000000000000001"]
     );
     // The candidate row passes the sessions-dir gate, then its nonexistent
     // workspace makes it eligible. The non-candidate row is rejected before
@@ -509,14 +514,14 @@ fn project_scope_selects_matching_workspace_and_rejects_another_project() {
     let home = root.path().join("home");
     let sessions = log::sessions_dir(&home, &worktree::project(&workspace));
     session_in(
-        &sessions.join("s_matching_workspace"),
+        &sessions.join("s_0000000000000003"),
         workspace.to_str().unwrap(),
         None,
         old_ts(),
     );
     let other_sessions = log::sessions_dir(&home, &worktree::project(&other_workspace));
     session_in(
-        &other_sessions.join("s_wrong_workspace"),
+        &other_sessions.join("s_0000000000000004"),
         other_workspace.to_str().unwrap(),
         None,
         old_ts(),
@@ -528,9 +533,9 @@ fn project_scope_selects_matching_workspace_and_rejects_another_project() {
         selected
             .deletes
             .iter()
-            .map(|delete| delete.id.0.as_str())
+            .map(|delete| delete.id.as_str())
             .collect::<Vec<_>>(),
-        ["s_matching_workspace"]
+        ["s_0000000000000003"]
     );
     // Both rows have session directories under this project's candidate directory,
     // so each reaches the workspace/project comparison; only one matches.
@@ -585,8 +590,8 @@ fn a_cycle_of_old_sessions_is_skipped_in_both_modes_naming_both() {
                 assert_eq!(
                     members,
                     &[
-                        "s_00000000000000a1".to_owned(),
-                        "s_00000000000000b2".to_owned()
+                        session_id("s_00000000000000a1"),
+                        session_id("s_00000000000000b2")
                     ]
                 );
             }
@@ -632,9 +637,9 @@ fn an_old_root_whose_descendant_is_in_a_cycle_is_skipped_in_both_modes() {
             assert_eq!(
                 members,
                 &[
-                    "s_00000000000000a1".to_owned(),
-                    "s_00000000000000b2".to_owned(),
-                    "s_00000000000000c3".to_owned()
+                    session_id("s_00000000000000a1"),
+                    session_id("s_00000000000000b2"),
+                    session_id("s_00000000000000c3")
                 ]
             );
         }
@@ -658,7 +663,7 @@ fn an_old_root_whose_only_child_has_no_workspace_is_skipped_then_listed() {
     assert!(plain.deletes.is_empty());
     assert!(matches!(&plain.rows[0], SessionRow::Blocked { .. }));
     if let SessionRow::Blocked { blockers, .. } = &plain.rows[0] {
-        assert_eq!(blockers, &["s_00000000000000b2".to_owned()]);
+        assert_eq!(blockers, &[session_id("s_00000000000000b2")]);
     }
     let cascaded = setup.select(true);
     assert_eq!(cascaded.deletes.len(), 1);
@@ -712,7 +717,7 @@ fn a_git_redirect_keeps_selection_scoped_to_the_workspace_project() {
                 let mut deletes = selected
                     .deletes
                     .iter()
-                    .map(|d| d.id.0.clone())
+                    .map(|d| d.id.as_str().to_owned())
                     .collect::<Vec<_>>();
                 deletes.sort();
                 assert_eq!(deletes, ["s_00000000000000a1"]);

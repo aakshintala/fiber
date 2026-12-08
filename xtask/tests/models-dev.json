@@ -1917,16 +1917,16 @@
       },
       "global.openai.gpt-5.6-sol": {
         "cost": {
-          "cache_read": 0.4,
-          "cache_write": 5,
-          "input": 4,
-          "output": 20,
+          "cache_read": 0.5,
+          "cache_write": 6.25,
+          "input": 5,
+          "output": 30,
           "tiers": [
             {
-              "cache_read": 0.8,
-              "cache_write": 10,
-              "input": 8,
-              "output": 30,
+              "cache_read": 1,
+              "cache_write": 12.5,
+              "input": 10,
+              "output": 45,
               "tier": {
                 "size": 272000,
                 "type": "context"
@@ -2259,8 +2259,8 @@
           "output": 6
         },
         "limit": {
-          "context": 500000,
-          "output": 500000
+          "context": 524288,
+          "output": 524288
         },
         "modalities": {
           "input": [
@@ -2294,6 +2294,30 @@
           ]
         },
         "name": "GLM-5.3 (Global)",
+        "tool_call": true
+      },
+      "global.zai.glm-5.4": {
+        "cost": {
+          "cache_read": 0.26,
+          "cache_write": 1.75,
+          "input": 1.4,
+          "output": 4.4
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 131072
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GLM-5.4 (Global)",
         "tool_call": true
       },
       "google.gemma-3-12b-it": {
@@ -2830,6 +2854,30 @@
           ]
         },
         "name": "Claude Sonnet 4.6 (JP)",
+        "tool_call": true
+      },
+      "jp.anthropic.claude-sonnet-5-5": {
+        "cost": {
+          "cache_read": 0.11,
+          "cache_write": 2.75,
+          "input": 2.2,
+          "output": 11
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Claude Sonnet 5.5 (JP)",
         "tool_call": true
       },
       "meta.llama3-1-70b-instruct-v1:0": {
@@ -3410,16 +3458,16 @@
       },
       "openai.gpt-5.6-sol": {
         "cost": {
-          "cache_read": 0.44,
-          "cache_write": 5.5,
-          "input": 4.4,
-          "output": 22,
+          "cache_read": 0.55,
+          "cache_write": 6.875,
+          "input": 5.5,
+          "output": 33,
           "tiers": [
             {
-              "cache_read": 0.88,
-              "cache_write": 11,
-              "input": 8.8,
-              "output": 33,
+              "cache_read": 1.1,
+              "cache_write": 13.75,
+              "input": 11,
+              "output": 49.5,
               "tier": {
                 "size": 272000,
                 "type": "context"
@@ -4779,6 +4827,50 @@
         "name": "Kimi K3.1 Pro Highspeed (US)",
         "tool_call": true
       },
+      "us.openai.gpt-5.4": {
+        "cost": {
+          "cache_read": 0.275,
+          "input": 2.75,
+          "output": 16.5
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-5.4 (US)",
+        "tool_call": true
+      },
+      "us.openai.gpt-5.5": {
+        "cost": {
+          "cache_read": 0.55,
+          "input": 5.5,
+          "output": 33
+        },
+        "limit": {
+          "context": 1050000,
+          "output": 128000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GPT-5.5 (US)",
+        "tool_call": true
+      },
       "us.openai.gpt-5.6-luna": {
         "cost": {
           "cache_read": 0.022,
@@ -4816,16 +4908,16 @@
       },
       "us.openai.gpt-5.6-sol": {
         "cost": {
-          "cache_read": 0.44,
-          "cache_write": 5.5,
-          "input": 4.4,
-          "output": 22,
+          "cache_read": 0.55,
+          "cache_write": 6.875,
+          "input": 5.5,
+          "output": 33,
           "tiers": [
             {
-              "cache_read": 0.88,
-              "cache_write": 11,
-              "input": 8.8,
-              "output": 33,
+              "cache_read": 1.1,
+              "cache_write": 13.75,
+              "input": 11,
+              "output": 49.5,
               "tier": {
                 "size": 272000,
                 "type": "context"
@@ -5200,8 +5292,8 @@
           "output": 6.6
         },
         "limit": {
-          "context": 500000,
-          "output": 500000
+          "context": 524288,
+          "output": 524288
         },
         "modalities": {
           "input": [
@@ -5235,6 +5327,30 @@
           ]
         },
         "name": "GLM-5.3 (US)",
+        "tool_call": true
+      },
+      "us.zai.glm-5.4": {
+        "cost": {
+          "cache_read": 0.286,
+          "cache_write": 1.925,
+          "input": 1.54,
+          "output": 4.84
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 131072
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "GLM-5.4 (US)",
         "tool_call": true
       },
       "writer.palmyra-vision-7b": {
@@ -6444,6 +6560,7 @@
           ]
         },
         "name": "Gemini 4 Argon",
+        "status": "deprecated",
         "tool_call": true
       },
       "gemini-4-carbon": {
@@ -7252,6 +7369,32 @@
           ]
         },
         "name": "DeepSeek V4.1 Flash 1017",
+        "provider": {
+          "npm": "@ai-sdk/openai-compatible"
+        },
+        "status": "beta",
+        "tool_call": true
+      },
+      "deepseek-ai/deepseek-v4.1-flash-maas": {
+        "cost": {
+          "cache_read": 0.03,
+          "input": 0.3,
+          "output": 1.2
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 384000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "DeepSeek V4.1 Flash",
         "provider": {
           "npm": "@ai-sdk/openai-compatible"
         },
@@ -9553,6 +9696,29 @@
   },
   "opencode": {
     "models": {
+      "amazon-ergo-1.0": {
+        "cost": {
+          "cache_read": 0.033,
+          "cache_write": 1.375,
+          "input": 1.1,
+          "output": 3.3
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 131072
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Amazon Ergo 1.0",
+        "provider": {},
+        "tool_call": true
+      },
       "beam-free": {
         "cost": {
           "cache_read": 0,
@@ -10064,6 +10230,7 @@
         "provider": {
           "npm": "@ai-sdk/anthropic"
         },
+        "status": "deprecated",
         "tool_call": true
       },
       "claude-sonnet-4-6": {
@@ -10310,6 +10477,29 @@
           ]
         },
         "name": "DeepSeek V4.1 Flash Free",
+        "provider": {},
+        "tool_call": true
+      },
+      "deepseek-v4.1-flash-ultra-fast": {
+        "cost": {
+          "cache_read": 0.024,
+          "input": 1.2,
+          "output": 4.8
+        },
+        "limit": {
+          "context": 1000000,
+          "output": 384000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "DeepSeek V4.1 Flash Ultra Fast",
         "provider": {},
         "tool_call": true
       },
@@ -12753,7 +12943,7 @@
         },
         "limit": {
           "context": 1000000,
-          "output": 512000
+          "output": 524288
         },
         "modalities": {
           "input": [
@@ -14008,6 +14198,7 @@
         },
         "name": "Hy3",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "hy4": {
@@ -14076,6 +14267,7 @@
         },
         "name": "Hy4 preview",
         "provider": {},
+        "status": "deprecated",
         "tool_call": true
       },
       "iceman-contributor-free": {
@@ -14415,7 +14607,7 @@
         },
         "limit": {
           "context": 1000000,
-          "output": 512000
+          "output": 524288
         },
         "modalities": {
           "input": [
@@ -14439,7 +14631,7 @@
         },
         "limit": {
           "context": 1000000,
-          "output": 512000
+          "output": 524288
         },
         "modalities": {
           "input": [

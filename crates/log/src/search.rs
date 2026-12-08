@@ -22,8 +22,8 @@ use contract::diag::{Op, Timing};
 use contract::session_search::{Found, Hit, Label, Query, Scan};
 use contract::tool::Cancel;
 
+use crate::EVENTS;
 use crate::scan::SessionStarted;
-use crate::{EVENTS, project_key};
 use read::Cancelling;
 use session::Session;
 use text::Text;
@@ -87,7 +87,8 @@ impl Scan for SessionScan {
         let dir = if all_projects {
             self.projects()
         } else {
-            self.projects().join(project_key(self.own()))
+            self.projects()
+                .join(support::project_key::project_key(self.own()))
         };
         let mut dir = dir.into_os_string();
         dir.push("/");
@@ -175,7 +176,10 @@ impl SessionScan {
         let mut steps = Vec::new();
         let projects = self.projects();
         if !all_projects {
-            project(&projects.join(project_key(self.own())), &mut steps);
+            project(
+                &projects.join(support::project_key::project_key(self.own())),
+                &mut steps,
+            );
             return steps;
         }
         let Some(dirs) = list(&projects, &mut |problem| steps.push(Step::Problem(problem))) else {
@@ -241,7 +245,9 @@ impl Context<'_> {
         let Some(name) = dir.file_name() else {
             return;
         };
-        let id = SessionId(name.to_string_lossy().into_owned());
+        let Ok(id) = SessionId::parse(&name.to_string_lossy()) else {
+            return;
+        };
         let path = dir.join(EVENTS);
         let Some(kind) = kind_of(&path, &mut |problem| out.problem(problem)) else {
             return;
@@ -476,7 +482,7 @@ fn key(hit: &Hit) -> Key<'_> {
     (
         hit.label == Label::ToolOutput,
         Reverse(hit.ts),
-        hit.session_id.0.as_str(),
+        hit.session_id.as_str(),
         Reverse(hit.seq.0),
         hit.label,
         &hit.log,

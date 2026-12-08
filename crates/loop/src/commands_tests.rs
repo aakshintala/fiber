@@ -208,7 +208,14 @@ fn refreshing_rows_forwards_the_same_snapshot_shadow_notices() {
     let commands = Arc::new(Mutex::new(Vec::new()));
     let stored = Arc::clone(&commands);
     let clock = Arc::clone(&inputs.clock);
-    let log = Arc::new(Log::create(&tree.root, SessionId("s_test".into()), clock).unwrap());
+    let log = Arc::new(
+        Log::create(
+            &tree.root,
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            clock,
+        )
+        .unwrap(),
+    );
     let (_inbox, receiver) = mpsc::channel();
     let provider: Arc<dyn contract::provider::Provider> =
         Arc::new(fakes::ScriptedProvider::new(Vec::new()));
@@ -522,7 +529,12 @@ fn a_disabled_name_keeps_the_extension_command() {
 fn started(tree: &Tree) -> (Loop, Arc<Log>) {
     let inputs = tree.inputs();
     let log = Arc::new(
-        Log::create(&tree.root, SessionId("s_test".into()), inputs.clock.clone()).unwrap(),
+        Log::create(
+            &tree.root,
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            inputs.clock.clone(),
+        )
+        .unwrap(),
     );
     let (_inbox, receiver) = mpsc::channel();
     let looped = Loop::start(
@@ -571,7 +583,7 @@ fn answered(rx: &mpsc::Receiver<Answer>) -> Answer {
 
 /// Every `directory_added` payload the loop's log holds, in order.
 fn added(tree: &Tree) -> Vec<String> {
-    log::read(&tree.root.join("s_test"))
+    log::read(&tree.root.join("s_05c85dd431fb8428"))
         .unwrap()
         .into_iter()
         .filter(|line| line.kind() == EventKind::DirectoryAdded)
@@ -822,7 +834,7 @@ fn a_fork_root_missing_from_its_prefix_keeps_the_normal_add_message() {
     looped
         .seed_inherited(vec![shared], false)
         .expect("the fork records its post-point root");
-    let lines = log::read(&tree.root.join("s_test")).unwrap();
+    let lines = log::read(&tree.root.join("s_05c85dd431fb8428")).unwrap();
     let added = lines
         .iter()
         .find(|line| line.kind() == EventKind::DirectoryAdded)

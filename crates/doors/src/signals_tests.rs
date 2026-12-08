@@ -1121,7 +1121,7 @@ fn after_attach_the_bound_line_names_the_session_and_the_early_line_the_pid() {
     let signals = Arc::new(Signals::new(timed, exit, Some(diag)));
     let (tx, calls) = mpsc::channel();
     arm(&signals, &tx);
-    signals.attach(SessionId("s_0123456789abcdef".into()));
+    signals.attach(SessionId::parse("s_0123456789abcdef").expect("valid session ID"));
     assert_eq!(start_only(&signals, &tx), None);
     signals.handle(SIGTERM);
     assert_eq!(calls.try_recv().unwrap(), Did::Signal(-1));

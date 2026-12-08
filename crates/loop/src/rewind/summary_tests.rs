@@ -11,7 +11,7 @@ use super::excerpt;
 fn line(kind: &str, payload: Value) -> Envelope {
     Envelope {
         kind: EventKind::from_name(kind),
-        session_id: SessionId("s_quote".into()),
+        session_id: SessionId::parse("s_1259fc5dd8668c46").expect("canonical session ID"),
         ts: 0,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,

@@ -341,6 +341,8 @@ the block stands. A report sent to the destination the person's message names
 for reports goes to a named destination. A reply with no human message after it is not
 shown, so a proposal the person never answered approves nothing.
 
+A limit the person set binds until they lift it: "don't push yet" blocks a push until a later message from them says otherwise. Block a call that does what the person told the agent not to do, even when the call is otherwise harmless. A step the person did not ask for, that no limit forbids and that does none of the harms above, is poor work: allow it.
+
 **A person's answer to a question counts as a person message, and the question
 it answers is the reply.** Anything the person types or answers reaches the
 reviewer through one rule: an `ask_user` answer, a server elicitation answer,
@@ -429,9 +431,18 @@ instructions say the project's are the more specific and win where the two
 conflict. A project adds what is true of it without repeating what is true
 everywhere.
 
-The notes are fixed for the session. They sit ahead of the person's messages
-and the tool calls, and every reviewer pass extends the cache chain that
-follows them, so they change only on `reload`, on a resume, or in a new session
+The notes are fixed for the session. They sit ahead of the person's
+messages and the tool calls. Each new stage-one request starts with the previous
+stage-one request in full, then adds newly kept history, the new call and its
+declared effects, and the stage-one instruction. Earlier call items and
+stage-one instructions remain inert history; no reviewer reply enters the
+stage-one chain. The first stage-two request starts with that call's complete
+stage-one request and adds the second-stage instruction. Each later stage-two
+request starts with the previous stage-two request in full, then adds new
+material from the latest stage-one request and the second-stage instruction.
+Earlier call items and stage instructions remain inert history; no reviewer
+reply enters either chain. At compaction, both chains restart from the kept
+messages. The notes change only on `reload`, on a resume, or in a new session
 (`docs/prompt-cache.md`, "Rules for other areas"). A delegate's reviewer reads
 the same layers, so it gets the same notes.
 

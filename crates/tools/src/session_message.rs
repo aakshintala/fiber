@@ -77,7 +77,12 @@ impl Tool for SessionMessage {
             Ok(args) => args,
             Err(error) => return errored(SessionMessageError::from(error)),
         };
-        let to = SessionId(args.id.clone());
+        let to = match SessionId::parse(&args.id) {
+            Ok(id) => id,
+            Err(_) => {
+                return errored(SessionMessageError::Unreachable { id: args.id });
+            }
+        };
         let parent = (self.parent_of)();
         let result = self
             .sessions
@@ -89,9 +94,9 @@ impl Tool for SessionMessage {
         }
         match result {
             Ok(()) => text_output("delivered".into()),
-            Err(MessageError::Unreachable) => {
-                errored(SessionMessageError::Unreachable { id: to.clone() })
-            }
+            Err(MessageError::Unreachable) => errored(SessionMessageError::Unreachable {
+                id: to.as_str().to_owned(),
+            }),
             Err(MessageError::Rejected(failure)) => errored(SessionMessageError::Rejected(failure)),
             Err(MessageError::Io { message, .. }) => errored(SessionMessageError::Io {
                 id: to.clone(),

@@ -248,13 +248,13 @@ impl Fixture {
                 finish: crate::support::clean_finish(),
                 depth: 0,
                 registry: Arc::clone(&self.registry),
-                parent: SessionId("s_parent".into()),
+                parent: SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
                 workspace: self._dir.path().to_path_buf(),
                 inherited: Arc::new(Vec::new),
                 sandbox: Arc::new(|| Ok(Vec::new())),
                 events_for: {
                     let sessions = self.sessions.clone();
-                    Arc::new(move |_, id| sessions.join(&id.0).join("events.jsonl"))
+                    Arc::new(move |_, id| sessions.join(id.as_str()).join("events.jsonl"))
                 },
                 clock: Arc::clone(&self.clock) as Arc<dyn contract::clock::Clock>,
                 bound: BOUND,
@@ -271,7 +271,7 @@ impl Fixture {
             finish: crate::support::clean_finish(),
             depth: 0,
             registry: Arc::clone(&self.registry),
-            parent: SessionId("s_parent".into()),
+            parent: SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
             clock: Arc::clone(&self.clock) as Arc<dyn contract::clock::Clock>,
             bound: BOUND,
             cap: 1024,
@@ -1018,7 +1018,7 @@ fn untimed_and_timed_spawns_agree() {
         let washed = text(&output)
             .replace(&washed_dir, "DIR")
             .replace(&started.job_id.0, "ID")
-            .replace(&delegate.delegate_session_id.0, "SID");
+            .replace(delegate.delegate_session_id.as_str(), "SID");
         (
             washed,
             started.description,

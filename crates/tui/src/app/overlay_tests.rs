@@ -4539,7 +4539,8 @@ mod stacked {
     }
 
     #[test]
-    fn a_character_reaches_the_draft_only_through_the_notice_overlay_and_completions() {
+    fn a_character_reaches_the_draft_through_the_notice_overlay_completions_and_extension_surfaces()
+    {
         for (set, make) in [
             (&ON_SESSION[..], session_app as fn() -> App),
             (&ON_HOME[..], home_app as fn() -> App),
@@ -4548,8 +4549,21 @@ mod stacked {
                 let head = app.top_surface();
                 let before = app.draft();
                 press(&mut app, "x");
-                // A completion panel leaves the character to a tty job below it.
-                let types = matches!(head, Surface::Notice | Surface::Completion)
+                // A completion panel leaves the character to a tty job below
+                // it. A declining extension surface falls through to the
+                // stack below, so the character types only where that stack
+                // would type: through the `/keys` screen, completions, the
+                // feedback result and the notice overlay.
+                let below = if first == head { second } else { first };
+                let types = (matches!(head, Surface::Notice | Surface::Completion)
+                    || (matches!(head, Surface::ExtensionOverlay | Surface::ExtensionView)
+                        && matches!(
+                            below,
+                            Surface::KeysScreen
+                                | Surface::Completion
+                                | Surface::Feedback
+                                | Surface::Notice
+                        )))
                     && !app.top_surfaces().contains(&Surface::Job);
                 assert_eq!(app.draft() != before, types, "{first:?} then {second:?}");
             }

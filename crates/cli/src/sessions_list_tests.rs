@@ -649,71 +649,77 @@ fn queries() -> Vec<Value> {
 
 #[test]
 fn an_exact_id_wins_over_a_longer_id_it_prefixes() {
+    let id = "s_0000000000000001";
     let (resolved, sent) = resolving(
-        "s_1",
-        json!({"live": [live("s_1", idle("a")), live("s_10", idle("b"))], "exited": []}),
+        id,
+        json!({"live": [live(id, idle("a")), live("s_0000000000000001-extra", idle("b"))], "exited": []}),
         empty(),
     );
-    assert_eq!(resolved.unwrap().0, "s_1");
+    assert_eq!(resolved.unwrap().as_str(), id);
     assert_eq!(sent, queries());
 }
 
 #[test]
 fn a_unique_prefix_resolves_live_or_exited() {
-    for (selector, expected) in [("s_abc", "s_abcdef"), ("s_ex", "s_exit1")] {
+    for (selector, expected) in [
+        ("s_abc", "s_abcdef0000000001"),
+        ("s_e", "s_e000000000000001"),
+    ] {
         let (resolved, _) = resolving(
             selector,
             json!({
-                "live": [live("s_abcdef", idle("a"))],
-                "exited": [exited("s_exit1", "n", "exited", None)],
+                "live": [live("s_abcdef0000000001", idle("a"))],
+                "exited": [exited("s_e000000000000001", "n", "exited", None)],
             }),
             empty(),
         );
-        assert_eq!(resolved.unwrap().0, expected, "{selector}");
+        assert_eq!(resolved.unwrap().as_str(), expected, "{selector}");
     }
 }
 
 #[test]
 fn an_archived_session_resolves_by_name_without_a_flag() {
+    let id = "s_9000000000000001";
     let (resolved, sent) = resolving(
         "s_9",
         empty(),
-        json!({"live": [live("s_9", idle("z"))], "exited": []}),
+        json!({"live": [live(id, idle("z"))], "exited": []}),
     );
-    assert_eq!(resolved.unwrap().0, "s_9");
+    assert_eq!(resolved.unwrap().as_str(), id);
     assert_eq!(sent, queries());
 }
 
 #[test]
 fn an_exact_id_in_one_set_beats_a_prefix_in_the_other() {
+    let id = "s_0000000000000001";
     let (resolved, _) = resolving(
-        "s_1",
-        json!({"live": [live("s_10", idle("a"))], "exited": []}),
-        json!({"live": [live("s_1", idle("z"))], "exited": []}),
+        id,
+        json!({"live": [live("s_0000000000000001-extra", idle("a"))], "exited": []}),
+        json!({"live": [live(id, idle("z"))], "exited": []}),
     );
-    assert_eq!(resolved.unwrap().0, "s_1");
+    assert_eq!(resolved.unwrap().as_str(), id);
 }
 
 #[test]
 fn a_prefix_matching_rows_in_both_sets_is_a_usage_error_naming_both_sorted() {
     let (resolved, _) = resolving(
-        "s_",
-        json!({"live": [live("s_b", idle("a"))], "exited": []}),
-        json!({"live": [live("s_a", idle("b"))], "exited": []}),
+        "s_000",
+        json!({"live": [live("s_0000000000000002", idle("a"))], "exited": []}),
+        json!({"live": [live("s_0000000000000001", idle("b"))], "exited": []}),
     );
     let failure = resolved.unwrap_err();
     assert!(
         matches!(
             &failure,
             CliError::Log(log::Error::Ambiguous { matches, .. })
-                if matches == &["s_a".to_owned(), "s_b".to_owned()]
+                if matches == &["s_0000000000000001".to_owned(), "s_0000000000000002".to_owned()]
         ),
         "{failure:?}"
     );
     assert_eq!(failure.code(), ErrorCode::Usage);
     assert_eq!(
         failure.to_string(),
-        "\"s_\" matches more than one session: s_a, s_b"
+        "\"s_000\" matches more than one session: s_0000000000000001, s_0000000000000002"
     );
 }
 
@@ -755,26 +761,26 @@ fn a_failing_archived_query_fails_the_resolution() {
 #[test]
 fn a_prefix_matching_two_rows_is_a_usage_error_naming_both_sorted() {
     for result in [
-        json!({"live": [live("s_b", idle("a")), live("s_a", idle("b"))], "exited": []}),
+        json!({"live": [live("s_0000000000000002", idle("a")), live("s_0000000000000001", idle("b"))], "exited": []}),
         json!({
-            "live": [live("s_b", idle("a"))],
-            "exited": [exited("s_a", "n", "exited", None)],
+            "live": [live("s_0000000000000002", idle("a"))],
+            "exited": [exited("s_0000000000000001", "n", "exited", None)],
         }),
     ] {
-        let (resolved, _) = resolving("s_", result, empty());
+        let (resolved, _) = resolving("s_000", result, empty());
         let failure = resolved.unwrap_err();
         assert!(
             matches!(
                 &failure,
                 CliError::Log(log::Error::Ambiguous { matches, .. })
-                    if matches == &["s_a".to_owned(), "s_b".to_owned()]
+                    if matches == &["s_0000000000000001".to_owned(), "s_0000000000000002".to_owned()]
             ),
             "{failure:?}"
         );
         assert_eq!(failure.code(), ErrorCode::Usage);
         assert_eq!(
             failure.to_string(),
-            "\"s_\" matches more than one session: s_a, s_b"
+            "\"s_000\" matches more than one session: s_0000000000000001, s_0000000000000002"
         );
     }
 }
@@ -931,7 +937,7 @@ fn latest(result: Value) -> (Result<Option<contract::SessionId>, CliError>, Valu
 
 /// The picked id, if any.
 fn picked(result: Value) -> Option<String> {
-    latest(result).0.unwrap().map(|id| id.0)
+    latest(result).0.unwrap().map(|id| id.as_str().to_owned())
 }
 
 #[test]
@@ -952,15 +958,15 @@ fn latest_prefers_the_greatest_activity_live_or_exited() {
     // (`docs/invocation.md`, "Commands and flags": `continue --hub` opens the entry with the
     // greatest (`active`, `id`)).
     let result = json!({
-        "live": [live_active("s_live", "a", json!(100))],
-        "exited": [exited_active("s_exited", json!(300))],
+        "live": [live_active("s_0000000000000001", "a", json!(100))],
+        "exited": [exited_active("s_0000000000000002", json!(300))],
     });
-    assert_eq!(picked(result), Some("s_exited".to_owned()));
+    assert_eq!(picked(result), Some("s_0000000000000002".to_owned()));
     let result = json!({
-        "live": [live_active("s_live", "a", json!(300))],
-        "exited": [exited_active("s_exited", json!(100))],
+        "live": [live_active("s_0000000000000001", "a", json!(300))],
+        "exited": [exited_active("s_0000000000000002", json!(100))],
     });
-    assert_eq!(picked(result), Some("s_live".to_owned()));
+    assert_eq!(picked(result), Some("s_0000000000000001".to_owned()));
 }
 
 #[test]
@@ -974,18 +980,24 @@ fn latest_breaks_activity_ties_by_greater_id() {
             "exited": [],
         })
     };
-    assert_eq!(picked(tied("s_a", "s_b")), Some("s_b".to_owned()));
-    assert_eq!(picked(tied("s_b", "s_a")), Some("s_b".to_owned()));
+    assert_eq!(
+        picked(tied("s_0000000000000001", "s_0000000000000002")),
+        Some("s_0000000000000002".to_owned())
+    );
+    assert_eq!(
+        picked(tied("s_0000000000000002", "s_0000000000000001")),
+        Some("s_0000000000000002".to_owned())
+    );
     let above = json!({
-        "live": [live_active("s_a", "a", json!(101))],
-        "exited": [exited_active("s_b", json!(100))],
+        "live": [live_active("s_0000000000000001", "a", json!(101))],
+        "exited": [exited_active("s_0000000000000002", json!(100))],
     });
-    assert_eq!(picked(above), Some("s_a".to_owned()));
+    assert_eq!(picked(above), Some("s_0000000000000001".to_owned()));
     let below = json!({
-        "live": [live_active("s_a", "a", json!(99))],
-        "exited": [exited_active("s_b", json!(100))],
+        "live": [live_active("s_0000000000000001", "a", json!(99))],
+        "exited": [exited_active("s_0000000000000002", json!(100))],
     });
-    assert_eq!(picked(below), Some("s_b".to_owned()));
+    assert_eq!(picked(below), Some("s_0000000000000002".to_owned()));
 }
 
 #[test]
@@ -995,8 +1007,8 @@ fn latest_without_an_eligible_entry_is_none() {
     // with no eligible entry it is the same usage error as an empty hub).
     assert_eq!(picked(empty()), None);
     let result = json!({
-        "live": [live_active("s_live", "a", Value::Null)],
-        "exited": [exited_active("s_exited", Value::Null)],
+        "live": [live_active("s_0000000000000001", "a", Value::Null)],
+        "exited": [exited_active("s_0000000000000002", Value::Null)],
     });
     assert_eq!(picked(result), None);
 }
@@ -1006,16 +1018,31 @@ fn latest_skips_null_activity() {
     // Null activity is skipped (`docs/invocation.md`, "Commands and flags": among entries whose
     // `active` is not `null`).
     let result = json!({
-        "live": [live_active("s_live", "a", Value::Null)],
-        "exited": [exited_active("s_exited", json!(7))],
+        "live": [live_active("s_0000000000000001", "a", Value::Null)],
+        "exited": [exited_active("s_0000000000000002", json!(7))],
     });
-    assert_eq!(picked(result), Some("s_exited".to_owned()));
+    assert_eq!(picked(result), Some("s_0000000000000002".to_owned()));
 }
 
 #[test]
 fn latest_with_malformed_activity_is_a_sessions_answer_error() {
     let result = json!({
-        "live": [live_active("s_live", "a", json!("soon"))],
+        "live": [live_active("s_0000000000000001", "a", json!("soon"))],
+        "exited": [],
+    });
+    let (got, _) = latest(result);
+    let failure = got.unwrap_err();
+    assert!(
+        matches!(&failure, CliError::SessionsAnswer(_)),
+        "{failure:?}"
+    );
+    assert_eq!(failure.code(), ErrorCode::IoFailed);
+}
+
+#[test]
+fn latest_with_an_invalid_id_is_a_sessions_answer_error() {
+    let result = json!({
+        "live": [live_active("s_0000000000000001-extra", "a", json!(1))],
         "exited": [],
     });
     let (got, _) = latest(result);

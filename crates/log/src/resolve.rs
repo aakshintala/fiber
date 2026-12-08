@@ -28,6 +28,8 @@ pub fn most_recent(sessions: &Path, in_project: &dyn Fn(&str) -> bool) -> Option
         .flatten()
         .filter(|entry| entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false))
         .filter_map(|entry| {
+            let name = entry.file_name();
+            let id = SessionId::parse(&name.to_string_lossy()).ok()?;
             let opening = opening(&entry.path(), in_project)?;
             if opening.delegate {
                 return None;
@@ -36,10 +38,7 @@ pub fn most_recent(sessions: &Path, in_project: &dyn Fn(&str) -> bool) -> Option
                 return None;
             }
             let activity = crate::last_ts(&entry.path()).unwrap_or(opening.ts);
-            Some((
-                activity,
-                SessionId(entry.file_name().to_string_lossy().into_owned()),
-            ))
+            Some((activity, id))
         })
         .max()
         .map(|(_, id)| id)
@@ -89,6 +88,9 @@ pub fn resolve(
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
+        if SessionId::parse(&name).is_err() {
+            continue;
+        }
         if entry.file_type().map(|k| k.is_dir()).unwrap_or(false)
             && entry.path().join(EVENTS).is_file()
             && opening(&entry.path(), in_project).is_some()
@@ -97,7 +99,7 @@ pub fn resolve(
         }
     }
     if names.iter().any(|name| name == selector) {
-        return Ok(SessionId(selector.to_owned()));
+        return SessionId::parse(selector).map_err(|_| Error::NotFound(sessions.to_owned()));
     }
     let mut matches: Vec<String> = names
         .into_iter()
@@ -105,7 +107,7 @@ pub fn resolve(
         .collect();
     matches.sort();
     match matches.len() {
-        1 => Ok(SessionId(matches.remove(0))),
+        1 => SessionId::parse(&matches.remove(0)).map_err(|_| Error::NotFound(sessions.to_owned())),
         0 => Err(Error::NotFound(sessions.to_owned())),
         _ => Err(Error::Ambiguous {
             selector: selector.to_owned(),
@@ -200,7 +202,7 @@ mod tests {
 
     fn started_line(ts: u64) -> String {
         let line = json!({
-            "kind": "session_started", "seq": 0, "session_id": "s_1",
+            "kind": "session_started", "seq": 0, "session_id": "s_77ceec1a9c3f6d4a",
             "ts": ts, "schema_version": 1,
             "payload": {"workspace": "/w",
                 "variables": {"path": "", "names": [], "source": "login_shell"}},
@@ -210,7 +212,7 @@ mod tests {
 
     fn other_line(ts: u64) -> String {
         let line = json!({
-            "kind": "session_status", "session_id": "s_1",
+            "kind": "session_status", "session_id": "s_77ceec1a9c3f6d4a",
             "ts": ts, "schema_version": 1, "payload": {},
         });
         format!("{line}\n")
@@ -232,13 +234,13 @@ mod tests {
             )
             .unwrap();
         };
-        write(&candidates[0], "s_legacy", 10);
-        write(&candidates[1], "s_hashed", 20);
+        write(&candidates[0], "s_6b3ee9020c3b816b", 10);
+        write(&candidates[1], "s_39b419fc71916d56", 20);
         let predicate = |_: &str| true;
 
         assert_eq!(
             most_recent_in(&candidates, &predicate),
-            Some(SessionId("s_hashed".into()))
+            Some(SessionId::parse("s_39b419fc71916d56").expect("canonical session ID"))
         );
     }
 

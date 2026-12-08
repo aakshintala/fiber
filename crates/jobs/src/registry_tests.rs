@@ -125,7 +125,7 @@ fn delegate_message_refuses_an_extensions_running_and_ended_job_without_contacti
         finish: crate::support::clean_finish(),
         depth: 0,
         registry,
-        parent: contract::SessionId("s_parent".into()),
+        parent: contract::SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID"),
         clock: FakeClock::new(),
         bound: fakes::MUST_SUCCEED_WITHIN,
         cap: 1024,
@@ -2461,7 +2461,7 @@ fn restore_refuses_a_job_already_recorded() {
 fn restore_row_line(seq: u64, event: contract::events::Event) -> contract::Envelope {
     contract::Envelope {
         kind: contract::events::EventKind::from_name(event.kind()),
-        session_id: contract::SessionId("restore-rows".into()),
+        session_id: contract::SessionId::parse("s_bee3de997e03823a").expect("canonical session ID"),
         ts: 0,
         schema_version: contract::SCHEMA_VERSION,
         turn_id: None,

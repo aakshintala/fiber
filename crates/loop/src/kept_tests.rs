@@ -111,7 +111,12 @@ fn with_loop(test: impl FnOnce(crate::Loop) + Send + 'static) {
         std::fs::create_dir_all(&workspace).unwrap();
         let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
         let log = Arc::new(
-            log::Log::create(&home, SessionId("s_test".into()), Arc::clone(&clock)).unwrap(),
+            log::Log::create(
+                &home,
+                SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+                Arc::clone(&clock),
+            )
+            .unwrap(),
         );
         let (_inbox, rx) = mpsc::channel();
         let looped = crate::Loop::start(
@@ -126,7 +131,9 @@ fn with_loop(test: impl FnOnce(crate::Loop) + Send + 'static) {
                 prompt: crate::prompt::PromptInputs::new(
                     home.clone(),
                     "/bin/sh".into(),
-                    home.join("s_test/events.jsonl").display().to_string(),
+                    home.join("s_05c85dd431fb8428/events.jsonl")
+                        .display()
+                        .to_string(),
                     clock,
                     fakes::CONTEXT_WINDOW,
                 ),

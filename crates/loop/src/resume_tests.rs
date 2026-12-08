@@ -23,7 +23,7 @@ fn folded() -> (fakes::TempDir, Resumed) {
     let root = fakes::TempDir::new("fiber-keep-jobs");
     let log = log::Log::create(
         root.path(),
-        SessionId("s_1".into()),
+        SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID"),
         fakes::clock::FakeClock::new(),
     )
     .unwrap();
@@ -88,7 +88,7 @@ fn folded() -> (fakes::TempDir, Resumed) {
     start("j_again");
     end("j_again");
     start("j_again");
-    let folded = resumed(&root.path().join("s_1")).unwrap();
+    let folded = resumed(log.dir()).unwrap();
     (root, folded)
 }
 
@@ -123,7 +123,7 @@ fn resume_fixture(
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(&credentials).unwrap();
     let clock = fakes::clock::FakeClock::new();
-    let parent_id = SessionId("s_parent".into());
+    let parent_id = SessionId::parse("s_99a3db1b18073e61").expect("canonical session ID");
     let parent_log = std::sync::Arc::new(
         log::Log::create(
             root.path(),
@@ -172,7 +172,7 @@ fn resume_fixture(
             .append(
                 &Event::DelegateStarted(DelegateStarted {
                     job_id: JobId((*job).into()),
-                    delegate_session_id: SessionId((*child).into()),
+                    delegate_session_id: crate::test_world::fixture_id(child),
                     harness: "fiber".into(),
                     model: "pb/m".into(),
                     workspace: workspace.display().to_string(),
@@ -205,7 +205,7 @@ fn resume_fixture(
 
     if child_exists {
         let child = mappings.first().expect("a child mapping");
-        let child_id = SessionId(child.1.into());
+        let child_id = crate::test_world::fixture_id(child.1);
         let child_log = log::Log::create(
             root.path(),
             child_id.clone(),
@@ -280,7 +280,7 @@ fn resume_fixture(
         }
     }
 
-    let resumed = super::resumed(&root.path().join(&parent_id.0)).unwrap();
+    let resumed = super::resumed(&root.path().join(parent_id.as_str())).unwrap();
     let (inbox, inbox_rx) = std::sync::mpsc::channel();
     drop(inbox);
     let session = crate::Session {
@@ -296,7 +296,7 @@ fn resume_fixture(
             root.path().to_path_buf(),
             "/bin/sh".into(),
             root.path()
-                .join(&parent_id.0)
+                .join(parent_id.as_str())
                 .join("events.jsonl")
                 .display()
                 .to_string(),
@@ -347,10 +347,22 @@ fn keeper_resume_ignores_jobs_that_are_not_candidates() {
 #[test]
 fn keeper_completion_selects_only_unfinished_delegate_results_in_start_order() {
     let starts = vec![
-        (JobId("j_pending".into()), SessionId("s_pending".into())),
-        (JobId("j_delivered".into()), SessionId("s_delivered".into())),
-        (JobId("j_orphan".into()), SessionId("s_orphan".into())),
-        (JobId("j_active".into()), SessionId("s_active".into())),
+        (
+            JobId("j_pending".into()),
+            SessionId::parse("s_b43f3ad37ce7872b").expect("canonical session ID"),
+        ),
+        (
+            JobId("j_delivered".into()),
+            SessionId::parse("s_0522b97f3e9cc619").expect("canonical session ID"),
+        ),
+        (
+            JobId("j_orphan".into()),
+            SessionId::parse("s_c41480fe39165722").expect("canonical session ID"),
+        ),
+        (
+            JobId("j_active".into()),
+            SessionId::parse("s_f21cb0a65be522a7").expect("canonical session ID"),
+        ),
     ];
     let completed: std::collections::HashSet<_> = [
         JobId("j_pending".into()),
@@ -372,7 +384,10 @@ fn keeper_completion_selects_only_unfinished_delegate_results_in_start_order() {
     }];
     assert_eq!(
         completed_delegates(&starts, &completed, &finished, &orphans),
-        vec![(JobId("j_pending".into()), SessionId("s_pending".into()))]
+        vec![(
+            JobId("j_pending".into()),
+            SessionId::parse("s_b43f3ad37ce7872b").expect("canonical session ID")
+        )]
     );
 }
 

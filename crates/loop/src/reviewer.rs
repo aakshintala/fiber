@@ -473,7 +473,11 @@ impl Loop {
             if self.review_over_budget() {
                 return Ok(StageReply::Budget);
             }
-            let (conversation, previous) = self.review_conversation(under, stage, note.as_deref());
+            let (conversation, previous) = if max_output_tokens.is_some() {
+                self.review_conversation(under, stage, note.as_deref())
+            } else {
+                self.second_stage_conversation(stage, note.as_deref())
+            };
             match self.send_review_with_thinking(
                 under.turn,
                 endpoint,
@@ -664,10 +668,10 @@ impl Loop {
         }
     }
 
-    /// The reviewer's conversation: the transcript cut after the call, then
-    /// its effects, then the stage item. Moves the shared cursor past the
-    /// cut; the batch builds through `cut_for` and `stage_conversation`
-    /// instead, chaining a local cursor so the shared one moves once.
+    /// The serial stage-one conversation: the previous stage-one request,
+    /// newly kept history, this call's effects, then the stage instruction.
+    /// `reviewer_sent` tracks how much of `reviewed` the chain already
+    /// contains; the request's `previous_end` is the prior chain length.
     /// Visible for the batch-build unit test's serial oracle.
     pub(crate) fn review_conversation(
         &mut self,
@@ -676,18 +680,93 @@ impl Loop {
         note: Option<&str>,
     ) -> (Vec<Input>, Option<usize>) {
         let cut = cut_for(&self.reviewed, under.id);
-        let previous = self.reviewer_sent;
-        self.reviewer_sent = Some(cut);
+        let previous = self.reviewer_sent.map(|_| self.reviewer_chain.len());
+        let chain = if previous.is_some() {
+            self.reviewer_chain.as_slice()
+        } else {
+            &[]
+        };
         let item = under_item(
             under.prepared,
             &under.call.name,
             &self.workspace_label,
             self.changes.added(),
         );
-        (
-            stage_conversation(&self.reviewed, cut, item, stage, note),
-            previous,
-        )
+        let conversation = stage_conversation(
+            &self.reviewed,
+            self.reviewer_sent,
+            cut,
+            chain,
+            item,
+            stage,
+            note,
+        );
+        self.reviewer_sent = Some(cut);
+        self.reviewer_chain.clone_from(&conversation);
+        (conversation, previous)
+    }
+
+    /// Clears both reviewer cache chains when their shared instructions or
+    /// visible history restart.
+    pub(crate) fn reset_reviewer_chains(&mut self) {
+        self.reviewer_sent = None;
+        self.reviewer_chain.clear();
+        self.reviewer_stage2_sent = None;
+        self.reviewer_stage2_chain.clear();
+    }
+
+    /// Builds the serial second-stage request from the latest complete
+    /// stage-one request, or extends the second-stage chain after one exists.
+    fn second_stage_conversation(
+        &mut self,
+        stage: &str,
+        note: Option<&str>,
+    ) -> (Vec<Input>, Option<usize>) {
+        let chain = if self.reviewer_sent.is_some() {
+            self.reviewer_chain.clone()
+        } else {
+            Vec::new()
+        };
+        self.build_stage2_conversation(&chain, stage, note)
+    }
+
+    /// Extends the stage-two request from its own prior request. The first
+    /// request starts with the complete stage-one chain; later requests add
+    /// only stage-one material not already covered, then the second-stage
+    /// instruction. Model replies never enter either chain.
+    fn build_stage2_conversation(
+        &mut self,
+        first_stage: &[Input],
+        stage: &str,
+        note: Option<&str>,
+    ) -> (Vec<Input>, Option<usize>) {
+        let previous_end = self
+            .reviewer_stage2_sent
+            .map(|_| self.reviewer_stage2_chain.len())
+            .or_else(|| (!first_stage.is_empty()).then_some(first_stage.len()));
+        let mut conversation = if let Some(sent) = self.reviewer_stage2_sent {
+            let mut conversation = self.reviewer_stage2_chain.clone();
+            let start = sent.min(first_stage.len());
+            if let Some(new_material) = first_stage.get(start..) {
+                conversation.extend_from_slice(new_material);
+            }
+            conversation
+        } else {
+            first_stage.to_vec()
+        };
+        conversation.push(Input::User {
+            text: stage.to_owned(),
+            images: Vec::new(),
+        });
+        if let Some(note) = note {
+            conversation.push(Input::User {
+                text: note.to_owned(),
+                images: Vec::new(),
+            });
+        }
+        self.reviewer_stage2_sent = Some(first_stage.len());
+        self.reviewer_stage2_chain.clone_from(&conversation);
+        (conversation, previous_end)
     }
 
     /// Builds one first-stage request without moving the shared cursor:
@@ -697,7 +776,7 @@ impl Loop {
     /// serial path's; only the provider round trips overlap.
     #[allow(
         clippy::too_many_arguments,
-        reason = "the call under review, the endpoint and prompts, the note, and the chained cursor are one build"
+        reason = "the call under review, the endpoint and prompts, the note, the chain cursor, and its prefix are one build"
     )]
     pub(crate) fn build_stage1(
         &self,
@@ -707,6 +786,7 @@ impl Loop {
         stage: &str,
         note: Option<&str>,
         sent: Option<usize>,
+        chain: &[Input],
     ) -> BuiltStage1 {
         let cut = cut_for(&self.reviewed, under.id);
         let item = under_item(
@@ -715,13 +795,14 @@ impl Loop {
             &self.workspace_label,
             self.changes.added(),
         );
-        let conversation = stage_conversation(&self.reviewed, cut, item, stage, note);
+        let conversation = stage_conversation(&self.reviewed, sent, cut, chain, item, stage, note);
+        let previous_end = sent.map(|_| chain.len());
         let request = self.review_request(
             endpoint,
             endpoint.thinking,
             shared,
             conversation,
-            sent,
+            previous_end,
             Some(request::FIRST_STAGE_OUTPUT_TOKENS),
         );
         BuiltStage1 {
@@ -916,6 +997,7 @@ impl Loop {
             cancelled,
             second,
             reviewer_use,
+            chain: _,
             cut: _,
         } = staged;
         // A cancel that ended a retry wait decides the call cancelled: no
@@ -957,23 +1039,33 @@ impl Loop {
         prompt: &Sections,
         note: Option<&str>,
         cut: usize,
-    ) -> Result<Reply, CallError> {
+        chain: &[Input],
+    ) -> (Result<Reply, CallError>, Vec<Input>) {
         let item = under_item(
             under.prepared,
             &under.call.name,
             &self.workspace_label,
             self.changes.added(),
         );
-        let conversation = stage_conversation(&self.reviewed, cut, item, &prompt.first, note);
+        let conversation = stage_conversation(
+            &self.reviewed,
+            Some(cut),
+            cut,
+            chain,
+            item,
+            &prompt.first,
+            note,
+        );
         let request = self.review_request(
             endpoint,
             endpoint.thinking,
             &prompt.shared,
             conversation,
-            Some(cut),
+            (!chain.is_empty()).then_some(chain.len()),
             Some(request::FIRST_STAGE_OUTPUT_TOKENS),
         );
-        self.send_only(endpoint, request)
+        let chain = request.conversation.to_vec();
+        (self.send_only(endpoint, request), chain)
     }
 
     /// Applies one call's pre-sent second stage: records its usages in
@@ -1018,33 +1110,28 @@ impl Loop {
         }
     }
 
-    /// Sends one second-stage request built from the call's snapshot: the
-    /// transcript cut, the call's effects item, and the second instruction.
-    /// Nothing records here: write-back records the usage in request order.
+    /// Sends one second-stage request by extending this call's complete
+    /// stage-one request with the second instruction. Nothing records here:
+    /// write-back records the usage in request order.
     #[allow(
         clippy::result_large_err,
         reason = "the error is the reviewer call's, returned unchanged"
-    )]
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the call under review, the endpoint and prompts, the snapshot item and cut, the re-ask note, and the turn are one send"
     )]
     pub(crate) fn send_stage2(
         &mut self,
         endpoint: &ReviewEndpoint,
         prompt: &Sections,
-        item: &Input,
-        cut: usize,
+        chain: &[Input],
         note: Option<&str>,
     ) -> Result<Reply, CallError> {
-        let conversation =
-            stage_conversation(&self.reviewed, cut, item.clone(), &prompt.second, note);
+        let (conversation, previous_end) =
+            self.build_stage2_conversation(chain, &prompt.second, note);
         let request = self.review_request(
             endpoint,
             endpoint.second_thinking,
             &prompt.shared,
             conversation,
-            Some(cut),
+            previous_end,
             None,
         );
         self.send_only(endpoint, request)
@@ -1221,7 +1308,10 @@ pub(crate) struct StagedStage1 {
     pub(crate) second: Option<StagedSecond>,
     /// What the usage line marks the reply as.
     pub(crate) reviewer_use: ReviewerUse,
-    /// Where the shared cursor stood for the batch.
+    /// The complete conversation of this call's stage-one request, for its
+    /// stage-two extension and any stage-one re-ask.
+    pub(crate) chain: Vec<Input>,
+    /// Where the shared history cursor stood for the batch.
     pub(crate) cut: usize,
 }
 
@@ -1350,22 +1440,28 @@ pub(crate) fn under_item(
     }
 }
 
-/// One stage's conversation over `reviewed` cut at `cut`: the transcript to
-/// the cut, then the call's effects item, then the stage item and the re-ask
-/// note. Both stages match up to the stage item. The history never changes
-/// after a line renders.
+/// One stage one's conversation over the reviewer's cached chain, the
+/// newly rendered transcript through `cut`, the call's effects item, the
+/// stage item and the re-ask note. `sent` is the history cursor covered by
+/// the chain, not the previous request's `previous_end`.
 fn stage_conversation(
     reviewed: &[Reviewed],
+    sent: Option<usize>,
     cut: usize,
+    chain: &[Input],
     item: Input,
     stage: &str,
     note: Option<&str>,
 ) -> Vec<Input> {
-    let mut conversation: Vec<Input> = reviewed
-        .iter()
-        .take(cut)
-        .map(|item| item.input.clone())
-        .collect();
+    let mut conversation = chain.to_vec();
+    let start = sent.unwrap_or(0).min(cut);
+    conversation.extend(
+        reviewed
+            .iter()
+            .skip(start)
+            .take(cut.saturating_sub(start))
+            .map(|item| item.input.clone()),
+    );
     conversation.push(item);
     conversation.push(Input::User {
         text: stage.to_owned(),

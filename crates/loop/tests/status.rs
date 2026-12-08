@@ -108,7 +108,7 @@ fn a_running_session_writes_its_status_at_the_start_and_at_each_change() {
     // Ephemeral: no `seq`, a session id, and nothing in the log file.
     for line in &seen {
         assert_eq!(line.seq, None);
-        assert_eq!(line.session_id.0, "s_test");
+        assert_eq!(line.session_id.as_str(), "s_05c85dd431fb8428");
         assert_eq!(
             line.payload["workspace"],
             session.workspace.display().to_string()

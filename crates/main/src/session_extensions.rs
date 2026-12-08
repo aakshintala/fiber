@@ -295,7 +295,7 @@ mod tests {
         let log = Arc::new(
             log::Log::create(
                 &sessions,
-                contract::SessionId("s_1".into()),
+                contract::SessionId::parse("s_0000000000000001").unwrap(),
                 fakes::clock::FakeClock::new(),
             )
             .unwrap(),

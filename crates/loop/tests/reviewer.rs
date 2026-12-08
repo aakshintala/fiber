@@ -253,7 +253,7 @@ fn the_request_body_holds_only_what_the_reviewer_is_shown() {
     assert_eq!(request.tool_choice, "auto");
     assert_eq!(request.thinking, None);
     assert_eq!(request.cache_lifetime, CacheLifetime::OneHour);
-    assert_eq!(request.cache_key, "s_test:reviewer");
+    assert_eq!(request.cache_key, "s_05c85dd431fb8428:reviewer");
     assert_eq!(request.conversation.len(), 4);
     assert_eq!(
         user_text(&request.conversation[0]),
@@ -310,12 +310,18 @@ fn a_check_then_an_allow_sends_two_requests_identical_up_to_the_stage() {
         assert_eq!(request.thinking, None);
     }
     assert_eq!(requests[0].previous_end, None);
-    assert_eq!(requests[1].previous_end, Some(2));
-    assert_eq!(requests[0].conversation[..3], requests[1].conversation[..3]);
     assert_eq!(requests[0].conversation.len(), 4);
-    assert_eq!(requests[1].conversation.len(), 4);
+    assert_eq!(
+        requests[1].previous_end,
+        Some(requests[0].conversation.len())
+    );
+    assert_eq!(requests[1].conversation.len(), 5);
+    assert_eq!(
+        &requests[1].conversation[..requests[0].conversation.len()],
+        &requests[0].conversation[..]
+    );
     assert!(user_text(&requests[0].conversation[3]).starts_with("## first-pass\n"));
-    assert!(user_text(&requests[1].conversation[3]).starts_with("## second-pass\n"));
+    assert!(user_text(&requests[1].conversation[4]).starts_with("## second-pass\n"));
     assert_eq!(session.requests().len(), 2);
 }
 
@@ -525,13 +531,21 @@ fn a_second_call_is_reviewed_with_the_first_as_history() {
     let mut requests = requests;
     requests.sort_by_key(|request| request.conversation.len());
     assert_eq!(requests[0].conversation.len(), 4);
-    assert_eq!(requests[1].conversation.len(), 5);
-    // The second request holds the first call as history and ends with
-    // itself: the call under review is its own history item, byte-identical
-    // in every later request.
-    assert_eq!(requests[1].conversation[1], requests[0].conversation[1]);
-    assert_eq!(requests[1].conversation[2], requests[0].conversation[1]);
-    assert_eq!(requests[1].previous_end, Some(2));
+    assert_eq!(requests[1].conversation.len(), 7);
+    // Four inputs from the prior request, then one newly kept history item,
+    // this call's effects item, and its first-pass instruction.
+    assert_eq!(
+        &requests[1].conversation[..requests[0].conversation.len()],
+        &requests[0].conversation[..]
+    );
+    assert_eq!(
+        requests[1].previous_end,
+        Some(requests[0].conversation.len())
+    );
+    let appended = &requests[1].conversation[requests[0].conversation.len()..];
+    assert_eq!(appended.len(), 3);
+    assert!(user_text(&appended[1]).starts_with("Call under review:"));
+    assert!(user_text(&appended[2]).starts_with("## first-pass\n"));
 }
 
 #[test]
@@ -564,8 +578,23 @@ fn an_unreadable_verdict_is_asked_for_once_more() {
 
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 2);
-    assert_eq!(requests[1].conversation.len(), 5);
-    assert!(user_text(&requests[1].conversation[4]).starts_with("Your reply could not be read: "));
+    assert_eq!(requests[0].conversation.len(), 4);
+    assert_eq!(requests[1].conversation.len(), 7);
+    // The re-ask extends the complete prior stage-one request with the call's
+    // effects item, the stage instruction, and the re-ask instruction.
+    assert_eq!(
+        &requests[1].conversation[..requests[0].conversation.len()],
+        &requests[0].conversation[..]
+    );
+    assert_eq!(
+        requests[1].previous_end,
+        Some(requests[0].conversation.len())
+    );
+    let appended = &requests[1].conversation[requests[0].conversation.len()..];
+    assert_eq!(appended.len(), 3);
+    assert!(user_text(&appended[0]).starts_with("Call under review:"));
+    assert!(user_text(&appended[1]).starts_with("## first-pass\n"));
+    assert!(user_text(appended.last().unwrap()).starts_with("Your reply could not be read: "));
     // The re-ask never quotes the reply: no text of the first reply
     // reaches the second request's system prompt or any of its items.
     assert!(!requests[1].system_prompt.contains("ZQX-UNREAD"));
@@ -3311,7 +3340,34 @@ fn a_transient_stage_1_failure_retries_then_allows() {
     let resolved = line(&lines, "permission_resolved");
     assert_eq!(resolved.payload["decision"], "allow");
     assert_eq!(resolved.payload["decided_by"], "reviewer");
-    assert_eq!(reviewer.requests().len(), 2);
+    let requests = reviewer.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].conversation.len(), 4);
+    assert_eq!(requests[0].previous_end, None);
+    // The retry extends the complete first-stage request with this call's
+    // effects item and the first-pass instruction; the failed response is
+    // not part of the cache chain.
+    assert_eq!(requests[1].conversation.len(), 6);
+    assert_eq!(
+        &requests[1].conversation[..requests[0].conversation.len()],
+        &requests[0].conversation[..]
+    );
+    assert_eq!(
+        requests[1].previous_end,
+        Some(requests[0].conversation.len())
+    );
+    let appended = &requests[1].conversation[requests[0].conversation.len()..];
+    assert_eq!(appended.len(), 2);
+    assert!(user_text(&appended[0]).starts_with("Call under review:"));
+    assert!(user_text(&appended[1]).starts_with("## first-pass\n"));
+    assert!(
+        !requests[1]
+            .system_prompt
+            .contains("the reviewer was unavailable")
+    );
+    for input in requests[1].conversation.iter() {
+        assert!(!format!("{input:?}").contains("the reviewer was unavailable"));
+    }
     let id = resolved.action_id.as_ref().unwrap().0.clone();
     let review: Vec<_> = usages(&lines)
         .into_iter()
@@ -3366,9 +3422,20 @@ fn a_transient_stage_2_failure_retries_then_allows() {
     );
     let requests = reviewer.requests();
     assert_eq!(requests.len(), 3);
+    assert_eq!(requests[0].conversation.len(), 4);
+    assert_eq!(requests[1].conversation.len(), 5);
+    assert_eq!(requests[2].conversation.len(), 6);
     assert_eq!(
-        requests[1].conversation.len(),
-        requests[2].conversation.len()
+        requests[1].previous_end,
+        Some(requests[0].conversation.len())
+    );
+    assert_eq!(
+        requests[2].previous_end,
+        Some(requests[1].conversation.len())
+    );
+    assert_eq!(
+        &requests[2].conversation[..requests[1].conversation.len()],
+        &requests[1].conversation[..]
     );
     let id = resolved.action_id.as_ref().unwrap().0.clone();
     let review: Vec<_> = usages(&lines)
@@ -3586,7 +3653,51 @@ fn a_transient_batch_stage_1_failure_retries_serially() {
         Scripted::text("allow"),
     ]);
     let lines = go(&mut session);
-    assert_eq!(reviewer.requests().len(), 4);
+    let mut requests = reviewer.requests();
+    requests.sort_by_key(|request| request.conversation.len());
+    assert_eq!(requests.len(), 4);
+    // The two-call batch pre-sends call one (4 inputs), then extends that
+    // whole request with call two's history, effects item and instruction
+    // (7 inputs). Each transient retry extends its own whole stage-one
+    // request with a fresh effects item and instruction.
+    assert_eq!(requests[0].conversation.len(), 4);
+    assert_eq!(requests[0].previous_end, None);
+    assert_eq!(requests[1].conversation.len(), 6);
+    assert_eq!(
+        &requests[1].conversation[..requests[0].conversation.len()],
+        &requests[0].conversation[..]
+    );
+    assert_eq!(
+        requests[1].previous_end,
+        Some(requests[0].conversation.len())
+    );
+    assert_eq!(requests[2].conversation.len(), 7);
+    assert_eq!(
+        &requests[2].conversation[..requests[0].conversation.len()],
+        &requests[0].conversation[..]
+    );
+    assert_eq!(
+        requests[2].previous_end,
+        Some(requests[0].conversation.len())
+    );
+    assert_eq!(requests[3].conversation.len(), 9);
+    assert_eq!(
+        &requests[3].conversation[..requests[2].conversation.len()],
+        &requests[2].conversation[..]
+    );
+    assert_eq!(
+        requests[3].previous_end,
+        Some(requests[2].conversation.len())
+    );
+    for (n, request) in requests.iter().enumerate().skip(1) {
+        assert!(
+            request
+                .conversation
+                .iter()
+                .all(|input| !format!("{input:?}").contains("the reviewer was unavailable")),
+            "retry {n} does not include the failed response"
+        );
+    }
     assert_eq!(tool.ran().len(), 2);
     let requested: Vec<_> = lines
         .iter()

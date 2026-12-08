@@ -180,7 +180,7 @@ fn await_drain(draining: &mpsc::Receiver<()>) {
 }
 
 fn sid() -> SessionId {
-    SessionId(SID.to_owned())
+    SessionId::parse((SID.to_owned()).as_str()).expect("canonical session ID")
 }
 
 /// Runs `resume` on a thread: code that blocks is a wait, so the result is
@@ -1865,7 +1865,7 @@ impl crate::Starter for HandResume {
         _: &std::path::Path,
         _: Option<&str>,
     ) -> std::io::Result<Box<dyn crate::Started>> {
-        let listener = UnixListener::bind(self.home.join("run").join(&id.0))?;
+        let listener = UnixListener::bind(self.home.join("run").join(id.as_str()))?;
         self.bound.send(listener).map_err(std::io::Error::other)?;
         Ok(Box::new(HandAlive))
     }
@@ -2976,7 +2976,8 @@ const DELEGATE_REFUSED: &str = "A delegate resumes only through its parent.";
 /// wire shape.
 fn parent() -> Value {
     serde_json::to_value(contract::events::Parent {
-        session_id: SessionId("s_1111111111111111".to_owned()),
+        session_id: SessionId::parse(("s_1111111111111111".to_owned()).as_str())
+            .expect("canonical session ID"),
         delegate_id: contract::JobId("j_1".to_owned()),
     })
     .unwrap()

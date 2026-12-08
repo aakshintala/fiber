@@ -166,7 +166,7 @@ pub use contract::HUB_SESSION_MARKER;
 
 /// Overlay the launched session's identity after applying the inherited snapshot.
 fn apply_session_id(command: &mut Command, id: &SessionId) {
-    command.env("FIBER_SESSION_ID", id.0.as_str());
+    command.env("FIBER_SESSION_ID", id.as_str());
 }
 
 /// The hub's current environment onto the session command: exactly its
@@ -353,7 +353,7 @@ impl Started for Spawned {
         }
         Some(state.failure.clone().unwrap_or_else(|| Failure {
             code: ErrorCode::IoFailed,
-            message: format!("Session {} exited without a verdict.", self.id.0),
+            message: format!("Session {} exited without a verdict.", self.id.as_str()),
             retry_after_ms: None,
             provider: None,
         }))

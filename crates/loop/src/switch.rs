@@ -283,7 +283,7 @@ impl Loop {
             self.prompt.addendum = prepared.addendum;
             self.compaction.settings = prepared.compaction;
             self.reviewer = prepared.reviewer;
-            self.reviewer_sent = None;
+            self.reset_reviewer_chains();
             match prepared.web_search {
                 Hosted::Keep => {}
                 Hosted::Declare(tool) => {

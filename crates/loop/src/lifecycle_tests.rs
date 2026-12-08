@@ -1573,7 +1573,7 @@ impl Hooks for FakeHooks {
         self.session_start_calls.fetch_add(1, Ordering::SeqCst);
         self.seen_starts.lock().unwrap().push((
             format!("{:?}", start.reason),
-            start.session_id.0.clone(),
+            start.session_id.as_str().to_owned(),
             start.workspace.to_owned(),
         ));
         if let Some((started, release)) = self.pause_in_session.lock().unwrap().take() {
@@ -2692,7 +2692,11 @@ fn a_session_start_context_is_logged_before_turn_started_and_sent_first() {
         .to_string();
     assert_eq!(
         hooks.seen_starts.lock().unwrap().clone(),
-        vec![("Start".to_owned(), "s_test".to_owned(), workspace)]
+        vec![(
+            "Start".to_owned(),
+            "s_05c85dd431fb8428".to_owned(),
+            workspace
+        )]
     );
     // The first request is the opening message, the context, the prompt.
     let requests = world.provider.requests();
@@ -3070,7 +3074,9 @@ fn relayed_copy() -> UsageRecorded {
         cost: Some(100.0),
         subscription: None,
         extension: None,
-        origin_session_id: Some(SessionId("s_grandchild".into())),
+        origin_session_id: Some(
+            SessionId::parse("s_f5194449d4e1697f").expect("canonical session ID"),
+        ),
         reviewer: None,
         warming: None,
     }
@@ -3100,7 +3106,10 @@ fn a_delegate_budget_end_with_a_claimed_trip_shuts_down_with_the_tree_stop_code(
     // The relayed copy claims the one-way trip, so the parent's stop
     // signal is already coming for the same spend.
     looped
-        .copy_usage(&SessionId("s_grandchild".into()), relayed_copy())
+        .copy_usage(
+            &SessionId::parse("s_f5194449d4e1697f").expect("canonical session ID"),
+            relayed_copy(),
+        )
         .unwrap();
     let completed = looped.budget_end(crate::ended(TurnOutcome::Failed, None));
     assert_eq!(completed.outcome, TurnOutcome::Failed);
@@ -3130,7 +3139,10 @@ fn a_root_budget_end_with_a_claimed_trip_shuts_down_nothing() {
     // A root is never preempted: it reports the failed turn and keeps
     // serving, whatever its trip holds.
     looped
-        .copy_usage(&SessionId("s_child".into()), relayed_copy())
+        .copy_usage(
+            &SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+            relayed_copy(),
+        )
         .unwrap();
     let completed = looped.budget_end(crate::ended(TurnOutcome::Failed, None));
     assert_eq!(completed.outcome, TurnOutcome::Failed);
@@ -4415,7 +4427,7 @@ fn a_cancel_between_a_turn_end_failure_and_end_turn_ends_interrupted() {
 fn a_sandbox_rebuild_continues_the_session() {
     use contract::events::PreambleReason;
     use contract::{SessionId, hook::StartReason};
-    let session = SessionId("s_sandbox".into());
+    let session = SessionId::parse("s_bacbfc708c656dee").expect("canonical session ID");
     let state = crate::lifecycle::State::new(PreambleReason::Sandbox, &session);
     assert_eq!(
         state.reason,

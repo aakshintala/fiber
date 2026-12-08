@@ -32,7 +32,6 @@ use transport::{
 use crate::connection::Hub;
 
 pub(crate) mod transport;
-use crate::relay::valid_session_id;
 use crate::tick::Wait;
 use support::lock;
 
@@ -77,12 +76,12 @@ pub(crate) enum Outcome {
 #[derive(Default)]
 struct Tally {
     /// Sessions whose sockets closed after their `close` with `now`.
-    confirmed: BTreeSet<String>,
+    confirmed: BTreeSet<SessionId>,
     /// Keepers whose sockets closed after the frozen stop.
-    keepers: BTreeSet<String>,
+    keepers: BTreeSet<SessionId>,
     /// Sessions whose sockets refused or were absent, or closed before
     /// their `close` was answered.
-    gone: BTreeSet<String>,
+    gone: BTreeSet<SessionId>,
 }
 
 /// Whether the rescan still has to stop `id`: the first scan neither
@@ -92,7 +91,7 @@ struct Tally {
 /// can stage a visible difference.
 #[cfg_attr(false, mutants::skip)]
 fn rescan_still_stops(tally: &Tally, id: &SessionId) -> bool {
-    !tally.confirmed.contains(&id.0) && !tally.keepers.contains(&id.0)
+    !tally.confirmed.contains(id) && !tally.keepers.contains(id)
 }
 
 /// Shuts down every running session the hub knows of in `run/`, each
@@ -176,8 +175,8 @@ pub(crate) fn stop_keepers(hub: &Arc<Hub>, ids: &[SessionId]) -> KeepersOutcome 
     for id in ids {
         let hub = Arc::clone(hub);
         let id = id.clone();
-        let name = id.0.clone();
-        let fallback = id.0.clone();
+        let name = id.clone();
+        let fallback = id.clone();
         let recorded = Arc::clone(&shared);
         let spawned = thread::Builder::new()
             .name("hub-stop-keeper".to_owned())
@@ -213,9 +212,9 @@ pub(crate) fn stop_keepers(hub: &Arc<Hub>, ids: &[SessionId]) -> KeepersOutcome 
     for (id, outcome) in lock(&shared).outcomes.drain(..) {
         recorded.insert(id.clone());
         match outcome {
-            KeeperOutcome::Confirmed => confirmed.push(SessionId(id)),
-            KeeperOutcome::Live => live.push(SessionId(id)),
-            KeeperOutcome::Unconfirmed => unconfirmed.push(SessionId(id)),
+            KeeperOutcome::Confirmed => confirmed.push(id),
+            KeeperOutcome::Live => live.push(id),
+            KeeperOutcome::Unconfirmed => unconfirmed.push(id),
             KeeperOutcome::Gone => {}
         }
     }
@@ -225,13 +224,13 @@ pub(crate) fn stop_keepers(hub: &Arc<Hub>, ids: &[SessionId]) -> KeepersOutcome 
     // A worker record arriving after this drain lands in this run's
     // map only, which drops with it: never merged here or later.
     for id in ids {
-        if !recorded.contains(&id.0) {
+        if !recorded.contains(id) {
             unconfirmed.push(id.clone());
         }
     }
-    confirmed.sort_by(|a, b| a.0.cmp(&b.0));
-    live.sort_by(|a, b| a.0.cmp(&b.0));
-    unconfirmed.sort_by(|a, b| a.0.cmp(&b.0));
+    confirmed.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    live.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+    unconfirmed.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     KeepersOutcome {
         confirmed,
         live,
@@ -360,11 +359,11 @@ fn list(hub: &Hub) -> std::io::Result<Vec<SessionId>> {
     let mut ids = Vec::new();
     for entry in dir {
         let name = entry?.file_name().to_string_lossy().into_owned();
-        if valid_session_id(&name) {
-            ids.push(SessionId(name));
+        if let Ok(id) = SessionId::parse(&name) {
+            ids.push(id);
         }
     }
-    ids.sort_by(|a, b| a.0.cmp(&b.0));
+    ids.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     Ok(ids)
 }
 
@@ -397,7 +396,7 @@ fn probe(hub: &Hub) -> Outcome {
 /// One non-blocking connect attempt: false when refused or absent, true
 /// for anything else, with no wait and no retry.
 fn connect_now(hub: &Hub, id: &SessionId) -> bool {
-    let socket = hub.home.join("run").join(&id.0);
+    let socket = hub.home.join("run").join(id.as_str());
     let Ok(fd) = open_socket() else {
         return true;
     };
@@ -422,8 +421,8 @@ fn fan_out(hub: &Arc<Hub>, ids: &[SessionId], end: Instant, tally: &mut Tally) {
     for id in ids {
         let hub = Arc::clone(hub);
         let id = id.clone();
-        let name = id.0.clone();
-        let fallback = id.0.clone();
+        let name = id.clone();
+        let fallback = id.clone();
         let recorded = Arc::clone(&shared);
         let spawned = thread::Builder::new()
             .name("hub-stop-session".to_owned())
@@ -475,11 +474,11 @@ fn fan_out(hub: &Arc<Hub>, ids: &[SessionId], end: Instant, tally: &mut Tally) {
 struct Fanout<O> {
     total: usize,
     done: usize,
-    outcomes: Vec<(String, O)>,
+    outcomes: Vec<(SessionId, O)>,
 }
 
 impl<O> Fanout<O> {
-    fn record(&mut self, id: String, outcome: O) {
+    fn record(&mut self, id: SessionId, outcome: O) {
         self.done += 1;
         self.outcomes.push((id, outcome));
     }
@@ -716,7 +715,7 @@ enum Connected {
 // Linux, so the queued branch never runs: EINPROGRESS never occurs.
 #[cfg_attr(false, mutants::skip)]
 fn connect_session(hub: &Hub, id: &SessionId, end: Instant) -> Connected {
-    let socket = hub.home.join("run").join(&id.0);
+    let socket = hub.home.join("run").join(id.as_str());
     let until = hub
         .clock
         .now()
@@ -758,25 +757,17 @@ fn finish(hub: &Hub, first: Vec<SessionId>, second: Vec<SessionId>, tally: &Tall
     let mut seen = BTreeSet::new();
     let mut unresolved = Vec::new();
     for id in first.into_iter().chain(second) {
-        if !tally.confirmed.contains(&id.0)
-            && !tally.keepers.contains(&id.0)
-            && !tally.gone.contains(&id.0)
-            && seen.insert(id.0.clone())
+        if !tally.confirmed.contains(&id)
+            && !tally.keepers.contains(&id)
+            && !tally.gone.contains(&id)
+            && seen.insert(id.as_str().to_owned())
         {
             unresolved.push(id);
         }
     }
     let (unconfirmed, unconfirmed_keepers) = split_unresolved(hub, unresolved);
-    let confirmed = tally
-        .confirmed
-        .iter()
-        .map(|id| SessionId(id.clone()))
-        .collect();
-    let keepers = tally
-        .keepers
-        .iter()
-        .map(|id| SessionId(id.clone()))
-        .collect();
+    let confirmed = tally.confirmed.iter().cloned().collect();
+    let keepers = tally.keepers.iter().cloned().collect();
     Outcome::Listed {
         confirmed,
         keepers,

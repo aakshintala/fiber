@@ -413,7 +413,9 @@ fn a_delegate_s_unnamed_call_copied_into_its_parent_is_counted_once() {
     // turn, so the loop folds them as it writes them.
     let copied_id = copied.generation_id.clone();
     let copy = UsageRecorded {
-        origin_session_id: Some(SessionId("s_child".into())),
+        origin_session_id: Some(
+            SessionId::parse("s_efdc31613ea05900").expect("canonical session ID"),
+        ),
         ..copied
     };
     for _ in 0..2 {
@@ -539,7 +541,7 @@ fn a_direct_child_s_usage_is_copied_with_the_child_as_origin() {
     assert_eq!(found.len(), 1);
     assert!(found[0].action_id.is_none());
     assert!(found[0].turn_id.is_none());
-    assert_eq!(found[0].payload["origin_session_id"], "s_child");
+    assert_eq!(found[0].payload["origin_session_id"], "s_6368696c64000000");
     assert_eq!(found[0].payload["cost"], 0.01);
     // The ledger holds the copy beside the turn's own call: 10 input and
     // 3 output tokens each.
@@ -565,7 +567,7 @@ fn a_grandchild_copy_keeps_its_origin() {
             child_usage(
                 "g_grand",
                 Some(0.02),
-                Some(SessionId("s_grand".into())),
+                Some(SessionId::parse("s_c49aa7853b0ccd37").expect("canonical session ID")),
                 None,
             ),
         );
@@ -574,7 +576,7 @@ fn a_grandchild_copy_keeps_its_origin() {
     // names the grandchild that made the call.
     let found = copies(&lines, "g_grand");
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].payload["origin_session_id"], "s_grand");
+    assert_eq!(found[0].payload["origin_session_id"], "s_c49aa7853b0ccd37");
 }
 
 #[test]

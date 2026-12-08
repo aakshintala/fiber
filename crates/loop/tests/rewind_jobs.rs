@@ -109,7 +109,7 @@ fn run_a_with_id(id: &str) -> Session {
         ],
         None,
         tools,
-        SessionId(id.into()),
+        SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID"),
     );
     session.inbox.send(delivery("one")).unwrap();
     assert_eq!(session.turn(), Some(TurnOutcome::Completed));
@@ -127,7 +127,9 @@ fn args(from: Option<&str>, seq: Option<u64>, summarise: bool, at_end: bool) -> 
         RewindArgs::AtEnd
     } else {
         RewindArgs::Rewind {
-            from_session_id: from.map(|id| SessionId(id.into())),
+            from_session_id: from.map(|id| {
+                SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID")
+            }),
             seq: seq.map(Seq),
             summarise,
         }
@@ -225,7 +227,14 @@ fn resume_b(
 ) -> (Loop, mpsc::Sender<Delivery>, PathBuf) {
     let home = session.dir.parent().unwrap().to_path_buf();
     let clock = session.clock.clone();
-    let log = Arc::new(Log::create(&home, SessionId(id.into()), clock.clone()).unwrap());
+    let log = Arc::new(
+        Log::create(
+            &home,
+            SessionId::parse((id.to_owned()).as_str()).expect("canonical session ID"),
+            clock.clone(),
+        )
+        .unwrap(),
+    );
     let dir = log.dir().to_path_buf();
     log.append(
         &contract::events::Event::SessionStarted(SessionStarted {
@@ -577,7 +586,7 @@ fn an_at_end_rewind_stops_running_jobs_after_the_point() {
     let new = accepted(answer_of(answered));
     assert_eq!(
         log::read(&dir).unwrap().last().unwrap().payload["new_session_id"],
-        json!(new.0)
+        json!(new.as_str())
     );
     // The event-kind multiset includes both job completions and the rewind
     // marker.
@@ -913,7 +922,7 @@ fn a_rewind_to_an_ancestor_point_stops_the_jobs_in_the_old_log() {
         &session,
         B_ID2,
         Some(Point {
-            session_id: SessionId(A_ID.into()),
+            session_id: SessionId::parse((A_ID.to_owned()).as_str()).expect("canonical session ID"),
             seq: Seq(at),
             project: None,
         }),
@@ -1111,7 +1120,7 @@ fn the_note_after_a_stop_names_the_jobs_with_their_descriptions() {
         });
         let line = contract::Envelope {
             kind: EventKind::from_name(event.kind()),
-            session_id: SessionId(A_ID.into()),
+            session_id: SessionId::parse((A_ID.to_owned()).as_str()).expect("canonical session ID"),
             ts: 1_759_150_000_000,
             schema_version: contract::SCHEMA_VERSION,
             turn_id: None,

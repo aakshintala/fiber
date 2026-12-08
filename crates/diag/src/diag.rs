@@ -257,7 +257,7 @@ impl Diag {
         let mut state = lock(&self.state);
         state.file = self
             .logs
-            .join(format!("{}-{}.log", self.process.name(), session.0));
+            .join(format!("{}-{}.log", self.process.name(), session.as_str()));
         state.session = Some(session.clone());
     }
 
@@ -293,7 +293,7 @@ impl Diag {
             state: Arc::new(Mutex::new(State {
                 file: self
                     .logs
-                    .join(format!("{}-{}.log", self.process.name(), session.0)),
+                    .join(format!("{}-{}.log", self.process.name(), session.as_str())),
                 session: Some(session.clone()),
             })),
         }
@@ -390,7 +390,7 @@ impl Diag {
             ts: wall_ms(self.clock.wall()),
             level,
             process: self.process.name(),
-            session_id: session.map(|session| session.0.as_str()),
+            session_id: session.map(SessionId::as_str),
             code,
             message,
             data,
@@ -656,7 +656,7 @@ impl Drop for Timer {
             ts: wall_ms(self.clock.wall()),
             level: "debug",
             process: self.process.name(),
-            session_id: state.session.as_ref().map(|session| session.0.as_str()),
+            session_id: state.session.as_ref().map(SessionId::as_str),
             code: "op_timing",
             message: "An operation ended.",
             data: Some(TimingData {

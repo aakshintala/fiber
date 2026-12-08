@@ -19,7 +19,7 @@ use log::diag::Severity;
 use serde_json::Value;
 
 use crate::connection::{Hub, lock};
-use crate::relay::{attach, valid_session_id};
+use crate::relay::attach;
 use crate::start::{self, Bind};
 
 /// The session `session`'s log continues in: `Some` when its log's last
@@ -39,7 +39,7 @@ pub(crate) fn continued_in(dir: &Path) -> Option<SessionId> {
     if line.kind() == contract::events::EventKind::Moved {
         let moved: contract::events::Moved =
             serde_json::from_value(Value::Object(line.payload)).ok()?;
-        if !valid_session_id(&moved.new_session_id.0) {
+        if SessionId::parse(moved.new_session_id.as_str()).is_err() {
             return None;
         }
         return Some(moved.new_session_id);
@@ -49,7 +49,7 @@ pub(crate) fn continued_in(dir: &Path) -> Option<SessionId> {
     }
     let rewound: contract::events::Rewound =
         serde_json::from_value(Value::Object(line.payload)).ok()?;
-    if !valid_session_id(&rewound.new_session_id.0) {
+    if SessionId::parse(rewound.new_session_id.as_str()).is_err() {
         return None;
     }
     Some(rewound.new_session_id)
@@ -69,8 +69,11 @@ pub(crate) fn notify_left(
     let Some((_, dir, _)) = found.as_ref() else {
         return;
     };
+    let Ok(from) = SessionId::parse(from) else {
+        return;
+    };
     if let Some(next) = continued_in(dir) {
-        callback(SessionId(from.to_owned()), next);
+        callback(from, next);
     }
 }
 
@@ -111,7 +114,7 @@ fn reach_locked(
     held: std::sync::MutexGuard<'_, ()>,
     _admitted: crate::connection::Admitted<'_>,
 ) -> Result<UnixStream, crate::connection::Refused> {
-    let socket = hub.home.join("run").join(&next.0);
+    let socket = hub.home.join("run").join(next.as_str());
     if let Ok(stream) = crate::resume::connect_live(hub, next) {
         return Ok(stream);
     }
@@ -130,7 +133,7 @@ fn reach_locked(
                     Severity::Warn,
                     Some(next),
                     &start::code_name(&refused.code),
-                    &format!("Session {} could not resume.", next.0),
+                    &format!("Session {} could not resume.", next.as_str()),
                 );
                 // The resume's own message names the session or the io
                 // detail, so the client gets a fixed sentence instead.
@@ -152,7 +155,7 @@ fn reach_locked(
                 "io_failed",
                 &format!(
                     "Session {} could not start. cause={}.",
-                    next.0,
+                    next.as_str(),
                     start::Cause::Lookup.as_str()
                 ),
             );
@@ -171,7 +174,7 @@ fn reach_locked(
                 "io_failed",
                 &format!(
                     "Session {} could not start. cause={}.",
-                    next.0,
+                    next.as_str(),
                     start::Cause::Spawn.as_str()
                 ),
             );
@@ -189,7 +192,7 @@ fn reach_locked(
                 Severity::Info,
                 Some(next),
                 "session_started",
-                &format!("Session {} started after a rewind.", next.0),
+                &format!("Session {} started after a rewind.", next.as_str()),
             );
             Ok(stream)
         }
@@ -205,7 +208,7 @@ fn reach_locked(
             } else {
                 start::child_cause_log_line(
                     "could not start",
-                    &next.0,
+                    next.as_str(),
                     code.as_ref().unwrap_or(&ErrorCode::IoFailed),
                 )
             };
@@ -225,10 +228,12 @@ fn reach_locked(
                 // A structured sentence naming the new session is not
                 // forwarded either: the code is kept with the fixed
                 // sentence, so no new id reaches a client.
-                Some(failure) if failure.message.contains(&next.0) => crate::connection::Refused {
-                    code: failure.code,
-                    message: "The new session could not start.".to_owned(),
-                },
+                Some(failure) if failure.message.contains(next.as_str()) => {
+                    crate::connection::Refused {
+                        code: failure.code,
+                        message: "The new session could not start.".to_owned(),
+                    }
+                }
                 Some(failure) => crate::connection::Refused {
                     code: failure.code,
                     message: failure.message,
@@ -325,7 +330,9 @@ pub(crate) fn follow(
     relays: &Arc<Mutex<crate::relay::Relays>>,
     old: &str,
 ) {
-    let from = SessionId(old.to_owned());
+    let Ok(from) = SessionId::parse(old) else {
+        return;
+    };
     let Some(next) = continued(&hub.home, &from) else {
         return;
     };
@@ -338,7 +345,7 @@ pub(crate) fn follow(
     // racing this redirect waits on its gate instead of publishing a
     // second relay. The relays lock is never held while blocking on the
     // gate; the guard is held through the attach below.
-    let gate = lock(relays).gate(&next.0);
+    let gate = lock(relays).gate(next.as_str());
     #[cfg(test)]
     let at_gate = lock(relays).at_gate.take();
     #[cfg(test)]
@@ -353,7 +360,7 @@ pub(crate) fn follow(
     let _held_gate = lock(&gate);
     let _opening = {
         let mut held = lock(relays);
-        crate::rejoin::Opening::mark(&mut held, relays, &next.0)
+        crate::rejoin::Opening::mark(&mut held, relays, next.as_str())
     };
     #[cfg(test)]
     {
@@ -368,14 +375,14 @@ pub(crate) fn follow(
     // still unsubscribed, while the old relay waited for EOF. `transfer`
     // keeps the level and carries it onto that relay, or reports that no
     // relay exists and the level is only kept.
-    if lock(relays).transfer(&next.0, &replay) {
+    if lock(relays).transfer(next.as_str(), &replay) {
         return;
     }
     let Some(stream) = retry_after_exit(hub, &from, &next) else {
         return;
     };
     attach(
-        &next.0,
+        next.as_str(),
         stream,
         hub,
         writer,

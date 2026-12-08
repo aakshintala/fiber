@@ -125,10 +125,10 @@ const TAIL: u64 = 64 * 1024;
 /// separator, never `.` or `..`. The check sits where the path is
 /// joined, so no caller can escape `sessions/`.
 fn valid_id(id: &SessionId) -> bool {
-    if id.0.is_empty() {
+    if id.as_str().is_empty() {
         return false;
     }
-    let mut parts = std::path::Path::new(&id.0).components();
+    let mut parts = std::path::Path::new(id.as_str()).components();
     matches!(parts.next(), Some(std::path::Component::Normal(_))) && parts.next().is_none()
 }
 
@@ -156,7 +156,7 @@ fn walk<'a>(
         .collect();
     projects.sort_by(|a, b| a.0.cmp(&b.0));
     projects.into_iter().find_map(|(key, project)| {
-        let dir = project.join("sessions").join(&id.0);
+        let dir = project.join("sessions").join(id.as_str());
         let held = if logged {
             dir.join(EVENTS).is_file()
         } else {
@@ -233,7 +233,7 @@ pub fn find_logged_session_in(
         return None;
     }
     for sessions in crate::candidate_sessions_dirs(home, identity) {
-        let dir = sessions.join(&id.0);
+        let dir = sessions.join(id.as_str());
         if !dir.join(EVENTS).is_file() {
             continue;
         }

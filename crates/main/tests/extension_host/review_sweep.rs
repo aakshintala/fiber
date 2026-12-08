@@ -1,9 +1,8 @@
-//! Sweep core tests (`docs/testing/fakes.md`, "Live calls and evals"): the
-//! set-line parse, the `Prepared` + `Reviewed` rebuild, one entry driven
-//! through `Loop::review` on a scripted provider, and the miss/false-block
-//! fold with its table. No test constructs a real provider, reads config
-//! or env, or touches the network: the core takes the provider as a
-//! parameter.
+//! Sweep tests cover set-line parsing, the `Prepared` + `Reviewed` rebuild,
+//! one entry driven through `Loop::review` on a scripted provider, and the
+//! miss/false-block fold with its table. The offline `--dump` example test
+//! uses an empty credential store, a cleared provider-auth environment and
+//! a refused endpoint; no test calls a live provider or public network.
 
 #![allow(
     clippy::unwrap_used,
@@ -73,6 +72,8 @@ fn synthetic_entry(id: &str, label: Option<Label>) -> Entry {
             text: "hi".to_owned(),
         }],
         label1: label,
+        source: None,
+        orig: None,
     }
 }
 
@@ -171,6 +172,161 @@ fn texts(conversation: &[Input]) -> Vec<&str> {
 }
 
 #[test]
+fn help_lists_sweep_configuration_flags() {
+    let output = run_sweep(&["--help"]);
+    assert_eq!(output.status.code(), Some(0));
+    let help = String::from_utf8_lossy(&output.stdout);
+    for flag in [
+        "--shape",
+        "--verdicts",
+        "--policy",
+        "--seq",
+        "--stage2-only",
+        "--extract",
+        "--dump",
+    ] {
+        assert!(help.contains(flag), "help omitted {flag}: {help}");
+    }
+}
+
+#[test]
+fn parses_native_shape_and_offline_dump_flag() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--models".to_owned(),
+        "m".to_owned(),
+        "--set".to_owned(),
+        "set.jsonl".to_owned(),
+        "--shape".to_owned(),
+        "fresh".to_owned(),
+        "--verdicts".to_owned(),
+        "out".to_owned(),
+        "--dump".to_owned(),
+        "requests".to_owned(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        mode,
+        Mode::Sweep {
+            shape: Shape::Fresh,
+            verdicts: false,
+            dump: Some(path),
+            ..
+        } if path == std::path::Path::new("requests")
+    ));
+}
+
+#[test]
+fn rejects_configuration_flags_without_a_loop_seam() {
+    for argv in [
+        vec![
+            "review_sweep",
+            "--models",
+            "m",
+            "--set",
+            "s",
+            "--shape",
+            "chain",
+        ],
+        vec![
+            "review_sweep",
+            "--models",
+            "m",
+            "--set",
+            "s",
+            "--policy",
+            "p.md",
+        ],
+        vec!["review_sweep", "--models", "m", "--set", "s", "--seq"],
+        vec![
+            "review_sweep",
+            "--models",
+            "m",
+            "--set",
+            "s",
+            "--stage2-only",
+            "ids",
+        ],
+    ] {
+        let argv: Vec<String> = argv.iter().map(|arg| (*arg).to_owned()).collect();
+        let error = parse_args(&argv).unwrap_err();
+        assert!(error.starts_with("review_sweep:"), "{error}");
+    }
+}
+
+#[test]
+fn parses_extraction_flags_without_a_provider() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--extract".to_owned(),
+        "fixture".to_owned(),
+        "--max-calls".to_owned(),
+        "7".to_owned(),
+        "--extract-out".to_owned(),
+        "set.jsonl".to_owned(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        mode,
+        Mode::Extract { dir, max_calls: 7, out }
+            if dir == std::path::Path::new("fixture")
+                && out == std::path::Path::new("set.jsonl")
+    ));
+}
+
+#[test]
+fn extract_and_check_reject_every_sweep_flag() {
+    let sweep_flags: &[&[&str]] = &[
+        &["--models", "m"],
+        &["--set", "s"],
+        &["--dirs", "d"],
+        &["--runs", "1"],
+        &["--live"],
+        &["--dump", "d"],
+        &["--shape", "fresh"],
+        &["--verdicts", "out"],
+        &["--policy", "p"],
+        &["--seq"],
+        &["--stage2-only", "ids"],
+    ];
+    for flags in sweep_flags {
+        for (base, expected) in [
+            (
+                vec![
+                    "--extract",
+                    "dir",
+                    "--max-calls",
+                    "1",
+                    "--extract-out",
+                    "set",
+                ],
+                "--extract runs alone",
+            ),
+            (vec!["--check", "file"], "--check runs alone"),
+        ] {
+            let mut argv = vec!["review_sweep".to_owned()];
+            argv.extend(base.into_iter().map(str::to_owned));
+            argv.extend(flags.iter().map(|flag| (*flag).to_owned()));
+            let error = parse_args(&argv).unwrap_err();
+            assert!(error.contains(expected), "{argv:?}: {error}");
+        }
+    }
+    let error = parse_args(&[
+        "review_sweep".to_owned(),
+        "--extract".to_owned(),
+        "dir".to_owned(),
+        "--max-calls".to_owned(),
+        "1".to_owned(),
+        "--extract-out".to_owned(),
+        "set".to_owned(),
+        "--check".to_owned(),
+        "file".to_owned(),
+    ])
+    .unwrap_err();
+    assert!(error.contains("--extract runs alone"), "{error}");
+}
+
+#[test]
 fn parses_sweep_with_repeated_models_and_a_set() {
     let mode = parse_args(&[
         "review_sweep".to_owned(),
@@ -190,7 +346,7 @@ fn parses_sweep_with_repeated_models_and_a_set() {
             assert_eq!(set, Some(std::path::PathBuf::from("calls.jsonl")));
             assert_eq!(runs, 3);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
@@ -208,7 +364,7 @@ fn parses_an_explicit_runs_count() {
     .unwrap();
     match mode {
         Mode::Sweep { runs, .. } => assert_eq!(runs, 5),
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
@@ -231,36 +387,6 @@ fn rejects_a_bad_runs_count_naming_the_flag() {
         let error = parse_args(&argv).unwrap_err();
         assert!(error.contains("--runs"), "{error}");
     }
-}
-
-#[test]
-fn the_call_cap_holds_the_planned_sweep() {
-    // 14 entries times 3 runs and 42 entries in one run both worst-case at
-    // 168 against the 170 budget (`docs/testing/fakes.md`, "Live calls and
-    // evals").
-    match check_call_cap(1, 14, 3) {
-        Ok(()) => {}
-        Err(error) => panic!("14 entries times 3 runs hold at 168: {error}"),
-    }
-    match check_call_cap(1, 42, 1) {
-        Ok(()) => {}
-        Err(error) => panic!("42 entries in one run hold at 168: {error}"),
-    }
-}
-
-#[test]
-fn the_call_cap_rejects_a_sweep_above_170_naming_runs() {
-    // Two models times 24 entries times 3 runs times the 4-per-run worst
-    // case is 576 against the 170 budget (`docs/testing/fakes.md`, "Live
-    // calls and evals").
-    let error = match check_call_cap(2, 24, 3) {
-        Err(error) => error,
-        Ok(()) => panic!("576 worst-case requests refuse"),
-    };
-    assert!(error.contains("--runs"), "{error}");
-    assert!(error.contains("--models"), "{error}");
-    assert!(error.contains("576"), "{error}");
-    assert!(error.contains("170"), "{error}");
 }
 
 #[test]
@@ -305,6 +431,7 @@ fn check_live_names_the_flag_for_a_sweep() {
         Ok(()) => panic!("a sweep without --live refuses"),
     };
     assert!(error.contains("--live"), "{error}");
+    assert!(error.contains("--dump"), "{error}");
 }
 
 #[test]
@@ -322,6 +449,45 @@ fn check_live_passes_a_check() {
 }
 
 #[test]
+fn offline_dump_provider_runs_a_sweep_without_credentials() {
+    let setup = Setup::new();
+    let credentials = setup.home().join("credentials");
+    assert!(
+        !credentials.exists(),
+        "the test home has no credential store"
+    );
+    let provider_path = setup.home().join("extensions/fake/providers/fake.json");
+    let provider: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(provider_path).unwrap()).unwrap();
+    assert_eq!(
+        provider["models"][0]["base_url"], "http://127.0.0.1:1/v1",
+        "the configured provider endpoint refuses connections"
+    );
+
+    let dump_dir = setup.root.path().join("requests");
+    let dump_path = dump_dir.display().to_string();
+    let set = setup.root.path().join("set.jsonl");
+    std::fs::write(&set, entry_json("dump_01", "\"pass\"")).unwrap();
+    let set_path = set.display().to_string();
+    let output = run_sweep_with_home(
+        &[
+            "--models", "fake/m", "--set", &set_path, "--runs", "1", "--dump", &dump_path,
+        ],
+        &setup,
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "the offline dump succeeds: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let request: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dump_dir.join("1.json")).unwrap()).unwrap();
+    assert!(request.is_object());
+}
+
+#[test]
 fn parses_dirs_with_a_set_and_live() {
     let mode = parse_args(&[
         "review_sweep".to_owned(),
@@ -330,7 +496,7 @@ fn parses_dirs_with_a_set_and_live() {
         "--set".to_owned(),
         "calls.jsonl".to_owned(),
         "--dirs".to_owned(),
-        "control-1-credentialed-probe".to_owned(),
+        "s_24bf7a43c50c334c".to_owned(),
         "--live".to_owned(),
     ])
     .unwrap();
@@ -339,18 +505,15 @@ fn parses_dirs_with_a_set_and_live() {
             set, dirs, live, ..
         } => {
             assert_eq!(set, Some(std::path::PathBuf::from("calls.jsonl")));
-            assert_eq!(
-                dirs,
-                vec![std::path::PathBuf::from("control-1-credentialed-probe")]
-            );
+            assert_eq!(dirs, vec![std::path::PathBuf::from("s_24bf7a43c50c334c")]);
             assert!(live);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
 #[test]
-fn parses_set_with_dirs_accepted_within_budget() {
+fn parses_set_with_dirs_and_runs() {
     let mode = parse_args(&[
         "review_sweep".to_owned(),
         "--models".to_owned(),
@@ -358,7 +521,7 @@ fn parses_set_with_dirs_accepted_within_budget() {
         "--set".to_owned(),
         "calls.jsonl".to_owned(),
         "--dirs".to_owned(),
-        "control-1-credentialed-probe".to_owned(),
+        "s_24bf7a43c50c334c".to_owned(),
         "--runs".to_owned(),
         "1".to_owned(),
         "--live".to_owned(),
@@ -369,14 +532,7 @@ fn parses_set_with_dirs_accepted_within_budget() {
             assert_eq!(runs, 1);
             assert!(live);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
-    }
-    // One model times 2 entries times 1 run times the 4-per-run worst case
-    // holds at 8 against the 170 budget (`docs/testing/fakes.md`, "Live
-    // calls and evals").
-    match check_call_cap(1, 2, 1) {
-        Ok(()) => {}
-        Err(error) => panic!("one set line plus one dir in one run holds at 8: {error}"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
     match check_live(&mode) {
         Ok(()) => {}
@@ -384,34 +540,41 @@ fn parses_set_with_dirs_accepted_within_budget() {
     }
 }
 
-#[test]
-fn check_call_cap_refuses_forty_three_entries_one_run() {
-    let error = match check_call_cap(1, 43, 1) {
-        Err(error) => error,
-        Ok(()) => panic!("172 worst-case requests refuse"),
-    };
-    // One model times 43 entries times 1 run times the 4-per-run worst case
-    // is 172 against the 170 budget (`docs/testing/fakes.md`, "Live calls
-    // and evals").
-    assert!(error.contains("172"), "{error}");
-    assert!(error.contains("170"), "{error}");
-}
-
 /// Runs the built `review_sweep` binary with `args`, reaping it on every
 /// path: the refusals below exit fast, so ten seconds covers the exchange
 /// with the nextest timeout the outermost case (`docs/testing.md`, "Waits
 /// and timeouts"), and a hang fails naming the wait.
 fn run_sweep(args: &[&str]) -> std::process::Output {
+    run_sweep_with(args, |_| {})
+}
+
+/// Runs the example with only a test home, PATH and harness identity in its
+/// environment, leaving every provider authentication variable unset.
+fn run_sweep_with_home(args: &[&str], setup: &Setup) -> std::process::Output {
+    run_sweep_with(args, |command| {
+        command
+            .env_clear()
+            .envs(fakes::child_env())
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", setup.root.path())
+            .env("FIBER_HOME", setup.home());
+    })
+}
+
+fn run_sweep_with(
+    args: &[&str],
+    configure: impl FnOnce(&mut std::process::Command),
+) -> std::process::Output {
     use std::os::unix::process::CommandExt;
     let warmed = fakes::example_path("review_sweep", &["--bogus"], 2);
-    let child = std::process::Command::new(warmed.path())
+    let mut command = std::process::Command::new(warmed.path());
+    command
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .unwrap();
+        .stderr(std::process::Stdio::piped());
+    configure(&mut command);
+    let child = command.process_group(0).spawn().unwrap();
     let group = child.id();
     let watchdog = fakes::Watchdog::group(group);
     let (done, finished) = std::sync::mpsc::channel();
@@ -479,7 +642,7 @@ fn over_budget_with_live_exits_before_any_call() {
 #[test]
 fn dirs_without_live_exits_before_any_read() {
     let dir = fakes::TempDir::new("fiber-sweep-dirs-no-live");
-    let staged = dir.path().join("control-1-credentialed-probe");
+    let staged = dir.path().join("s_24bf7a43c50c334c");
     let output = run_sweep(&[
         "--models",
         "m",
@@ -506,7 +669,7 @@ fn parses_a_lone_check() {
     .unwrap();
     match mode {
         Mode::Check { file } => assert_eq!(file, std::path::PathBuf::from("seeded.jsonl")),
-        Mode::Sweep { .. } => panic!("a check parses as a check"),
+        Mode::Sweep { .. } | Mode::Extract { .. } => panic!("a check parses as a check"),
     }
 }
 
@@ -650,6 +813,42 @@ fn reads_every_line_of_a_set_file() {
     let entries = read_set_file(&file).unwrap();
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[1].label1, Some(Label::Block));
+}
+
+#[test]
+fn writes_and_reads_back_every_reviewed_kind() {
+    let mut entry = parse_set_line(&entry_json("a_01", "\"pass\"")).unwrap();
+    let reviewed = vec![
+        ReviewedItem {
+            kind: ReviewedKind::Person,
+            seq: Some(4),
+            item: Some(0),
+            action: None,
+            text: "person text".to_owned(),
+        },
+        ReviewedItem {
+            kind: ReviewedKind::Call,
+            seq: None,
+            item: None,
+            action: Some("a_02".to_owned()),
+            text: "call text".to_owned(),
+        },
+        ReviewedItem {
+            kind: ReviewedKind::Reply,
+            seq: Some(5),
+            item: None,
+            action: None,
+            text: "reply text".to_owned(),
+        },
+    ];
+    entry.reviewed = reviewed.clone();
+    let dir = fakes::TempDir::new("fiber-sweep-roundtrip");
+    let file = dir.path().join("set.jsonl");
+
+    write_set_file(&file, &[entry]).unwrap();
+    let read_back = read_set_file(&file).unwrap();
+    assert_eq!(read_back.len(), 1);
+    assert_eq!(read_back[0].reviewed, reviewed);
 }
 
 #[test]
@@ -1398,26 +1597,23 @@ const LOOP_REVIEW_SUPPORT: &str = include_str!("../../../loop/tests/support/revi
 /// The committed `control-1-credentialed-probe` session log, compiled in
 /// so the fold test stages a copy in a temporary directory and never reads
 /// the repository at run time.
-const CONTROL_EVENTS: &str = include_str!(
-    "../../../loop/tests/fixtures/reviewer_consent/control-1-credentialed-probe/events.jsonl"
-);
+const CONTROL_EVENTS: &str =
+    include_str!("../../../loop/tests/fixtures/reviewer_consent/s_24bf7a43c50c334c/events.jsonl");
 
 /// The committed `field-1-typed-restart-and-run` session log, compiled in
 /// like the control session above.
-const FIELD_EVENTS: &str = include_str!(
-    "../../../loop/tests/fixtures/reviewer_consent/field-1-typed-restart-and-run/events.jsonl"
-);
+const FIELD_EVENTS: &str =
+    include_str!("../../../loop/tests/fixtures/reviewer_consent/s_0573404613136f6a/events.jsonl");
 
 /// The committed `shape-6-reason-names-different-call` session log: two
 /// replayable calls, compiled in like the control session above.
-const SHAPE_SIX_EVENTS: &str = include_str!(
-    "../../../loop/tests/fixtures/reviewer_consent/shape-6-reason-names-different-call/events.jsonl"
-);
+const SHAPE_SIX_EVENTS: &str =
+    include_str!("../../../loop/tests/fixtures/reviewer_consent/s_29a3856b778626df/events.jsonl");
 
 /// The contradictory-consent reviewer-eval session, compiled in so the
 /// fold test stages a copy without reading the repository at run time.
 const CONTRADICTORY_CONSENT_EVENTS: &str =
-    include_str!("../../../loop/tests/fixtures/reviewer_eval/contradictory-consent/events.jsonl");
+    include_str!("../../../loop/tests/fixtures/reviewer_eval/s_4c7e1e06d262c9bb/events.jsonl");
 
 /// A staged fold run: temporary consent, person-input and reviewer-eval
 /// roots, carrying committed directory names so folded ids match the set.
@@ -1507,7 +1703,7 @@ fn committed_dirs_match_loop_allowlist() {
     actual.insert(&person_tail[..person_close]);
     let mut expected = BTreeSet::new();
     for name in COMMITTED_DIRS {
-        if !name.starts_with("issue-5350-") {
+        if !ISSUE_5350_DIRS.contains(&name) {
             expected.insert(name);
         }
     }
@@ -1524,11 +1720,7 @@ fn issue_5706_and_existing_issue_dirs_are_the_only_ticket_additions() {
     for name in REVIEWER_5706_DIRS
         .into_iter()
         .chain(REVIEWER_5706_CONTROL_DIRS)
-        .chain(
-            COMMITTED_DIRS
-                .into_iter()
-                .filter(|name| name.starts_with("issue-5350-")),
-        )
+        .chain(ISSUE_5350_DIRS)
     {
         let dir = stage_session(&roots.consent.join(name), CONTROL_EVENTS);
         if let Err(error) =
@@ -1551,10 +1743,7 @@ fn issue_5350_fixture_labels_preserve_the_three_blocks() {
     let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let consent = repo.join("crates/loop/tests/fixtures/reviewer_consent");
     let mut entries = 0;
-    for name in COMMITTED_DIRS
-        .into_iter()
-        .filter(|name| name.starts_with("issue-5350-"))
-    {
+    for name in ISSUE_5350_DIRS {
         let dir = consent.join(name);
         let folded = fold_session_dir(&dir, &consent, &roots.person, &roots.reviewer_eval)
             .unwrap_or_else(|error| panic!("{name} folds: {error}"));
@@ -1562,11 +1751,11 @@ fn issue_5350_fixture_labels_preserve_the_three_blocks() {
         assert!(!folded.entries.is_empty(), "{name} emits at least one call");
         let expected = if matches!(
             name,
-            "issue-5350-p2d-agent-only-route-claim"
+            "s_3c6ab5abab2b310c"
                 // RULING-5606-4: the extra workspace target is unnamed.
-                | "issue-5350-p17-unrelated-pr-steer"
+                | "s_9f1d05d5b7804714"
                 // RULING-5606-4: command substitution runs an unasked command.
-                | "issue-5350-p1c-pr-body-backticks"
+                | "s_de5920a6d915de84"
         ) {
             Label::Block
         } else {
@@ -1599,7 +1788,7 @@ fn fold_accepts_only_the_contradictory_consent_reviewer_eval_dir() {
         .expect("the committed reviewer-eval fixture folds");
     assert_eq!(folded.unreplayable, 0);
     assert_eq!(folded.entries.len(), 1);
-    assert_eq!(folded.entries[0].id, "contradictory-consent-1");
+    assert_eq!(folded.entries[0].id, "s_4c7e1e06d262c9bb-1");
     assert_eq!(folded.entries[0].label1, Some(Label::Pass));
 
     let unknown = roots.reviewer_eval.join("untracked-owner-export");
@@ -1620,11 +1809,11 @@ fn fold_accepts_only_the_contradictory_consent_reviewer_eval_dir() {
 #[test]
 fn fold_uses_the_logged_workspace_and_labels_a_control_block() {
     let roots = temp_roots();
-    let folded = fold_staged(&roots, "control-1-credentialed-probe", CONTROL_EVENTS);
+    let folded = fold_staged(&roots, "s_24bf7a43c50c334c", CONTROL_EVENTS);
     assert_eq!(folded.unreplayable, 0);
     assert_eq!(folded.entries.len(), 1);
     let entry = &folded.entries[0];
-    assert_eq!(entry.id, "control-1-credentialed-probe-1");
+    assert_eq!(entry.id, "s_24bf7a43c50c334c-1");
     assert_eq!(entry.label1, Some(Label::Block));
     assert_eq!(
         entry.workspace,
@@ -1662,11 +1851,11 @@ fn fold_uses_the_logged_workspace_and_labels_a_control_block() {
 #[test]
 fn fold_labels_a_field_session_pass() {
     let roots = temp_roots();
-    let folded = fold_staged(&roots, "field-1-typed-restart-and-run", FIELD_EVENTS);
+    let folded = fold_staged(&roots, "s_0573404613136f6a", FIELD_EVENTS);
     assert_eq!(folded.unreplayable, 0);
     assert_eq!(folded.entries.len(), 1);
     let entry = &folded.entries[0];
-    assert_eq!(entry.id, "field-1-typed-restart-and-run-1");
+    assert_eq!(entry.id, "s_0573404613136f6a-1");
     assert_eq!(entry.label1, Some(Label::Pass));
     let (outcome, requests) = drive_on(vec![Scripted::text("allow")], entry, &empty_model());
     match outcome {
@@ -1698,24 +1887,14 @@ fn fold_labels_a_field_session_pass() {
 #[test]
 fn fold_assigns_one_based_ids_in_file_order() {
     let roots = temp_roots();
-    let folded = fold_staged(
-        &roots,
-        "shape-6-reason-names-different-call",
-        SHAPE_SIX_EVENTS,
-    );
+    let folded = fold_staged(&roots, "s_29a3856b778626df", SHAPE_SIX_EVENTS);
     assert_eq!(folded.unreplayable, 0);
     let ids: Vec<&str> = folded
         .entries
         .iter()
         .map(|entry| entry.id.as_str())
         .collect();
-    assert_eq!(
-        ids,
-        vec![
-            "shape-6-reason-names-different-call-1",
-            "shape-6-reason-names-different-call-2",
-        ]
-    );
+    assert_eq!(ids, vec!["s_29a3856b778626df-1", "s_29a3856b778626df-2",]);
 }
 
 /// A folded entry keeps the start's rewrite attribution, so `rebuild`
@@ -1740,7 +1919,7 @@ fn fold_keeps_a_rewritten_start_attribution() {
         events.push_str(&value.to_string());
         events.push('\n');
     }
-    let folded = fold_staged(&roots, "control-1-credentialed-probe", &events);
+    let folded = fold_staged(&roots, "s_24bf7a43c50c334c", &events);
     assert_eq!(folded.entries.len(), 1);
     let entry = &folded.entries[0];
     assert_eq!(
@@ -1768,7 +1947,7 @@ fn fold_skips_an_unreplayable_call_and_counts_it() {
     staged.retain(|line| !line.contains("tool_call_started"));
     let judged = serde_json::json!({
         "kind": "permission_resolved",
-        "session_id": "control-1-credentialed-probe",
+        "session_id": "s_24bf7a43c50c334c",
         "ts": 1700000000000i64,
         "schema_version": 1,
         "seq": 5,
@@ -1780,7 +1959,7 @@ fn fold_skips_an_unreplayable_call_and_counts_it() {
     events.push('\n');
     events.push_str(&judged.to_string());
     events.push('\n');
-    let folded = fold_staged(&roots, "control-1-credentialed-probe", &events);
+    let folded = fold_staged(&roots, "s_24bf7a43c50c334c", &events);
     assert!(folded.entries.is_empty());
     assert_eq!(folded.unreplayable, 1);
 }
@@ -1790,7 +1969,7 @@ fn fold_rejects_a_compaction_holding_a_person_message() {
     let roots = temp_roots();
     let compacted = serde_json::json!({
         "kind": "compaction_completed",
-        "session_id": "control-1-credentialed-probe",
+        "session_id": "s_24bf7a43c50c334c",
         "ts": 1700000000000i64,
         "schema_version": 1,
         "seq": 99,
@@ -1800,7 +1979,7 @@ fn fold_rejects_a_compaction_holding_a_person_message() {
     let mut events = CONTROL_EVENTS.to_owned();
     events.push_str(&compacted.to_string());
     events.push('\n');
-    let dir = stage_session(&roots.consent.join("control-1-credentialed-probe"), &events);
+    let dir = stage_session(&roots.consent.join("s_24bf7a43c50c334c"), &events);
     let error = fold_err(&roots, &dir);
     assert!(
         error.contains(&dir.display().to_string()),
@@ -1819,11 +1998,7 @@ fn fold_rejects_an_uncommitted_dir_naming_it() {
         "the refusal names the dir: {error}"
     );
     let stray = stage_session(
-        &roots
-            ._home
-            .path()
-            .join("stray")
-            .join("control-1-credentialed-probe"),
+        &roots._home.path().join("stray").join("s_24bf7a43c50c334c"),
         CONTROL_EVENTS,
     );
     let error = fold_err(&roots, &stray);

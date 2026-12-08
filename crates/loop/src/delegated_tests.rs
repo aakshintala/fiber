@@ -42,7 +42,7 @@ fn world() -> (fakes::TempDir, Log) {
     let clock = fakes::clock::FakeClock::new();
     let log = Log::create(
         home.path(),
-        SessionId("s_test".into()),
+        SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
         Arc::clone(&clock) as _,
     )
     .unwrap();

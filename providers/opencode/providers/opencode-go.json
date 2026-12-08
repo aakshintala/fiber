@@ -374,37 +374,6 @@
         "max_tokens": true,
         "store": false
       },
-      "context_window": 256000,
-      "cost": {
-        "cache_read": 0.035,
-        "input": 0.14,
-        "output": 0.58
-      },
-      "id": "hy3",
-      "input": [
-        "text"
-      ],
-      "max_output_tokens": 128000,
-      "name": "Hy3",
-      "protocol": "openai-completions",
-      "subscription": true,
-      "thinking_levels": [
-        "off",
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/go/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true,
-        "store": false
-      },
       "context_window": 1048576,
       "cost": {
         "cache_read": 0.042,
@@ -450,37 +419,6 @@
       "thinking_levels": [
         "off",
         "high"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/go/v1",
-      "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true,
-        "store": false
-      },
-      "context_window": 1048576,
-      "cost": {
-        "cache_read": 0.042,
-        "input": 0.834,
-        "output": 2.501
-      },
-      "id": "hy4-preview",
-      "input": [
-        "text"
-      ],
-      "max_output_tokens": 65536,
-      "name": "Hy4 preview",
-      "protocol": "openai-completions",
-      "subscription": true,
-      "thinking_levels": [
-        "off",
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
       ]
     },
     {
@@ -686,7 +624,7 @@
         "text",
         "image"
       ],
-      "max_output_tokens": 512000,
+      "max_output_tokens": 524288,
       "name": "MiniMax M3.1 Flash",
       "protocol": "openai-completions",
       "subscription": true,
@@ -984,19 +922,11 @@
         "compat",
         "subscription"
       ],
-      "hy3": [
-        "compat",
-        "subscription"
-      ],
       "hy4": [
         "compat",
         "subscription"
       ],
       "hy4-flash": [
-        "compat",
-        "subscription"
-      ],
-      "hy4-preview": [
         "compat",
         "subscription"
       ],

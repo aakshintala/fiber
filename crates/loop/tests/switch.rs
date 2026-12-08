@@ -2218,12 +2218,12 @@ fn resume_interleaving_holds_arrival_order() {
     let log = Arc::new(
         log::Log::create(
             root.path(),
-            Sid("s_1".into()),
+            Sid::parse("s_0123456789abcdef").expect("canonical session ID"),
             Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
         )
         .unwrap(),
     );
-    let dir = root.path().join("s_1");
+    let dir = log.dir().to_path_buf();
     let tid = Tid("t_1".into());
     let append = |event: contract::events::Event, turn: Option<Tid>, action: Option<Aid>| {
         log.append(&event, turn, action).unwrap();
@@ -2910,12 +2910,12 @@ fn run_deferred_case(case: &DeferredCase) {
     let log = Arc::new(
         log::Log::create(
             root.path(),
-            Sid("s_1".into()),
+            Sid::parse("s_0123456789abcdef").expect("canonical session ID"),
             Arc::clone(&clock) as Arc<dyn contract::clock::Clock>,
         )
         .unwrap(),
     );
-    let dir = root.path().join("s_1");
+    let dir = log.dir().to_path_buf();
     let tid = Tid("t_1".into());
     let append = |event: contract::events::Event, turn: Option<Tid>, action: Option<Aid>| {
         log.append(&event, turn, action).unwrap();

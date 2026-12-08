@@ -1546,8 +1546,12 @@ pub(crate) fn mint_command_id() -> String {
 /// once. The delegate's job id comes from the registry's
 /// [`crate::registry::mint_job_id`]; the two must differ in prefix, so a
 /// log line never names one where the other belongs.
+#[allow(
+    clippy::expect_used,
+    reason = "support::mint appends exactly 16 lowercase hexadecimal digits"
+)]
 pub(crate) fn mint_session_id() -> SessionId {
-    SessionId(support::mint("s_"))
+    SessionId::parse(&support::mint("s_")).expect("support::mint creates a valid session id")
 }
 
 /// Whether the watch callback stats the log now: the first envelope

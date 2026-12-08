@@ -382,8 +382,14 @@ fn start(rules: Arc<FakeRules>) -> (Loop, fakes::TempDir, PathBuf, PathBuf) {
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(&credentials).unwrap();
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
+    let log = Arc::new(
+        Log::create(
+            home.path(),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            Arc::clone(&clock),
+        )
+        .unwrap(),
+    );
     let (_inbox, rx) = mpsc::channel::<Delivery>();
     let rules: Arc<dyn Rules> = rules;
     let prompt_clock: Arc<dyn contract::clock::Clock> = clock;
@@ -400,7 +406,7 @@ fn start(rules: Arc<FakeRules>) -> (Loop, fakes::TempDir, PathBuf, PathBuf) {
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 prompt_clock,
@@ -523,7 +529,7 @@ fn a_project_remember_appends_a_rule_and_names_it_on_the_line() {
         [(
             "shell".to_owned(),
             "npm test".to_owned(),
-            SessionId("s_test".into())
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID")
         )]
     );
 }
@@ -762,7 +768,8 @@ fn started_line(id: &str) -> contract::jobs::JobRecord {
 fn delegate_started_line(id: &str) -> contract::jobs::JobRecord {
     contract::jobs::JobRecord::DelegateStarted(DelegateStarted {
         job_id: JobId(id.into()),
-        delegate_session_id: SessionId("s_d000000000000001".into()),
+        delegate_session_id: SessionId::parse(("s_d000000000000001".to_owned()).as_str())
+            .expect("canonical session ID"),
         harness: "fiber".into(),
         model: "fiber:fake/m".into(),
         workspace: "/w".into(),
@@ -837,8 +844,14 @@ fn run_turn(
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(&credentials).unwrap();
     let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
-    let log =
-        Arc::new(Log::create(home.path(), SessionId("s_test".into()), Arc::clone(&clock)).unwrap());
+    let log = Arc::new(
+        Log::create(
+            home.path(),
+            SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
+            Arc::clone(&clock),
+        )
+        .unwrap(),
+    );
     let provider = Arc::new(fakes::ScriptedProvider::new(script));
     let (inbox, rx) = mpsc::channel();
     inbox
@@ -867,7 +880,7 @@ fn run_turn(
                 home.path().to_path_buf(),
                 "/bin/sh".into(),
                 home.path()
-                    .join("s_test/events.jsonl")
+                    .join("s_05c85dd431fb8428/events.jsonl")
                     .display()
                     .to_string(),
                 Arc::clone(&clock),
@@ -899,7 +912,7 @@ fn run_turn(
         .expect("the turn ended");
     let outcome = outcome.unwrap();
     drop(inbox);
-    let lines = log::read(&home.path().join("s_test")).unwrap();
+    let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
     Ran {
         outcome,
         requests: provider.requests(),

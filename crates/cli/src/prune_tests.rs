@@ -377,7 +377,7 @@ fn dry_run_names_blockers_and_cycles_in_singular_and_plural() {
 #[test]
 fn finish_reports_the_exact_number_of_deletions_on_failure() {
     let rows = vec![super::sessions::SessionRow::Deletable {
-        id: "s_00000000000000a1".to_owned(),
+        id: SessionId::parse("s_00000000000000a1").expect("valid session ID"),
         age_days: 31,
         bytes: 4,
         dir: PathBuf::from("session"),
@@ -908,7 +908,7 @@ fn an_unreadable_older_than_is_usage_before_any_scan() {
 #[test]
 fn finish_takes_the_first_failures_code() {
     let rows = vec![super::sessions::SessionRow::Deletable {
-        id: "s_00000000000000a1".to_owned(),
+        id: SessionId::parse("s_00000000000000a1").expect("valid session ID"),
         age_days: 31,
         bytes: 4,
         dir: PathBuf::from("session"),
@@ -1177,24 +1177,30 @@ fn delete_sessions_passes_each_previewed_expect_set_to_the_callback() {
     use std::collections::{BTreeMap, BTreeSet};
     let deletes = vec![
         super::sessions::Delete {
-            id: SessionId("s_1".into()),
+            id: SessionId::parse("s_0000000000000001").expect("valid session ID"),
             cascade: false,
         },
         super::sessions::Delete {
-            id: SessionId("s_2".into()),
+            id: SessionId::parse("s_0000000000000002").expect("valid session ID"),
             cascade: true,
         },
     ];
     let mut expects: BTreeMap<SessionId, BTreeSet<SessionId>> = BTreeMap::new();
-    expects.insert(SessionId("s_1".into()), BTreeSet::new());
     expects.insert(
-        SessionId("s_2".into()),
-        BTreeSet::from([SessionId("s_2".into()), SessionId("s_3".into())]),
+        SessionId::parse("s_0000000000000001").expect("valid session ID"),
+        BTreeSet::new(),
+    );
+    expects.insert(
+        SessionId::parse("s_0000000000000002").expect("valid session ID"),
+        BTreeSet::from([
+            SessionId::parse("s_0000000000000002").expect("valid session ID"),
+            SessionId::parse("s_0000000000000003").expect("valid session ID"),
+        ]),
     );
     let mut calls = Vec::new();
     let mut delete = |id: &SessionId, cascade: bool, expect: Option<&BTreeSet<SessionId>>| {
-        calls.push((id.0.clone(), cascade, expect.cloned()));
-        if id.0 == "s_2" {
+        calls.push((id.as_str().to_owned(), cascade, expect.cloned()));
+        if id.as_str() == "s_0000000000000002" {
             Err(Failure {
                 code: ErrorCode::SessionHeld,
                 message: "held".to_owned(),
@@ -1212,13 +1218,13 @@ fn delete_sessions_passes_each_previewed_expect_set_to_the_callback() {
     assert_eq!(
         calls,
         [
-            ("s_1".to_owned(), false, None),
+            ("s_0000000000000001".to_owned(), false, None),
             (
-                "s_2".to_owned(),
+                "s_0000000000000002".to_owned(),
                 true,
                 Some(BTreeSet::from([
-                    SessionId("s_2".into()),
-                    SessionId("s_3".into())
+                    SessionId::parse("s_0000000000000002").expect("valid session ID"),
+                    SessionId::parse("s_0000000000000003").expect("valid session ID")
                 ]))
             ),
         ]
@@ -1265,13 +1271,13 @@ fn select_for_hub_lists_every_project_with_matching_lines_and_bytes() {
         "one cascade root across both projects"
     );
     let session = &selection.sessions[0];
-    assert_eq!(session.id.0, "s_00000000000000a1");
+    assert_eq!(session.id.as_str(), "s_00000000000000a1");
     assert!(session.cascade);
     assert_eq!(
         session.expect,
         [
-            SessionId("s_00000000000000a1".into()),
-            SessionId("s_00000000000000b2".into())
+            SessionId::parse("s_00000000000000a1").expect("valid session ID"),
+            SessionId::parse("s_00000000000000b2").expect("valid session ID")
         ]
         .into_iter()
         .collect::<std::collections::BTreeSet<_>>()
@@ -1336,10 +1342,10 @@ fn remove_for_hub_rejects_a_newly_selectable_item_before_any_removal() {
         .to_string();
     let mut sessions: BTreeMap<SessionId, BTreeSet<SessionId>> = BTreeMap::new();
     sessions.insert(
-        SessionId("s_00000000000000a1".into()),
+        SessionId::parse("s_00000000000000a1").expect("valid session ID"),
         BTreeSet::from([
-            SessionId("s_00000000000000a1".into()),
-            SessionId("s_00000000000000b2".into()),
+            SessionId::parse("s_00000000000000a1").expect("valid session ID"),
+            SessionId::parse("s_00000000000000b2").expect("valid session ID"),
         ]),
     );
     let want = HubPruneWant {
@@ -1350,7 +1356,11 @@ fn remove_for_hub_rejects_a_newly_selectable_item_before_any_removal() {
     };
     let mut calls = Vec::new();
     let mut delete = |id: &SessionId, cascade: bool, expect: Option<&BTreeSet<SessionId>>| {
-        calls.push((id.0.clone(), cascade, expect.cloned().unwrap_or_default()));
+        calls.push((
+            id.as_str().to_owned(),
+            cascade,
+            expect.cloned().unwrap_or_default(),
+        ));
         Ok(())
     };
     // A newly selectable item rejects the whole request: no callback,
@@ -1407,7 +1417,11 @@ fn remove_for_hub_rejects_a_worktree_only_preview_mismatch() {
     };
     let mut calls = Vec::new();
     let mut delete = |id: &SessionId, cascade: bool, expect: Option<&BTreeSet<SessionId>>| {
-        calls.push((id.0.clone(), cascade, expect.cloned().unwrap_or_default()));
+        calls.push((
+            id.as_str().to_owned(),
+            cascade,
+            expect.cloned().unwrap_or_default(),
+        ));
         Ok(())
     };
     let refused = remove_for_hub(
@@ -1523,7 +1537,9 @@ fn identity_with_key(setup: &Setup) -> (PathBuf, String) {
     fs::create_dir_all(&raw).unwrap();
     fs::write(raw.join("tree.txt"), b"tree").unwrap();
     let identity = fs::canonicalize(&raw).unwrap();
-    let key = log::project_key(&identity);
+    let key = config::ProjectKey::for_project(&identity)
+        .as_str()
+        .to_owned();
     (identity, key)
 }
 
@@ -1594,7 +1610,7 @@ fn remove_for_hub_frees_previewed_worktree_and_pinned_bytes() {
     };
     let mut calls = Vec::new();
     let mut delete = |id: &SessionId, cascade: bool, expect: Option<&BTreeSet<SessionId>>| {
-        calls.push((id.0.clone(), cascade, expect.cloned()));
+        calls.push((id.as_str().to_owned(), cascade, expect.cloned()));
         Ok(())
     };
     let removed = remove_for_hub(
@@ -1626,7 +1642,10 @@ fn remove_for_hub_rejects_a_session_that_left_the_selection() {
     let setup = Setup::new();
     let dir = project_session(&setup.home(), "alpha", "s_00000000000000a1", None);
     let mut sessions: BTreeMap<SessionId, BTreeSet<SessionId>> = BTreeMap::new();
-    sessions.insert(SessionId("s_00000000000000a1".into()), BTreeSet::new());
+    sessions.insert(
+        SessionId::parse("s_00000000000000a1").expect("valid session ID"),
+        BTreeSet::new(),
+    );
     let want = HubPruneWant {
         sessions,
         worktrees: BTreeSet::new(),
@@ -1645,7 +1664,7 @@ fn remove_for_hub_rejects_a_session_that_left_the_selection() {
     writeln!(log, "{fresh}").unwrap();
     let mut calls = Vec::new();
     let mut delete = |id: &SessionId, cascade: bool, expect: Option<&BTreeSet<SessionId>>| {
-        calls.push((id.0.clone(), cascade, expect.cloned()));
+        calls.push((id.as_str().to_owned(), cascade, expect.cloned()));
         Ok(())
     };
     // A previewed session that no longer qualifies rejects the whole
@@ -1683,8 +1702,8 @@ fn remove_for_hub_rejects_a_changed_cascade_set_before_any_removal() {
     );
     let mut sessions: BTreeMap<SessionId, BTreeSet<SessionId>> = BTreeMap::new();
     sessions.insert(
-        SessionId("s_00000000000000a1".into()),
-        BTreeSet::from([SessionId("s_00000000000000a1".into())]),
+        SessionId::parse("s_00000000000000a1").expect("valid session ID"),
+        BTreeSet::from([SessionId::parse("s_00000000000000a1").expect("valid session ID")]),
     );
     let want = HubPruneWant {
         sessions,
@@ -1694,7 +1713,11 @@ fn remove_for_hub_rejects_a_changed_cascade_set_before_any_removal() {
     };
     let mut calls = Vec::new();
     let mut delete = |id: &SessionId, cascade: bool, expect: Option<&BTreeSet<SessionId>>| {
-        calls.push((id.0.clone(), cascade, expect.cloned().unwrap_or_default()));
+        calls.push((
+            id.as_str().to_owned(),
+            cascade,
+            expect.cloned().unwrap_or_default(),
+        ));
         Ok(())
     };
     let refused = remove_for_hub(
@@ -1737,7 +1760,7 @@ fn remove_for_hub_without_expect_removes_the_current_selection() {
     let listed = log::session_bytes(&root) + log::session_bytes(&fork);
     let mut calls = Vec::new();
     let mut delete = |id: &SessionId, cascade: bool, expect: Option<&BTreeSet<SessionId>>| {
-        calls.push((id.0.clone(), cascade, expect.cloned()));
+        calls.push((id.as_str().to_owned(), cascade, expect.cloned()));
         Ok(())
     };
     // Without `expect` (`--yes`) the confirm removes the current
@@ -1760,8 +1783,8 @@ fn remove_for_hub_without_expect_removes_the_current_selection() {
             true,
             Some(
                 [
-                    SessionId("s_00000000000000a1".into()),
-                    SessionId("s_00000000000000b2".into())
+                    SessionId::parse("s_00000000000000a1").expect("valid session ID"),
+                    SessionId::parse("s_00000000000000b2").expect("valid session ID")
                 ]
                 .into_iter()
                 .collect()
