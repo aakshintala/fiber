@@ -101,7 +101,7 @@ fn entries_read_provider_then_credential_with_their_windows() {
         .iter()
         .position(|line| line == "codex · default")
         .unwrap();
-    assert_eq!(frame.rows[codex][0].2, Ink::Heading);
+    assert_eq!(frame.rows[codex][0].2, Ink::Strong);
     assert_eq!(frame.rows[codex][1].2, Ink::Muted);
     // The figures are the remaining shares, as the panel card draws them.
     assert_eq!(lines[codex + 1], "5h  62%");
