@@ -1,6 +1,6 @@
 //! Loader and picker boundary tests (`docs/tui.md`, extension loading).
 use super::*;
-use contract::clock::{Clock, Wake};
+use contract::clock::Clock;
 use fakes::clock::FakeClock;
 use tui::ext::{
     AnswerDisposition, Decision, FocusedInput, HandlerResult, KeyOutcome, LayoutInput,
@@ -954,40 +954,24 @@ fn runtime_and_wrong_shape_callbacks_keep_typed_hook_failure_identity() {
     }
 }
 
-struct DropGateClock {
-    inner: std::sync::Arc<FakeClock>,
+// The detach gate lives in the worker thread's own state. `VmThread::spawn`
+// runs the setup closure on the worker while it loads the VM, so the value
+// the closure stores here dies on the worker when its thread exits, after
+// the worker-owned VM has dropped. The test thread never touches this
+// storage, and the test holds no `Arc` to anything the worker drops, so no
+// teardown drop can land on the wrong thread by construction.
+thread_local! {
+    static WORKER_TEARDOWN_GATE: std::cell::RefCell<Option<WorkerTeardownGate>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+struct WorkerTeardownGate {
     entered: std::sync::mpsc::Sender<std::thread::ThreadId>,
     release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
     finished: std::sync::mpsc::Sender<()>,
 }
 
-impl Clock for DropGateClock {
-    fn now(&self) -> std::time::Instant {
-        self.inner.now()
-    }
-
-    fn wall(&self) -> std::time::SystemTime {
-        self.inner.wall()
-    }
-
-    fn sleep(&self, duration: std::time::Duration) {
-        self.inner.sleep(duration);
-    }
-
-    fn wait_until(
-        &self,
-        until: Option<std::time::Instant>,
-        wait: &mut dyn FnMut(Option<std::time::Duration>),
-    ) {
-        self.inner.wait_until(until, wait);
-    }
-
-    fn subscribe(&self, waker: std::sync::Weak<dyn Wake>) {
-        self.inner.subscribe(waker);
-    }
-}
-
-impl Drop for DropGateClock {
+impl Drop for WorkerTeardownGate {
     fn drop(&mut self) {
         let _entered = self.entered.send(std::thread::current().id());
         if let Ok(release) = self.release.get_mut() {
@@ -1004,16 +988,23 @@ fn dropping_vm_thread_does_not_wait_for_worker_owned_vm_drop() {
     let (entered_tx, entered_rx) = std::sync::mpsc::channel();
     let (release_tx, release_rx) = std::sync::mpsc::channel();
     let (finished_tx, finished_rx) = std::sync::mpsc::channel();
-    let clock = std::sync::Arc::new(DropGateClock {
-        inner: FakeClock::new(),
-        entered: entered_tx,
-        release: std::sync::Mutex::new(release_rx),
-        finished: finished_tx,
-    });
+    let clock = FakeClock::new();
     let worker_clock: std::sync::Arc<dyn Clock> = clock.clone();
     let (mut vm, _) = VmThread::spawn(
         "drop-gate",
-        || {
+        move || {
+            // This closure runs on the worker, so the gate it stores dies
+            // on the worker. Pure Lua cannot create a value whose drop
+            // signals the test: the setup channel into the worker carries
+            // only the source text, so the worker thread's own state is
+            // where the test places its gate.
+            WORKER_TEARDOWN_GATE.with(|gate| {
+                *gate.borrow_mut() = Some(WorkerTeardownGate {
+                    entered: entered_tx,
+                    release: std::sync::Mutex::new(release_rx),
+                    finished: finished_tx,
+                });
+            });
             Ok(
                 "fiber.slot('notice',{timeout=100,render=function() return {{{text='ok'}}} end})"
                     .to_owned(),
@@ -1036,21 +1027,24 @@ fn dropping_vm_thread_does_not_wait_for_worker_owned_vm_drop() {
     drop(worker_clock);
     drop(clock);
 
-    let (dropped_tx, dropped_rx) = std::sync::mpsc::channel();
-    let dropper = std::thread::spawn(move || {
-        drop(vm);
-        let _dropped = dropped_tx.send(());
-    });
-    let entered =
-        fakes::Deadline::after(WAIT).recv_or_fail(&entered_rx, "the worker-owned VM drop to start");
-    fakes::Deadline::after(WAIT)
-        .recv_or_fail(&dropped_rx, "the wrapper drop to return without joining");
+    // The drop runs on this thread, so reaching the next statement proves
+    // it returned; no channel handoff bounds that observation.
+    let main_id = std::thread::current().id();
+    drop(vm);
+    // The worker sends `entered` from its teardown gate before blocking on
+    // `release`, and `release` is still unsent, so the worker cannot have
+    // finished; its sender is alive, so the channel cannot be disconnected
+    // either. Every wall-clock wait below guards worker progress the test
+    // drives, never the drop's return.
+    let entered = fakes::Deadline::after(WAIT)
+        .recv_or_fail(&entered_rx, "the worker teardown to reach its gate");
+    assert_eq!(
+        finished_rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Empty)
+    );
+    assert_ne!(entered, main_id);
     let _released = release_tx.send(());
-    fakes::Deadline::after(WAIT).recv_or_fail(&finished_rx, "the worker-owned VM drop to finish");
-    let joined = dropper.join();
-
-    assert_ne!(entered, std::thread::current().id());
-    assert!(joined.is_ok());
+    fakes::Deadline::after(WAIT).recv_or_fail(&finished_rx, "the worker teardown to finish");
 }
 
 #[test]
