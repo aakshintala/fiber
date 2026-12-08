@@ -152,8 +152,33 @@ fn ask_worktree_runs_in_a_new_worktree_and_removes_it_clean() {
         .join(id);
     assert_eq!(workspace, expected.to_str().unwrap());
     assert_eq!(branch, format!("fiber/{id}"));
-    support::assert_ask_kinds(&lines, &[support::HELLO_KINDS.as_slice()]);
-    assert_session_order(&lines);
+    // `workspace_identified` is zero-or-one: `docs/events.md`, "`workspace_identified`":
+    // written once after `session_started` from a background thread, absent
+    // when the background write misses its deadline. The kinds check excludes
+    // it; a present event must follow `session_started`.
+    let identified = lines
+        .iter()
+        .filter(|line| line["kind"] == "workspace_identified")
+        .count();
+    assert!(
+        identified <= 1,
+        "zero-or-one workspace_identified: {lines:?}"
+    );
+    if identified == 1 {
+        fakes::event_kinds::assert_order(
+            &kinds(&lines),
+            ("session_started", "workspace_identified"),
+            fakes::event_kinds::Relation::After,
+            "`docs/events.md`, \"`workspace_identified`\": written once after `session_started` from a background thread",
+        );
+    }
+    let filtered: Vec<Value> = lines
+        .iter()
+        .filter(|line| line["kind"] != "workspace_identified")
+        .cloned()
+        .collect();
+    support::assert_ask_kinds(&filtered, &[support::HELLO_KINDS.as_slice()]);
+    assert_session_order(&filtered);
     // The session directory is under the same project key.
     assert!(
         home.join("projects")

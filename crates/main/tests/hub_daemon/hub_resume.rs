@@ -1218,18 +1218,40 @@ fn a_hub_prompt_into_a_different_repository_is_refused_io_failed() {
     init_repo(&setup.workspace());
     let roots = support::git_roots(&setup.workspace());
     assert_eq!(roots.len(), 1);
-    let (code, lines) = setup.run(&["ask", "one"]);
-    assert_eq!(code, Some(0));
-    let id = lines[0]["session_id"].as_str().unwrap().to_owned();
-    // The background identity write lands before the exit: the hub resume
-    // below refuses on it rather than taking the legacy path.
-    assert!(
-        setup
-            .log(&id)
-            .iter()
-            .any(|line| line["kind"] == "workspace_identified"),
-        "the session recorded its workspace identity"
-    );
+    // `workspace_identified` is zero-or-one per run: `docs/events.md`, "`workspace_identified`":
+    // written once after `session_started` from a background thread, absent
+    // when the background write misses its deadline. Retry the one-turn
+    // session until its log holds the event, so the hub resume below refuses
+    // on it rather than taking the legacy path; a present event must follow
+    // `session_started`.
+    let id = {
+        let mut tried = 0;
+        loop {
+            tried += 1;
+            let (code, lines) = setup.run(&["ask", "one"]);
+            assert_eq!(code, Some(0));
+            let id = lines[0]["session_id"].as_str().unwrap().to_owned();
+            let log = setup.log(&id);
+            let identified = log
+                .iter()
+                .filter(|line| line["kind"] == "workspace_identified")
+                .count();
+            assert!(identified <= 1, "zero-or-one workspace_identified: {log:?}");
+            if identified == 1 {
+                fakes::event_kinds::assert_order(
+                    &support::kinds(&log),
+                    ("session_started", "workspace_identified"),
+                    fakes::event_kinds::Relation::After,
+                    "`docs/events.md`, \"`workspace_identified`\": written once after `session_started` from a background thread",
+                );
+                break id;
+            }
+            assert!(
+                tried < 5,
+                "the session recorded its workspace identity within retries"
+            );
+        }
+    };
     // The live session records its getcwd, which is canonical: on macOS
     // `/var` is a symlink to `/private/var`, so the text form mismatches.
     let workspace = fs::canonicalize(setup.workspace()).unwrap();
@@ -1286,16 +1308,39 @@ fn a_hub_prompt_into_the_same_repository_resumes() {
     init_repo(&setup.workspace());
     let roots = support::git_roots(&setup.workspace());
     assert_eq!(roots.len(), 1);
-    let (code, lines) = setup.run(&["ask", "one"]);
-    assert_eq!(code, Some(0));
-    let id = lines[0]["session_id"].as_str().unwrap().to_owned();
-    assert!(
-        setup
-            .log(&id)
-            .iter()
-            .any(|line| line["kind"] == "workspace_identified"),
-        "the session recorded its workspace identity"
-    );
+    // `workspace_identified` is zero-or-one per run: `docs/events.md`, "`workspace_identified`":
+    // written once after `session_started` from a background thread, absent
+    // when the background write misses its deadline. Retry until the log
+    // holds it, so the resume below runs on the recorded identity; a present
+    // event must follow `session_started`.
+    let id = {
+        let mut tried = 0;
+        loop {
+            tried += 1;
+            let (code, lines) = setup.run(&["ask", "one"]);
+            assert_eq!(code, Some(0));
+            let id = lines[0]["session_id"].as_str().unwrap().to_owned();
+            let log = setup.log(&id);
+            let identified = log
+                .iter()
+                .filter(|line| line["kind"] == "workspace_identified")
+                .count();
+            assert!(identified <= 1, "zero-or-one workspace_identified: {log:?}");
+            if identified == 1 {
+                fakes::event_kinds::assert_order(
+                    &support::kinds(&log),
+                    ("session_started", "workspace_identified"),
+                    fakes::event_kinds::Relation::After,
+                    "`docs/events.md`, \"`workspace_identified`\": written once after `session_started` from a background thread",
+                );
+                break id;
+            }
+            assert!(
+                tried < 5,
+                "the session recorded its workspace identity within retries"
+            );
+        }
+    };
 
     let hub = Arc::new(Mutex::new(None));
     let client = connect_hub(&setup, &hub);
@@ -1350,13 +1395,25 @@ fn a_hub_prompt_into_a_deleted_workspace_keeps_no_longer_exists() {
     let (code, lines) = setup.run(&["ask", "one"]);
     assert_eq!(code, Some(0));
     let id = lines[0]["session_id"].as_str().unwrap().to_owned();
-    assert!(
-        setup
-            .log(&id)
-            .iter()
-            .any(|line| line["kind"] == "workspace_identified"),
-        "the session recorded its workspace identity"
-    );
+    // `workspace_identified` is zero-or-one: `docs/events.md`, "`workspace_identified`":
+    // written once after `session_started` from a background thread, absent
+    // when the background write misses its deadline. The missing-path refusal
+    // below precedes the identity check, so it holds either way; a present
+    // event must follow `session_started`.
+    let log = setup.log(&id);
+    let identified = log
+        .iter()
+        .filter(|line| line["kind"] == "workspace_identified")
+        .count();
+    assert!(identified <= 1, "zero-or-one workspace_identified: {log:?}");
+    if identified == 1 {
+        fakes::event_kinds::assert_order(
+            &support::kinds(&log),
+            ("session_started", "workspace_identified"),
+            fakes::event_kinds::Relation::After,
+            "`docs/events.md`, \"`workspace_identified`\": written once after `session_started` from a background thread",
+        );
+    }
     // The live session records its getcwd, which is canonical: on macOS
     // `/var` is a symlink to `/private/var`, so the text form mismatches.
     let workspace = fs::canonicalize(setup.workspace()).unwrap();

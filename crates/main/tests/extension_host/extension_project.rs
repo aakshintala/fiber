@@ -370,7 +370,32 @@ fn git_worktrees_share_project_scope() {
             );
             let run = ask(&setup, &b, "fake/m");
             assert_eq!(run.code, Some(0));
-            assert_eq!(run.kinds(), HELLO_KINDS);
+            // `workspace_identified` is zero-or-one: `docs/events.md`, "`workspace_identified`":
+            // written once after `session_started` from a background thread, absent
+            // when the background write misses its deadline. The kinds equality
+            // excludes it; a present event must follow `session_started`.
+            let kinds = run.kinds();
+            let identified = kinds
+                .iter()
+                .filter(|kind| **kind == "workspace_identified")
+                .count();
+            assert!(
+                identified <= 1,
+                "zero-or-one workspace_identified: {kinds:?}"
+            );
+            if identified == 1 {
+                fakes::event_kinds::assert_order(
+                    &kinds,
+                    ("session_started", "workspace_identified"),
+                    fakes::event_kinds::Relation::After,
+                    "`docs/events.md`, \"`workspace_identified`\": written once after `session_started` from a background thread",
+                );
+            }
+            let filtered: Vec<&str> = kinds
+                .into_iter()
+                .filter(|kind| *kind != "workspace_identified")
+                .collect();
+            assert_eq!(filtered, HELLO_KINDS);
             assert_eq!(names(&run), ["acme", "fake"]);
             assert!(!a.join(".fiber").exists());
             assert!(!b.join(".fiber").exists());

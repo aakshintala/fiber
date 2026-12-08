@@ -1359,8 +1359,32 @@ fn sandbox_call_counts(lines: &[serde_json::Value], expected: &[&str]) {
         })
         .cloned()
         .collect();
+    // `workspace_identified` is zero-or-one: `docs/events.md`, "`workspace_identified`":
+    // written once after `session_started` from a background thread, absent
+    // when the background write misses its deadline. The multiset excludes
+    // it; a present event must follow `session_started`.
+    let identified = steady
+        .iter()
+        .filter(|line| line["kind"] == "workspace_identified")
+        .count();
+    assert!(
+        identified <= 1,
+        "zero-or-one workspace_identified: {steady:?}"
+    );
+    if identified == 1 {
+        fakes::event_kinds::assert_order(
+            &support::kinds(&steady),
+            ("session_started", "workspace_identified"),
+            fakes::event_kinds::Relation::After,
+            "`docs/events.md`, \"`workspace_identified`\": written once after `session_started` from a background thread",
+        );
+    }
+    let filtered: Vec<serde_json::Value> = steady
+        .into_iter()
+        .filter(|line| line["kind"] != "workspace_identified")
+        .collect();
     support::assert_kinds_multiset(
-        &steady,
+        &filtered,
         expected,
         &[],
         Some("pacing job_delta lines carry no count under test"),

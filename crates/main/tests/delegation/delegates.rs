@@ -2018,8 +2018,33 @@ fn isolated_delegate_spawn_runs_cleans_up_and_reports_the_selected_workspace() {
         // ending-notice turn and the wake turn hold exactly these durable
         // kinds as a set; the delegate pair keeps its cited order below
         // (`docs/events.md`, "Jobs").
+        // `workspace_identified` is zero-or-one: `docs/events.md`, "`workspace_identified`":
+        // written once after `session_started` from a background thread, absent
+        // when the background write misses its deadline. The multiset excludes
+        // it; a present event must follow `session_started`.
+        let parent_durable = durable_lines(&without_copies(&lines));
+        let parent_identified = parent_durable
+            .iter()
+            .filter(|line| line["kind"] == "workspace_identified")
+            .count();
+        assert!(
+            parent_identified <= 1,
+            "zero-or-one workspace_identified: {parent_durable:?}"
+        );
+        if parent_identified == 1 {
+            fakes::event_kinds::assert_order(
+                &support::kinds(&parent_durable),
+                ("session_started", "workspace_identified"),
+                fakes::event_kinds::Relation::After,
+                "`docs/events.md`, \"`workspace_identified`\": written once after `session_started` from a background thread",
+            );
+        }
+        let parent_filtered: Vec<Value> = parent_durable
+            .into_iter()
+            .filter(|line| line["kind"] != "workspace_identified")
+            .collect();
         support::assert_kinds_multiset(
-            &durable_lines(&without_copies(&lines)),
+            &parent_filtered,
             &ROLE_PARENT_DURABLE_SEGMENTS.concat(),
             &[],
             None,
@@ -2046,8 +2071,33 @@ fn isolated_delegate_spawn_runs_cleans_up_and_reports_the_selected_workspace() {
         // message": the startup prefix precedes the first turn; the held
         // child answers once, so its run holds exactly these durable kinds
         // as a set.
+        // `workspace_identified` is zero-or-one: `docs/events.md`, "`workspace_identified`":
+        // written once after `session_started` from a background thread, absent
+        // when the background write misses its deadline. The multiset excludes
+        // it; a present event must follow `session_started`.
+        let child_durable = durable_lines(&child_lines);
+        let child_identified = child_durable
+            .iter()
+            .filter(|line| line["kind"] == "workspace_identified")
+            .count();
+        assert!(
+            child_identified <= 1,
+            "zero-or-one workspace_identified: {child_durable:?}"
+        );
+        if child_identified == 1 {
+            fakes::event_kinds::assert_order(
+                &support::kinds(&child_durable),
+                ("session_started", "workspace_identified"),
+                fakes::event_kinds::Relation::After,
+                "`docs/events.md`, \"`workspace_identified`\": written once after `session_started` from a background thread",
+            );
+        }
+        let child_filtered: Vec<Value> = child_durable
+            .into_iter()
+            .filter(|line| line["kind"] != "workspace_identified")
+            .collect();
         support::assert_kinds_multiset(
-            &durable_lines(&child_lines),
+            &child_filtered,
             &ROLE_CHILD_DURABLE_SEGMENTS.concat(),
             &[],
             None,
@@ -9324,8 +9374,33 @@ fn an_isolated_fork_records_and_holds_its_own_worktree_and_explains_its_workspac
     let fork_lines = read_lines(&fork_log);
     // `docs/events.md`, "Kinds", defines these lines; cross-trigger order
     // is open, so the durable lines are asserted as a multiset.
+    // `workspace_identified` is zero-or-one: `docs/events.md`, "`workspace_identified`":
+    // written once after `session_started` from a background thread, absent
+    // when the background write misses its deadline. The multiset excludes
+    // it; a present event must follow `session_started`.
+    let fork_durable = durable_lines(&fork_lines);
+    let fork_identified = fork_durable
+        .iter()
+        .filter(|line| line["kind"] == "workspace_identified")
+        .count();
+    assert!(
+        fork_identified <= 1,
+        "zero-or-one workspace_identified: {fork_durable:?}"
+    );
+    if fork_identified == 1 {
+        fakes::event_kinds::assert_order(
+            &support::kinds(&fork_durable),
+            ("session_started", "workspace_identified"),
+            fakes::event_kinds::Relation::After,
+            "`docs/events.md`, \"`workspace_identified`\": written once after `session_started` from a background thread",
+        );
+    }
+    let fork_filtered: Vec<Value> = fork_durable
+        .into_iter()
+        .filter(|line| line["kind"] != "workspace_identified")
+        .collect();
     support::assert_kinds_multiset(
-        &durable_lines(&fork_lines),
+        &fork_filtered,
         &FORK_DURABLE_SEGMENTS.concat(),
         &[],
         None,

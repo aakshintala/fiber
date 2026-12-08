@@ -194,6 +194,31 @@ fn hub_start_with_worktree_runs_in_a_new_worktree_and_removes_it_clean() {
     // The stream as a set, with the one `clients` line counted: the hub
     // writes it when the `full` subscribe attaches, which races the
     // session's own `fiber_started` and `extensions_loaded`.
+    // `workspace_identified` is zero-or-one: `docs/events.md`, "`workspace_identified`":
+    // written once after `session_started` from a background thread, absent
+    // when the background write misses its deadline. The multiset excludes
+    // it; a present event must follow `session_started`.
+    let identified = stream
+        .iter()
+        .filter(|line| line["kind"] == "workspace_identified")
+        .count();
+    assert!(
+        identified <= 1,
+        "zero-or-one workspace_identified: {stream:?}"
+    );
+    if identified == 1 {
+        fakes::event_kinds::assert_order(
+            &support::kinds(&stream),
+            ("session_started", "workspace_identified"),
+            fakes::event_kinds::Relation::After,
+            "`docs/events.md`, \"`workspace_identified`\": written once after `session_started` from a background thread",
+        );
+    }
+    let filtered: Vec<Value> = stream
+        .iter()
+        .filter(|line| line["kind"] != "workspace_identified")
+        .cloned()
+        .collect();
     let mut expected = vec!["clients"];
     expected.extend([
         "session_started",
@@ -202,7 +227,7 @@ fn hub_start_with_worktree_runs_in_a_new_worktree_and_removes_it_clean() {
         "command_accepted",
         "fiber_exited",
     ]);
-    support::assert_kinds_multiset(&stream, &expected, &["clients"], None, COUNT_DOC);
+    support::assert_kinds_multiset(&filtered, &expected, &["clients"], None, COUNT_DOC);
     fakes::event_kinds::assert_order(
         &support::kinds(&stream),
         ("session_started", "fiber_started"),
