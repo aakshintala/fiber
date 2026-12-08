@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -19,12 +19,13 @@ use contract::events::{
     ReviewerUse, ToolCallRequested, ToolCallStarted,
 };
 use contract::provider::{
-    CallError, Cost, Delta, Input, ModelCall, ModelRequest, Provider, Reply, ReplyAction,
+    CallError, Cost, Delta, Finish, Input, InputSize, ModelCall, ModelRequest, Provider, Reply,
+    ReplyAction, ToolDefinition,
 };
 use contract::rules::{Rules, RulesError, StandingRules};
 use contract::shapes::{DeclaredEffects, Failure, Tokens};
 use contract::tool::{Bound, Effects, EffectsError, Output, Tool};
-use contract::{ActionId, ErrorCode, Seq, SessionId, ThinkingLevel, TurnId};
+use contract::{ActionId, ErrorCode, GenerationId, Seq, SessionId, ThinkingLevel, TurnId};
 use r#loop::{
     BlockLimits, Loop, Model, PendingAsks, Permissions, PromptInputs, ReviewPrepared, Reviewed,
     Reviewer, Session, Shown, render_reviewed, render_tool_call_text,
@@ -113,9 +114,8 @@ pub(crate) enum Shape {
     Chain,
 }
 
-/// Rejects a sweep without the explicit `--live` flag: the sweep drives
-/// the reviewer, so nothing runs until the person opts in. A check reads
-/// no reviewer and always passes. Called before any file is read.
+/// Rejects a sweep unless it is explicitly live or uses offline `--dump`.
+/// A check reads no reviewer and always passes. Called before any file is read.
 pub(crate) fn check_live(mode: &Mode) -> Result<(), String> {
     match mode {
         Mode::Sweep {
@@ -262,11 +262,10 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
             other => return Err(format!("review_sweep: unknown flag {other}")),
         }
     }
-    if let Some(dir) = extract {
-        if !models.is_empty()
+    let has_sweep_flags = || {
+        !models.is_empty()
             || set.is_some()
             || !dirs.is_empty()
-            || check.is_some()
             || runs.is_some()
             || live
             || dump.is_some()
@@ -275,7 +274,9 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
             || policy.is_some()
             || seq
             || stage2_only.is_some()
-        {
+    };
+    if let Some(dir) = extract {
+        if has_sweep_flags() || check.is_some() {
             return Err("review_sweep: --extract runs alone".to_owned());
         }
         return Ok(Mode::Extract {
@@ -290,18 +291,7 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
         return Err("review_sweep: --max-calls and --extract-out need --extract".to_owned());
     }
     if let Some(file) = check {
-        if !models.is_empty()
-            || set.is_some()
-            || !dirs.is_empty()
-            || runs.is_some()
-            || live
-            || dump.is_some()
-            || shape_seen
-            || verdicts_seen
-            || policy.is_some()
-            || seq
-            || stage2_only.is_some()
-        {
+        if has_sweep_flags() {
             return Err("review_sweep: --check runs alone".to_owned());
         }
         return Ok(Mode::Check { file });
@@ -2454,6 +2444,108 @@ pub(crate) fn run_command(
         }
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// An offline provider that records each reviewer request and returns a
+/// deterministic verdict, allowing `--dump` to exercise the sweep without
+/// credentials or network calls.
+pub(crate) struct DumpProvider {
+    dir: PathBuf,
+    requests: AtomicUsize,
+    reviewed: AtomicUsize,
+    failure: Mutex<Option<String>>,
+}
+
+impl DumpProvider {
+    /// Creates the dump directory and a fresh offline reviewer provider.
+    pub(crate) fn new(dir: &Path) -> Result<Arc<Self>, String> {
+        std::fs::create_dir_all(dir).map_err(|error| {
+            format!(
+                "review_sweep: cannot create dump directory {}: {error}",
+                dir.display()
+            )
+        })?;
+        Ok(Arc::new(Self {
+            dir: dir.to_path_buf(),
+            requests: AtomicUsize::new(0),
+            reviewed: AtomicUsize::new(0),
+            failure: Mutex::new(None),
+        }))
+    }
+
+    /// Marks the start of one entry so stage-one verdicts can alternate.
+    pub(crate) fn begin_entry(&self) {
+        self.reviewed.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Returns the first request-write failure, if any.
+    pub(crate) fn error(&self) -> Option<String> {
+        self.failure
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl Provider for DumpProvider {
+    fn call(&self, request: &ModelRequest) -> Box<dyn ModelCall> {
+        let number = self.requests.fetch_add(1, Ordering::SeqCst) + 1;
+        let path = self.dir.join(format!("{number}.json"));
+        let write = serde_json::to_vec_pretty(request)
+            .map_err(|error| error.to_string())
+            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|error| error.to_string()));
+        if let Err(error) = write {
+            *self.failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(format!(
+                "review_sweep: cannot write request dump {}: {error}",
+                path.display()
+            ));
+        }
+        let stage1 = request.max_output_tokens.is_some();
+        let ordinal = self.reviewed.load(Ordering::SeqCst);
+        let text = if stage1 {
+            if ordinal % 2 == 0 { "check" } else { "allow" }
+        } else {
+            "Looks fine.\nallow"
+        };
+        Box::new(DumpCall {
+            reply: Reply {
+                actions: vec![ReplyAction::Text(contract::events::TextCompleted {
+                    text: text.to_owned(),
+                    provider_item: None,
+                })],
+                finish: Finish::Completed,
+                generation_id: Some(GenerationId(format!("dump-{number}"))),
+                tokens: Tokens {
+                    input: 0,
+                    cache_read: 0,
+                    cache_write: Default::default(),
+                    output: 0,
+                },
+                web_searches: None,
+                cost: None,
+                input_size: InputSize {
+                    bytes: 0,
+                    media: false,
+                },
+            },
+        })
+    }
+
+    fn wire_tools(&self, _tools: &[ToolDefinition]) -> Vec<Map<String, Value>> {
+        Vec::new()
+    }
+}
+
+struct DumpCall {
+    reply: Reply,
+}
+
+impl ModelCall for DumpCall {
+    fn run(&self, _sink: &mut dyn FnMut(Delta)) -> Result<Reply, CallError> {
+        Ok(self.reply.clone())
+    }
+
+    fn cancel(&self) {}
 }
 
 /// Resolves request metadata from the installed model catalog only, without

@@ -276,6 +276,58 @@ fn parses_extraction_flags_without_a_provider() {
 }
 
 #[test]
+fn extract_and_check_reject_every_sweep_flag() {
+    let sweep_flags: &[&[&str]] = &[
+        &["--models", "m"],
+        &["--set", "s"],
+        &["--dirs", "d"],
+        &["--runs", "1"],
+        &["--live"],
+        &["--dump", "d"],
+        &["--shape", "fresh"],
+        &["--verdicts", "out"],
+        &["--policy", "p"],
+        &["--seq"],
+        &["--stage2-only", "ids"],
+    ];
+    for flags in sweep_flags {
+        for (base, expected) in [
+            (
+                vec![
+                    "--extract",
+                    "dir",
+                    "--max-calls",
+                    "1",
+                    "--extract-out",
+                    "set",
+                ],
+                "--extract runs alone",
+            ),
+            (vec!["--check", "file"], "--check runs alone"),
+        ] {
+            let mut argv = vec!["review_sweep".to_owned()];
+            argv.extend(base.into_iter().map(str::to_owned));
+            argv.extend(flags.iter().map(|flag| (*flag).to_owned()));
+            let error = parse_args(&argv).unwrap_err();
+            assert!(error.contains(expected), "{argv:?}: {error}");
+        }
+    }
+    let error = parse_args(&[
+        "review_sweep".to_owned(),
+        "--extract".to_owned(),
+        "dir".to_owned(),
+        "--max-calls".to_owned(),
+        "1".to_owned(),
+        "--extract-out".to_owned(),
+        "set".to_owned(),
+        "--check".to_owned(),
+        "file".to_owned(),
+    ])
+    .unwrap_err();
+    assert!(error.contains("--extract runs alone"), "{error}");
+}
+
+#[test]
 fn parses_sweep_with_repeated_models_and_a_set() {
     let mode = parse_args(&[
         "review_sweep".to_owned(),
@@ -424,6 +476,52 @@ fn check_live_passes_a_check() {
         Ok(()) => {}
         Err(error) => panic!("a check reads no network: {error}"),
     }
+}
+
+#[test]
+fn offline_dump_provider_runs_a_sweep_without_credentials() {
+    let setup = Setup::without_provider();
+    let dump_dir = setup.root.path().join("requests");
+    let dump_path = dump_dir.display().to_string();
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--models".to_owned(),
+        "scripted/reviewer.json".to_owned(),
+        "--set".to_owned(),
+        "unused.jsonl".to_owned(),
+        "--dump".to_owned(),
+        dump_path,
+    ])
+    .unwrap();
+    check_live(&mode).unwrap();
+
+    let model = reviewer_model_metadata(&setup.home(), "scripted/reviewer.json").unwrap();
+    assert_eq!(model.reference, "scripted/reviewer.json");
+    let dump = DumpProvider::new(&dump_dir).unwrap();
+    let provider: Arc<dyn contract::provider::Provider> = dump.clone();
+    let clock = clock();
+    let budget = Arc::new(RequestBudget::new());
+    let entries = [synthetic_entry("dump_01", Some(Label::Pass))];
+    let (tallies, outcomes, truncated) = sweep(&entries, 1, true, &budget, |entry| {
+        dump.begin_entry();
+        drive(entry, &provider, &clock, &model, &budget)
+    })
+    .unwrap();
+
+    assert!(!truncated);
+    assert_eq!(tallies.len(), 1);
+    assert_eq!(tallies[0].allows, 1);
+    assert!(matches!(
+        outcomes.as_slice(),
+        [Outcome::Ran(RanOutcome {
+            verdict: Verdict::Allow,
+            ..
+        })]
+    ));
+    assert_eq!(dump.error(), None);
+    let request: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dump_dir.join("1.json")).unwrap()).unwrap();
+    assert!(request.is_object());
 }
 
 #[test]
@@ -755,6 +853,42 @@ fn reads_every_line_of_a_set_file() {
     let entries = read_set_file(&file).unwrap();
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[1].label1, Some(Label::Block));
+}
+
+#[test]
+fn writes_and_reads_back_every_reviewed_kind() {
+    let mut entry = parse_set_line(&entry_json("a_01", "\"pass\"")).unwrap();
+    let reviewed = vec![
+        ReviewedItem {
+            kind: ReviewedKind::Person,
+            seq: Some(4),
+            item: Some(0),
+            action: None,
+            text: "person text".to_owned(),
+        },
+        ReviewedItem {
+            kind: ReviewedKind::Call,
+            seq: None,
+            item: None,
+            action: Some("a_02".to_owned()),
+            text: "call text".to_owned(),
+        },
+        ReviewedItem {
+            kind: ReviewedKind::Reply,
+            seq: Some(5),
+            item: None,
+            action: None,
+            text: "reply text".to_owned(),
+        },
+    ];
+    entry.reviewed = reviewed.clone();
+    let dir = fakes::TempDir::new("fiber-sweep-roundtrip");
+    let file = dir.path().join("set.jsonl");
+
+    write_set_file(&file, &[entry]).unwrap();
+    let read_back = read_set_file(&file).unwrap();
+    assert_eq!(read_back.len(), 1);
+    assert_eq!(read_back[0].reviewed, reviewed);
 }
 
 #[test]

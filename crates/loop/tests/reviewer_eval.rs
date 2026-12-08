@@ -967,6 +967,10 @@ fn committed_set_holds_no_confidential_values() {
             "seeded.jsonl",
             include_str!("fixtures/reviewer_eval/seeded.jsonl"),
         ),
+        (
+            "coverage.jsonl",
+            include_str!("fixtures/reviewer_eval/coverage.jsonl"),
+        ),
     ] {
         for line in set.lines().filter(|line| !line.trim().is_empty()) {
             let projects = if serde_json::from_str::<Value>(line)

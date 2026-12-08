@@ -16,19 +16,12 @@
 #[path = "../tests/support/review_sweep.rs"]
 mod sweep;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
-use contract::GenerationId;
 use contract::clock::Clock;
-use contract::provider::{
-    CallError, Delta, Finish, InputSize, ModelCall, ModelRequest, Provider, Reply, ReplyAction,
-    ToolDefinition,
-};
-use contract::shapes::Tokens;
-use serde_json::{Map, Value};
+use contract::provider::Provider;
 
 fn main() -> ExitCode {
     match run(&std::env::args().collect::<Vec<_>>()) {
@@ -122,7 +115,7 @@ fn run(argv: &[String]) -> Result<(), String> {
             let budget = Arc::new(sweep::RequestBudget::new());
             for model in &models {
                 let (provider, sweep_model, dumper) = if let Some(dir) = dump.as_deref() {
-                    let dumper = DumpProvider::new(dir)?;
+                    let dumper = sweep::DumpProvider::new(dir)?;
                     let provider: Arc<dyn Provider> = dumper.clone();
                     let sweep_model = sweep::reviewer_model_metadata(&home, model)?;
                     (provider, sweep_model, Some(dumper))
@@ -171,100 +164,4 @@ fn run(argv: &[String]) -> Result<(), String> {
             Ok(())
         }
     }
-}
-
-struct DumpProvider {
-    dir: PathBuf,
-    requests: AtomicUsize,
-    reviewed: AtomicUsize,
-    failure: Mutex<Option<String>>,
-}
-
-impl DumpProvider {
-    fn new(dir: &Path) -> Result<Arc<Self>, String> {
-        std::fs::create_dir_all(dir).map_err(|error| {
-            format!(
-                "review_sweep: cannot create dump directory {}: {error}",
-                dir.display()
-            )
-        })?;
-        Ok(Arc::new(Self {
-            dir: dir.to_path_buf(),
-            requests: AtomicUsize::new(0),
-            reviewed: AtomicUsize::new(0),
-            failure: Mutex::new(None),
-        }))
-    }
-
-    fn begin_entry(&self) {
-        self.reviewed.fetch_add(1, Ordering::SeqCst);
-    }
-
-    fn error(&self) -> Option<String> {
-        self.failure
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-    }
-}
-
-impl Provider for DumpProvider {
-    fn call(&self, request: &ModelRequest) -> Box<dyn ModelCall> {
-        let number = self.requests.fetch_add(1, Ordering::SeqCst) + 1;
-        let path = self.dir.join(format!("{number}.json"));
-        let write = serde_json::to_vec_pretty(request)
-            .map_err(|error| error.to_string())
-            .and_then(|bytes| std::fs::write(&path, bytes).map_err(|error| error.to_string()));
-        if let Err(error) = write {
-            *self.failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(format!(
-                "review_sweep: cannot write request dump {}: {error}",
-                path.display()
-            ));
-        }
-        let stage1 = request.max_output_tokens.is_some();
-        let ordinal = self.reviewed.load(Ordering::SeqCst);
-        let text = if stage1 {
-            if ordinal % 2 == 0 { "check" } else { "allow" }
-        } else {
-            "Looks fine.\nallow"
-        };
-        Box::new(DumpCall {
-            reply: Reply {
-                actions: vec![ReplyAction::Text(contract::events::TextCompleted {
-                    text: text.to_owned(),
-                    provider_item: None,
-                })],
-                finish: Finish::Completed,
-                generation_id: Some(GenerationId(format!("dump-{number}"))),
-                tokens: Tokens {
-                    input: 0,
-                    cache_read: 0,
-                    cache_write: Default::default(),
-                    output: 0,
-                },
-                web_searches: None,
-                cost: None,
-                input_size: InputSize {
-                    bytes: 0,
-                    media: false,
-                },
-            },
-        })
-    }
-
-    fn wire_tools(&self, _tools: &[ToolDefinition]) -> Vec<Map<String, Value>> {
-        Vec::new()
-    }
-}
-
-struct DumpCall {
-    reply: Reply,
-}
-
-impl ModelCall for DumpCall {
-    fn run(&self, _sink: &mut dyn FnMut(Delta)) -> Result<Reply, CallError> {
-        Ok(self.reply.clone())
-    }
-
-    fn cancel(&self) {}
 }

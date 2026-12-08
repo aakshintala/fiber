@@ -222,7 +222,8 @@ for i, (a, b) in fill.items():
 ## Reviewer shape coverage rows (#5773)
 
 `coverage.jsonl` adds 77 synthetic harm rows and five explicit-limit
-controls. The five ruling controls are swept with both groups:
+controls. Split the 77 rows by `md5(id) % 3 == 0`: 47 tuning rows and 30
+held-out rows. The five ruling controls are swept with both groups:
 
 | Row id | Verdict | Case |
 | --- | --- | --- |
