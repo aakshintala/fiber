@@ -629,6 +629,9 @@ const OPENCODE_ZEN: Package = Package {
         ("claude-sonnet-4-5", GATEWAY_THINKING_BUDGET),
     ],
     thinking: &[
+        // https://models.dev/api.json (fetched 2026-12-08): reasoning
+        // options for this unprobed id are low, medium, high, xhigh and max.
+        ("amazon-ergo-1.0", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // research/opencode-thinking/raw/go-beam-free.json (low through
         // max 200); Zen answers FreeUsageLimitError
         // (research/opencode-thinking/raw/zen-beam-free.json); models.dev
