@@ -496,7 +496,7 @@ impl Tools {
             let (text, ink) = ScopeSwitches::mark(selected, self.focus.focused() == scope);
             let mark = (text, None, ink);
             let (word, ink) = if self.on_in_scope(group, &row.name, scope) {
-                ("[on]", Ink::Heading)
+                ("[on]", Ink::Strong)
             } else {
                 ("[off]", Ink::Muted)
             };

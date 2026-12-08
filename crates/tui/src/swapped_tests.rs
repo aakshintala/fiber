@@ -604,6 +604,7 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
         command: "/model".to_owned(),
         rows: vec![
             vec![("acme".to_owned(), None, Ink::Heading)],
+            vec![("non-heading".to_owned(), None, Ink::Strong)],
             vec![
                 ("m1  ".to_owned(), Some(Spot::Cell(1, 0)), Ink::Plain),
                 (
@@ -624,15 +625,18 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
     let mut buf = Buffer::empty(area);
     let mut targets = Vec::new();
     render(&frame, area, &mut buf, &mut targets);
-    // The heading draws bold, the plain and muted cells do not.
+    // The heading draws bold in accent; Strong keeps bold without a colour.
     assert!(buf[(2, 2)].modifier.contains(Modifier::BOLD));
-    assert!(!buf[(2, 3)].modifier.contains(Modifier::BOLD));
-    assert!(!buf[(7, 3)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(2, 2)].fg, Role::Accent.color());
+    assert!(buf[(2, 3)].modifier.contains(Modifier::BOLD));
+    assert_eq!(buf[(2, 3)].fg, Color::Reset);
+    assert!(!buf[(2, 4)].modifier.contains(Modifier::BOLD));
+    assert!(!buf[(7, 4)].modifier.contains(Modifier::BOLD));
     // The muted cell draws in the muted role's colour; the plain cells
     // keep the default colour.
-    assert_eq!(buf[(7, 3)].fg, Role::Muted.color());
-    assert_eq!(buf[(2, 2)].fg, ratatui::style::Color::Reset);
-    assert_eq!(buf[(2, 3)].fg, ratatui::style::Color::Reset);
+    assert_eq!(buf[(7, 4)].fg, Role::Muted.color());
+    assert_eq!(buf[(2, 2)].fg, Role::Accent.color());
+    assert_eq!(buf[(2, 4)].fg, Color::Reset);
     // Each cell with a target of its own pushes it after its row's.
     let ids: Vec<TargetId> = targets.iter().map(|target| target.id).collect();
     assert_eq!(
@@ -640,8 +644,9 @@ fn a_heading_cell_is_bold_and_a_muted_cell_is_muted() {
         [
             TargetId::View(Spot::Row(0)),
             TargetId::View(Spot::Row(1)),
-            TargetId::View(Spot::Cell(1, 0)),
-            TargetId::View(Spot::Cell(1, 1)),
+            TargetId::View(Spot::Row(2)),
+            TargetId::View(Spot::Cell(2, 0)),
+            TargetId::View(Spot::Cell(2, 1)),
             TargetId::View(Spot::Esc),
         ]
     );

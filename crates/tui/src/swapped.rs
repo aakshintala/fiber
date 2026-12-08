@@ -49,16 +49,18 @@ pub(crate) enum Spot {
     Item(u64),
 }
 
-/// How a cell draws: plain text, a provider heading, dimmed text such
-/// as a row's roles, one role's colour, or one role's colour in bold.
-/// The selected row still reverses over it, so it shows on every theme
-/// and with no colour.
+/// How a cell draws: plain text, a provider heading, bold text, dimmed text
+/// such as a row's roles, one role's colour, or one role's colour in bold.
+/// The selected row still reverses over it, so it shows on every theme and
+/// with no colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Ink {
     /// Plain text.
     Plain,
-    /// A heading: bold.
+    /// A heading: bold in the accent role.
     Heading,
+    /// Bold text without a colour.
+    Strong,
     /// Dimmed text: faint in the muted role's colour.
     Muted,
     /// One role's colour, such as a context category's.
@@ -74,7 +76,10 @@ impl Ink {
     pub(crate) fn style(self) -> Style {
         match self {
             Ink::Plain => Style::default(),
-            Ink::Heading => Style::new().add_modifier(Modifier::BOLD),
+            Ink::Heading => Style::new()
+                .fg(Role::Accent.color())
+                .add_modifier(Modifier::BOLD),
+            Ink::Strong => Style::new().add_modifier(Modifier::BOLD),
             Ink::Muted => Style::new()
                 .fg(Role::Muted.color())
                 .add_modifier(Modifier::DIM),

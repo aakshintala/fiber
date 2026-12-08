@@ -635,7 +635,7 @@ impl Skills {
                 ScopeSwitches::mark(selected, self.focus == SkillsFocus::Switch(scope));
             let mark = (text, None, ink);
             let (word, ink) = if self.on_in_scope(&info.name, scope) {
-                ("[on]", Ink::Heading)
+                ("[on]", Ink::Strong)
             } else {
                 ("[off]", Ink::Muted)
             };

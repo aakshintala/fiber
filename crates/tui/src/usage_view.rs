@@ -134,6 +134,7 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
             append_entry(&mut rows, "outside a turn", &usage);
         }
 
+        rows.push(Vec::new());
         rows.push(row("By model", Ink::Heading));
         let mut models: BTreeMap<&str, Vec<&UsageRecorded>> = BTreeMap::new();
         for line in &calls {
@@ -144,6 +145,7 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
             append_entry(&mut rows, model, &usage);
         }
 
+        rows.push(Vec::new());
         rows.push(row("By delegate", Ink::Heading));
         let mut delegates: BTreeMap<SessionId, Vec<&UsageRecorded>> = BTreeMap::new();
         let mut this_session = Vec::new();
