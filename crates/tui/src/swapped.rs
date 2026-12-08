@@ -846,9 +846,12 @@ pub(crate) fn select_frame_with_view(
     }
     let shown = rows_height(frame, usize::from(area.height));
     let mut noted = Vec::new();
+    let body_x = area.x.saturating_add(2).min(area.right());
+    let body_right = area.right().saturating_sub(2).max(body_x);
+    let body_width = body_right.saturating_sub(body_x);
     let mut y = area
         .y
-        .saturating_add(1)
+        .saturating_add(2)
         .saturating_add(crate::text::to_u16(top_rows(frame)));
     let body_top = y;
     for (at, cells) in frame
@@ -858,14 +861,7 @@ pub(crate) fn select_frame_with_view(
         .skip(frame.list.top())
         .take(shown)
     {
-        let gutter = frame.list.is_gutter();
-        let x = if replacement.is_some() {
-            crate::view::view_slot::body_text_x(frame, area)
-        } else if gutter {
-            area.x.saturating_add(crate::text::to_u16(GUTTER))
-        } else {
-            area.x
-        };
+        let x = crate::view::view_slot::body_text_x(frame, area);
         let text = if let Some(line) = replacement.and_then(|lines| lines.get(at)) {
             crate::view::view_slot::selection_text(
                 line,
@@ -878,11 +874,14 @@ pub(crate) fn select_frame_with_view(
             }
             text
         };
-        let cut = crate::format::cut(&text, usize::from(area.right().saturating_sub(x)));
+        let cut = crate::format::cut(
+            &text,
+            usize::from(crate::view::view_slot::body_width(frame, area)),
+        );
         noted.push(crate::app::SpanRow {
             y,
             x,
-            end: area.right(),
+            end: body_right,
             text: cut,
             join: frame.joins.get(at).copied().unwrap_or(Join::Break),
         });
@@ -896,11 +895,11 @@ pub(crate) fn select_frame_with_view(
         && shown_row < shown
     {
         let x = inline_x(frame, area, inline);
-        let room = usize::from(area.right().saturating_sub(x));
+        let room = usize::from(body_right.saturating_sub(x));
         noted.push(crate::app::SpanRow {
             y: body_top.saturating_add(crate::text::to_u16(shown_row)),
             x,
-            end: area.right(),
+            end: body_right,
             text: visible_draft(&inline.text, inline.caret, room),
             join: Join::Break,
         });
@@ -916,9 +915,9 @@ pub(crate) fn select_frame_with_view(
         }
         noted.push(crate::app::SpanRow {
             y,
-            x: area.x,
-            end: area.right(),
-            text: crate::format::cut(line, usize::from(area.width)),
+            x: body_x,
+            end: body_right,
+            text: crate::format::cut(line, usize::from(body_width)),
             join: crate::rows::Join::Break,
         });
         y = y.saturating_add(1);
@@ -929,7 +928,7 @@ pub(crate) fn select_frame_with_view(
         // The field's `> ` prompt marks the edit; the copy reads the
         // text after it, scrolled as drawn, as the input box reads past
         // its prompt.
-        let room = usize::from(area.width).saturating_sub(3);
+        let room = usize::from(body_width).saturating_sub(3);
         let skip = caret.saturating_sub(room);
         let shown: String = text
             .chars()
@@ -938,8 +937,8 @@ pub(crate) fn select_frame_with_view(
             .collect();
         noted.push(crate::app::SpanRow {
             y,
-            x: area.x.saturating_add(2),
-            end: area.right(),
+            x: body_x.saturating_add(2),
+            end: body_right,
             text: shown,
             join: crate::rows::Join::Break,
         });

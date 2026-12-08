@@ -118,13 +118,13 @@ fn replacement_keeps_frame_chrome_targets_and_selection_text() {
             "frame row {y} stays built in"
         );
     }
-    assert!(row(&shown, 1).contains("replacement zero"));
-    assert!(row(&shown, 2).contains("click me"));
-    assert!(row(&shown, 3).contains("replacement two"));
+    assert!(row(&shown, 2).contains("replacement zero"));
+    assert!(row(&shown, 3).contains("click me"));
+    assert!(row(&shown, 4).contains("replacement two"));
     for at in 0..3 {
         assert!(targets.iter().any(|target| {
             target.id == TargetId::View(Spot::Row(at))
-                && target.rect == Rect::new(0, u16::try_from(at + 1).unwrap(), 24, 1)
+                && target.rect == Rect::new(2, u16::try_from(at + 2).unwrap(), 20, 1)
         }));
     }
     assert!(
@@ -141,7 +141,7 @@ fn replacement_keeps_frame_chrome_targets_and_selection_text() {
             Some((key, target))
         })
         .expect("the extension click span is a target");
-    assert_eq!(target.rect, Rect::new(0, 2, 8, 1));
+    assert_eq!(target.rect, Rect::new(2, 3, 8, 1));
     assert_eq!(
         bound.cache.click_target(key),
         Some(("slot-test".into(), SLOT.into(), "go".into()))
@@ -153,10 +153,10 @@ fn replacement_keeps_frame_chrome_targets_and_selection_text() {
     swapped::select_frame_with_view(&app, &frame, area, &mut selected, Some(&fitted));
     let mut select = |kind, col, row| app.on_select(&crate::keys::Mouse { kind, col, row }, &[]);
     use crate::keys::{Button, MouseKind};
-    assert_eq!(select(MouseKind::Press(Button::Left), 0, 1), Effect::None);
-    assert_eq!(select(MouseKind::Drag(Button::Left), 23, 3), Effect::None);
+    assert_eq!(select(MouseKind::Press(Button::Left), 2, 2), Effect::None);
+    assert_eq!(select(MouseKind::Drag(Button::Left), 23, 4), Effect::None);
     assert_eq!(
-        select(MouseKind::Release, 23, 3),
+        select(MouseKind::Release, 23, 4),
         Effect::Copy("replacement zero\nclick me\nreplacement two".to_owned())
     );
 }
@@ -176,8 +176,8 @@ fn body_text_geometry_respects_area_origin_gutter_and_surface_inset() {
     assert_eq!(crate::view::view_slot::body_width(&frame, area), 14);
 
     frame.list = List::default().gutter_surface();
-    assert_eq!(crate::view::view_slot::body_text_x(&frame, area), 16);
-    assert_eq!(crate::view::view_slot::body_width(&frame, area), 10);
+    assert_eq!(crate::view::view_slot::body_text_x(&frame, area), 14);
+    assert_eq!(crate::view::view_slot::body_width(&frame, area), 14);
 }
 
 #[test]
