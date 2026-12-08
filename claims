@@ -450,3 +450,5 @@ docs/testing/fakes.md:259-259	fiber-5773	plan	2026-12-08T06:30:15Z	roundhouse-70
 docs/testing/fakes.md:261-261	fiber-5773	plan	2026-12-08T06:30:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
 docs/testing/fakes.md:263-263	fiber-5773	plan	2026-12-08T06:30:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
 docs/testing/fakes.md:282-282	fiber-5773	plan	2026-12-08T06:30:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
+crates/loop/src/lib.rs	fiber-5773	grant	2026-12-08T06:59:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
+crates/loop/prompt/reviewer.md	fiber-5773	grant	2026-12-08T06:59:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5773-reviewer-cache-hits-3	
