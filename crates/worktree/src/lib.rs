@@ -568,7 +568,24 @@ pub(crate) fn check_identity_with(
         // The child already exited, for example when the path is not a git
         // repository: its status below decides.
     }
-    let status = wait_bounded(&mut child, clock, bound, path)?;
+    let status = support::git::wait_bounded(&mut child, bound, clock, |child| {
+        match child.kill() {
+            Ok(()) | Err(_) => {}
+        }
+        match child.wait() {
+            Ok(_) | Err(_) => {}
+        }
+    })
+    .map_err(|source| {
+        if source.kind() == io::ErrorKind::TimedOut {
+            command_failed(path, "cat-file --batch-check", source)
+        } else {
+            Error::Io {
+                path: path.to_owned(),
+                source,
+            }
+        }
+    })?;
     let mut stdout = Vec::new();
     if let Some(mut pipe) = child.stdout.take()
         && pipe.read_to_end(&mut stdout).is_err()
@@ -600,61 +617,6 @@ fn batch_output_has_commit<'a>(lines: impl IntoIterator<Item = &'a str>) -> bool
     lines
         .into_iter()
         .any(|line| line.split_whitespace().nth(1) == Some("commit"))
-}
-
-/// Waits for `child` up to `bound` on `clock`, killing it past the deadline.
-/// A spawn-status failure is an I/O error on the path; anything else the
-/// caller maps.
-fn wait_bounded(
-    child: &mut std::process::Child,
-    clock: &dyn Clock,
-    bound: Duration,
-    path: &Path,
-) -> Result<std::process::ExitStatus, Error> {
-    let started = clock.now();
-    let mut first_poll = true;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(status),
-            Ok(None) => {}
-            Err(source) => {
-                match child.kill() {
-                    Ok(()) | Err(_) => {}
-                }
-                match child.wait() {
-                    Ok(_) | Err(_) => {}
-                }
-                return Err(Error::Io {
-                    path: path.to_owned(),
-                    source,
-                });
-            }
-        }
-        let elapsed = clock.now().saturating_duration_since(started);
-        if elapsed >= bound {
-            match child.kill() {
-                Ok(()) | Err(_) => {}
-            }
-            match child.wait() {
-                Ok(_) | Err(_) => {}
-            }
-            return Err(command_failed(
-                path,
-                "cat-file --batch-check",
-                io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "git command did not finish before its bound",
-                ),
-            ));
-        }
-        let interval = if first_poll {
-            first_poll = false;
-            Duration::from_millis(1)
-        } else {
-            Duration::from_millis(10)
-        };
-        clock.sleep(interval.min(bound.saturating_sub(elapsed)));
-    }
 }
 
 #[cfg(test)]

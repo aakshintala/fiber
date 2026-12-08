@@ -19,7 +19,7 @@ use std::fs;
 use std::io::{BufReader, ErrorKind};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -1198,6 +1198,191 @@ fn an_auto_archived_worktree_session_resumes_and_is_listed_unarchived() {
             .any(|row| { row["session_id"] == id && row["archived"] != true }),
         "resuming unarchived the row: {rows}"
     );
+    drop(client);
+    hub.lock().unwrap().take().expect("the hub ran").finish();
+}
+
+/// Turns `dir` into a git repository with one commit.
+fn init_repo(dir: &Path) {
+    fakes::git::git(dir, &["init", "--quiet"]);
+    fs::write(dir.join("file.txt"), "x").unwrap();
+    fakes::git::git(dir, &["add", "."]);
+    fakes::git::git(dir, &["commit", "--quiet", "-m", "first"]);
+}
+
+#[test]
+fn a_hub_prompt_into_a_different_repository_is_refused_io_failed() {
+    let setup = Setup::new_with_fr_root();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    init_repo(&setup.workspace());
+    let roots = support::git_roots(&setup.workspace());
+    assert_eq!(roots.len(), 1);
+    let (code, lines) = setup.run(&["ask", "one"]);
+    assert_eq!(code, Some(0));
+    let id = lines[0]["session_id"].as_str().unwrap().to_owned();
+    // The background identity write lands before the exit: the hub resume
+    // below refuses on it rather than taking the legacy path.
+    assert!(
+        setup
+            .log(&id)
+            .iter()
+            .any(|line| line["kind"] == "workspace_identified"),
+        "the session recorded its workspace identity"
+    );
+    // The live session records its getcwd, which is canonical: on macOS
+    // `/var` is a symlink to `/private/var`, so the text form mismatches.
+    let workspace = fs::canonicalize(setup.workspace()).unwrap();
+    // Swap the workspace for an unrelated repository at the same path.
+    fs::remove_dir_all(&workspace).unwrap();
+    fs::create_dir_all(&workspace).unwrap();
+    init_repo(&workspace);
+    assert_ne!(
+        support::git_roots(&workspace),
+        roots,
+        "the fixture holds different roots"
+    );
+
+    let hub = Arc::new(Mutex::new(None));
+    let client = connect_hub(&setup, &hub);
+    // The hub spawns the resume in the workspace; the spawned child runs
+    // the shared identity check and refuses before anything starts (the
+    // `hub -> worktree` edge is still open on #5297, so no hub-side check).
+    client.send(&prompt("c_prompt", &id, "two"));
+    let refused = until_hub(&client, "the prompt refusal", |line| {
+        line["kind"] == "command_rejected"
+    });
+    assert_eq!(refused.len(), 1, "no tail before the refusal: {refused:?}");
+    let rejected = refused.last().unwrap();
+    assert_eq!(rejected["payload"]["command_id"], "c_prompt", "{rejected}");
+    assert_eq!(rejected["payload"]["code"], "io_failed", "{rejected}");
+    let message = rejected["payload"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("now holds a different repository"),
+        "{message}"
+    );
+    assert!(
+        message.contains(&workspace.display().to_string()),
+        "{message}"
+    );
+    // Nothing starts: no session process binds the socket, and the hub
+    // logs no resume.
+    assert!(!setup.home().join("run").join(&id).exists());
+    let log = setup.hub_log();
+    assert!(!log.contains("session_resumed"), "{log}");
+    assert_eq!(server.requests().len(), 1, "no model call runs on resume");
+    drop(client);
+    hub.lock().unwrap().take().expect("the hub ran").finish();
+}
+
+#[test]
+fn a_hub_prompt_into_the_same_repository_resumes() {
+    let setup = Setup::new_with_fr_root();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    init_repo(&setup.workspace());
+    let roots = support::git_roots(&setup.workspace());
+    assert_eq!(roots.len(), 1);
+    let (code, lines) = setup.run(&["ask", "one"]);
+    assert_eq!(code, Some(0));
+    let id = lines[0]["session_id"].as_str().unwrap().to_owned();
+    assert!(
+        setup
+            .log(&id)
+            .iter()
+            .any(|line| line["kind"] == "workspace_identified"),
+        "the session recorded its workspace identity"
+    );
+
+    let hub = Arc::new(Mutex::new(None));
+    let client = connect_hub(&setup, &hub);
+    client.send(&subscribe_line("c_sub", &id));
+    let replay = until_hub(&client, "the subscribe acknowledgement", |line| {
+        acknowledges(line, "c_sub")
+    });
+    let sub = support::Subscribed::from_ack(Some(&id), replay.last().unwrap().clone());
+    client.send(&prompt("c_prompt", &id, "two"));
+    let mut resumed = false;
+    let mut prompted = false;
+    let turn = until_hub(&client, "the resumed turn", |line| {
+        resumed |= line["kind"] == "fiber_started" && line["payload"]["resumed"] == true;
+        prompted |= acknowledges(line, "c_prompt");
+        resumed && prompted && line["kind"] == "turn_completed"
+    });
+    assert!(
+        turn.iter()
+            .any(|line| line["kind"] == "text_completed" && line["payload"]["text"] == "Hello."),
+        "{turn:?}"
+    );
+    assert_eq!(server.requests().len(), 2, "the resumed turn runs");
+    // A resume never identifies again: the log keeps its single event.
+    assert_eq!(
+        setup
+            .log(&id)
+            .iter()
+            .filter(|line| line["kind"] == "workspace_identified")
+            .count(),
+        1,
+        "a resume writes no identity of its own"
+    );
+
+    client.send(&close(&id));
+    until_exited(&client, &setup, Some(&sub));
+    drop(client);
+    let log = setup.hub_log();
+    assert_eq!(
+        log.matches("\"code\":\"session_resumed\"").count(),
+        1,
+        "{log}"
+    );
+    hub.lock().unwrap().take().expect("the hub ran").finish();
+}
+
+#[test]
+fn a_hub_prompt_into_a_deleted_workspace_keeps_no_longer_exists() {
+    let setup = Setup::new_with_fr_root();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    init_repo(&setup.workspace());
+    let (code, lines) = setup.run(&["ask", "one"]);
+    assert_eq!(code, Some(0));
+    let id = lines[0]["session_id"].as_str().unwrap().to_owned();
+    assert!(
+        setup
+            .log(&id)
+            .iter()
+            .any(|line| line["kind"] == "workspace_identified"),
+        "the session recorded its workspace identity"
+    );
+    // The live session records its getcwd, which is canonical: on macOS
+    // `/var` is a symlink to `/private/var`, so the text form mismatches.
+    let workspace = fs::canonicalize(setup.workspace()).unwrap();
+    let hub = Arc::new(Mutex::new(None));
+    let client = connect_hub(&setup, &hub);
+    // The sessions exited; the plain workspace cannot be made again. The
+    // removal lands after the hub started, which runs in the workspace.
+    fs::remove_dir_all(setup.workspace()).unwrap();
+
+    client.send(&prompt("c_prompt", &id, "two"));
+    let refused = until_hub(&client, "the prompt refusal", |line| {
+        line["kind"] == "command_rejected"
+    });
+    assert_eq!(refused.len(), 1, "no tail before the refusal: {refused:?}");
+    let rejected = refused.last().unwrap();
+    assert_eq!(rejected["payload"]["command_id"], "c_prompt", "{rejected}");
+    assert_eq!(rejected["payload"]["code"], "io_failed", "{rejected}");
+    let message = rejected["payload"]["message"].as_str().unwrap();
+    assert!(message.contains("no longer exists"), "{message}");
+    assert!(
+        message.contains(&workspace.display().to_string()),
+        "{message}"
+    );
+    assert!(
+        !message.contains("different repository"),
+        "the missing path keeps its own refusal: {message}"
+    );
+    assert!(!setup.home().join("run").join(&id).exists());
+    assert_eq!(server.requests().len(), 1, "no model call runs on resume");
     drop(client);
     hub.lock().unwrap().take().expect("the hub ran").finish();
 }

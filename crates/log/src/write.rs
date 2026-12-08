@@ -261,6 +261,11 @@ impl Log {
             // log: a late background identity write is dropped, so the
             // terminal line stays last for every last-line read. Other
             // events keep their append semantics.
+            // debt: the `WorkspaceIdentified`-only refusal stands while the
+            // background identity write races teardown (the
+            // moved-acknowledgement race in the #5297 PR body); upgrade when
+            // emission no longer races teardown, e.g. moved onto the startup
+            // path, and the general post-terminal refusal covers it.
             return Err(Error::Ended {
                 session: inner.session_id.0.clone(),
             });

@@ -6,7 +6,7 @@ use std::io::{self, Read};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::time::Duration;
 
 use crate::clock::Clock;
@@ -243,20 +243,34 @@ pub fn output_bounded(
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr))
         .spawn()?;
+    let status = wait_bounded(&mut child, bound, clock, stop_process_group)?;
+    files.collect(status)
+}
+
+/// Waits for `child` up to `bound` on `clock`, polling every 1 ms first
+/// and every 10 ms after. Runs `stop` when the wait fails, so no descendant
+/// outlives the caller, then returns the wait error, or a timed-out error
+/// when the bound passes first.
+pub fn wait_bounded(
+    child: &mut Child,
+    bound: Duration,
+    clock: &dyn Clock,
+    stop: impl FnOnce(&mut Child),
+) -> io::Result<ExitStatus> {
     let started = clock.now();
     let mut first_poll = true;
-    let status = loop {
+    loop {
         match child.try_wait() {
-            Ok(Some(status)) => break status,
+            Ok(Some(status)) => return Ok(status),
             Ok(None) => {}
             Err(error) => {
-                stop_process_group(&mut child);
+                stop(child);
                 return Err(error);
             }
         }
         let elapsed = clock.now().saturating_duration_since(started);
         if elapsed >= bound {
-            stop_process_group(&mut child);
+            stop(child);
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "git command did not finish before its bound",
@@ -269,8 +283,7 @@ pub fn output_bounded(
             OUTPUT_POLL_INTERVAL
         };
         clock.sleep(interval.min(bound.saturating_sub(elapsed)));
-    };
-    files.collect(status)
+    }
 }
 
 /// Kills and reaps a bounded command's process group after an error or timeout.

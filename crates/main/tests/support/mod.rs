@@ -903,6 +903,16 @@ pub(crate) fn write_json(file: &Path, value: &Value) {
     fs::write(file, value.to_string()).unwrap();
 }
 
+/// The roots raw `git` reports in `dir`: the independent oracle for recorded
+/// roots (not `worktree::root_commits`, so a test does not grade its own
+/// homework).
+pub(crate) fn git_roots(dir: &Path) -> Vec<String> {
+    fakes::git::git(dir, &["rev-list", "--max-parents=0", "HEAD"])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Every regular file under `roots` holding `needle`, sorted: the
 /// secret-output invariant's probe (`import.rs`, `mcp_commands.rs`). A
 /// root that cannot be read holds nothing, and symlinked directories are

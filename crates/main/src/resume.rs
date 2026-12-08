@@ -501,6 +501,10 @@ fn resume_session(
             }
         };
     if let Some(check) = identity_check {
+        // debt: the refusal text is ruled (RULING-5297-1: "<path> now holds
+        // a different repository"), so only a ruling changing that message
+        // renames it; upgrade when such a ruling lands, keeping the remedy
+        // pointer in `docs/invocation.md` beside it.
         let refused = match check.join() {
             Ok(Ok(())) => None,
             Ok(Err(error)) => Some(failed(error.code(), error)),

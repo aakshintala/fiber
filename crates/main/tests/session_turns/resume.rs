@@ -30,7 +30,7 @@ use contract::{ActionId, CommandId, SessionId, TurnId};
 use fakes::{ProviderServer, Request, Response};
 use serde_json::{Value, json};
 use support::{
-    Deadline, KillGroup, KindName, Setup, first_line, function_call,
+    Deadline, KillGroup, KindName, Setup, first_line, function_call, git_roots,
     hello_inline_completed as hello, is_status, spawn_watched, stream, text_reply,
 };
 
@@ -2343,16 +2343,6 @@ fn a_resume_refuses_a_write_when_the_file_changed_while_down() {
             .contains("changed since it was read"),
         "{completed}"
     );
-}
-
-/// The roots raw `git` reports in `dir`: the independent oracle for recorded
-/// roots (not `worktree::root_commits`, so the test does not grade its own
-/// homework).
-fn git_roots(dir: &Path) -> Vec<String> {
-    fakes::git::git(dir, &["rev-list", "--max-parents=0", "HEAD"])
-        .lines()
-        .map(str::to_owned)
-        .collect()
 }
 
 /// Turns `dir` into a git repository with one commit.

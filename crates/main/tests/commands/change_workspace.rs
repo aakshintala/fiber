@@ -1622,15 +1622,6 @@ fn the_old_worktree_survives_the_move_and_a_later_prune_removes_it() {
     hubbed.finish();
 }
 
-/// The roots raw `git` reports in `dir`: the independent oracle for recorded
-/// roots (not `worktree::root_commits`).
-fn git_roots(dir: &Path) -> Vec<String> {
-    fakes::git::git(dir, &["rev-list", "--max-parents=0", "HEAD"])
-        .lines()
-        .map(str::to_owned)
-        .collect()
-}
-
 #[test]
 fn a_moved_session_identifies_the_target_workspace_once() {
     let setup = Setup::new();

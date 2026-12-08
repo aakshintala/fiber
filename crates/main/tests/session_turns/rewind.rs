@@ -1953,15 +1953,6 @@ fn a_rewind_rebuilds_seen_files_up_to_its_point() {
     hubbed.finish();
 }
 
-/// The roots raw `git` reports in `dir`: the independent oracle for recorded
-/// roots (not `worktree::root_commits`).
-fn git_roots(dir: &Path) -> Vec<String> {
-    fakes::git::git(dir, &["rev-list", "--max-parents=0", "HEAD"])
-        .lines()
-        .map(str::to_owned)
-        .collect()
-}
-
 #[test]
 fn a_rewound_session_identifies_its_own_workspace_once() {
     let setup = Setup::new();
