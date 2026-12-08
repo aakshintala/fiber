@@ -2657,6 +2657,53 @@ fn focus_window_keeps_the_top_when_model_meets_the_exclusive_bottom() {
     assert_eq!(top, model, "the window remains below the exclusive end");
 }
 
+#[test]
+fn focus_window_keeps_the_heading_when_model_fits_below_it() {
+    // `docs/tui.md`, "The model picker": keep the focused model when its heading still fits.
+    let mut view = choosing_current("acme/m2");
+    let model_at = view.sections[0].models[1].at;
+    view.focused = Some(model_at);
+    view.footer = vec![("Esc", "close")];
+
+    let width = 160;
+    let height = 12;
+    let fit = model_fit(&view, width, height);
+    assert_eq!(fit, 4);
+    let display = display_rows(&view, false);
+    let model = display
+        .rows
+        .iter()
+        .position(|row| row.focus == Some(model_at))
+        .expect("the focused model row");
+    let heading = (0..model)
+        .rev()
+        .find(|at| {
+            display.rows[*at].focus.is_none()
+                && display.rows[*at]
+                    .row
+                    .spans
+                    .first()
+                    .is_some_and(|span| span.content == "acme")
+        })
+        .expect("the provider heading");
+    let (start, _) = window(&view, fit);
+    let candidate_top = display.item_starts[start];
+    assert!(
+        heading < candidate_top,
+        "the heading precedes the candidate window"
+    );
+    assert!(
+        model >= candidate_top,
+        "the model remains in the candidate window"
+    );
+    assert!(
+        model < candidate_top + fit,
+        "the model is inside its exclusive end"
+    );
+
+    assert_eq!(focus_window_top(&view, width, height), heading);
+}
+
 /// A far focus resets to a nonzero window offset (`docs/tui.md`, "The model picker").
 #[test]
 fn focus_window_top_is_nonzero_for_a_far_focus() {
