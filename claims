@@ -384,13 +384,6 @@ crates/main/tests/hub_daemon/shutdown.rs	fiber-5157	grant	2026-12-08T05:58:57Z	r
 crates/main/tests/hub_daemon/socket.rs	fiber-5157	grant	2026-12-08T05:58:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-remainder	
 crates/main/tests/support/mod.rs	fiber-5157	grant	2026-12-08T05:58:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-remainder	
 crates/main/tests/screens/terminal.rs	fiber-5157	grant	2026-12-08T05:58:57Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5157-kind-lists-remainder	
-crates/main/src/tui_extensions_tests.rs:3-3	fiber-5781	plan	2026-12-08T06:06:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5781-vm-drop-deadline-flake	
-crates/main/src/tui_extensions_tests.rs:957-958	fiber-5781	plan	2026-12-08T06:06:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5781-vm-drop-deadline-flake	
-crates/main/src/tui_extensions_tests.rs:964-990	fiber-5781	plan	2026-12-08T06:06:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5781-vm-drop-deadline-flake	
-crates/main/src/tui_extensions_tests.rs:1007-1012	fiber-5781	plan	2026-12-08T06:06:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5781-vm-drop-deadline-flake	
-crates/main/src/tui_extensions_tests.rs:1016-1016	fiber-5781	plan	2026-12-08T06:06:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5781-vm-drop-deadline-flake	
-crates/main/src/tui_extensions_tests.rs:1039-1047	fiber-5781	plan	2026-12-08T06:06:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5781-vm-drop-deadline-flake	
-crates/main/src/tui_extensions_tests.rs:1049-1053	fiber-5781	plan	2026-12-08T06:06:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5781-vm-drop-deadline-flake	
 crates/loop/tests/fixtures/reviewer_eval/README.md:220-221	fiber-5773	plan	2026-12-08T06:07:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
 crates/loop/tests/fixtures/reviewer_eval/coverage.jsonl	fiber-5773	plan	2026-12-08T06:07:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
 crates/loop/tests/reviewer_eval.rs:659-660	fiber-5773	plan	2026-12-08T06:07:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5773-sweep-shape-config	
