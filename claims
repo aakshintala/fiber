@@ -64,3 +64,11 @@ crates/tui/src/app/doctor_view.rs	fiber-5189	grant	2026-12-08T22:52:02Z	roundhou
 crates/tui/src/settings_view.rs	fiber-5189	grant	2026-12-08T22:52:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
 crates/tui/src/view.rs	fiber-5189	grant	2026-12-08T22:52:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
 crates/tui/src/rebind.rs	fiber-5189	grant	2026-12-08T22:52:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
+crates/loop/prompt/reviewer.md	fiber-5807	plan	2026-12-08T23:16:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+crates/loop/src/reviewer_tests.rs	fiber-5807	plan	2026-12-08T23:16:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+crates/loop/src/prompt_tests.rs	fiber-5807	plan	2026-12-08T23:16:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+crates/main/tests/support/review_sweep.rs	fiber-5807	plan	2026-12-08T23:16:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+crates/main/examples/review_sweep.rs	fiber-5807	plan	2026-12-08T23:16:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+crates/main/tests/extension_host/review_sweep.rs	fiber-5807	plan	2026-12-08T23:16:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+docs/permissions.md	fiber-5807	plan	2026-12-08T23:16:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+research/reviewer-prompts/README.md	fiber-5807	plan	2026-12-08T23:16:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
