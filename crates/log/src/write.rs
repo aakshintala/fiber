@@ -91,6 +91,11 @@ struct Inner {
     /// Set by [`Log::end_watchers`]: nothing more is written, and a watcher
     /// registered afterwards starts closed.
     ended: bool,
+    /// Set when a `moved`, `rewound` or `fiber_exited` line is appended:
+    /// terminal lines stay last, so nothing appends after them. A
+    /// background identity write landing after one would break every
+    /// last-line read.
+    terminal_written: bool,
 }
 
 impl Log {
@@ -249,6 +254,14 @@ impl Log {
                 session: inner.session_id.0.clone(),
             });
         }
+        if inner.terminal_written {
+            // A `moved`, `rewound` or `fiber_exited` line is already the
+            // log's last line: terminal lines stay last, so nothing
+            // appends after them.
+            return Err(Error::Ended {
+                session: inner.session_id.0.clone(),
+            });
+        }
         let sync = fsyncs(event, action_id.is_some());
         let mut line = Envelope {
             kind: EventKind::from_name(event.kind()),
@@ -280,6 +293,14 @@ impl Log {
                 if let Err(e) = inner.write(&bytes, sync, installed, &mut spans) {
                     inner.stop(&e);
                     return Err(e);
+                }
+                if matches!(
+                    event,
+                    Event::Moved(_) | Event::Rewound(_) | Event::FiberExited(_)
+                ) {
+                    // Terminal lines stay last: mark the log so a racing
+                    // background write cannot land after one.
+                    inner.terminal_written = true;
                 }
             }
             Class::Ephemeral => {}
@@ -653,6 +674,7 @@ impl Inner {
             latest: BTreeMap::new(),
             failed: None,
             ended: false,
+            terminal_written: false,
         }
     }
 

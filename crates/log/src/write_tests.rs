@@ -1781,3 +1781,63 @@ fn open_replays_the_rate_and_appends_leave_it() {
         .unwrap();
     assert_eq!(opened.replayed_rate().rate().tokens(12), Some(11));
 }
+
+fn identified_event() -> Event {
+    Event::WorkspaceIdentified(contract::events::WorkspaceIdentified {
+        root_commits: vec!["abc".to_owned()],
+    })
+}
+
+fn rewound_event() -> Event {
+    Event::Rewound(contract::events::Rewound {
+        new_session_id: SessionId("s_new".into()),
+        seq: Seq(3),
+        from_session_id: None,
+        summary: None,
+    })
+}
+
+fn exited_event() -> Event {
+    Event::FiberExited(contract::events::FiberExited {
+        exit_code: 0,
+        usage: Usage::default(),
+        final_message: None,
+        error: None,
+        suspended_on: None,
+        questions: None,
+    })
+}
+
+fn refused_after_terminal(log: &Log) {
+    let refused = log.append(&identified_event(), None, None);
+    assert!(
+        matches!(&refused, Err(crate::Error::Ended { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(refused.unwrap_err().code(), ErrorCode::Closing);
+}
+
+#[test]
+fn nothing_appends_after_a_moved_line() {
+    let (sessions, log) = offer_log();
+    log.append(&identified_event(), None, None).unwrap();
+    log.append(&moved_event(), None, None).unwrap();
+    refused_after_terminal(&log);
+    let lines = crate::read(&sessions.path().join("s_1")).unwrap();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[1].kind(), EventKind::Moved);
+}
+
+#[test]
+fn nothing_appends_after_a_rewound_line() {
+    let (_sessions, log) = offer_log();
+    log.append(&rewound_event(), None, None).unwrap();
+    refused_after_terminal(&log);
+}
+
+#[test]
+fn nothing_appends_after_a_fiber_exited_line() {
+    let (_sessions, log) = offer_log();
+    log.append(&exited_event(), None, None).unwrap();
+    refused_after_terminal(&log);
+}
