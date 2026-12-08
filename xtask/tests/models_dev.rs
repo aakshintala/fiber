@@ -266,9 +266,16 @@ fn tinsel_alpha_free_accepts_its_max_only_thinking_row() {
 /// assertion.
 fn assert_zen_thinking_levels(id: &str, entry: serde_json::Value, levels: &[&str]) {
     let dir = TempDir::new("xtask-models-dev-zen-thinking");
-    let mut catalog: serde_json::Value = serde_json::from_slice(include_bytes!("models-dev.json"))
-        .expect("the committed models.dev snapshot is valid JSON");
-    catalog["opencode"]["models"][id] = entry;
+    let mut catalog: serde_json::Value =
+        serde_json::from_slice(include_bytes!("models-dev.json")).unwrap();
+    catalog
+        .get_mut("opencode")
+        .unwrap()
+        .get_mut("models")
+        .unwrap()
+        .as_object_mut()
+        .unwrap()
+        .insert(id.to_owned(), entry);
     let snapshot = dir.path().join("models-dev.json");
     std::fs::write(&snapshot, serde_json::to_vec(&catalog).unwrap()).unwrap();
 
@@ -286,13 +293,17 @@ fn assert_zen_thinking_levels(id: &str, entry: serde_json::Value, levels: &[&str
         .unwrap(),
     )
     .unwrap();
-    let model = generated["models"]
-        .as_array()
+    let model = generated
+        .get("models")
+        .and_then(serde_json::Value::as_array)
         .unwrap()
         .iter()
-        .find(|model| model["id"] == id)
-        .unwrap_or_else(|| panic!("the generated Zen catalog includes {id}"));
-    assert_eq!(model["thinking_levels"], serde_json::json!(levels));
+        .find(|model| model.get("id").and_then(serde_json::Value::as_str) == Some(id))
+        .unwrap();
+    assert_eq!(
+        model.get("thinking_levels").unwrap(),
+        &serde_json::json!(levels)
+    );
 }
 
 #[test]
