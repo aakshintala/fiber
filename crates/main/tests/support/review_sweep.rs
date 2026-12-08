@@ -27,7 +27,7 @@ use contract::tool::{Bound, Effects, EffectsError, Output, Tool};
 use contract::{ActionId, ErrorCode, Seq, SessionId, ThinkingLevel, TurnId};
 use r#loop::{
     BlockLimits, Loop, Model, PendingAsks, Permissions, PromptInputs, ReviewPrepared, Reviewed,
-    Reviewer, Session, Shown, render_reviewed,
+    Reviewer, Session, Shown, render_reviewed, render_tool_call_text,
 };
 use serde_json::{Map, Value};
 
@@ -1081,7 +1081,7 @@ impl std::fmt::Debug for Rebuilt {
     }
 }
 
-/// Rebuilds `entry` for `Loop::review`. The stored prefix carries the
+/// Rebuilds `entry` for `Loop::review`. The rebuilt prefix carries the
 /// entry's own call item last, so the loop cuts after it and sends the
 /// whole prefix. Person items need their seq and item, call items their
 /// action; a reply's shown keeps the raw reply without its `The agent: `
@@ -1139,6 +1139,21 @@ pub(crate) fn rebuild(entry: &Entry) -> Result<Rebuilt, String> {
             ),
         };
         reviewed.push(Reviewed { shown, input });
+    }
+    let ends_with_own_call = reviewed.last().is_some_and(|item| {
+        matches!(
+            &item.shown,
+            Shown::Call(action) if action.0.as_str() == entry.id.as_str()
+        )
+    });
+    if !ends_with_own_call {
+        reviewed.push(Reviewed {
+            shown: Shown::Call(ActionId(entry.id.clone())),
+            input: Input::User {
+                text: render_tool_call_text(&entry.tool, &Value::Object(entry.arguments.clone())),
+                images: Vec::new(),
+            },
+        });
     }
     let declared = entry.declared.clone();
     Ok(Rebuilt {
