@@ -28,7 +28,11 @@ resolved label at ``providers."codex".credential`` and moves it into
 place, so ``fiber ask`` finds the credential without a default.
 ``run()`` redirects the ``fiber ask`` event stream to
 ``/tmp/fiber-events/events.jsonl`` and downloads it to the host path in
-``FiberOptions.events_output``, where ``read_usage.py`` reads it. ``run()``
+``FiberOptions.events_output``, where ``read_usage.py`` reads it, and
+redirects ask's stderr to ``/tmp/fiber-events/ask.stderr``, always
+downloaded beside the events output. A non-zero ask exit raises with
+the redacted last lines of that capture: the setup-resolved label is
+replaced with a fixed marker, never echoed. ``run()``
 opens with the allowlist probe through the uploaded binary and bash
 ``/dev/tcp`` HTTP HEAD replies: the regex-log image ships no scripting
 runtime or download tools, so the probe uses only the already-present
@@ -116,7 +120,10 @@ CONTAINER_CONFIG_STAGING = "/tmp/fiber-config/config.json"
 CONTAINER_CONFIG_PATH = "~/.fiber/config.json"
 EVENTS_CONTAINER_DIR = "/tmp/fiber-events"
 EVENTS_CONTAINER_PATH = "/tmp/fiber-events/events.jsonl"
+ASK_STDERR_CONTAINER_PATH = "/tmp/fiber-events/ask.stderr"
 DEFAULT_EVENTS_OUTPUT = "events.jsonl"
+ASK_STDERR_TAIL_LINES = 10
+REDACTED_LABEL = "[credential label withheld]"
 ALLOWLIST_HOST = "chatgpt.com"
 CONTROL_HOST = "example.com"
 CONFIG_KEY = 'providers."codex".credential'
@@ -335,6 +342,22 @@ def container_config_staging() -> str:
     return CONTAINER_CONFIG_STAGING
 
 
+def redact_label(text: str, label: str | None) -> str:
+    """Replace the credential label with a fixed marker.
+
+    The label is an email address, so a verbatim stderr tail would echo
+    it. With no label available there is nothing to redact.
+    """
+    if not label:
+        return text
+    return text.replace(label, REDACTED_LABEL)
+
+
+def ask_stderr_tail(text: str, lines: int = ASK_STDERR_TAIL_LINES) -> str:
+    """The last ``lines`` lines of the captured ask stderr."""
+    return "\n".join(text.splitlines()[-lines:])
+
+
 def extension_install_command() -> str:
     """The container command installing the uploaded provider extension."""
     return f"{CONTAINER_BINARY_PATH} extension install {CONTAINER_EXTENSION_PATH}"
@@ -467,6 +490,7 @@ class FiberOptions(InstalledAgentOptions):
 class FiberAgent(BaseAgent):
     options_model = FiberOptions
     options: FiberOptions
+    _credential_label: str | None = None
 
     @staticmethod
     def name() -> str:
@@ -501,8 +525,21 @@ class FiberAgent(BaseAgent):
             return value
         return DEFAULT_EVENTS_OUTPUT
 
+    def _ask_stderr_output(self) -> str:
+        return str(Path(self._events_output()).parent / "ask.stderr")
+
+    def _redaction_label(self) -> str | None:
+        label = getattr(self, "_credential_label", None)
+        if label:
+            return label
+        try:
+            return resolve_credential_label()
+        except RuntimeError:
+            return None
+
     async def setup(self, environment: BaseEnvironment) -> None:
         label = resolve_credential_label()
+        self._credential_label = label
         credential = codex_credential_copy(label=label)
         self._ensure_host_credential(credential)
         binary = fiber_binary_copy()
@@ -640,7 +677,7 @@ class FiberAgent(BaseAgent):
         return (
             f"printf '%s' {shlex.quote(instruction)} "
             f"| {CONTAINER_BINARY_PATH} ask --model {MODEL_ID} - "
-            f"> {EVENTS_CONTAINER_PATH}"
+            f"> {EVENTS_CONTAINER_PATH} 2> {ASK_STDERR_CONTAINER_PATH}"
         )
 
     async def run(
@@ -651,14 +688,33 @@ class FiberAgent(BaseAgent):
     ) -> None:
         await self.check_allowlist(environment)
         result = await environment.exec(command=self.command_for(instruction))
-        if result.return_code != 0:
-            raise RuntimeError(f"fiber ask exited with status {result.return_code}")
-        events_output = self._events_output()
+        stderr_output = self._ask_stderr_output()
+        if result.return_code == 0:
+            events_output = self._events_output()
+            try:
+                await environment.download_file(EVENTS_CONTAINER_PATH, events_output)
+            except Exception as error:
+                raise RuntimeError(
+                    "fiber events download failed "
+                    f"for {EVENTS_CONTAINER_PATH} to {events_output}: "
+                    f"{type(error).__name__}"
+                ) from error
         try:
-            await environment.download_file(EVENTS_CONTAINER_PATH, events_output)
+            await environment.download_file(ASK_STDERR_CONTAINER_PATH, stderr_output)
         except Exception as error:
             raise RuntimeError(
-                "fiber events download failed "
-                f"for {EVENTS_CONTAINER_PATH} to {events_output}: "
+                "fiber ask stderr download failed "
+                f"for {ASK_STDERR_CONTAINER_PATH} to {stderr_output}: "
                 f"{type(error).__name__}"
             ) from error
+        if result.return_code != 0:
+            tail = ask_stderr_tail(
+                redact_label(
+                    Path(stderr_output).read_text(encoding="utf-8"),
+                    self._redaction_label(),
+                )
+            )
+            message = f"fiber ask exited with status {result.return_code}"
+            if tail:
+                message += f"\n{tail}"
+            raise RuntimeError(message)

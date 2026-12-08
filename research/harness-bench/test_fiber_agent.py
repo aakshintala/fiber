@@ -62,6 +62,8 @@ class FakeEnvironment:
         control_reachable=False,
         allowlist_reply="HTTP/1.1 301 Moved Permanently\r\n",
         control_reply=None,
+        ask_stderr="",
+        fail_stderr_download=False,
     ):
         self.return_code = return_code
         self.fail_prefixes = tuple(fail_prefixes)
@@ -74,6 +76,8 @@ class FakeEnvironment:
                 "HTTP/1.1 200 OK\r\n" if control_reachable else ""
             )
         self.control_reply = control_reply
+        self.ask_stderr = ask_stderr
+        self.fail_stderr_download = fail_stderr_download
         self.commands = []
         self.uploads = []
         self.dir_uploads = []
@@ -133,12 +137,16 @@ class FakeEnvironment:
         else:
             self._mkdir(str(Path(key).parent))
 
-    def seed_container_file(self, container_path, mode=0o600):
+    def seed_container_file(self, container_path, mode=0o600, content=b""):
         key = self._resolve(container_path)
         if key is None:
             raise AssertionError(f"unexpected container path: {container_path!r}")
         self._ensure_parent(key)
-        self._nodes[key] = {"kind": "file", "mode": mode}
+        self._nodes[key] = {
+            "kind": "file",
+            "mode": mode,
+            "content": bytes(content),
+        }
 
     def seed_container_dir(self, container_path):
         self._mkdir(container_path)
@@ -181,7 +189,10 @@ class FakeEnvironment:
 
     async def download_file(self, source_path, target_path):
         self.downloads.append((source_path, Path(target_path)))
-        if self.fail_download:
+        if self.fail_download or (
+            self.fail_stderr_download
+            and source_path == "/tmp/fiber-events/ask.stderr"
+        ):
             raise OSError("fake download refused")
         key = self._resolve(source_path)
         if key is None:
@@ -191,7 +202,7 @@ class FakeEnvironment:
             raise FileNotFoundError(f"missing container file: {source_path}")
         target = Path(target_path)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(b"")
+        target.write_bytes(self._nodes[real].get("content", b""))
 
     async def exec(self, *, command):
         self.commands.append(command)
@@ -270,8 +281,16 @@ class FakeEnvironment:
                 self.seed_container_file(
                     "/tmp/fiber-events/events.jsonl", mode=0o600
                 )
+            if "/tmp/fiber-events/ask.stderr" in command:
+                self.seed_container_file(
+                    "/tmp/fiber-events/ask.stderr",
+                    mode=0o600,
+                    content=self.ask_stderr.encode("utf-8"),
+                )
             return SimpleNamespace(
-                return_code=self.return_code, stdout="", stderr=""
+                return_code=self.return_code,
+                stdout="",
+                stderr=self.ask_stderr,
             )
         if "/dev/tcp/chatgpt.com/80" in command:
             # The allowlist HEAD probe is judged by its reply bytes,
@@ -372,7 +391,7 @@ class FiberAgentBehaviorTest(unittest.TestCase):
             ADAPTER.FiberAgent.command_for("don't run shell"),
             "printf '%s' 'don'\"'\"'t run shell' "
             "| /tmp/fiber-bin/fiber ask --model codex/gpt-6-luna - "
-            "> /tmp/fiber-events/events.jsonl",
+            "> /tmp/fiber-events/events.jsonl 2> /tmp/fiber-events/ask.stderr",
         )
 
     def test_run_reports_fiber_exit_status(self):
@@ -403,6 +422,7 @@ class FiberAgentBehaviorTest(unittest.TestCase):
                         self.fail("a failed fiber ask must fail the Harbor agent")
 
                 asyncio.run(run())
+                stderr_output = str(Path(events_output).parent / "ask.stderr")
                 self.assertEqual(
                     environment.commands,
                     [
@@ -411,6 +431,7 @@ class FiberAgentBehaviorTest(unittest.TestCase):
                         "printf '%s' 'fix file; do not run shell' "
                         "| /tmp/fiber-bin/fiber ask --model codex/gpt-6-luna - "
                         "> /tmp/fiber-events/events.jsonl"
+                        " 2> /tmp/fiber-events/ask.stderr"
                     ],
                 )
                 if return_code == 0:
@@ -420,11 +441,23 @@ class FiberAgentBehaviorTest(unittest.TestCase):
                             (
                                 "/tmp/fiber-events/events.jsonl",
                                 Path(events_output),
-                            )
+                            ),
+                            (
+                                "/tmp/fiber-events/ask.stderr",
+                                Path(stderr_output),
+                            ),
                         ],
                     )
                 else:
-                    self.assertEqual(environment.downloads, [])
+                    self.assertEqual(
+                        environment.downloads,
+                        [
+                            (
+                                "/tmp/fiber-events/ask.stderr",
+                                Path(stderr_output),
+                            ),
+                        ],
+                    )
 
 
 class FakeFiberHomeTest(unittest.TestCase):
@@ -721,12 +754,19 @@ class CredentialSetupTest(FakeFiberHomeTest):
                 ADAPTER.probe_control_command(),
                 "printf '%s' 'fix file; do not run shell' "
                 "| /tmp/fiber-bin/fiber ask --model codex/gpt-6-luna - "
-                "> /tmp/fiber-events/events.jsonl",
+                "> /tmp/fiber-events/events.jsonl"
+                " 2> /tmp/fiber-events/ask.stderr",
             ],
         )
         self.assertEqual(
             environment.downloads,
-            [("/tmp/fiber-events/events.jsonl", Path(events_output))],
+            [
+                ("/tmp/fiber-events/events.jsonl", Path(events_output)),
+                (
+                    "/tmp/fiber-events/ask.stderr",
+                    Path(events_output).parent / "ask.stderr",
+                ),
+            ],
         )
         for command in environment.commands:
             self.assertNotIn(FAKE_CREDENTIAL_CONTENT, command)
@@ -1287,11 +1327,15 @@ class EventsDownloadTest(FakeFiberHomeTest):
             "/tmp/fiber-bin/fiber ask --model codex/gpt-6-luna -", asks[0]
         )
         self.assertIn("> /tmp/fiber-events/events.jsonl", asks[0])
+        self.assertIn("2> /tmp/fiber-events/ask.stderr", asks[0])
         self.assertNotIn("fiber/codex/gpt-6-luna", asks[0])
         self.assertNotIn("| fiber ask ", asks[0])
         self.assertEqual(
             environment.downloads,
-            [("/tmp/fiber-events/events.jsonl", output)],
+            [
+                ("/tmp/fiber-events/events.jsonl", output),
+                ("/tmp/fiber-events/ask.stderr", self.fake_home / "ask.stderr"),
+            ],
         )
         self.assertTrue(output.is_file())
 
@@ -1306,6 +1350,123 @@ class EventsDownloadTest(FakeFiberHomeTest):
         self.assertIn("/tmp/fiber-events/events.jsonl", message)
         self.assertNotIn(FAKE_CREDENTIAL_CONTENT, message)
         self.assertFalse(output.exists())
+
+
+class AskStderrTest(FakeFiberHomeTest):
+    def _setup_then_run(self, environment, events_output):
+        async def setup_then_run():
+            agent = ADAPTER.FiberAgent()
+            await agent.setup(environment)
+            agent.options = SimpleNamespace(events_output=events_output)
+            await agent.run("fix file; do not run shell", environment, None)
+
+        return setup_then_run()
+
+    def test_run_downloads_stderr_on_success(self):
+        self._prepare_trial(label="work")
+        stderr_text = "warning: slow model\n"
+        environment = FakeEnvironment(ask_stderr=stderr_text)
+        self.addCleanup(environment.cleanup)
+        output = self.fake_home / "events.jsonl"
+        asyncio.run(self._setup_then_run(environment, str(output)))
+        stderr_output = self.fake_home / "ask.stderr"
+        self.assertEqual(
+            environment.downloads,
+            [
+                ("/tmp/fiber-events/events.jsonl", output),
+                ("/tmp/fiber-events/ask.stderr", stderr_output),
+            ],
+        )
+        self.assertEqual(stderr_output.read_text(encoding="utf-8"), stderr_text)
+
+    def test_failure_error_carries_redacted_tail(self):
+        self._prepare_trial(label="work")
+        lines = [f"event line {index}" for index in range(15)]
+        lines[12] = "credential for work expired"
+        lines[14] = "retry with work again"
+        environment = FakeEnvironment(
+            return_code=1, ask_stderr="\n".join(lines) + "\n"
+        )
+        self.addCleanup(environment.cleanup)
+        output = self.fake_home / "events.jsonl"
+        with self.assertRaises(RuntimeError) as caught:
+            asyncio.run(self._setup_then_run(environment, str(output)))
+        self.assertEqual(
+            str(caught.exception),
+            "fiber ask exited with status 1\n"
+            + "\n".join(
+                [
+                    "event line 5",
+                    "event line 6",
+                    "event line 7",
+                    "event line 8",
+                    "event line 9",
+                    "event line 10",
+                    "event line 11",
+                    "credential for [credential label withheld] expired",
+                    "event line 13",
+                    "retry with [credential label withheld] again",
+                ]
+            ),
+        )
+        message = str(caught.exception)
+        self.assertNotIn("work", message)
+        self.assertIn("[credential label withheld]", message)
+        self.assertEqual(
+            environment.downloads,
+            [
+                (
+                    "/tmp/fiber-events/ask.stderr",
+                    self.fake_home / "ask.stderr",
+                ),
+            ],
+        )
+
+    def test_run_only_without_config_never_crashes(self):
+        environment = FakeEnvironment(return_code=1, ask_stderr="boom\nbust")
+        self.addCleanup(environment.cleanup)
+        output = self.fake_home / "events.jsonl"
+
+        async def run_only():
+            agent = ADAPTER.FiberAgent()
+            agent.options = SimpleNamespace(events_output=str(output))
+            await agent.run("fix file; do not run shell", environment, None)
+
+        with self.assertRaises(RuntimeError) as caught:
+            asyncio.run(run_only())
+        self.assertEqual(
+            str(caught.exception), "fiber ask exited with status 1\nboom\nbust"
+        )
+
+    def test_stderr_download_failure(self):
+        self._prepare_trial()
+        environment = FakeEnvironment(fail_stderr_download=True)
+        self.addCleanup(environment.cleanup)
+        output = self.fake_home / "events.jsonl"
+        with self.assertRaises(RuntimeError) as caught:
+            asyncio.run(self._setup_then_run(environment, str(output)))
+        message = str(caught.exception)
+        self.assertIn("fiber ask stderr download failed", message)
+        self.assertIn("/tmp/fiber-events/ask.stderr", message)
+        self.assertNotIn(FAKE_CREDENTIAL_CONTENT, message)
+
+    def test_tail_and_redact_helpers(self):
+        self.assertEqual(ADAPTER.ask_stderr_tail("a\nb\nc"), "a\nb\nc")
+        self.assertEqual(ADAPTER.ask_stderr_tail(""), "")
+        long_text = "\n".join(f"line {index}" for index in range(15))
+        self.assertEqual(
+            ADAPTER.ask_stderr_tail(long_text),
+            "\n".join(f"line {index}" for index in range(5, 15)),
+        )
+        self.assertEqual(
+            ADAPTER.ask_stderr_tail(long_text, lines=2), "line 13\nline 14"
+        )
+        self.assertEqual(
+            ADAPTER.redact_label("use work here", "work"),
+            "use [credential label withheld] here",
+        )
+        self.assertEqual(ADAPTER.redact_label("untouched", None), "untouched")
+        self.assertEqual(ADAPTER.redact_label("untouched", ""), "untouched")
 
 
 class AllowlistProbeTest(FakeFiberHomeTest):
@@ -1374,7 +1535,13 @@ class AllowlistProbeTest(FakeFiberHomeTest):
         self.assertEqual(environment.commands[-1], asks[0])
         self.assertEqual(
             environment.downloads,
-            [("/tmp/fiber-events/events.jsonl", Path(events_output))],
+            [
+                ("/tmp/fiber-events/events.jsonl", Path(events_output)),
+                (
+                    "/tmp/fiber-events/ask.stderr",
+                    Path(events_output).parent / "ask.stderr",
+                ),
+            ],
         )
 
     def test_run_refuses_without_bash(self):
@@ -1477,7 +1644,13 @@ class AllowlistProbeTest(FakeFiberHomeTest):
         )
         self.assertEqual(
             environment.downloads,
-            [("/tmp/fiber-events/events.jsonl", Path(events_output))],
+            [
+                ("/tmp/fiber-events/events.jsonl", Path(events_output)),
+                (
+                    "/tmp/fiber-events/ask.stderr",
+                    Path(events_output).parent / "ask.stderr",
+                ),
+            ],
         )
 
 
