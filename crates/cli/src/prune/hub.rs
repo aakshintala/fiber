@@ -182,7 +182,7 @@ fn expect_sets(selected: &sessions::Selected) -> BTreeMap<SessionId, BTreeSet<Se
                     | sessions::SessionRow::Unreadable { .. } => continue,
                 };
                 if *at == index
-                    && let Some(session_id) = selected.ids.get(id)
+                    && let Some(session_id) = selected.ids.get(id.as_str())
                 {
                     set.insert(session_id.clone());
                 }

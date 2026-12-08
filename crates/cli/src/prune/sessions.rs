@@ -21,7 +21,7 @@ pub(crate) enum SessionRow {
     /// An old exited session to delete.
     Deletable {
         /// The session.
-        id: String,
+        id: SessionId,
         /// Whole days old, floored.
         age_days: u64,
         /// Logical bytes.
@@ -34,30 +34,30 @@ pub(crate) enum SessionRow {
     /// An old session kept because a session it is not deleting points at it.
     Blocked {
         /// The session.
-        id: String,
+        id: SessionId,
         /// Whole days old, floored.
         age_days: u64,
         /// `D(s)` minus `C`, sorted.
-        blockers: Vec<String>,
+        blockers: Vec<SessionId>,
     },
     /// A session skipped with the cycle it sits in or under.
     Cycle {
         /// The session.
-        id: String,
+        id: SessionId,
         /// Whole days old, floored.
         age_days: u64,
         /// The cyclic sessions in its closure, sorted.
-        members: Vec<String>,
+        members: Vec<SessionId>,
     },
     /// A session whose last line does not read.
     Unreadable {
         /// The session.
-        id: String,
+        id: SessionId,
     },
     /// A dependent cascade deletes with its root.
     Continues {
         /// The session.
-        id: String,
+        id: SessionId,
         /// Whole days old, floored; `None` when its last line does not
         /// read, which never blocks the root's cascade delete.
         age_days: Option<u64>,
@@ -66,7 +66,7 @@ pub(crate) enum SessionRow {
         /// The session's directory.
         dir: PathBuf,
         /// The session it directly continues.
-        parent: String,
+        parent: SessionId,
         /// The index into the deletes that removes it.
         delete: usize,
     },
@@ -78,14 +78,13 @@ pub(crate) struct Selected {
     pub(crate) rows: Vec<SessionRow>,
     /// The hub calls, in send order.
     pub(crate) deletes: Vec<Delete>,
-    /// The parsed IDs behind the printable row IDs.
+    /// Session IDs keyed by their text form for hub cascade expectations.
     pub(crate) ids: BTreeMap<String, SessionId>,
 }
 
 /// An old exited in-scope session with its age and size.
 struct Candidate {
-    id: String,
-    session_id: SessionId,
+    id: SessionId,
     dir: PathBuf,
     age_days: u64,
     bytes: u64,
@@ -130,29 +129,15 @@ pub(crate) fn select_scoped(
             ids: BTreeMap::new(),
         };
     };
-    let mut by_id: HashMap<String, (PathBuf, Option<String>)> = HashMap::new();
+    let mut by_id: HashMap<SessionId, (PathBuf, Option<SessionId>)> = HashMap::new();
     for started in all {
-        by_id.entry(started.id.as_str().to_owned()).or_insert((
-            started.dir.clone(),
-            started
-                .forked_from
-                .as_ref()
-                .map(|id| id.as_str().to_owned()),
-        ));
+        by_id
+            .entry(started.id.clone())
+            .or_insert((started.dir.clone(), started.forked_from.clone()));
     }
     let children = log::Children::of(all);
-    let dependents_of = |id: &SessionId| {
-        children
-            .dependents(id)
-            .into_iter()
-            .map(|id| id.as_str().to_owned())
-            .collect::<Vec<_>>()
-    };
-    let cyclic: BTreeSet<String> = children
-        .cyclic()
-        .into_iter()
-        .map(|id| id.as_str().to_owned())
-        .collect();
+    let dependents_of = |id: &SessionId| children.dependents(id);
+    let cyclic: BTreeSet<SessionId> = children.cyclic().into_iter().collect();
     let project = match scope {
         super::Scope::Project(workspace) => Some(worktree::resolve_project(workspace)),
         super::Scope::HubWide => None,
@@ -164,8 +149,8 @@ pub(crate) fn select_scoped(
     let mut memo: HashMap<String, bool> = HashMap::new();
     let now_ms = wall_ms(now);
     let mut candidates: Vec<Candidate> = Vec::new();
-    let mut unreadable: Vec<String> = Vec::new();
-    let mut in_scope = |_id: &str, dir: &Path, workspace: &Option<String>| -> bool {
+    let mut unreadable: Vec<SessionId> = Vec::new();
+    let mut in_scope = |dir: &Path, workspace: &Option<String>| -> bool {
         let Some(resolved) = project.as_ref() else {
             return true;
         };
@@ -190,7 +175,7 @@ pub(crate) fn select_scoped(
         }
     };
     for started in all {
-        if !in_scope(started.id.as_str(), &started.dir, &started.workspace) {
+        if !in_scope(&started.dir, &started.workspace) {
             continue;
         }
         if started.workspace.is_none() {
@@ -205,7 +190,7 @@ pub(crate) fn select_scoped(
             continue;
         }
         let Some(ts) = log::last_ts(&started.dir) else {
-            unreadable.push(started.id.as_str().to_owned());
+            unreadable.push(started.id.clone());
             continue;
         };
         let diff = now_ms.saturating_sub(ts);
@@ -213,8 +198,7 @@ pub(crate) fn select_scoped(
             continue;
         }
         candidates.push(Candidate {
-            id: started.id.as_str().to_owned(),
-            session_id: started.id.clone(),
+            id: started.id.clone(),
             dir: started.dir.clone(),
             age_days: diff / (24 * 60 * 60 * 1000),
             bytes: log::session_bytes(&started.dir),
@@ -222,19 +206,17 @@ pub(crate) fn select_scoped(
     }
     candidates.sort_by(|a, b| a.id.cmp(&b.id));
     unreadable.sort();
-    let in_c: BTreeSet<String> = candidates.iter().map(|c| c.id.clone()).collect();
-    let depend_sets: HashMap<String, BTreeSet<String>> = candidates
+    let in_c: BTreeSet<SessionId> = candidates.iter().map(|c| c.id.clone()).collect();
+    let depend_sets: HashMap<SessionId, BTreeSet<SessionId>> = candidates
         .iter()
         .map(|c| {
             (
                 c.id.clone(),
-                dependents_of(&c.session_id)
-                    .into_iter()
-                    .collect::<BTreeSet<_>>(),
+                dependents_of(&c.id).into_iter().collect::<BTreeSet<_>>(),
             )
         })
         .collect();
-    let closure_has_cycle = |id: &str| -> bool {
+    let closure_has_cycle = |id: &SessionId| -> bool {
         if cyclic.contains(id) {
             return true;
         }
@@ -242,22 +224,27 @@ pub(crate) fn select_scoped(
             .get(id)
             .is_some_and(|set| set.iter().any(|d| cyclic.contains(d)))
     };
-    let cycle_members = |id: &str| -> Vec<String> {
-        let mut members: BTreeSet<String> = BTreeSet::new();
+    let cycle_members = |id: &SessionId| -> Vec<SessionId> {
+        let mut members: BTreeSet<SessionId> = BTreeSet::new();
         if cyclic.contains(id) {
-            members.insert(id.to_owned());
+            members.insert(id.clone());
         }
         if let Some(set) = depend_sets.get(id) {
             members.extend(set.iter().filter(|d| cyclic.contains(*d)).cloned());
         }
         members.into_iter().collect()
     };
-    let mut selected = if cascade {
+    let ids = all
+        .iter()
+        .map(|started| (started.id.as_str().to_owned(), started.id.clone()))
+        .collect();
+    if cascade {
         select_cascade(
             &candidates,
             &depend_sets,
             &by_id,
             &unreadable,
+            ids,
             closure_has_cycle,
             cycle_members,
             now_ms,
@@ -268,26 +255,23 @@ pub(crate) fn select_scoped(
             &in_c,
             &depend_sets,
             &unreadable,
+            ids,
             closure_has_cycle,
             cycle_members,
         )
-    };
-    selected.ids = all
-        .iter()
-        .map(|started| (started.id.as_str().to_owned(), started.id.clone()))
-        .collect();
-    selected
+    }
 }
 
 /// Selection without `--cascade`: `s` is deleted when `D(s)` is a subset of
 /// `C`, sent without cascade ordered by `|D|` then id.
 fn select_plain(
     candidates: &[Candidate],
-    in_c: &BTreeSet<String>,
-    depend_sets: &HashMap<String, BTreeSet<String>>,
-    unreadable: &[String],
-    closure_has_cycle: impl Fn(&str) -> bool,
-    cycle_members: impl Fn(&str) -> Vec<String>,
+    in_c: &BTreeSet<SessionId>,
+    depend_sets: &HashMap<SessionId, BTreeSet<SessionId>>,
+    unreadable: &[SessionId],
+    ids: BTreeMap<String, SessionId>,
+    closure_has_cycle: impl Fn(&SessionId) -> bool,
+    cycle_members: impl Fn(&SessionId) -> Vec<SessionId>,
 ) -> Selected {
     let mut rows = Vec::new();
     let mut ordered: Vec<&Candidate> = Vec::new();
@@ -305,7 +289,7 @@ fn select_plain(
         if set.iter().all(|d| in_c.contains(d)) {
             ordered.push(candidate);
         } else {
-            let mut blockers: Vec<String> =
+            let mut blockers: Vec<SessionId> =
                 set.iter().filter(|d| !in_c.contains(*d)).cloned().collect();
             blockers.sort();
             rows.push(SessionRow::Blocked {
@@ -324,7 +308,7 @@ fn select_plain(
     for candidate in ordered {
         let delete = deletes.len();
         deletes.push(Delete {
-            id: candidate.session_id.clone(),
+            id: candidate.id.clone(),
             cascade: false,
         });
         rows.push(SessionRow::Deletable {
@@ -339,11 +323,7 @@ fn select_plain(
         rows.push(SessionRow::Unreadable { id: id.clone() });
     }
     rows.sort_by(row_id_cmp);
-    Selected {
-        rows,
-        deletes,
-        ids: BTreeMap::new(),
-    }
+    Selected { rows, deletes, ids }
 }
 
 /// Selection with `--cascade`: the roots get one `cascade` delete each,
@@ -354,11 +334,12 @@ fn select_plain(
 )]
 fn select_cascade(
     candidates: &[Candidate],
-    depend_sets: &HashMap<String, BTreeSet<String>>,
-    by_id: &HashMap<String, (PathBuf, Option<String>)>,
-    unreadable: &[String],
-    closure_has_cycle: impl Fn(&str) -> bool,
-    cycle_members: impl Fn(&str) -> Vec<String>,
+    depend_sets: &HashMap<SessionId, BTreeSet<SessionId>>,
+    by_id: &HashMap<SessionId, (PathBuf, Option<SessionId>)>,
+    unreadable: &[SessionId],
+    ids: BTreeMap<String, SessionId>,
+    closure_has_cycle: impl Fn(&SessionId) -> bool,
+    cycle_members: impl Fn(&SessionId) -> Vec<SessionId>,
     now_ms: u64,
 ) -> Selected {
     let clean: Vec<&Candidate> = candidates
@@ -380,11 +361,11 @@ fn select_cascade(
     roots.sort_by(|a, b| a.id.cmp(&b.id));
     let mut rows = Vec::new();
     let mut deletes = Vec::new();
-    let mut listed: BTreeSet<String> = BTreeSet::new();
+    let mut listed: BTreeSet<SessionId> = BTreeSet::new();
     for root in &roots {
         let delete = deletes.len();
         deletes.push(Delete {
-            id: root.session_id.clone(),
+            id: root.id.clone(),
             cascade: true,
         });
         rows.push(SessionRow::Deletable {
@@ -397,8 +378,7 @@ fn select_cascade(
         listed.insert(root.id.clone());
         let empty = BTreeSet::new();
         let set = depend_sets.get(&root.id).unwrap_or(&empty);
-        let mut members: Vec<String> = set.iter().cloned().collect();
-        members.sort();
+        let members: Vec<SessionId> = set.iter().cloned().collect();
         for member in members {
             if !listed.insert(member.clone()) {
                 continue;
@@ -434,11 +414,7 @@ fn select_cascade(
         }
     }
     rows.sort_by(row_id_cmp);
-    Selected {
-        rows,
-        deletes,
-        ids: BTreeMap::new(),
-    }
+    Selected { rows, deletes, ids }
 }
 
 /// Sorts session rows by id.
@@ -453,7 +429,7 @@ fn row_id(row: &SessionRow) -> &str {
         | SessionRow::Blocked { id, .. }
         | SessionRow::Cycle { id, .. }
         | SessionRow::Unreadable { id }
-        | SessionRow::Continues { id, .. } => id,
+        | SessionRow::Continues { id, .. } => id.as_str(),
     }
 }
 

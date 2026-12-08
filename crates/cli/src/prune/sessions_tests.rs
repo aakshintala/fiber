@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use contract::SessionId;
 use contract::clock::{Clock, wall_ms};
 use fakes::Deadline;
 use serde_json::json;
@@ -127,6 +128,10 @@ fn row_ids(rows: &[SessionRow]) -> Vec<&str> {
     rows.iter().map(super::row_id).collect()
 }
 
+fn session_id(text: &str) -> SessionId {
+    SessionId::parse(text).expect("valid session ID")
+}
+
 #[test]
 fn an_age_exactly_equal_to_older_than_is_kept() {
     let setup = Setup::new();
@@ -201,7 +206,7 @@ fn a_cascade_dependent_with_an_unreadable_last_line_is_still_deleted() {
     } = dependent
     {
         assert_eq!(*age_days, None);
-        assert_eq!(*parent, "s_00000000000000a1");
+        assert_eq!(parent.as_str(), "s_00000000000000a1");
         assert_eq!(*delete, 0);
         assert_eq!(*dir, child);
         assert!(*bytes > 0);
@@ -269,7 +274,7 @@ fn a_young_fork_blocks_an_old_root_and_the_row_names_it() {
     assert_eq!(row_ids(&selected.rows), ["s_00000000000000a1"]);
     assert!(matches!(&selected.rows[0], SessionRow::Blocked { .. }));
     if let SessionRow::Blocked { blockers, .. } = &selected.rows[0] {
-        assert_eq!(blockers, &["s_00000000000000b2".to_owned()]);
+        assert_eq!(blockers, &[session_id("s_00000000000000b2")]);
     }
 }
 
@@ -297,7 +302,7 @@ fn a_young_moved_child_blocks_an_old_root_and_the_row_names_it() {
     assert_eq!(row_ids(&selected.rows), ["s_00000000000000a1"]);
     assert!(matches!(&selected.rows[0], SessionRow::Blocked { .. }));
     if let SessionRow::Blocked { blockers, .. } = &selected.rows[0] {
-        assert_eq!(blockers, &["s_00000000000000b2".to_owned()]);
+        assert_eq!(blockers, &[session_id("s_00000000000000b2")]);
     }
 }
 
@@ -327,7 +332,7 @@ fn with_cascade_one_delete_for_the_root_covers_the_young_moved_child() {
     );
     assert!(matches!(
         &selected.rows[1],
-        SessionRow::Continues { parent, .. } if parent == "s_00000000000000a1"
+        SessionRow::Continues { parent, .. } if parent.as_str() == "s_00000000000000a1"
     ));
 }
 
@@ -353,7 +358,7 @@ fn a_chain_of_old_through_young_blocks_both_old_sessions() {
     for row in &selected.rows {
         assert!(matches!(row, SessionRow::Blocked { .. }));
         if let SessionRow::Blocked { blockers, .. } = row {
-            assert_eq!(blockers, &["s_00000000000000c3".to_owned()]);
+            assert_eq!(blockers, &[session_id("s_00000000000000c3")]);
         }
     }
 }
@@ -399,7 +404,7 @@ fn with_cascade_one_delete_for_the_root_covers_the_young_fork() {
     );
     assert!(matches!(
         &selected.rows[1],
-        SessionRow::Continues { parent, .. } if parent == "s_00000000000000a1"
+        SessionRow::Continues { parent, .. } if parent.as_str() == "s_00000000000000a1"
     ));
 }
 
@@ -585,8 +590,8 @@ fn a_cycle_of_old_sessions_is_skipped_in_both_modes_naming_both() {
                 assert_eq!(
                     members,
                     &[
-                        "s_00000000000000a1".to_owned(),
-                        "s_00000000000000b2".to_owned()
+                        session_id("s_00000000000000a1"),
+                        session_id("s_00000000000000b2")
                     ]
                 );
             }
@@ -632,9 +637,9 @@ fn an_old_root_whose_descendant_is_in_a_cycle_is_skipped_in_both_modes() {
             assert_eq!(
                 members,
                 &[
-                    "s_00000000000000a1".to_owned(),
-                    "s_00000000000000b2".to_owned(),
-                    "s_00000000000000c3".to_owned()
+                    session_id("s_00000000000000a1"),
+                    session_id("s_00000000000000b2"),
+                    session_id("s_00000000000000c3")
                 ]
             );
         }
@@ -658,7 +663,7 @@ fn an_old_root_whose_only_child_has_no_workspace_is_skipped_then_listed() {
     assert!(plain.deletes.is_empty());
     assert!(matches!(&plain.rows[0], SessionRow::Blocked { .. }));
     if let SessionRow::Blocked { blockers, .. } = &plain.rows[0] {
-        assert_eq!(blockers, &["s_00000000000000b2".to_owned()]);
+        assert_eq!(blockers, &[session_id("s_00000000000000b2")]);
     }
     let cascaded = setup.select(true);
     assert_eq!(cascaded.deletes.len(), 1);

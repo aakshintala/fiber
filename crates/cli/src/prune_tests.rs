@@ -377,7 +377,7 @@ fn dry_run_names_blockers_and_cycles_in_singular_and_plural() {
 #[test]
 fn finish_reports_the_exact_number_of_deletions_on_failure() {
     let rows = vec![super::sessions::SessionRow::Deletable {
-        id: "s_00000000000000a1".to_owned(),
+        id: SessionId::parse("s_00000000000000a1").expect("valid session ID"),
         age_days: 31,
         bytes: 4,
         dir: PathBuf::from("session"),
@@ -908,7 +908,7 @@ fn an_unreadable_older_than_is_usage_before_any_scan() {
 #[test]
 fn finish_takes_the_first_failures_code() {
     let rows = vec![super::sessions::SessionRow::Deletable {
-        id: "s_00000000000000a1".to_owned(),
+        id: SessionId::parse("s_00000000000000a1").expect("valid session ID"),
         age_days: 31,
         bytes: 4,
         dir: PathBuf::from("session"),

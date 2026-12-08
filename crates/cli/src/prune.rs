@@ -500,7 +500,8 @@ fn session_line(row: &sessions::SessionRow) -> String {
             ..
         } => {
             format!(
-                "session  {id}  {}  {}",
+                "session  {}  {}  {}",
+                id.as_str(),
                 format_age(*age_days),
                 format_size(*bytes)
             )
@@ -510,14 +511,15 @@ fn session_line(row: &sessions::SessionRow) -> String {
             age_days,
             blockers,
         } => {
-            let who = blockers.join(", ");
+            let who = join_session_ids(blockers);
             let verb = if blockers.len() == 1 {
                 "continues it"
             } else {
                 "continue it"
             };
             format!(
-                "session  {id}  {}  skipped: {who} {verb}",
+                "session  {}  {}  skipped: {who} {verb}",
+                id.as_str(),
                 format_age(*age_days)
             )
         }
@@ -526,22 +528,26 @@ fn session_line(row: &sessions::SessionRow) -> String {
             age_days,
             members,
         } => {
+            let who = join_session_ids(members);
             if members.len() == 1 {
                 format!(
-                    "session  {id}  {}  skipped: {} continues itself",
-                    format_age(*age_days),
-                    members.join(", ")
+                    "session  {}  {}  skipped: {who} continues itself",
+                    id.as_str(),
+                    format_age(*age_days)
                 )
             } else {
                 format!(
-                    "session  {id}  {}  skipped: {} continue each other",
-                    format_age(*age_days),
-                    members.join(", ")
+                    "session  {}  {}  skipped: {who} continue each other",
+                    id.as_str(),
+                    format_age(*age_days)
                 )
             }
         }
         sessions::SessionRow::Unreadable { id } => {
-            format!("session  {id}  skipped: its last line does not read")
+            format!(
+                "session  {}  skipped: its last line does not read",
+                id.as_str()
+            )
         }
         sessions::SessionRow::Continues {
             id,
@@ -555,11 +561,20 @@ fn session_line(row: &sessions::SessionRow) -> String {
                 None => "unknown".to_owned(),
             };
             format!(
-                "session  {id}  {age}  {}  continues {parent}",
-                format_size(*bytes)
+                "session  {}  {age}  {}  continues {}",
+                id.as_str(),
+                format_size(*bytes),
+                parent.as_str()
             )
         }
     }
+}
+
+fn join_session_ids(ids: &[SessionId]) -> String {
+    ids.iter()
+        .map(SessionId::as_str)
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// One diagnostics row: its kind, file name, age and size.
@@ -713,7 +728,7 @@ fn reconcile(
                 freed += bytes.saturating_sub(left);
                 if !accepted && let Some(failure) = hub_failure {
                     failures.push((
-                        format!("session {id}"),
+                        format!("session {}", id.as_str()),
                         failure.code.clone(),
                         failure.message.clone(),
                     ));
@@ -722,15 +737,15 @@ fn reconcile(
             Err(_) => {
                 if let Some(failure) = hub_failure {
                     failures.push((
-                        format!("session {id}"),
+                        format!("session {}", id.as_str()),
                         failure.code.clone(),
                         failure.message.clone(),
                     ));
                 } else {
                     failures.push((
-                        format!("session {id}"),
+                        format!("session {}", id.as_str()),
                         ErrorCode::IoFailed,
-                        format!("{id} could not be read after pruning"),
+                        format!("{} could not be read after pruning", id.as_str()),
                     ));
                 }
             }
