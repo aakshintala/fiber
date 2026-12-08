@@ -100,20 +100,6 @@ pub(crate) struct ValidProvider {
     pub(crate) funcs: Vec<String>,
 }
 
-/// A validated `fiber.harness` call: the entry to insert. The registry
-/// mints one reference per function in `funcs`.
-pub(crate) struct ValidHarness {
-    /// The harness's name.
-    pub(crate) name: String,
-    /// The timeout every harness function runs under.
-    pub(crate) timeout: Duration,
-    /// The harness's data, carried for the delegate runner.
-    pub(crate) data: BTreeMap<String, Value>,
-    /// Each function's name: `command`, `line`, `models` and `quota` when
-    /// declared as a function.
-    pub(crate) funcs: Vec<String>,
-}
-
 /// The `args` value at `index`, when the call passed one.
 fn arg(args: &[Value], index: usize) -> Option<&Value> {
     args.get(index)
@@ -144,14 +130,6 @@ fn is_tool_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
-/// Whether `name` is plain: non-empty with no whitespace, `/` or `:`.
-fn is_plain(name: &str) -> bool {
-    !name.is_empty()
-        && !name.chars().any(char::is_whitespace)
-        && !name.contains('/')
-        && !name.contains(':')
 }
 
 /// Whether `point` is a hook point.
@@ -671,70 +649,6 @@ pub(crate) fn check_provider(
     Checked::Accept(ValidProvider {
         name: name.clone(),
         timeouts,
-        funcs,
-    })
-}
-
-/// Validates one `fiber.harness` call's `args`: the documented
-/// registration (`docs/extensions.md`, "Registering"), with the Lua
-/// call's naming and timeout rules. Data keys ride along for the
-/// delegate runner; only the functions run. The registry refuses a
-/// duplicate name after this and mints the references.
-pub(crate) fn check_harness(args: &[Value]) -> Result<ValidHarness, String> {
-    let name = arg(args, 0);
-    let spec = arg(args, 1);
-    let fail = |why: &str| format!("`{}` harness not registered: {why}", shown(name));
-    let Some(Value::String(name)) = name else {
-        return Err(fail("the name must be a string"));
-    };
-    if !is_plain(name) {
-        return Err(fail(&format!(
-            "names are plain: `{name}` is empty or holds whitespace, `/` or `:`"
-        )));
-    }
-    let Some(Value::Object(spec)) = spec else {
-        return Err(fail(
-            "it takes a table of `timeout`, `command`, `line`, `models` and optionally `quota`",
-        ));
-    };
-    let timeout = match spec.get("timeout") {
-        None | Some(Value::Null) => return Err(fail("missing `timeout`")),
-        Some(value) => match millis(Some(value)) {
-            Some(millis) => Duration::from_millis(millis),
-            None => {
-                return Err(fail(
-                    "`timeout` must be a whole number of milliseconds above 0",
-                ));
-            }
-        },
-    };
-    for key in ["command", "line", "models"] {
-        if spec.get(key) != Some(&Value::Bool(true)) {
-            return Err(fail(&format!("`{key}` must be a function")));
-        }
-    }
-    let has_quota = match spec.get("quota") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(true)) => true,
-        _ => return Err(fail("`quota` must be a function")),
-    };
-    let mut data = BTreeMap::new();
-    for (key, value) in spec {
-        if !matches!(
-            key.as_str(),
-            "timeout" | "command" | "line" | "models" | "quota"
-        ) {
-            data.insert(key.clone(), value.clone());
-        }
-    }
-    let mut funcs = vec!["command".to_owned(), "line".to_owned(), "models".to_owned()];
-    if has_quota {
-        funcs.push("quota".to_owned());
-    }
-    Ok(ValidHarness {
-        name: name.clone(),
-        timeout,
-        data,
         funcs,
     })
 }

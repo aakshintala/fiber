@@ -520,14 +520,6 @@ impl ProcessExtension {
                     timeout,
                 ))
             }
-            "fiber.harness" => {
-                let harness = registry.harness().get(name)?;
-                Some((
-                    requests::RequestKind::Function,
-                    format!("harness {name}.{key}"),
-                    harness.timeout,
-                ))
-            }
             _ => None,
         }
     }

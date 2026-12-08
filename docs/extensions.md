@@ -1589,9 +1589,10 @@ handles input; `false` and `nil` let the terminal handle it. Enter on a focused
 click target in navigate mode calls `on_click`, as a click does
 (`docs/tui.md`, "Input and focus").
 
-The terminal currently routes only Esc to an extension-owned view or overlay.
-Esc closes that surface, and clicks still reach its `on_click` handler. Other
-keys keep their existing terminal routes until #5637 adds broader routing.
+Every key, typed text and paste reaches an open extension-owned view or
+overlay through its own `on_key`, under the terminal's Esc and second-Ctrl+C
+fallbacks (`docs/tui.md`, "Input and focus"). Clicks still reach its
+`on_click` handler.
 
 `fiber.command`'s `run`, `fiber.key`'s `run`, `on_key` and `on_click` can open
 a view or overlay by returning a table such as
@@ -1604,9 +1605,8 @@ failure; the terminal shows one `hook_failed` notice for that handler until
 `/reload`. Opening a surface takes focus; opening the same active slot again
 replaces its value without reopening it or moving focus. Only the active
 slot's own `on_key` or `on_click` can close it with `{ close = true }`. A close
-result cannot close another extension's surface. The terminal handles Esc
-itself; until #5637 adds broader routing, clicks are the only extension input
-callbacks routed from an open surface.
+result cannot close another extension's surface. An unhandled Esc closes the
+open surface through the built-in close instead.
 
 `on_key`, `on_click`, `fiber.key`'s `run` and `fiber.command`'s `run` make no
 host call: the terminal needs each answer before the next input. A host call

@@ -7,6 +7,34 @@
     {
       "base_url": "https://opencode.ai/zen/v1",
       "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true
+      },
+      "context_window": 1048576,
+      "cost": {
+        "cache_read": 0.033,
+        "cache_write": 1.375,
+        "input": 1.1,
+        "output": 3.3
+      },
+      "id": "amazon-ergo-1.0",
+      "input": [
+        "text"
+      ],
+      "max_output_tokens": 131072,
+      "name": "Amazon Ergo 1.0",
+      "protocol": "openai-completions",
+      "thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
         "cache_key_header": "x-opencode-session"
       },
       "context_window": 1000000,
@@ -328,44 +356,6 @@
     {
       "base_url": "https://opencode.ai/zen/v1",
       "compat": {
-        "cache_key_header": "x-opencode-session",
-        "thinking_budget": true
-      },
-      "context_window": 1000000,
-      "cost": {
-        "cache_read": 0.3,
-        "cache_write": 3.75,
-        "input": 3,
-        "output": 15,
-        "tiers": [
-          {
-            "cache_read": 0.6,
-            "cache_write": 7.5,
-            "input": 6,
-            "input_tokens_above": 200000,
-            "output": 22.5
-          }
-        ]
-      },
-      "id": "claude-sonnet-4-5",
-      "input": [
-        "text",
-        "image"
-      ],
-      "max_output_tokens": 64000,
-      "name": "Claude Sonnet 4.5",
-      "protocol": "anthropic-messages",
-      "thinking_levels": [
-        "off",
-        "minimal",
-        "low",
-        "medium",
-        "high"
-      ]
-    },
-    {
-      "base_url": "https://opencode.ai/zen/v1",
-      "compat": {
         "cache_key_header": "x-opencode-session"
       },
       "context_window": 1000000,
@@ -529,6 +519,32 @@
       "protocol": "openai-completions",
       "thinking_levels": [
         "off",
+        "low",
+        "high",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "max_tokens": true
+      },
+      "context_window": 1000000,
+      "cost": {
+        "cache_read": 0.024,
+        "input": 1.2,
+        "output": 4.8
+      },
+      "id": "deepseek-v4.1-flash-ultra-fast",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 384000,
+      "name": "DeepSeek V4.1 Flash Ultra Fast",
+      "protocol": "openai-completions",
+      "thinking_levels": [
         "low",
         "high",
         "max"
@@ -2124,6 +2140,9 @@
   ],
   "models_dev": {
     "pins": {
+      "amazon-ergo-1.0": [
+        "compat"
+      ],
       "claude-fable-5": [
         "compat"
       ],
@@ -2157,9 +2176,6 @@
       "claude-opus-5-5": [
         "compat"
       ],
-      "claude-sonnet-4-5": [
-        "compat"
-      ],
       "claude-sonnet-4-6": [
         "compat"
       ],
@@ -2176,6 +2192,9 @@
         "compat"
       ],
       "deepseek-v4.1-flash-free": [
+        "compat"
+      ],
+      "deepseek-v4.1-flash-ultra-fast": [
         "compat"
       ],
       "flint-40b-free": [

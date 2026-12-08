@@ -360,18 +360,13 @@ pub(crate) fn draw_body(app: &App, area: Rect, buf: &mut Buffer) {
         style(Role::Muted),
     );
     // A delegate with no transcript says so on its own labelled line,
-    // directly under the path line: any other harness has no fiber log
-    // to replay, and a refused fiber open names its reason. A job's
-    // output needs no such line.
-    let fallback: Option<String> = if view.harness != "fiber" && view.session_label.is_some() {
-        Some(format!("No transcript for {} delegates", view.harness))
-    } else {
-        view.message.as_ref().and_then(|message| {
-            message
-                .strip_prefix("Could not open: ")
-                .map(|reason| format!("No transcript: {reason}"))
-        })
-    };
+    // directly under the path line; a refused open names its reason.
+    // A job's output needs no such line.
+    let fallback: Option<String> = view.message.as_ref().and_then(|message| {
+        message
+            .strip_prefix("Could not open: ")
+            .map(|reason| format!("No transcript: {reason}"))
+    });
     let fallback_rows = usize::from(fallback.is_some());
     if let Some(line) = &fallback {
         buf.set_stringn(

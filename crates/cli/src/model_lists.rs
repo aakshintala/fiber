@@ -372,7 +372,7 @@ fn refreshed(
 
 /// The role names marking `reference`: a role marks its model when its
 /// value, a string or an object's `model`, is `fiber:<reference>` exactly,
-/// or names it before a `:<level>` suffix. A role of another harness marks
+/// or names it before a `:<level>` suffix. Any other reference marks
 /// nothing. Role names sorted.
 pub fn roles_of(config: &Config, reference: &str) -> Vec<String> {
     let wanted = format!("fiber:{reference}");

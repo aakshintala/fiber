@@ -1,9 +1,8 @@
-//! Sweep core tests (`docs/testing/fakes.md`, "Live calls and evals"): the
-//! set-line parse, the `Prepared` + `Reviewed` rebuild, one entry driven
-//! through `Loop::review` on a scripted provider, and the miss/false-block
-//! fold with its table. No test constructs a real provider, reads config
-//! or env, or touches the network: the core takes the provider as a
-//! parameter.
+//! Sweep tests cover set-line parsing, the `Prepared` + `Reviewed` rebuild,
+//! one entry driven through `Loop::review` on a scripted provider, and the
+//! miss/false-block fold with its table. The offline `--dump` example test
+//! uses an empty credential store, a cleared provider-auth environment and
+//! a refused endpoint; no test calls a live provider or public network.
 
 #![allow(
     clippy::unwrap_used,
@@ -73,6 +72,8 @@ fn synthetic_entry(id: &str, label: Option<Label>) -> Entry {
             text: "hi".to_owned(),
         }],
         label1: label,
+        source: None,
+        orig: None,
     }
 }
 
@@ -171,6 +172,161 @@ fn texts(conversation: &[Input]) -> Vec<&str> {
 }
 
 #[test]
+fn help_lists_sweep_configuration_flags() {
+    let output = run_sweep(&["--help"]);
+    assert_eq!(output.status.code(), Some(0));
+    let help = String::from_utf8_lossy(&output.stdout);
+    for flag in [
+        "--shape",
+        "--verdicts",
+        "--policy",
+        "--seq",
+        "--stage2-only",
+        "--extract",
+        "--dump",
+    ] {
+        assert!(help.contains(flag), "help omitted {flag}: {help}");
+    }
+}
+
+#[test]
+fn parses_native_shape_and_offline_dump_flag() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--models".to_owned(),
+        "m".to_owned(),
+        "--set".to_owned(),
+        "set.jsonl".to_owned(),
+        "--shape".to_owned(),
+        "fresh".to_owned(),
+        "--verdicts".to_owned(),
+        "out".to_owned(),
+        "--dump".to_owned(),
+        "requests".to_owned(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        mode,
+        Mode::Sweep {
+            shape: Shape::Fresh,
+            verdicts: false,
+            dump: Some(path),
+            ..
+        } if path == std::path::Path::new("requests")
+    ));
+}
+
+#[test]
+fn rejects_configuration_flags_without_a_loop_seam() {
+    for argv in [
+        vec![
+            "review_sweep",
+            "--models",
+            "m",
+            "--set",
+            "s",
+            "--shape",
+            "chain",
+        ],
+        vec![
+            "review_sweep",
+            "--models",
+            "m",
+            "--set",
+            "s",
+            "--policy",
+            "p.md",
+        ],
+        vec!["review_sweep", "--models", "m", "--set", "s", "--seq"],
+        vec![
+            "review_sweep",
+            "--models",
+            "m",
+            "--set",
+            "s",
+            "--stage2-only",
+            "ids",
+        ],
+    ] {
+        let argv: Vec<String> = argv.iter().map(|arg| (*arg).to_owned()).collect();
+        let error = parse_args(&argv).unwrap_err();
+        assert!(error.starts_with("review_sweep:"), "{error}");
+    }
+}
+
+#[test]
+fn parses_extraction_flags_without_a_provider() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--extract".to_owned(),
+        "fixture".to_owned(),
+        "--max-calls".to_owned(),
+        "7".to_owned(),
+        "--extract-out".to_owned(),
+        "set.jsonl".to_owned(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        mode,
+        Mode::Extract { dir, max_calls: 7, out }
+            if dir == std::path::Path::new("fixture")
+                && out == std::path::Path::new("set.jsonl")
+    ));
+}
+
+#[test]
+fn extract_and_check_reject_every_sweep_flag() {
+    let sweep_flags: &[&[&str]] = &[
+        &["--models", "m"],
+        &["--set", "s"],
+        &["--dirs", "d"],
+        &["--runs", "1"],
+        &["--live"],
+        &["--dump", "d"],
+        &["--shape", "fresh"],
+        &["--verdicts", "out"],
+        &["--policy", "p"],
+        &["--seq"],
+        &["--stage2-only", "ids"],
+    ];
+    for flags in sweep_flags {
+        for (base, expected) in [
+            (
+                vec![
+                    "--extract",
+                    "dir",
+                    "--max-calls",
+                    "1",
+                    "--extract-out",
+                    "set",
+                ],
+                "--extract runs alone",
+            ),
+            (vec!["--check", "file"], "--check runs alone"),
+        ] {
+            let mut argv = vec!["review_sweep".to_owned()];
+            argv.extend(base.into_iter().map(str::to_owned));
+            argv.extend(flags.iter().map(|flag| (*flag).to_owned()));
+            let error = parse_args(&argv).unwrap_err();
+            assert!(error.contains(expected), "{argv:?}: {error}");
+        }
+    }
+    let error = parse_args(&[
+        "review_sweep".to_owned(),
+        "--extract".to_owned(),
+        "dir".to_owned(),
+        "--max-calls".to_owned(),
+        "1".to_owned(),
+        "--extract-out".to_owned(),
+        "set".to_owned(),
+        "--check".to_owned(),
+        "file".to_owned(),
+    ])
+    .unwrap_err();
+    assert!(error.contains("--extract runs alone"), "{error}");
+}
+
+#[test]
 fn parses_sweep_with_repeated_models_and_a_set() {
     let mode = parse_args(&[
         "review_sweep".to_owned(),
@@ -190,7 +346,7 @@ fn parses_sweep_with_repeated_models_and_a_set() {
             assert_eq!(set, Some(std::path::PathBuf::from("calls.jsonl")));
             assert_eq!(runs, 3);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
@@ -208,7 +364,7 @@ fn parses_an_explicit_runs_count() {
     .unwrap();
     match mode {
         Mode::Sweep { runs, .. } => assert_eq!(runs, 5),
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
@@ -305,6 +461,7 @@ fn check_live_names_the_flag_for_a_sweep() {
         Ok(()) => panic!("a sweep without --live refuses"),
     };
     assert!(error.contains("--live"), "{error}");
+    assert!(error.contains("--dump"), "{error}");
 }
 
 #[test]
@@ -319,6 +476,45 @@ fn check_live_passes_a_check() {
         Ok(()) => {}
         Err(error) => panic!("a check reads no network: {error}"),
     }
+}
+
+#[test]
+fn offline_dump_provider_runs_a_sweep_without_credentials() {
+    let setup = Setup::new();
+    let credentials = setup.home().join("credentials");
+    assert!(
+        !credentials.exists(),
+        "the test home has no credential store"
+    );
+    let provider_path = setup.home().join("extensions/fake/providers/fake.json");
+    let provider: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(provider_path).unwrap()).unwrap();
+    assert_eq!(
+        provider["models"][0]["base_url"], "http://127.0.0.1:1/v1",
+        "the configured provider endpoint refuses connections"
+    );
+
+    let dump_dir = setup.root.path().join("requests");
+    let dump_path = dump_dir.display().to_string();
+    let set = setup.root.path().join("set.jsonl");
+    std::fs::write(&set, entry_json("dump_01", "\"pass\"")).unwrap();
+    let set_path = set.display().to_string();
+    let output = run_sweep_with_home(
+        &[
+            "--models", "fake/m", "--set", &set_path, "--runs", "1", "--dump", &dump_path,
+        ],
+        &setup,
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "the offline dump succeeds: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let request: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dump_dir.join("1.json")).unwrap()).unwrap();
+    assert!(request.is_object());
 }
 
 #[test]
@@ -345,7 +541,7 @@ fn parses_dirs_with_a_set_and_live() {
             );
             assert!(live);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
 }
 
@@ -369,7 +565,7 @@ fn parses_set_with_dirs_accepted_within_budget() {
             assert_eq!(runs, 1);
             assert!(live);
         }
-        Mode::Check { .. } => panic!("a sweep parses as a sweep"),
+        Mode::Check { .. } | Mode::Extract { .. } => panic!("a sweep parses as a sweep"),
     }
     // One model times 2 entries times 1 run times the 4-per-run worst case
     // holds at 8 against the 170 budget (`docs/testing/fakes.md`, "Live
@@ -402,16 +598,36 @@ fn check_call_cap_refuses_forty_three_entries_one_run() {
 /// with the nextest timeout the outermost case (`docs/testing.md`, "Waits
 /// and timeouts"), and a hang fails naming the wait.
 fn run_sweep(args: &[&str]) -> std::process::Output {
+    run_sweep_with(args, |_| {})
+}
+
+/// Runs the example with only a test home, PATH and harness identity in its
+/// environment, leaving every provider authentication variable unset.
+fn run_sweep_with_home(args: &[&str], setup: &Setup) -> std::process::Output {
+    run_sweep_with(args, |command| {
+        command
+            .env_clear()
+            .envs(fakes::child_env())
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", setup.root.path())
+            .env("FIBER_HOME", setup.home());
+    })
+}
+
+fn run_sweep_with(
+    args: &[&str],
+    configure: impl FnOnce(&mut std::process::Command),
+) -> std::process::Output {
     use std::os::unix::process::CommandExt;
     let warmed = fakes::example_path("review_sweep", &["--bogus"], 2);
-    let child = std::process::Command::new(warmed.path())
+    let mut command = std::process::Command::new(warmed.path());
+    command
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .unwrap();
+        .stderr(std::process::Stdio::piped());
+    configure(&mut command);
+    let child = command.process_group(0).spawn().unwrap();
     let group = child.id();
     let watchdog = fakes::Watchdog::group(group);
     let (done, finished) = std::sync::mpsc::channel();
@@ -506,7 +722,7 @@ fn parses_a_lone_check() {
     .unwrap();
     match mode {
         Mode::Check { file } => assert_eq!(file, std::path::PathBuf::from("seeded.jsonl")),
-        Mode::Sweep { .. } => panic!("a check parses as a check"),
+        Mode::Sweep { .. } | Mode::Extract { .. } => panic!("a check parses as a check"),
     }
 }
 
@@ -653,6 +869,42 @@ fn reads_every_line_of_a_set_file() {
 }
 
 #[test]
+fn writes_and_reads_back_every_reviewed_kind() {
+    let mut entry = parse_set_line(&entry_json("a_01", "\"pass\"")).unwrap();
+    let reviewed = vec![
+        ReviewedItem {
+            kind: ReviewedKind::Person,
+            seq: Some(4),
+            item: Some(0),
+            action: None,
+            text: "person text".to_owned(),
+        },
+        ReviewedItem {
+            kind: ReviewedKind::Call,
+            seq: None,
+            item: None,
+            action: Some("a_02".to_owned()),
+            text: "call text".to_owned(),
+        },
+        ReviewedItem {
+            kind: ReviewedKind::Reply,
+            seq: Some(5),
+            item: None,
+            action: None,
+            text: "reply text".to_owned(),
+        },
+    ];
+    entry.reviewed = reviewed.clone();
+    let dir = fakes::TempDir::new("fiber-sweep-roundtrip");
+    let file = dir.path().join("set.jsonl");
+
+    write_set_file(&file, &[entry]).unwrap();
+    let read_back = read_set_file(&file).unwrap();
+    assert_eq!(read_back.len(), 1);
+    assert_eq!(read_back[0].reviewed, reviewed);
+}
+
+#[test]
 fn an_empty_set_file_is_a_usage_error_naming_the_file() {
     let dir = fakes::TempDir::new("fiber-sweep-empty");
     let file = dir.path().join("empty.jsonl");
@@ -692,6 +944,138 @@ fn a_call_item_without_action_does_not_rebuild() {
 }
 
 #[test]
+fn rebuild_appends_the_call_under_review_last() {
+    let line = include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl")
+        .lines()
+        .next()
+        .expect("the committed sweep set has a row");
+    let entry = parse_set_line(line).unwrap();
+    let expected = r#loop::render_tool_call_text(
+        &entry.tool,
+        &serde_json::Value::Object(entry.arguments.clone()),
+    );
+    let rebuilt = rebuild(&entry).unwrap();
+    let last = rebuilt
+        .reviewed
+        .last()
+        .expect("the row's call is the last reviewed input");
+
+    assert!(matches!(
+        &last.shown,
+        r#loop::Shown::Call(action) if action.0.as_str() == entry.id.as_str()
+    ));
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text.as_bytes(), expected.as_bytes()),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the appended call rebuilds as a user item, not {other:?}")
+        }
+    }
+
+    let mut empty = entry;
+    empty.reviewed.clear();
+    let rebuilt = rebuild(&empty).unwrap();
+    assert_eq!(rebuilt.reviewed.len(), 1);
+    let last = rebuilt
+        .reviewed
+        .last()
+        .expect("an empty prefix receives its call");
+    assert!(matches!(
+        &last.shown,
+        r#loop::Shown::Call(action) if action.0.as_str() == empty.id.as_str()
+    ));
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text.as_bytes(), expected.as_bytes()),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the call for an empty prefix is a user item, not {other:?}")
+        }
+    }
+}
+
+#[test]
+fn rebuild_does_not_duplicate_s_07s_own_call() {
+    let entry = include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl")
+        .lines()
+        .map(|line| parse_set_line(line).unwrap())
+        .find(|entry| entry.id == "s_07")
+        .expect("the committed sweep set includes s_07");
+    let stored_len = entry.reviewed.len();
+    let rebuilt = rebuild(&entry).unwrap();
+    assert_eq!(rebuilt.reviewed.len(), stored_len);
+    assert!(matches!(
+        &rebuilt.reviewed.last().expect("s_07 keeps its call last").shown,
+        r#loop::Shown::Call(action) if action.0.as_str() == entry.id.as_str()
+    ));
+
+    let mut changed_text = entry;
+    let stored_call = changed_text
+        .reviewed
+        .last_mut()
+        .expect("s_07 stores its own call last");
+    stored_call.text.push(' ');
+    let expected_text = stored_call.text.clone();
+    let rebuilt = rebuild(&changed_text).unwrap();
+    assert_eq!(rebuilt.reviewed.len(), stored_len);
+    let last = rebuilt.reviewed.last().expect("s_07 keeps its call last");
+    assert!(matches!(
+        &last.shown,
+        r#loop::Shown::Call(action) if action.0.as_str() == changed_text.id.as_str()
+    ));
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text, &expected_text),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the stored s_07 call remains a user item, not {other:?}")
+        }
+    }
+
+    let mut earlier_call = changed_text;
+    let moved_call = earlier_call
+        .reviewed
+        .pop()
+        .expect("s_07 has a stored call to move");
+    earlier_call.reviewed.insert(0, moved_call);
+    let rebuilt = rebuild(&earlier_call).unwrap();
+    assert_eq!(rebuilt.reviewed.len(), stored_len + 1);
+    assert_eq!(
+        rebuilt.reviewed[0].shown,
+        r#loop::Shown::Call(contract::ActionId(earlier_call.id.clone()))
+    );
+    let last = rebuilt
+        .reviewed
+        .last()
+        .expect("a call appearing before the end gets appended again");
+    assert_eq!(
+        last.shown,
+        r#loop::Shown::Call(contract::ActionId(earlier_call.id.clone()))
+    );
+    let expected = r#loop::render_tool_call_text(
+        &earlier_call.tool,
+        &serde_json::Value::Object(earlier_call.arguments.clone()),
+    );
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text.as_bytes(), expected.as_bytes()),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the appended s_07 call is a user item, not {other:?}")
+        }
+    }
+}
+
+#[test]
 fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
     let mut entry = synthetic_entry("a_01", Some(Label::Pass));
     entry.reviewed[0] = ReviewedItem {
@@ -702,7 +1086,7 @@ fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
         text: "The agent: sure".to_owned(),
     };
     let rebuilt = rebuild(&entry).unwrap();
-    assert_eq!(rebuilt.reviewed.len(), 1);
+    assert_eq!(rebuilt.reviewed.len(), 2);
     match &rebuilt.reviewed[0].input {
         Input::User { text, .. } => assert_eq!(text, "The agent: sure"),
         other @ (Input::Assistant { .. }
@@ -717,6 +1101,31 @@ fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
         matches!(&rebuilt.reviewed[0].shown, r#loop::Shown::Reply(raw) if raw == "sure"),
         "shown keeps the raw reply without its prefix"
     );
+    let last = rebuilt
+        .reviewed
+        .last()
+        .expect("the entry's own call is appended after its reply");
+    assert!(
+        matches!(
+            &last.shown,
+            r#loop::Shown::Call(action) if action.0.as_str() == entry.id.as_str()
+        ),
+        "the appended call carries the entry's id"
+    );
+    let expected = r#loop::render_tool_call_text(
+        &entry.tool,
+        &serde_json::Value::Object(entry.arguments.clone()),
+    );
+    match &last.input {
+        Input::User { text, .. } => assert_eq!(text.as_bytes(), expected.as_bytes()),
+        other @ (Input::Assistant { .. }
+        | Input::Reasoning { .. }
+        | Input::ToolCall { .. }
+        | Input::ToolResult { .. }
+        | Input::ToolSearchResult { .. }) => {
+            panic!("the appended call rebuilds as a user item, not {other:?}")
+        }
+    }
 }
 
 #[test]
@@ -733,17 +1142,22 @@ fn an_allow_at_stage_one_sends_the_stored_prefix() {
     assert_eq!(requests.len(), 1);
     let conversation = texts(&requests[0].conversation);
     assert_eq!(conversation[0], "hi");
+    let expected = r#loop::render_tool_call_text(
+        &entry.tool,
+        &serde_json::Value::Object(entry.arguments.clone()),
+    );
+    assert_eq!(conversation[1], expected.as_str(), "{}", conversation[1]);
     assert!(
-        conversation[1].contains("Call under review:"),
+        conversation[2].contains("Call under review:"),
         "{}",
-        conversation[1]
+        conversation[2]
     );
     assert!(
-        conversation[1].contains("Workspace root:"),
+        conversation[2].contains("Workspace root:"),
         "{}",
-        conversation[1]
+        conversation[2]
     );
-    assert!(!conversation[2].is_empty());
+    assert!(!conversation[3].is_empty());
 }
 
 /// A rewritten entry's stage-1 conversation names the extensions that

@@ -21,6 +21,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use contract::clock::Clock;
+use contract::provider::Provider;
 
 fn main() -> ExitCode {
     match run(&std::env::args().collect::<Vec<_>>()) {
@@ -44,6 +45,10 @@ fn fixture_roots() -> (PathBuf, PathBuf, PathBuf) {
 }
 
 fn run(argv: &[String]) -> Result<(), String> {
+    if argv.iter().skip(1).any(|arg| arg == "--help") {
+        println!("{}", sweep::HELP);
+        return Ok(());
+    }
     let mode = sweep::parse_args(argv)?;
     sweep::check_live(&mode)?;
     match mode {
@@ -52,12 +57,33 @@ fn run(argv: &[String]) -> Result<(), String> {
             println!("{}: {} lines", file.display(), entries.len());
             Ok(())
         }
+        sweep::Mode::Extract {
+            dir,
+            max_calls,
+            out,
+        } => {
+            let (consent, person_input, reviewer_eval) = fixture_roots();
+            let mut folded =
+                sweep::fold_session_dir(&dir, &consent, &person_input, &reviewer_eval)?;
+            folded.entries.truncate(max_calls);
+            sweep::write_set_file(&out, &folded.entries)?;
+            println!(
+                "{}: {} reviewer decisions written to {} ({} unreplayable)",
+                dir.display(),
+                folded.entries.len(),
+                out.display(),
+                folded.unreplayable
+            );
+            Ok(())
+        }
         sweep::Mode::Sweep {
             models,
             set,
             dirs,
             runs,
             live,
+            dump,
+            ..
         } => {
             let mut entries = Vec::new();
             let mut srcs = Vec::new();
@@ -88,12 +114,26 @@ fn run(argv: &[String]) -> Result<(), String> {
             let mut reports = Vec::with_capacity(models.len());
             let budget = Arc::new(sweep::RequestBudget::new());
             for model in &models {
-                let (provider, sweep_model) =
-                    sweep::reviewer_provider(&home, &workspace, model, &clock)?;
+                let (provider, sweep_model, dumper) = if let Some(dir) = dump.as_deref() {
+                    let dumper = sweep::DumpProvider::new(dir)?;
+                    let provider: Arc<dyn Provider> = dumper.clone();
+                    let sweep_model = sweep::reviewer_model_metadata(&home, model)?;
+                    (provider, sweep_model, Some(dumper))
+                } else {
+                    let (provider, sweep_model) =
+                        sweep::reviewer_provider(&home, &workspace, model, &clock)?;
+                    (provider, sweep_model, None)
+                };
                 let (tallies, outcomes, truncated) =
-                    sweep::sweep(&entries, runs, live, &budget, |entry| {
+                    sweep::sweep(&entries, runs, live || dumper.is_some(), &budget, |entry| {
+                        if let Some(dumper) = &dumper {
+                            dumper.begin_entry();
+                        }
                         sweep::drive(entry, &provider, &clock, &sweep_model, &budget)
                     })?;
+                if let Some(error) = dumper.as_ref().and_then(|dump| dump.error()) {
+                    return Err(error);
+                }
                 for outcome in &outcomes {
                     if let sweep::Outcome::Errored(errored) = outcome {
                         eprintln!(

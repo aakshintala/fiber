@@ -452,17 +452,6 @@ fn start_delegate(app: &mut App, job: &str, delegate: &str) {
     ));
 }
 
-/// Folds a delegate on `harness` as job `job` with session `delegate`.
-fn start_other(app: &mut App, job: &str, delegate: &str, harness: &str) {
-    start_job(app, job, &format!("task {job}"));
-    app.on_line(session_line(
-        "delegate_started",
-        serde_json::json!({"job_id": job,
-            "delegate_session_id": delegate,
-            "harness": harness, "model": "other/model", "workspace": "/w"}),
-    ));
-}
-
 /// The attached session's next `session_status`, with the parsed lines it
 /// sends.
 fn parent_status(app: &mut App) -> Vec<Value> {
@@ -574,40 +563,6 @@ fn finished_fiber_delegate_folds_two_turns_through_both_entries() {
         view.contains("one done") && view.contains("two done"),
         "both turns fold through the card row:\n{view}"
     );
-}
-
-#[test]
-fn finished_other_harness_draws_its_fallback() {
-    let mut app = home();
-    opened(&mut app);
-    start_other(&mut app, "j_1", DELEGATE, "claude");
-    // The card row opens the running view, which holds its output.
-    let serial = job_serial(&app);
-    assert_eq!(
-        app.on_click(TargetId::Panel(PanelSpot::Delegate(serial))),
-        Effect::None
-    );
-    assert!(app.item_open());
-    // The job's stdout rows are its output, not its transcript: the
-    // fallback still draws beside them.
-    app.on_line(session_line(
-        "job_delta",
-        json!({"job_id": "j_1", "text": "row one\n"}),
-    ));
-    app.on_line(session_line(
-        "job_delta",
-        json!({"job_id": "j_1", "text": "row two\n"}),
-    ));
-    complete(&mut app, "j_1");
-    let view = rendered(&mut app);
-    assert!(
-        view.contains("No transcript for claude delegates"),
-        "the harness fallback:\n{view}"
-    );
-    assert!(view.contains("row one"), "stdout stays:\n{view}");
-    assert!(view.contains("row two"), "stdout stays:\n{view}");
-    assert!(view.contains("completed"), "the outcome stays:\n{view}");
-    assert!(view.contains("claude"), "the card stays:\n{view}");
 }
 
 #[test]
@@ -757,15 +712,6 @@ fn a_refused_delegate_is_tried_again_after_reopening_the_parent() {
     let second = subscribes(&out);
     assert_eq!(second.len(), 1);
     assert_eq!(second[0]["session_id"], DELEGATE);
-}
-
-#[test]
-fn a_delegate_on_another_harness_is_never_subscribed() {
-    let mut app = home();
-    opened(&mut app);
-    start_other(&mut app, "j_1", DELEGATE, "claude");
-    let out = parent_status(&mut app);
-    assert!(subscribes(&out).is_empty());
 }
 
 #[test]

@@ -330,9 +330,8 @@ fn process_tool_runner_threading() {
 }
 
 /// Computed callbacks resolve like `run`: an effects function and a search
-/// backend each answer through their own reference. Provider and harness
-/// functions stay on `LuaExtension` directly, so the runtime carries no
-/// dispatch for them.
+/// backend each answer through their own reference. Provider functions stay
+/// on `LuaExtension` directly, so the runtime carries no dispatch for them.
 #[test]
 fn process_computed_callbacks_resolve_by_key() {
     let runtime = runtime();
@@ -1015,7 +1014,7 @@ fn dispatch_on_a_dropped_vm_fails() {
     assert_eq!(runtime.runs_own_command(&made, "turn_end"), None);
 }
 
-/// Provider and harness functions stay on `LuaExtension` directly: the
+/// Provider functions stay on `LuaExtension` directly: the
 /// runtime carries no dispatch for them, so a provider reference is only a
 /// `FunctionRef` the generation gate guards. Resolving one from a past
 /// generation fails, and the current one resolves.
