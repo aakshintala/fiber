@@ -451,3 +451,4 @@ crates/mcp/src/server.rs:646-647	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse
 crates/mcp/src/start_tests.rs:675-676	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
 crates/mcp/src/wait.rs:273-273	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
 crates/mcp/src/wait.rs:286-286	fiber-4379	plan	2026-12-08T05:41:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/4379-mcp-startup-zombie	
+docs/testing/fakes.md	fiber-5456	plan	2026-12-08T05:53:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5456-parsed-session-id	
