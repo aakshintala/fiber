@@ -674,6 +674,27 @@ fn a_failing_command_leaves_the_other_servers_tools_declared() {
 }
 
 #[test]
+fn startup_zombie_child_exit_with_held_stdout_stalls_the_join() {
+    // The sighting's interleaving: the bad child exits while its handshake
+    // is in flight, but a grandchild holds its stdout open, so the reader
+    // never sees EOF and the handshake never observes the exit. The sibling
+    // lists. On the base this stalls the startup join until the wall guard
+    // names the still-starting server; the fix makes the exit observable
+    // without needing the clock.
+    let good = Setup::new();
+    good.tools(&json!([{"name": "echo"}]));
+    good.result("echo", r#"{"content":[]}"#);
+    let mut bad = good.spec("bad");
+    bad.stdio_mut().command = "/bin/bash".to_owned();
+    bad.stdio_mut().args = vec!["-c".to_owned(), "sleep 30 & exit 1".to_owned()];
+    let started = good.start(vec![good.spec("good"), bad]);
+    assert_eq!(names(&started), ["mcp__good__echo"]);
+    assert_eq!(started.failed.len(), 1);
+    assert_eq!(started.failed[0].server, "bad");
+    started.servers.stop();
+}
+
+#[test]
 fn a_server_that_misses_its_deadline_is_left_out() {
     let setup = Setup::new();
     // Silent: `sleep` answers nothing, so only the deadline ends the
