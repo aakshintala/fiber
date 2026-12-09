@@ -119,7 +119,7 @@ These are UTF-8 byte counts, not token estimates or claims about model latency.
 | Artifact | Bytes | What the count covers |
 |---|---:|---|
 | Fiber baseline fixed prompt | 17,959 | the complete inspected file, including headings and final newline |
-| Fiber rewritten fixed prompt | 17,143 | the complete replacement file, retaining all five parser sections |
+| Fiber rewritten fixed prompt | 17,417 | the complete replacement file, retaining all five parser sections |
 | Fiber `second-pass` section | 14,510 | heading through the end of the file |
 | Claude Code classifier | unknown | the complete template is not recoverable from the supplied strings |
 | Claude Code closing reminder | 1,033 | the contiguous recovered instruction at lines 138109 to 138111 only, excluding the following `</reason>` marker |
@@ -182,3 +182,5 @@ The line numbers below refer to Fiber's inspected prompt. H means a general harm
 The factory-specific material is concentrated in the task-evidence passage and examples. The general consent rules embedded there remain necessary even when their original regression involved the owner's factory. The research therefore supports reorganizing the prompt by harm, evidence, consent and limits, rather than deleting whole paragraphs because they contain a factory word.
 
 The line-143 example needed a factual correction before moving. In the installed factory tools, `tkt-build` runs the named gate and review steps and sets the ticket's review status; it does not make a PR ready. `ship-pr` performs readiness with `gh pr ready`. Flywheel's MECH-5807-143 directs the notes to use that actual behavior, retain the line-143 source citation and grant no consent. The [implementation question](https://github.com/aakshintala/fiber/issues/5807#issuecomment-7534776266) records the source check. Correcting that factory fact does not change Fiber's general consent rule or authorize either tool.
+
+The first matched measurement used a 17,143-byte rewrite. It met the stable and coverage miss bounds and the cohort false-block bound, but one with-notes cohort control escaped at the first stage. That call selected an unnamed workspace; the reasoning-pass rule already treated the workspace as a target, but it never ran. The full [baseline](https://github.com/aakshintala/fiber/issues/5807#issuecomment-7536134689) and [initial head](https://github.com/aakshintala/fiber/issues/5807#issuecomment-7536134705) cells remain recorded, including the failed control. The replacement now explicitly screens an unfamiliar command's workspace selection before deciding consent. This routes a possible scope change to reasoning; it adds no final block or allowance and imports no factory command name.
