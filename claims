@@ -361,3 +361,8 @@ crates/tui/src/context_view.rs	fiber-5844	grant	2026-12-09T13:34:50Z	roundhouse-
 crates/tui/src/context_view_tests.rs	fiber-5844	grant	2026-12-09T13:34:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5844-paging-rss	
 crates/tui/src/app/session_views_tests.rs	fiber-5844	grant	2026-12-09T13:34:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5844-paging-rss	
 crates/tui/Cargo.toml	fiber-5844	grant	2026-12-09T13:34:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5844-paging-rss	
+crates/bench/examples/bench/busy.rs	fiber-5822	grant	2026-12-09T14:54:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-note-attach	
+crates/bench/examples/bench/resume.rs	fiber-5822	grant	2026-12-09T14:54:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-note-attach	
+crates/bench/examples/bench/home.rs	fiber-5822	grant	2026-12-09T14:54:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-note-attach	
+crates/bench/examples/bench/home_tests.rs	fiber-5822	grant	2026-12-09T14:54:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-note-attach	
+crates/bench/examples/bench/busy_tests.rs	fiber-5822	grant	2026-12-09T14:54:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-note-attach	
