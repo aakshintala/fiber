@@ -5,6 +5,8 @@ use std::time::Duration;
 use fakes::TempDir;
 use serde_json::{Value, json};
 
+use crate::test_support::provider_reply;
+
 use super::{
     DRIP_BYTES, Home, config, drip_down, provider_base_url, read_logs, upstream_addr, write_config,
 };
@@ -249,38 +251,6 @@ fn an_empty_reply_drips_nothing() {
     let (out, sleeps) = dripped(&[], false);
     assert!(out.is_empty());
     assert_eq!(sleeps, 0);
-}
-
-fn provider_reply(home: &Home, input: &str) -> Vec<u8> {
-    use std::io::{Read, Write};
-    use std::net::{SocketAddr, TcpStream};
-
-    let url = home.server().url();
-    let address: SocketAddr = url
-        .strip_prefix("http://")
-        .expect("the provider URL is HTTP")
-        .parse()
-        .expect("the provider URL has a socket address");
-    let within = fakes::MUST_SUCCEED_WITHIN;
-    let mut stream = TcpStream::connect_timeout(&address, within).expect("the provider connects");
-    stream
-        .set_read_timeout(Some(within))
-        .expect("the provider read has a deadline");
-    stream
-        .set_write_timeout(Some(within))
-        .expect("the provider write has a deadline");
-    let body = json!({"input": [{"role": "user", "content": input}]}).to_string();
-    write!(
-        stream,
-        "POST /v1/responses HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    )
-    .expect("the provider request is sent");
-    let mut response = Vec::new();
-    stream
-        .read_to_end(&mut response)
-        .expect("the provider response completes");
-    response
 }
 
 #[test]
