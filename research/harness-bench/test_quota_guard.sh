@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+test_root=$(mktemp -d "${TMPDIR:-/tmp}/fiber-5795-quota-test.XXXXXX")
+trap 'rm -rf "$test_root"' EXIT
+
+cat > "$test_root/quota" <<'QUOTA'
+#!/usr/bin/env bash
+set -euo pipefail
+count=0
+if [[ -f "$BENCH_QUOTA_COUNT" ]]; then
+  count=$(<"$BENCH_QUOTA_COUNT")
+fi
+count=$((count + 1))
+printf '%s\n' "$count" > "$BENCH_QUOTA_COUNT"
+
+case "$BENCH_QUOTA_CASE:$count" in
+  below:1) percent=39 ;;
+  equal:1) percent=40 ;;
+  equal:2) percent=39 ;;
+  above:1) percent=41 ;;
+  above:2) percent=39 ;;
+  missing:1|unparsable:1|failed:1) percent=100 ;;
+  missing:2)
+    printf 'quota status unavailable\n'
+    exit 0
+    ;;
+  unparsable:2)
+    printf 'codex [healthy]: Weekly soon (Resets in 6d)\n'
+    exit 0
+    ;;
+  failed:2)
+    printf 'codex [healthy]: Weekly 90%% (Resets in 6d)\n'
+    exit 7
+    ;;
+  *) percent=100 ;;
+esac
+printf 'codex [healthy]: Weekly %s%% (Resets in 6d)\n' "$percent"
+QUOTA
+
+cat > "$test_root/harbor" <<'HARBOR'
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "$1" == task && "$2" == download ]]; then
+  task="$3"
+  shift 3
+  output=
+  while (($#)); do
+    if [[ "$1" == -o ]]; then
+      output="$2"
+      shift 2
+    else
+      shift
+    fi
+  done
+  mkdir -p "$output/${task##*/}"
+  printf '[environment]\n' > "$output/${task##*/}/task.toml"
+  exit 0
+fi
+
+if [[ "$1" == run ]]; then
+  shift
+  task_path=
+  agent=
+  while (($#)); do
+    case "$1" in
+      -p) task_path="$2"; shift 2 ;;
+      --agent) agent="$2"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  [[ -f "$task_path/task.toml" ]]
+  grep -Fqx 'network_mode = "allowlist"' "$task_path/task.toml"
+  grep -Fqx 'allowed_hosts = ["chatgpt.com"]' "$task_path/task.toml"
+  printf '%s|%s\n' "${task_path##*/}" "$agent" >> "$BENCH_HARBOR_RUNS"
+  exit 0
+fi
+
+printf 'unexpected harbor invocation\n' >&2
+exit 2
+HARBOR
+
+chmod 755 "$test_root/quota" "$test_root/harbor"
+
+run_case() {
+  local scenario="$1"
+  local expected_status="$2"
+  local expected_runs="$3"
+  local expected_quota_calls="$4"
+  local case_root="$test_root/$scenario"
+  local actual_status actual_runs actual_quota_calls
+
+  mkdir -p "$case_root/home/.local/bin" "$case_root/tmp"
+  cp "$test_root/harbor" "$case_root/home/.local/bin/harbor"
+  : > "$case_root/harbor-runs.log"
+  export HOME="$case_root/home"
+  export TMPDIR="$case_root/tmp"
+  export BENCH_QUOTA_BIN="$test_root/quota"
+  export BENCH_QUOTA_CASE="$scenario"
+  export BENCH_QUOTA_COUNT="$case_root/quota-count"
+  export BENCH_HARBOR_RUNS="$case_root/harbor-runs.log"
+
+  if bash "$repo_root/research/harness-bench/run_trials.sh"; then
+    actual_status=0
+  else
+    actual_status=$?
+  fi
+  [[ "$actual_status" == "$expected_status" ]] || {
+    printf '%s: expected exit %s, got %s\n' "$scenario" "$expected_status" "$actual_status" >&2
+    return 1
+  }
+
+  actual_runs=$(wc -l < "$BENCH_HARBOR_RUNS" | tr -d ' ')
+  [[ "$actual_runs" == "$expected_runs" ]] || {
+    printf '%s: expected %s Harbor cells, got %s\n' "$scenario" "$expected_runs" "$actual_runs" >&2
+    return 1
+  }
+  actual_quota_calls=$(<"$BENCH_QUOTA_COUNT")
+  [[ "$actual_quota_calls" == "$expected_quota_calls" ]] || {
+    printf '%s: expected %s quota checks, got %s\n' "$scenario" "$expected_quota_calls" "$actual_quota_calls" >&2
+    return 1
+  }
+  [[ -s "$TMPDIR/fiber-4695-tasks/expected-cells.tsv" ]] || {
+    printf '%s: expected-cell manifest was not retained\n' "$scenario" >&2
+    return 1
+  }
+
+  if [[ "$expected_runs" == 1 ]]; then
+    grep -Fqx 'regex-log-fiber-1|fiber_agent:FiberAgent' "$BENCH_HARBOR_RUNS"
+  fi
+}
+
+run_case below 0 0 1
+run_case equal 0 1 2
+run_case above 0 1 2
+run_case missing 1 1 2
+run_case unparsable 1 1 2
+run_case failed 1 1 2
+
+printf 'quota guard: 6 fake-quota cases passed (39/40/41%%, missing, unparsable, failed)\n'

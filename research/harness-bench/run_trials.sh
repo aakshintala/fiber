@@ -64,17 +64,74 @@ tasks=(
   "datacurve/anko-typed-variable-bindings"
 )
 
+# The manifest is created before any cell starts, so a quota stop leaves the
+# expected work visible for a later resume.
+samples=(1)
+manifest="$base/expected-cells.tsv"
+: > "$manifest"
+for task in "${tasks[@]}"; do
+  for sample in "${samples[@]}"; do
+    printf '%s\tfiber\t%s\n' "$task" "$sample" >> "$manifest"
+    printf '%s\tcodex\t%s\n' "$task" "$sample" >> "$manifest"
+  done
+done
 for task in "${tasks[@]}"; do
   "$harbor" task download "$task" -o "$registry" --overwrite
 done
+
+quota_guard() {
+  local quota_output line weekly_percent=""
+
+  if ! quota_output=$(bash "${BENCH_QUOTA_BIN:?BENCH_QUOTA_BIN must name the quota tool}" 2>&1); then
+    printf 'quota guard: quota command failed: %s\n' "$quota_output" >&2
+    return 1
+  fi
+
+  while IFS= read -r line; do
+    case "$line" in
+      codex*Weekly*)
+        if [[ "$line" =~ Weekly[[:space:]]+([0-9]+)% ]]; then
+          weekly_percent="${BASH_REMATCH[1]}"
+        else
+          printf 'quota guard: Weekly quota is not an integer percentage: %s\n' "$line" >&2
+          return 1
+        fi
+        ;;
+    esac
+  done <<< "$quota_output"
+
+  if [[ -z "$weekly_percent" ]]; then
+    printf 'quota guard: no codex Weekly quota line; refusing to start a cell\n' >&2
+    return 1
+  fi
+  if (( 10#$weekly_percent < 40 )); then
+    printf 'quota guard: Codex weekly quota is %s%%; stopping below 40%%\n' "$weekly_percent" >&2
+    return 2
+  fi
+}
 
 run_pair() {
   local task="$1"
   local agent="$2"
   local host="$3"
   local arm="$4"
+  local sample="$5"
   local short="${task##*/}"
-  local copy="$base/$short-$arm"
+  local copy="$base/$short-$arm-$sample"
+  local quota_status
+
+  if quota_guard; then
+    :
+  else
+    quota_status=$?
+    if [[ "$quota_status" == 2 ]]; then
+      printf 'quota guard: expected-cell manifest retained at %s\n' "$manifest" >&2
+      exit 0
+    fi
+    printf 'quota guard: refusing cell; expected-cell manifest retained at %s\n' "$manifest" >&2
+    exit "$quota_status"
+  fi
+
   rm -rf "$copy"
   cp -r "$registry/$short" "$copy"
   add_agent_allowlist "$copy/task.toml" "$host"
@@ -82,6 +139,8 @@ run_pair() {
 }
 
 for task in "${tasks[@]}"; do
-  run_pair "$task" "fiber_agent:FiberAgent" "$fiber_host" "fiber"
-  run_pair "$task" "codex_agent:CodexBenchIdentity" "$codex_host" "codex"
+  for sample in "${samples[@]}"; do
+    run_pair "$task" "fiber_agent:FiberAgent" "$fiber_host" "fiber" "$sample"
+    run_pair "$task" "codex_agent:CodexBenchIdentity" "$codex_host" "codex" "$sample"
+  done
 done
