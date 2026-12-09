@@ -227,34 +227,6 @@ fn durable_lines(lines: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-const WORKSPACE_IDENTITY_ORDER_DOC: &str = r#"`docs/events.md`, "`workspace_identified`": Durable. A new session writes this event after `session_started` from a background thread."#;
-
-/// Keeps strict kind assertions compatible with the optional identity event.
-#[track_caller]
-fn without_optional_workspace_identity(lines: &[Value]) -> Vec<Value> {
-    let identities: Vec<_> = lines
-        .iter()
-        .filter(|line| line["kind"] == "workspace_identified")
-        .collect();
-    assert!(
-        identities.len() <= 1,
-        "at most one identity event: {lines:?}"
-    );
-    if !identities.is_empty() {
-        fakes::event_kinds::assert_order(
-            &support::kinds(lines),
-            ("session_started", "workspace_identified"),
-            fakes::event_kinds::Relation::After,
-            WORKSPACE_IDENTITY_ORDER_DOC,
-        );
-    }
-    lines
-        .iter()
-        .filter(|line| line["kind"] != "workspace_identified")
-        .cloned()
-        .collect()
-}
-
 #[test]
 fn ordered_projections_set_aside_exactly_the_independent_kinds() {
     let lines = support::expected(&[
@@ -2042,7 +2014,7 @@ fn isolated_delegate_spawn_runs_cleans_up_and_reports_the_selected_workspace() {
         child.release();
         let (status, lines, stderr) = running.wait();
         assert_eq!(status.code(), Some(0), "{mode}: {stderr}");
-        let lines = without_optional_workspace_identity(&lines);
+        let lines = support::workspace_identity::without_optional_workspace_identity(&lines);
         // The scripted providers fix the replies, so the spawn turn, the
         // ending-notice turn and the wake turn hold exactly these durable
         // kinds as a set; the delegate pair keeps its cited order below
@@ -2071,7 +2043,8 @@ fn isolated_delegate_spawn_runs_cleans_up_and_reports_the_selected_workspace() {
             DELEGATE_END_DOC,
         );
         let child_lines = read_lines(&child_log);
-        let child_lines = without_optional_workspace_identity(&child_lines);
+        let child_lines =
+            support::workspace_identity::without_optional_workspace_identity(&child_lines);
         // `docs/events.md`, "Process boundary"/"extensions_loaded"/"Opening
         // message": the startup prefix precedes the first turn; the held
         // child answers once, so its run holds exactly these durable kinds

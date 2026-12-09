@@ -1368,36 +1368,6 @@ fn sandbox_call_counts(lines: &[serde_json::Value], expected: &[&str]) {
     );
 }
 
-#[cfg(target_os = "linux")]
-const WORKSPACE_IDENTITY_ORDER_DOC: &str = r#"`docs/events.md`, "`workspace_identified`": Durable. A new session writes this event after `session_started` from a background thread."#;
-
-/// Keeps strict kind assertions compatible with the optional identity event.
-#[cfg(target_os = "linux")]
-#[track_caller]
-fn without_optional_workspace_identity(lines: &[serde_json::Value]) -> Vec<serde_json::Value> {
-    let identities: Vec<_> = lines
-        .iter()
-        .filter(|line| line["kind"] == "workspace_identified")
-        .collect();
-    assert!(
-        identities.len() <= 1,
-        "at most one identity event: {lines:?}"
-    );
-    if !identities.is_empty() {
-        fakes::event_kinds::assert_order(
-            &support::kinds(lines),
-            ("session_started", "workspace_identified"),
-            fakes::event_kinds::Relation::After,
-            WORKSPACE_IDENTITY_ORDER_DOC,
-        );
-    }
-    lines
-        .iter()
-        .filter(|line| line["kind"] != "workspace_identified")
-        .cloned()
-        .collect()
-}
-
 const RETRY_SESSION_START: [&str; 10] = [
     "session_started",
     "fiber_started",
@@ -1861,7 +1831,7 @@ fn a_confined_worktree_delegate_commits_branches_and_recovers_a_reflog() {
     let run = setup.fiber_run(&["ask", "-c", "sandbox.enabled=true", "delegate the commit"]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     let lines = sandbox_lines(&run.stdout);
-    let lines = without_optional_workspace_identity(&lines);
+    let lines = support::workspace_identity::without_optional_workspace_identity(&lines);
     sandbox_call_counts(
         &lines,
         &[
@@ -1881,7 +1851,8 @@ fn a_confined_worktree_delegate_commits_branches_and_recovers_a_reflog() {
         .unwrap();
     let child_log = fs::read_to_string(job["payload"]["output_path"].as_str().unwrap()).unwrap();
     let child_lines = sandbox_lines(&child_log);
-    let child_lines = without_optional_workspace_identity(&child_lines);
+    let child_lines =
+        support::workspace_identity::without_optional_workspace_identity(&child_lines);
     sandbox_call_counts(
         &child_lines,
         &[

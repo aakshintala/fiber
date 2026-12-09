@@ -62,32 +62,6 @@ const WORKTREE_WRITE_REPLY_KINDS: &[&str] = &[
 const PREAMBLE_ORDER_DOC: &str = r#"`docs/events.md`, "`preamble_built`": `preamble_built` follows `session_started` or `fiber_started`, `reloaded`, or `model_changed`, before the next model request."#;
 const PREAMBLE_TURN_ORDER_DOC: &str = r#"`docs/events.md`, "`preamble_built`": Lines the turn-start checks write, `preamble_built`, `instruction_file`, `skills_changed` and their notices, come before that turn's `turn_started`, so each belongs to the turn it opens."#;
 const ASSISTANT_REPLY_ORDER_DOC: &str = r#"`docs/events.md`, "`assistant_message_completed`": A reply's items are logged in the order the model produced them: its `text_completed`, `reasoning_completed` and `tool_call_requested` lines follow its `assistant_message_started` in that order, and its `assistant_message_completed` closes it."#;
-const WORKSPACE_IDENTITY_ORDER_DOC: &str = r#"`docs/events.md`, "`workspace_identified`": Durable. A new session writes this event after `session_started` from a background thread."#;
-
-#[track_caller]
-fn without_optional_workspace_identity(lines: &[Value]) -> Vec<Value> {
-    let identities: Vec<_> = lines
-        .iter()
-        .filter(|line| line["kind"] == "workspace_identified")
-        .collect();
-    assert!(
-        identities.len() <= 1,
-        "at most one identity event: {lines:?}"
-    );
-    if !identities.is_empty() {
-        fakes::event_kinds::assert_order(
-            &support::kinds(lines),
-            ("session_started", "workspace_identified"),
-            fakes::event_kinds::Relation::After,
-            WORKSPACE_IDENTITY_ORDER_DOC,
-        );
-    }
-    lines
-        .iter()
-        .filter(|line| line["kind"] != "workspace_identified")
-        .cloned()
-        .collect()
-}
 
 fn assert_worktree_event_order(events: &[Value]) {
     let kinds = support::kinds(events);
@@ -229,7 +203,7 @@ fn hub_start_with_worktree_runs_in_a_new_worktree_and_removes_it_clean() {
         "command_accepted",
         "fiber_exited",
     ]);
-    let session_events = without_optional_workspace_identity(&stream);
+    let session_events = support::workspace_identity::without_optional_workspace_identity(&stream);
     support::assert_kinds_multiset(&session_events, &expected, &["clients"], None, COUNT_DOC);
     fakes::event_kinds::assert_order(
         &support::kinds(&stream),
