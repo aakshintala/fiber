@@ -104,6 +104,21 @@ fn generate_err(package: &Package, input: &Value) -> String {
 }
 
 #[test]
+fn read_existing_models_rejects_other_read_errors() {
+    let package = fixed_package("s", "openai-responses");
+    let root = TempDir::new("xtask-models-dev-read-error");
+    let path = root.path().join(package.path);
+    std::fs::create_dir_all(&path).expect("create directory at provider path");
+
+    let error = read_existing_models(root.path(), std::slice::from_ref(&package))
+        .expect_err("a provider path that is a directory is not a missing file");
+    assert!(
+        error.contains(&path.display().to_string()),
+        "error did not name provider path {path:?}: {error}"
+    );
+}
+
+#[test]
 fn tool_call_false_and_absent_are_dropped() {
     let package = fixed_package("s", "openai-responses");
     let mut missing = tool_model(json!({"tool_call": false}));
