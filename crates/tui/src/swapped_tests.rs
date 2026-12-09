@@ -2108,6 +2108,28 @@ fn split_detail_body_distinguishes_exact_fit_from_overflow_and_empty_space() {
         "the first row below an exact-fit body stays free of a zero-lines marker"
     );
 
+    let mut header_fills_body = split_test_frame();
+    if let Some(split) = &mut header_fills_body.split_body {
+        split.right_header = ["Details", "Description", "Settings"]
+            .into_iter()
+            .map(|line| vec![(line.to_owned(), None, Style::default())])
+            .collect();
+        split.right_body = vec![vec![("leftover detail".to_owned(), None, Style::default())]];
+    }
+    let (header_only, _) = rendered_split(&header_fills_body, area);
+    assert!(text(&header_only, 2).contains("Details"));
+    assert!(text(&header_only, 3).contains("Description"));
+    assert!(text(&header_only, 4).contains("Settings"));
+    assert!(
+        !(0..area.height).any(|row| text(&header_only, row).contains("more lines")),
+        "leftover body lines do not draw a marker when the header fills all shown rows"
+    );
+    assert_eq!(
+        text(&header_only, 5),
+        "keys · Esc close",
+        "the footer remains intact when the header fills all shown rows"
+    );
+
     let mut short = split_test_frame();
     if let Some(split) = &mut short.split_body {
         split.right_header = vec![vec![("Details".to_owned(), None, Style::default())]];
