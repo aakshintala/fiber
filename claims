@@ -246,3 +246,10 @@ crates/bench/examples/bench/resume.rs:10-10	fiber-5822	plan	2026-12-09T19:35:21Z
 crates/bench/examples/bench/resume.rs:95-95	fiber-5822	plan	2026-12-09T19:35:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-note-attach	
 crates/bench/examples/bench/test_support.rs:50-51	fiber-5822	plan	2026-12-09T19:35:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-note-attach	
 docs/performance.md:239-239	fiber-5822	plan	2026-12-09T19:35:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-note-attach	
+crates/hub/src/relay.rs	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+crates/hub/src/connection.rs	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+crates/doors/src/client.rs	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+crates/hub/src/relay_tests.rs	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+crates/hub/src/connection_tests.rs	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+crates/doors/src/client_tests.rs	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+docs/testing/running.md	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
