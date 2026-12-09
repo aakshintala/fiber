@@ -6,9 +6,6 @@ research/reviewer-prompts/README.md	fiber-5807	plan	2026-12-09T07:10:48Z	roundho
 .config/reviewer-context.md	fiber-5807	grant	2026-12-09T09:34:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	5811
 research/reviewer-prompts/held-out/cases.jsonl	fiber-5807	plan	2026-12-09T19:21:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
 research/reviewer-prompts/held-out/README.md	fiber-5807	plan	2026-12-09T19:21:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
-.github/workflows/release.yml	fiber-5857	grant	2026-12-09T21:11:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
-scripts/release-stamp-version	fiber-5857	grant	2026-12-09T21:11:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
-crates/main/tests/commands/update.rs	fiber-5857	grant	2026-12-09T21:11:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
 crates/main/tests/support/workspace_identity.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
 crates/main/tests/support/mod.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
 crates/main/tests/delegation/delegates.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
@@ -81,3 +78,8 @@ crates/tui/src/view/overlay.rs:134-134	fiber-5808	plan	2026-12-09T23:03:42Z	roun
 crates/tui/src/view/overlay.rs:148-148	fiber-5808	plan	2026-12-09T23:03:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5808-frame-inset	
 crates/tui/src/view/panel.rs:1399-1399	fiber-5808	plan	2026-12-09T23:03:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5808-frame-inset	
 crates/tui/src/view/steering_queue.rs:132-132	fiber-5808	plan	2026-12-09T23:03:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5808-frame-inset	
+.github/workflows/release.yml:303-320	fiber-5857	plan	2026-12-09T23:11:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
+.github/workflows/release.yml:572-573	fiber-5857	plan	2026-12-09T23:11:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
+crates/main/tests/commands/update.rs:33-33	fiber-5857	plan	2026-12-09T23:11:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
+crates/main/tests/commands/update.rs:37-37	fiber-5857	plan	2026-12-09T23:11:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
+scripts/release-stamp-version	fiber-5857	plan	2026-12-09T23:11:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
