@@ -957,10 +957,7 @@ pub(crate) fn frame(
             Ink::Muted,
         )));
     }
-    let selected_has_action = rows.iter().any(|row| {
-        row.iter()
-            .any(|(_, spot, _)| matches!(spot, Some(Spot::Row(at)) if *at == list.selected()))
-    });
+    let selected_has_action = has_selected_action(&rows, list);
     let list = if selected_has_action {
         list
     } else {

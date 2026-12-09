@@ -741,12 +741,15 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     for dx in 0..4 {
         assert!(grid.cell(at + dx, read).dim, "the tool name is dim");
     }
+    // settled: the "view" wait shows the completed context frame.
     assert!(grid.contents.contains("Sizes are approximate"));
     let approximate = row_with(&grid, "Sizes are approximate");
     let approximate_at = col_at(&grid, approximate, "Sizes are approximate");
     for dx in 0.."Sizes are approximate".chars().count() as u16 {
+        // settled: the "view" wait shows the completed context frame.
         assert!(grid.cell(approximate_at + dx, approximate).dim);
     }
+    // settled: the "view" wait shows the completed context frame.
     assert!(grid.contents.contains("↑↓ move · Enter open · Esc close"));
     // Enter opens the exact prompt captured from the latest preamble.
     run.write(b"\r");
@@ -755,14 +758,18 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     });
     assert!(
         prompt
+            // settled: the "system prompt page" wait shows the complete page.
             .contents
             .contains("You are an expert software engineer"),
         "the prompt text is visible: {}",
+        // settled: the "system prompt page" wait shows the complete page.
         prompt.contents
     );
     assert!(
+        // settled: the "system prompt page" wait shows the complete page.
         !prompt.contents.contains("Enter open"),
         "{}",
+        // settled: the "system prompt page" wait shows the complete page.
         prompt.contents
     );
     run.write(b"\x1b[27u");
@@ -776,18 +783,24 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
         grid.contents.contains("Tool definitions") && grid.contents.contains("Built-in")
     });
     assert!(
+        // settled: the "tool definitions page" wait shows the complete page.
         definitions.contents.contains("MCP · fx"),
         "{}",
+        // settled: the "tool definitions page" wait shows the complete page.
         definitions.contents
     );
     assert!(
+        // settled: the "tool definitions page" wait shows the complete page.
         definitions.contents.contains("deferred"),
         "{}",
+        // settled: the "tool definitions page" wait shows the complete page.
         definitions.contents
     );
     assert!(
+        // settled: the "tool definitions page" wait shows the complete page.
         definitions.contents.contains("Enter open"),
         "{}",
+        // settled: the "tool definitions page" wait shows the complete page.
         definitions.contents
     );
     run.write(b"\r");
@@ -797,8 +810,10 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
             && grid.contents.contains("\"description\":")
     });
     assert!(
+        // settled: the "selected definition" wait shows the complete page.
         definition.contents.contains("Esc back"),
         "{}",
+        // settled: the "selected definition" wait shows the complete page.
         definition.contents
     );
     run.write(b"\x1b[27u");
@@ -819,19 +834,25 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
         .iter()
         .map(|command| {
             results
+                // settled: the "tool results page" wait shows all result rows.
                 .rows
                 .iter()
                 .position(|row| row.contains(command))
-                .unwrap_or_else(|| panic!("missing {command:?} in {}", results.contents))
+                .unwrap_or_else(|| {
+                    // settled: the "tool results page" wait shows all result rows.
+                    panic!("missing {command:?} in {}", results.contents)
+                })
         })
         .collect();
     assert!(
         shell_rows.windows(2).all(|pair| pair[0] < pair[1]),
         "equal-size results retain arrival order: {:?}",
+        // settled: the "tool results page" wait shows all result rows.
         results.rows
     );
     assert!(
         results
+            // settled: the "tool results page" wait shows the complete page.
             .contents
             .contains("↑↓/PgUp/PgDn move · Enter open · Esc back")
     );
