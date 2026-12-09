@@ -250,3 +250,68 @@ fn an_empty_reply_drips_nothing() {
     assert!(out.is_empty());
     assert_eq!(sleeps, 0);
 }
+
+fn provider_reply(home: &Home, input: &str) -> Vec<u8> {
+    use std::io::{Read, Write};
+    use std::net::{SocketAddr, TcpStream};
+
+    let url = home.server().url();
+    let address: SocketAddr = url
+        .strip_prefix("http://")
+        .expect("the provider URL is HTTP")
+        .parse()
+        .expect("the provider URL has a socket address");
+    let within = fakes::MUST_SUCCEED_WITHIN;
+    let mut stream = TcpStream::connect_timeout(&address, within).expect("the provider connects");
+    stream
+        .set_read_timeout(Some(within))
+        .expect("the provider read has a deadline");
+    stream
+        .set_write_timeout(Some(within))
+        .expect("the provider write has a deadline");
+    let body = json!({"input": [{"role": "user", "content": input}]}).to_string();
+    write!(
+        stream,
+        "POST /v1/responses HTTP/1.1\r\nHost: {address}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .expect("the provider request is sent");
+    let mut response = Vec::new();
+    stream
+        .read_to_end(&mut response)
+        .expect("the provider response completes");
+    response
+}
+
+#[test]
+fn attach_compaction_note_consumes_a_role_marked_scripted_reply() {
+    let exe = std::env::current_exe().expect("the test binary has a path");
+    let root = Home::new(&exe).expect("a home installs a provider");
+    let mut prefix = crate::resume::LARGE.script_prefix().into_iter();
+    let _turn_reply = prefix
+        .next()
+        .expect("the attach script starts with a turn reply");
+    let note_reply = prefix
+        .next()
+        .expect("the attach script follows its turn with a note")
+        .header("x-fiber-bench-note", "compaction-note");
+    let expected_body = note_reply.body.clone();
+    let home = root
+        .child([note_reply])
+        .expect("a child home scripts the attach note");
+
+    let reply = provider_reply(
+        &home,
+        "Fiber is about to restart your context. Write a compaction note.",
+    );
+    let role = b"x-fiber-bench-note: compaction-note";
+    assert!(
+        reply.windows(role.len()).any(|part| part == role),
+        "the role header survives the provider response"
+    );
+    assert!(
+        reply.ends_with(&expected_body),
+        "the foreground note consumes the role-marked reply"
+    );
+    assert_eq!(home.server().requests().len(), 1);
+}
