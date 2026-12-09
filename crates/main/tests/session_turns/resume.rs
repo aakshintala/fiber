@@ -1251,8 +1251,6 @@ fn a_fresh_session_records_its_workspace_identity_once() {
 
 #[test]
 fn a_blocked_identity_read_is_cancelled_before_a_clean_worktree_is_removed() {
-    use std::os::unix::fs::PermissionsExt;
-
     let setup = Setup::new_with_fa_root();
     let workspace = setup.workspace();
     fakes::git::git(&workspace, &["init", "--quiet"]);
@@ -1266,17 +1264,13 @@ fn a_blocked_identity_read_is_cancelled_before_a_clean_worktree_is_removed() {
         .find(|candidate| candidate.is_file())
         .and_then(|candidate| candidate.canonicalize().ok())
         .expect("the test environment has Git");
-    let fake_bin = setup.root.path().join("fake-git-bin");
-    fs::create_dir(&fake_bin).unwrap();
-    let fake_git = fake_bin.join("git");
-    fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../worktree/tests/fixtures/fake-git-hang/git"),
-        &fake_git,
-    )
-    .unwrap();
-    fs::set_permissions(&fake_git, fs::Permissions::from_mode(0o755)).unwrap();
+    // The checked-in fixture stays on PATH as committed, so the test never
+    // executes a file it wrote in the same run (`docs/testing.md`, "Waits
+    // and timeouts").
+    let fixture_dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../worktree/tests/fixtures/fake-git-hang");
     let fake_path =
-        std::env::join_paths(std::iter::once(fake_bin).chain(std::env::split_paths(&path)))
+        std::env::join_paths(std::iter::once(fixture_dir).chain(std::env::split_paths(&path)))
             .unwrap();
     let pid_file = setup.root.path().join("identity-git.pid");
 
