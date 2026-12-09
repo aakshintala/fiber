@@ -22,6 +22,14 @@ use crate::view::overlay;
 /// The columns a list with a gutter keeps before each row's text.
 pub(crate) const GUTTER: usize = 2;
 
+/// The swapped frame keeps two columns clear on each side of its body.
+pub(crate) const FRAME_INSET: usize = 4;
+
+/// The shared frame's body width after its two-column inset on each side.
+pub(crate) fn body_width(width: usize) -> usize {
+    width.saturating_sub(FRAME_INSET)
+}
+
 /// The selected row's style: reversed, so it shows on every theme and
 /// with no colour.
 const SELECTED: Style = Style::new().add_modifier(Modifier::REVERSED);

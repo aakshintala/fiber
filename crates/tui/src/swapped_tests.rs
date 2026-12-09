@@ -6,13 +6,23 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
 use super::{
-    Chrome, Frame, Ink, Inline, List, SplitBody, Spot, TitleAccessory, about, compact, draw_footer,
-    render, rows_height, step_target, wheel_targets_window, wheel_window, wrap_cursor, wrap_step,
+    Chrome, FRAME_INSET, Frame, Ink, Inline, List, SplitBody, Spot, TitleAccessory, about,
+    body_width, compact, draw_footer, render, rows_height, step_target, wheel_targets_window,
+    wheel_window, wrap_cursor, wrap_step,
 };
 use crate::keys::Key;
 use crate::mouse::TargetId;
 use crate::rows::Join;
 use crate::theme::Role;
+
+// The frame's shared body width keeps its two-column inset on each side.
+#[test]
+fn frame_inset_and_body_width_are_shared() {
+    assert_eq!(body_width(80), 76);
+    assert_eq!(body_width(3), 0);
+    assert_eq!(body_width(0), 0);
+    assert_eq!(FRAME_INSET, 4);
+}
 
 // Up/Down wrap past either end (`docs/tui.md`, "Swapped views").
 #[test]

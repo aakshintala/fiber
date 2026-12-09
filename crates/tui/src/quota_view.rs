@@ -8,15 +8,12 @@
 use crate::view::panel::quota::{bar_role, credit_figure, window_figure};
 use contract::events::{QuotaCredit, QuotaInfo, QuotaWindow};
 
-use crate::swapped::{Frame, Ink, List};
+use crate::swapped::{FRAME_INSET, Frame, Ink, List};
 use crate::theme::Role;
 
 /// The quota bars cap at this width, so a wide screen keeps them
 /// readable: a full-width bar would drown the figures.
 const BAR_W: usize = 24;
-
-/// The swapped frame keeps two columns clear on each side of its body.
-const BODY_INSET: usize = 4;
 
 /// One cell of a row: its text, never a click target of its own, and how
 /// it draws.
@@ -48,7 +45,7 @@ type Row = Vec<(String, Option<crate::swapped::Spot>, Ink)>;
 fn bar_width(width: u16) -> usize {
     BAR_W.min(
         usize::from(width)
-            .saturating_sub(BODY_INSET)
+            .saturating_sub(FRAME_INSET)
             .saturating_sub(2),
     )
 }
@@ -208,7 +205,7 @@ fn window_rows(
         return;
     };
     let narrow = width < 80;
-    let body_width = usize::from(width).saturating_sub(BODY_INSET);
+    let body_width = usize::from(width).saturating_sub(FRAME_INSET);
     let bar_width = bar_width(width);
     let shown_figure = if figure.ends_with('%') {
         format!("{figure} left")

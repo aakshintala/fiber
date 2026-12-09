@@ -958,7 +958,11 @@ impl Skills {
                 SkillEntry::Group(title, ink) => vec![(title.clone(), None, *ink)],
                 SkillEntry::Skill(index) if narrow => {
                     self.infos.get(*index).map_or_else(Vec::new, |info| {
-                        self.skill_cells(row, info, body_width(width).saturating_sub(GUTTER))
+                        self.skill_cells(
+                            row,
+                            info,
+                            crate::swapped::body_width(width).saturating_sub(GUTTER),
+                        )
                     })
                 }
                 SkillEntry::Skill(index) => self
@@ -1304,14 +1308,9 @@ impl Skills {
     }
 }
 
-/// The shared frame's body width after its two-column inset on each side.
-fn body_width(width: usize) -> usize {
-    width.saturating_sub(4)
-}
-
 /// The right pane's content width at a given terminal width.
 fn pane_width(width: usize) -> usize {
-    let body = body_width(width);
+    let body = crate::swapped::body_width(width);
     body.saturating_sub(body / 2).saturating_sub(2)
 }
 
