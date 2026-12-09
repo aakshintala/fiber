@@ -104,6 +104,21 @@ fn generate_err(package: &Package, input: &Value) -> String {
 }
 
 #[test]
+fn read_existing_models_rejects_other_read_errors() {
+    let package = fixed_package("s", "openai-responses");
+    let root = TempDir::new("xtask-models-dev-read-error");
+    let path = root.path().join(package.path);
+    std::fs::create_dir_all(&path).expect("create directory at provider path");
+
+    let error = read_existing_models(root.path(), std::slice::from_ref(&package))
+        .expect_err("a provider path that is a directory is not a missing file");
+    assert!(
+        error.contains(&path.display().to_string()),
+        "error did not name provider path {path:?}: {error}"
+    );
+}
+
+#[test]
 fn tool_call_false_and_absent_are_dropped() {
     let package = fixed_package("s", "openai-responses");
     let mut missing = tool_model(json!({"tool_call": false}));
@@ -445,24 +460,25 @@ fn opencode_go_models_use_their_catalog_thinking_levels() {
 }
 
 #[test]
-fn opencode_go_hy4_flash_without_its_row_has_its_own_error() {
+fn opencode_go_hy4_flash_without_its_row_is_skipped() {
     let mut package = gateway_package("opencode-go");
     package.thinking = &[];
     let input = catalog("opencode-go", &[("hy4-flash", tool_model(json!({})))]);
+    let (outputs, left_out) = generate(&input, std::slice::from_ref(&package)).unwrap();
+    assert_eq!(outputs[0].models, 0);
     assert_eq!(
-        generate_err(&package, &input),
-        "opencode-go: `hy4-flash` has neither an inherited nor its own thinking row"
+        left_out,
+        ["skipped opencode-go: hy4-flash: no thinking row"]
     );
 }
 
 #[test]
-fn a_gateway_model_with_no_row_at_all_is_an_error_naming_both() {
+fn a_gateway_model_with_no_row_at_all_is_skipped() {
     let gateway = gateway_package("g");
     let input = catalog("g", &[("m", tool_model(json!({})))]);
-    assert_eq!(
-        generate_err(&gateway, &input),
-        "opencode-go: `m` has neither an inherited nor its own thinking row"
-    );
+    let (outputs, left_out) = generate(&input, std::slice::from_ref(&gateway)).unwrap();
+    assert_eq!(outputs[0].models, 0);
+    assert_eq!(left_out, ["skipped opencode-go: m: no thinking row"]);
     // A non-gateway package with the same content still declares none.
     let plain = fixed_package("g", "openai-responses");
     let (output, _) = generate_one(&plain, &[("m", tool_model(json!({})))]);
@@ -493,14 +509,15 @@ fn inheritance_matches_the_whole_id_only() {
     vendor.thinking = &[("m", &["low"], None)];
     let gateway = gateway_package("g");
     let model = tool_model(json!({}));
-    let input = catalogs(&[("v", &[("m", model.clone())]), ("g", &[("m-extra", model)])]);
-    assert_eq!(
-        match generate(&input, &[vendor, gateway]) {
-            Err(error) => error,
-            Ok(_) => panic!("generate unexpectedly succeeded"),
-        },
-        "opencode-go: `m-extra` has neither an inherited nor its own thinking row"
-    );
+    let input = catalogs(&[
+        ("v", &[("m", model.clone())]),
+        ("g", &[("m", model.clone()), ("m-extra", model)]),
+    ]);
+    let (outputs, left_out) = generate(&input, &[vendor, gateway]).unwrap();
+    let gateway = output_for(&outputs, "opencode-go.json");
+    assert!(generated_model(gateway, "m").is_some());
+    assert!(generated_model(gateway, "m-extra").is_none());
+    assert_eq!(left_out, ["skipped opencode-go: m-extra: no thinking row"]);
 }
 
 #[test]
@@ -1777,4 +1794,137 @@ fn thinking_overlay_malformed_json_names_the_file_and_location() {
         ),
         Ok(_) => panic!("malformed overlay unexpectedly succeeded"),
     };
+}
+
+fn existing_models(
+    path: &str,
+    entries: &[(&str, Value)],
+) -> BTreeMap<String, BTreeMap<String, Map<String, Value>>> {
+    let models = entries
+        .iter()
+        .map(|(id, fields)| ((*id).to_owned(), fields.as_object().unwrap().clone()))
+        .collect();
+    BTreeMap::from([(path.to_owned(), models)])
+}
+
+#[test]
+fn checked_in_fields_keep_models_without_catalog_data() {
+    let package = gateway_package("g");
+    let existing = existing_models(
+        package.path,
+        &[
+            (
+                "zero-context",
+                json!({
+                    "thinking_levels": ["low", "high"],
+                    "thinking_default": "low",
+                    "cost": {
+                        "cache_read": 0.25,
+                        "cache_write": 0.5,
+                        "input": 1,
+                        "output": 2,
+                        "tiers": [{
+                            "cache_read": 0.1,
+                            "input": 3,
+                            "output": 4,
+                            "input_tokens_above": 1000
+                        }]
+                    },
+                    "context_window": 8192,
+                    "max_output_tokens": 2048
+                }),
+            ),
+            (
+                "absent-context",
+                json!({
+                    "thinking_levels": ["max"],
+                    "context_window": 4096,
+                    "max_output_tokens": 1024
+                }),
+            ),
+        ],
+    );
+    let mut zero = tool_model(json!({"limit": {"context": 0}}));
+    zero.as_object_mut().unwrap().remove("cost");
+    let mut absent = tool_model(json!({"limit": {"output": 0}}));
+    absent.as_object_mut().unwrap().remove("cost");
+    let input = catalog("g", &[("zero-context", zero), ("absent-context", absent)]);
+    let (outputs, left_out) =
+        generate_with_existing(&input, std::slice::from_ref(&package), &existing).unwrap();
+    assert!(left_out.is_empty(), "{left_out:?}");
+    let output = &outputs[0];
+    let zero = generated_model(output, "zero-context").unwrap();
+    assert_eq!(zero["thinking_levels"], json!(["low", "high"]));
+    assert_eq!(zero["thinking_default"], "low");
+    assert_eq!(zero["cost"], existing[package.path]["zero-context"]["cost"]);
+    assert_eq!(zero["context_window"], 8192);
+    assert_eq!(zero["max_output_tokens"], 2048);
+    let absent = generated_model(output, "absent-context").unwrap();
+    assert_eq!(absent["thinking_levels"], json!(["max"]));
+    assert_eq!(absent["context_window"], 4096);
+    assert_eq!(absent["max_output_tokens"], 1024);
+}
+
+#[test]
+fn table_and_models_dev_values_win_over_checked_in_fields() {
+    static LEVELS: [&str; 2] = ["low", "high"];
+    static THINKING: [(&str, &[&str], Option<&str>); 1] = [("m", &LEVELS, Some("low"))];
+    let mut package = gateway_package("g");
+    package.thinking = &THINKING;
+    let existing = existing_models(
+        package.path,
+        &[(
+            "m",
+            json!({
+                "thinking_levels": ["max"],
+                "thinking_default": "max",
+                "cost": {"input": 100, "output": 200},
+                "context_window": 8192,
+                "max_output_tokens": 4096
+            }),
+        )],
+    );
+    let model = tool_model(json!({
+        "cost": {"input": 3, "output": 4},
+        "limit": {"context": 1, "output": 1}
+    }));
+    let input = catalog("g", &[("m", model)]);
+    let (outputs, left_out) =
+        generate_with_existing(&input, std::slice::from_ref(&package), &existing).unwrap();
+    assert!(left_out.is_empty(), "{left_out:?}");
+    let model = generated_model(&outputs[0], "m").unwrap();
+    assert_eq!(model["thinking_levels"], json!(["low", "high"]));
+    assert_eq!(model["thinking_default"], "low");
+    assert_eq!(model["cost"]["input"], 3);
+    assert_eq!(model["cost"]["output"], 4);
+    assert_eq!(model["context_window"], 1);
+    assert_eq!(model["max_output_tokens"], 1);
+}
+
+#[test]
+fn a_checked_in_row_does_not_keep_a_gateway_model_without_context() {
+    let package = gateway_package("g");
+    let existing = existing_models(package.path, &[("m", json!({"thinking_levels": ["low"]}))]);
+    let mut model = tool_model(json!({}));
+    model.as_object_mut().unwrap().remove("limit");
+    let input = catalog("g", &[("m", model)]);
+    let (outputs, left_out) =
+        generate_with_existing(&input, std::slice::from_ref(&package), &existing).unwrap();
+    assert_eq!(outputs[0].models, 0);
+    assert!(
+        left_out
+            .iter()
+            .any(|line| line.contains("has no context window"))
+    );
+}
+
+#[test]
+fn a_gateway_model_with_no_checked_in_row_is_reported_as_skipped() {
+    let mut package = gateway_package("g");
+    package.path = "providers/opencode/providers/opencode-zen.json";
+    let input = catalog("g", &[("unknown", tool_model(json!({})))]);
+    let (outputs, left_out) =
+        generate_with_existing(&input, std::slice::from_ref(&package), &BTreeMap::new()).unwrap();
+    assert_eq!(outputs[0].models, 0);
+    assert_eq!(left_out, ["skipped opencode-zen: unknown: no thinking row"]);
 }

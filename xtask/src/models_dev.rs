@@ -30,6 +30,10 @@ pub(crate) struct Output {
 /// Every package's file from a catalog, with one line per left-out model.
 pub(crate) type Generated = (Vec<Output>, Vec<String>);
 
+/// Existing per-model fields used when models.dev has no value for them,
+/// keyed by provider path and then model id.
+type ExistingModels = BTreeMap<String, BTreeMap<String, Map<String, Value>>>;
+
 /// The model keys `generate` reads, kept verbatim.
 const MODEL_KEYS: [&str; 7] = [
     "cost",
@@ -275,7 +279,13 @@ fn stem(package: &Package) -> &str {
 
 /// Why a source model is left out, if it is: the filter, the skip list,
 /// the Gemini rule or a missing context window, in that order.
-fn leave_out_line(package: &Package, protocol: &str, id: &str, model: &Value) -> Option<String> {
+fn leave_out_line(
+    package: &Package,
+    protocol: &str,
+    id: &str,
+    model: &Value,
+    existing: Option<&Map<String, Value>>,
+) -> Option<String> {
     if !callable(model) {
         return Some(format!(
             "models-dev: {}/{id} does not call tools with text output in models.dev; left out",
@@ -303,13 +313,15 @@ fn leave_out_line(package: &Package, protocol: &str, id: &str, model: &Value) ->
     let context = model
         .get("limit")
         .and_then(|limit| limit.get("context"))
-        .and_then(Value::as_u64);
-    match context {
-        None | Some(0) => Some(format!(
+        .and_then(Value::as_u64)
+        .filter(|context| *context > 0);
+    if context.is_none() && !existing.is_some_and(|fields| fields.contains_key("context_window")) {
+        Some(format!(
             "models-dev: {}/{id} has no context window in models.dev; left out",
             stem(package)
-        )),
-        Some(_) => None,
+        ))
+    } else {
+        None
     }
 }
 
@@ -619,23 +631,34 @@ pub(crate) fn merge_databricks_thinking(
 }
 
 /// One generated model: its derived fields, then the table layers, with a
-/// later key replacing an earlier one.
+/// later key replacing an earlier one. `None` means a gateway model has no
+/// thinking row in either its table or checked-in provider file.
 fn generate_model(
     packages: &[Package],
     package: &Package,
     protocol: &'static str,
     id: &str,
     model: &Value,
-) -> Result<Map<String, Value>, String> {
+    existing: Option<&Map<String, Value>>,
+) -> Result<Option<Map<String, Value>>, String> {
     let mut generated = Map::new();
     generated.insert("base_url".to_owned(), Value::from(package.base_url));
     let context = model
         .get("limit")
         .and_then(|limit| limit.get("context"))
         .and_then(Value::as_u64)
-        .unwrap_or(0);
-    generated.insert("context_window".to_owned(), Value::from(context));
-    if let Some(cost) = derived_cost(model) {
+        .filter(|context| *context > 0)
+        .map(Value::from)
+        .or_else(|| {
+            existing
+                .and_then(|fields| fields.get("context_window"))
+                .cloned()
+        })
+        .unwrap_or(Value::from(0));
+    generated.insert("context_window".to_owned(), context);
+    if let Some(cost) =
+        derived_cost(model).or_else(|| existing.and_then(|fields| fields.get("cost")).cloned())
+    {
         generated.insert("cost".to_owned(), cost);
     }
     generated.insert("id".to_owned(), Value::from(id));
@@ -650,8 +673,14 @@ fn generate_model(
         .and_then(|limit| limit.get("output"))
         .and_then(Value::as_u64)
         .filter(|output| *output > 0)
+        .map(Value::from)
+        .or_else(|| {
+            existing
+                .and_then(|fields| fields.get("max_output_tokens"))
+                .cloned()
+        })
     {
-        generated.insert("max_output_tokens".to_owned(), Value::from(output));
+        generated.insert("max_output_tokens".to_owned(), output);
     }
     if let Some(name) = model
         .get("name")
@@ -679,14 +708,7 @@ fn generate_model(
             generated.insert(key, value);
         }
     }
-    let thinking = thinking_row(packages, package, id);
-    if is_gateway(package) && thinking.is_none() {
-        return Err(format!(
-            "{}: `{id}` has neither an inherited nor its own thinking row",
-            stem(package)
-        ));
-    }
-    if let Some((levels, default)) = thinking {
+    if let Some((levels, default)) = thinking_row(packages, package, id) {
         generated.insert(
             "thinking_levels".to_owned(),
             Value::Array(levels.iter().map(|level| Value::from(*level)).collect()),
@@ -694,8 +716,15 @@ fn generate_model(
         if let Some(default) = default {
             generated.insert("thinking_default".to_owned(), Value::from(default));
         }
+    } else if let Some(levels) = existing.and_then(|fields| fields.get("thinking_levels")) {
+        generated.insert("thinking_levels".to_owned(), levels.clone());
+        if let Some(default) = existing.and_then(|fields| fields.get("thinking_default")) {
+            generated.insert("thinking_default".to_owned(), default.clone());
+        }
+    } else if is_gateway(package) {
+        return Ok(None);
     }
-    Ok(generated)
+    Ok(Some(generated))
 }
 
 /// Whether `id` names a catalog model left out specifically for deprecation.
@@ -728,6 +757,16 @@ fn note_deprecated_reference(
 /// per left-out model. Models are sorted by id, keys are sorted, and
 /// numbers keep models.dev's spelling.
 pub(crate) fn generate(catalog: &Value, packages: &[Package]) -> Result<Generated, String> {
+    generate_with_existing(catalog, packages, &BTreeMap::new())
+}
+
+/// `generate` with the checked-in provider fields supplied by the caller.
+/// Unit tests pass an explicit map; `run` reads it before writing outputs.
+fn generate_with_existing(
+    catalog: &Value,
+    packages: &[Package],
+    existing_models: &ExistingModels,
+) -> Result<Generated, String> {
     let mut outputs = Vec::new();
     let mut left_out = Vec::new();
     for package in packages {
@@ -747,17 +786,23 @@ pub(crate) fn generate(catalog: &Value, packages: &[Package]) -> Result<Generate
         for id in ids {
             let model = models.get(id).unwrap_or(&Value::Null);
             let protocol = protocol_of(package, model, id);
+            let existing = existing_models
+                .get(package.path)
+                .and_then(|models| models.get(id));
             if !package.only.is_empty() && !package.only.contains(&id.as_str()) {
                 continue;
             }
-            if let Some(line) = leave_out_line(package, protocol, id, model) {
+            if let Some(line) = leave_out_line(package, protocol, id, model, existing) {
                 left_out.push(line);
                 continue;
             }
-            generated.push((
-                id.clone(),
-                generate_model(packages, package, protocol, id, model)?,
-            ));
+            let Some(generated_model) =
+                generate_model(packages, package, protocol, id, model, existing)?
+            else {
+                left_out.push(format!("skipped {}: {id}: no thinking row", stem(package)));
+                continue;
+            };
+            generated.push((id.clone(), generated_model));
         }
         for id in package.only.iter().copied() {
             if !generated.iter().any(|model| model.0 == id)
@@ -849,6 +894,49 @@ pub(crate) fn generate(catalog: &Value, packages: &[Package]) -> Result<Generate
     Ok((outputs, left_out))
 }
 
+/// Reads the fallback fields from every existing provider file. Missing
+/// files are expected in an empty output root; malformed files are fatal so
+/// generation never silently discards values it could not read.
+fn read_existing_models(root: &Path, packages: &[Package]) -> Result<ExistingModels, String> {
+    let mut existing = ExistingModels::new();
+    for package in packages {
+        let path = root.join(package.path);
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(format!("{}: {error}", path.display())),
+        };
+        let file: Value =
+            serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))?;
+        let models = file
+            .get("models")
+            .and_then(Value::as_array)
+            .ok_or_else(|| format!("{}: models is not an array", path.display()))?;
+        let mut by_id = BTreeMap::new();
+        for model in models {
+            let id = model
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("{}: model has no string id", path.display()))?;
+            by_id.insert(
+                id.to_owned(),
+                keep_keys(
+                    model,
+                    &[
+                        "thinking_levels",
+                        "thinking_default",
+                        "cost",
+                        "context_window",
+                        "max_output_tokens",
+                    ],
+                ),
+            );
+        }
+        existing.insert(package.path.to_owned(), by_id);
+    }
+    Ok(existing)
+}
+
 /// `curl -fsSL --max-time 120 <url>` writing the body to stdout.
 pub(crate) fn curl(url: &str) -> Command {
     let mut command = Command::new("curl");
@@ -891,7 +979,12 @@ pub(crate) fn run(root: &Path, from: Option<&Path>) -> Result<(), String> {
     let catalog: Value =
         serde_json::from_slice(&bytes).map_err(|error| format!("{source}: {error}"))?;
     let trimmed = trim(&catalog)?;
-    let (outputs, left_out) = generate(&trimmed, &PACKAGES)?;
+    let existing = read_existing_models(root, &PACKAGES)?;
+    let (outputs, left_out) = if existing.is_empty() {
+        generate(&trimmed, &PACKAGES)?
+    } else {
+        generate_with_existing(&trimmed, &PACKAGES, &existing)?
+    };
     let thinking = databricks_thinking(&PACKAGES)?;
     let snapshot =
         serde_json::to_string_pretty(&trimmed).map_err(|error| format!("{source}: {error}"))?;
