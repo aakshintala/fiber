@@ -11,9 +11,6 @@ crates/main/tests/extension_host/review_sweep.rs	fiber-5807	plan	2026-12-09T22:3
 crates/main/examples/review_sweep.rs	fiber-5807	plan	2026-12-09T22:34:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
 crates/loop/tests/fixtures/reviewer_eval/calls.jsonl	fiber-5807	plan	2026-12-09T22:34:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
 crates/loop/tests/fixtures/reviewer_eval/seeded.jsonl	fiber-5807	plan	2026-12-09T22:34:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
-crates/jobs/src/registry.rs	fiber-3323	plan	2026-12-09T22:57:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
-crates/jobs/src/registry/runs.rs	fiber-3323	plan	2026-12-09T22:57:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
-crates/jobs/src/registry_tests.rs	fiber-3323	plan	2026-12-09T22:57:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
 crates/tui/src/app/call_view.rs:489-489	fiber-5808	plan	2026-12-09T23:03:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5808-frame-inset	
 crates/tui/src/app/call_view.rs:522-522	fiber-5808	plan	2026-12-09T23:03:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5808-frame-inset	
 crates/tui/src/app/call_view.rs:539-539	fiber-5808	plan	2026-12-09T23:03:42Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5808-frame-inset	
@@ -98,3 +95,16 @@ crates/main/tests/support/workspace_identity.rs	fiber-5847	plan	2026-12-09T23:26
 crates/main/tests/tool_calls/sandbox.rs:1371-1400	fiber-5847	plan	2026-12-09T23:26:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
 crates/main/tests/tool_calls/sandbox.rs:1864-1864	fiber-5847	plan	2026-12-09T23:26:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
 crates/main/tests/tool_calls/sandbox.rs:1884-1884	fiber-5847	plan	2026-12-09T23:26:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
+crates/jobs/src/registry.rs:141-142	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry.rs:186-187	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry.rs:606-610	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry.rs:617-619	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry.rs:624-628	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry/runs.rs:13-13	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry/runs.rs:38-39	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry/runs.rs:515-539	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry/runs.rs:540-541	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry/runs.rs:542-563	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry/runs.rs:564-565	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry/runs.rs:566-566	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry_tests.rs:631-632	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
