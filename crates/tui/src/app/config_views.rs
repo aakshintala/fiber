@@ -79,7 +79,7 @@ enum Open {
     /// `/credential`.
     Credential(credential::Picker),
     /// `/doctor`: the scrolled list and the snapshot lines.
-    Doctor(doctor_view::Doctor),
+    Doctor(Box<doctor_view::Doctor>),
 }
 
 impl Open {
@@ -414,7 +414,7 @@ impl App {
                     return Effect::None;
                 }
                 Some(reader) => match reader() {
-                    Ok(report) => Open::Doctor(doctor_view::Doctor::open(&report)),
+                    Ok(report) => Open::Doctor(Box::new(doctor_view::Doctor::open(report))),
                     Err(text) => {
                         self.push_notice(ErrorCode::IoFailed, text);
                         return Effect::None;

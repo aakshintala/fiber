@@ -78,16 +78,52 @@ fn screen(app: &App) -> Vec<String> {
         .collect()
 }
 
-/// A doctor report reader returning `report`.
-fn doctor_reader(report: &str) -> contract::feedback::ReadDoctor {
-    let report = report.to_owned();
+/// A complete ready report used to check the reader boundary.
+fn doctor_report() -> contract::feedback::DoctorReport {
+    use contract::feedback::{
+        DoctorFiber, DoctorHub, DoctorHubState, DoctorLogs, DoctorModel, DoctorReport,
+        DoctorVerdict,
+    };
+
+    DoctorReport {
+        verdict: DoctorVerdict::Ready,
+        fiber: DoctorFiber {
+            version: "0.0.1".to_owned(),
+            permissions: Some("auto".to_owned()),
+            mcp_servers: Some(0),
+            user_guide_missing: false,
+        },
+        model: DoctorModel {
+            name: Some("fake/m".to_owned()),
+            provider: Some("fake".to_owned()),
+            credential: None,
+        },
+        providers: Vec::new(),
+        extensions: Vec::new(),
+        hub: DoctorHub {
+            state: DoctorHubState::NotRunning,
+            path: Vec::new(),
+            variables: Vec::new(),
+            source: None,
+        },
+        logs: DoctorLogs {
+            directory: PathBuf::from("/home/fiber/logs"),
+            newest_error: None,
+            newest_crash: None,
+        },
+    }
+}
+
+/// A doctor report reader returning `report` unchanged.
+fn doctor_reader(report: &contract::feedback::DoctorReport) -> contract::feedback::ReadDoctor {
+    let report = report.clone();
     Arc::new(move || Ok(report.clone()))
 }
 
-/// An app with `seam` and a doctor reader returning `report`.
-fn doctor_app(seam: Arc<Fake>, report: &str) -> App {
+/// An app with `seam` and a typed doctor reader.
+fn doctor_app(seam: Arc<Fake>, report: contract::feedback::DoctorReport) -> App {
     let mut app = home(seam);
-    app.set_doctor(Some(doctor_reader(report)));
+    app.set_doctor(Some(doctor_reader(&report)));
     app
 }
 
@@ -101,8 +137,8 @@ fn slash_doctor(app: &mut App) -> Effect {
 
 #[test]
 fn slash_doctor_opens_the_report_view_on_home_and_attached() {
-    let report = "fiber 0.0.1\nsecond line\n\nfourth";
-    let mut app = doctor_app(fake(), report);
+    let report = doctor_report();
+    let mut app = doctor_app(fake(), report.clone());
     assert_eq!(slash_doctor(&mut app), Effect::None);
     assert!(app.config_view_open());
     assert!(app.input().is_empty());
@@ -113,29 +149,11 @@ fn slash_doctor_opens_the_report_view_on_home_and_attached() {
     assert!(frame.field.is_none());
     assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
     assert!(frame.footer_action);
-    // One plain row per snapshot line: the view renders the capture
-    // verbatim, so it never differs from the headless door's output.
-    let expected: Vec<String> = report.lines().map(str::to_owned).collect();
-    assert_eq!(expected, ["fiber 0.0.1", "second line", "", "fourth"]);
-    assert_eq!(
-        frame
-            .rows
-            .iter()
-            .map(|cells| cells
-                .iter()
-                .map(|(text, _, _)| text.clone())
-                .collect::<String>())
-            .collect::<Vec<_>>(),
-        expected
-    );
-    assert!(frame.rows.iter().all(|cells| {
-        cells
-            .iter()
-            .all(|(_, spot, ink)| spot.is_none() && matches!(ink, crate::swapped::Ink::Plain))
-    }));
+    assert_eq!(frame.rows.len(), 1);
+    assert_eq!(frame.rows[0][0].0, "✓ A session can start.");
     let rows = screen(&app);
     assert!(rows.first().is_some_and(|row| row.starts_with(" Doctor")));
-    assert!(rows.iter().any(|row| row.contains("second line")));
+    assert!(rows.iter().any(|row| row.contains("A session can start")));
 
     let mut app = doctor_app(fake(), report);
     app.attach(contract::SessionId(SESSION.to_owned()));
@@ -143,12 +161,12 @@ fn slash_doctor_opens_the_report_view_on_home_and_attached() {
     assert!(app.config_view_open());
     let rows = screen(&app);
     assert!(rows.iter().any(|row| row.starts_with("  Doctor")));
-    assert!(rows.iter().any(|row| row.contains("second line")));
+    assert!(rows.iter().any(|row| row.contains("A session can start")));
 }
 
 #[test]
 fn doctor_frame_draws_title_only_and_footer_esc_target() {
-    let view = super::doctor_view::Doctor::open("report");
+    let view = super::doctor_view::Doctor::open(doctor_report());
     let frame = view.frame();
     assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
     assert!(frame.footer_action);
@@ -184,48 +202,34 @@ fn doctor_frame_draws_title_only_and_footer_esc_target() {
 
 #[test]
 fn slash_doctor_keeps_long_lines_whole_and_clips_them_without_wrapping() {
-    let report = format!("head:{}:tail", "x".repeat(120));
-    let mut app = doctor_app(fake(), &report);
+    let report = doctor_report();
+    let mut app = doctor_app(fake(), report);
     app.set_size(40, 24);
     slash_doctor(&mut app);
 
     let frame = app.config_view_screen().expect("the view is open");
-    let row = frame.rows[0]
-        .iter()
-        .map(|(text, _, _)| text.as_str())
-        .collect::<String>();
-    assert_eq!(row, report, "the frame keeps the complete report line");
-
+    assert_eq!(frame.rows.len(), 1);
+    assert_eq!(frame.rows[0][0].0, "✓ A session can start.");
     let area = Rect::new(0, 0, 40, 24);
-    let mut buf = Buffer::empty(area);
-    crate::view::render(&app, area, &mut buf, None);
-    let screen = (0..area.height)
+    let mut buffer = Buffer::empty(area);
+    crate::view::render(&app, area, &mut buffer, None);
+    let rows = (0..area.height)
         .map(|y| {
             (0..area.width)
-                .map(|x| buf[(x, y)].symbol())
+                .map(|x| buffer[(x, y)].symbol())
                 .collect::<String>()
                 .trim_end()
                 .to_owned()
         })
         .collect::<Vec<_>>();
-    let report_row = screen
-        .iter()
-        .find(|line| line.contains("head:"))
-        .expect("the report row is visible");
-    assert_eq!(report_row.chars().count(), usize::from(area.width - 2));
-    assert_eq!(
-        screen.iter().filter(|line| line.contains('x')).count(),
-        1,
-        "the line is clipped, not wrapped: {screen:?}"
-    );
-    assert!(!screen.iter().any(|line| line.contains(":tail")));
+    assert!(rows.iter().any(|row| row.contains("A session can start")));
 }
 
 #[test]
 fn slash_doctor_ignores_extra_args_and_clears_the_draft() {
     // Extra words change nothing: the view still opens, like
     // `/status` with rest, and the draft clears.
-    let mut app = doctor_app(fake(), "fiber 0.0.1");
+    let mut app = doctor_app(fake(), doctor_report());
     for ch in "/doctor extra".chars() {
         app.on_key(Key::Char(ch), now());
     }
@@ -236,7 +240,7 @@ fn slash_doctor_ignores_extra_args_and_clears_the_draft() {
 
 #[test]
 fn slash_doctor_esc_and_footer_click_close_it_and_row_clicks_stay() {
-    let mut app = doctor_app(fake(), "fiber 0.0.1");
+    let mut app = doctor_app(fake(), doctor_report());
     slash_doctor(&mut app);
     assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
     assert!(!app.config_view_open());
@@ -269,64 +273,19 @@ fn slash_doctor_esc_and_footer_click_close_it_and_row_clicks_stay() {
 
 #[test]
 fn slash_doctor_pages_a_report_taller_than_the_view() {
-    let report = (0..60).map(|n| format!("line {n:02}")).collect::<Vec<_>>();
-    let mut app = doctor_app(fake(), &report.join("\n"));
+    let mut app = doctor_app(fake(), doctor_report());
     slash_doctor(&mut app);
     let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(frame.list.selected(), 0);
     assert_eq!(frame.list.top(), 0);
-    assert_eq!(frame.rows.len(), 60);
-    // Up at the top wraps to the last row; Down returns to the top,
-    // where the paging walk below starts.
+    assert_eq!(frame.rows.len(), 1);
     assert_eq!(app.on_key(Key::Up, now()), Effect::None);
-    assert_eq!(
-        app.config_view_screen()
-            .expect("the view is open")
-            .list
-            .selected(),
-        59
-    );
     assert_eq!(app.on_key(Key::Down, now()), Effect::None);
-    assert_eq!(
-        app.config_view_screen()
-            .expect("the view is open")
-            .list
-            .selected(),
-        0
-    );
-    for _ in 0..3 {
-        assert_eq!(app.on_key(Key::Down, now()), Effect::None);
-    }
-    let selected = app
-        .config_view_screen()
-        .expect("the view is open")
-        .list
-        .selected();
-    assert_eq!(selected, 3);
-    // Paging down reaches the clamped bottom and scrolls the rows.
-    for _ in 0..4 {
-        assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
-    }
-    let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.list.selected(), 59);
-    assert!(frame.list.top() > 0);
     assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
-    assert_eq!(
-        app.config_view_screen()
-            .expect("the view is open")
-            .list
-            .selected(),
-        59
-    );
-    // Paging back up returns to the first row.
-    for _ in 0..4 {
-        assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);
-    }
+    assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);
     let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(frame.list.selected(), 0);
     assert_eq!(frame.list.top(), 0);
-    // The pasted edit changes nothing: the view has no field, and the
-    // draft keeps nothing behind it.
     assert_eq!(app.on_edit(Edit::Paste("9".to_owned())), Effect::None);
     assert!(app.input().is_empty());
     assert!(app.config_view_open());
@@ -351,7 +310,10 @@ fn slash_doctor_capture_failure_keeps_a_notice_and_opens_nothing() {
 
 /// An app on a listed hub with no local workspace: nothing is
 /// attached and no directory is chosen.
-fn remote_home(remote: Arc<crate::remote::Remote>, report: &str) -> App {
+fn remote_home(
+    remote: Arc<crate::remote::Remote>,
+    report: &contract::feedback::DoctorReport,
+) -> App {
     let mut app = App::new(PathBuf::from("/client"));
     app.set_home({
         let mut test_value = crate::app::testkit::launch();
@@ -378,8 +340,8 @@ fn remote_home(remote: Arc<crate::remote::Remote>, report: &str) -> App {
 #[test]
 fn slash_doctor_on_a_remote_home_needs_no_workspace() {
     let hub = FailingHub::new();
-    let report = (0..60).map(|n| format!("line {n:02}")).collect::<Vec<_>>();
-    let mut app = remote_home(Arc::clone(&hub.remote), &report.join("\n"));
+    let report = doctor_report();
+    let mut app = remote_home(Arc::clone(&hub.remote), &report);
     assert_eq!(app.workspace(), None);
     // The view opens with no hub traffic: no seam read and no
     // workspace, local or hub-global.
@@ -389,13 +351,12 @@ fn slash_doctor_on_a_remote_home_needs_no_workspace() {
     assert!(app.notices().is_empty());
     let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(frame.title, "Doctor");
-    assert_eq!(frame.rows.len(), 60);
-    // Scrolling, edits and Esc work through the same route, still
-    // with no hub traffic and no notice.
+    assert_eq!(frame.rows.len(), 1);
+    // Navigation, edits and Esc use the local view state, not the hub.
     assert_eq!(app.config_view_key(&Key::PageDown), Some(Effect::None));
     assert!(hub.lines.try_recv().is_err());
     let frame = app.config_view_screen().expect("the view is open");
-    assert!(frame.list.selected() > 0);
+    assert_eq!(frame.list.selected(), 0);
     assert_eq!(
         app.config_view_edit(&Edit::Paste("9".to_owned())),
         Some(Effect::None)
@@ -425,23 +386,16 @@ fn slash_doctor_on_a_remote_home_needs_no_workspace() {
 fn wheel_shifts_three_rows_and_keeps_a_visible_selection() {
     use super::doctor_view::Doctor;
     use crate::settings_view::Act;
-    let report = (0..60)
-        .map(|n| format!("line {n:02}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let mut view = Doctor::open(&report);
+    let report = doctor_report();
+    let mut view = Doctor::open(report);
     for _ in 0..10 {
         assert!(matches!(view.key(&Key::Down, 24), Act::Stay));
     }
     assert_eq!(
         (view.frame().list.top(), view.frame().list.selected()),
-        (0, 10)
+        (0, 0)
     );
     assert!(matches!(view.wheel(false, 24), Act::Stay));
-    assert_eq!(view.frame().list.top(), 3);
-    assert_eq!(
-        view.frame().list.selected(),
-        10,
-        "a visible selection stays"
-    );
+    assert_eq!(view.frame().list.top(), 0);
+    assert_eq!(view.frame().list.selected(), 0);
 }

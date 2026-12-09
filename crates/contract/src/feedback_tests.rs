@@ -209,3 +209,51 @@ fn debug_text_of_every_reachable_combo_is_ascii() {
     let text = format!("{frame:?}");
     assert!(text.is_ascii(), "{text}");
 }
+
+#[test]
+fn doctor_report_is_a_value_the_reader_returns_unchanged() {
+    use super::{
+        DoctorFiber, DoctorHub, DoctorHubState, DoctorLogs, DoctorModel, DoctorProvider,
+        DoctorReadiness, DoctorReport, DoctorVerdict,
+    };
+    use std::sync::Arc;
+
+    let report = DoctorReport {
+        verdict: DoctorVerdict::Blocked {
+            blockers: vec!["no key for mock: run `fiber login mock`".to_owned()],
+        },
+        fiber: DoctorFiber {
+            version: "1.2.3 (abcdef0)".to_owned(),
+            permissions: Some("auto".to_owned()),
+            mcp_servers: Some(2),
+            user_guide_missing: false,
+        },
+        model: DoctorModel {
+            name: Some("mock/m".to_owned()),
+            provider: Some("mock".to_owned()),
+            credential: None,
+        },
+        providers: vec![DoctorProvider {
+            name: "mock".to_owned(),
+            readiness: DoctorReadiness::Missing,
+            credentials: Vec::new(),
+            is_default: true,
+        }],
+        extensions: Vec::new(),
+        hub: DoctorHub {
+            state: DoctorHubState::NotRunning,
+            path: Vec::new(),
+            variables: Vec::new(),
+            source: None,
+        },
+        logs: DoctorLogs {
+            directory: "/home/fiber/logs".into(),
+            newest_error: None,
+            newest_crash: None,
+        },
+    };
+    let expected = report.clone();
+    let reader: super::ReadDoctor = Arc::new(move || Ok(report.clone()));
+
+    assert_eq!(reader().expect("the report is available"), expected);
+}
