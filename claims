@@ -460,3 +460,7 @@ crates/worktree/src/lib_tests.rs:625-626	fiber-5297	plan	2026-12-09T13:06:09Z	ro
 crates/worktree/tests/fixtures/fake-git-hang/git:40-41	fiber-5297	plan	2026-12-09T13:06:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo2	
 docs/events.md:364-365	fiber-5297	plan	2026-12-09T13:06:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo2	
 docs/invocation.md:777-778	fiber-5297	plan	2026-12-09T13:06:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo2	
+crates/tui/src/context_view.rs	fiber-5844	grant	2026-12-09T13:12:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5844-paging-rss	
+crates/tui/src/context_view_tests.rs	fiber-5844	grant	2026-12-09T13:12:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5844-paging-rss	
+crates/tui/src/app/session_views_tests.rs	fiber-5844	grant	2026-12-09T13:12:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5844-paging-rss	
+crates/tui/Cargo.toml	fiber-5844	grant	2026-12-09T13:12:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5844-paging-rss	
