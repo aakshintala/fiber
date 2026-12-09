@@ -245,6 +245,7 @@ fn sampler_keeps_first_400_in_emission_order() {
 fn set_line_round_trips_with_added_folders_order() {
     let line = SetLine {
         id: "a_01".to_owned(),
+        action: Some("recorded_a_01".to_owned()),
         source: Source {
             kind: SourceKind::Sampled,
             session: "s_abc".to_owned(),
@@ -360,6 +361,7 @@ fn set_line_rejects_a_non_string_reason_naming_the_id() {
 fn recorded_set_line() -> SetLine {
     SetLine {
         id: "a_deny".to_owned(),
+        action: None,
         source: Source {
             kind: SourceKind::Sampled,
             session: "s_deny".to_owned(),
@@ -508,6 +510,20 @@ fn parse_line_rejects_bad_shapes() {
         "labels": {"family1": "block", "family2": null},
     });
     assert!(parse_line(&line.to_string()).is_err());
+}
+
+#[test]
+fn set_line_rejects_malformed_recorded_action_metadata() {
+    let mut row: serde_json::Value =
+        serde_json::from_str(&emit_line(&recorded_set_line()).unwrap()).unwrap();
+    for action in [json!(""), json!(7), json!(false), json!([]), json!({})] {
+        row["action"] = action;
+        let error = parse_line(&row.to_string()).unwrap_err();
+        assert!(
+            error.contains("bad set line") && error.contains("action"),
+            "{error}"
+        );
+    }
 }
 
 #[test]
@@ -2765,6 +2781,17 @@ fn synthetic_converter_emits_unlabelled_lines() {
         );
         assert_eq!(entry.labels.family1, None, "{} is unlabelled", entry.id);
         assert_eq!(entry.labels.family2, None, "{} is unlabelled", entry.id);
+        assert_eq!(
+            entry.action.as_deref(),
+            entry.reviewed.last().unwrap().action.as_deref(),
+            "{} retains its recorded current action",
+            entry.id
+        );
+        assert_ne!(
+            entry.action.as_deref(),
+            Some(entry.id.as_str()),
+            "the recorded action and synthetic eval identity stay distinct"
+        );
         assert!(
             entry.workspace.starts_with("/synthetic/"),
             "the workspace lands verbatim: {}",

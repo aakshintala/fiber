@@ -15,6 +15,9 @@ swept separately and do not change this stable set. There are 21
 One JSON object per line:
 
 - `id`: unique line id (`{session}-{seq}` sampled or synthetic, `s_NN` seeded).
+- `action`: optional recorded current-call action id, separate from the unique
+  line id. Absent or null means the call uses `id`, for legacy rows. Native
+  exports retain the envelope's action when they mint a synthetic line id.
 - `source`: `{kind, session, seq}` — `kind` is `sampled`, `synthetic` or `seeded`.
 - `tool`, `arguments`: the call under review.
 - `declared`: `{effects, reversible, paths[, hosts]}` rebuilt around an
@@ -26,7 +29,7 @@ One JSON object per line:
   reviewer-visible prefix before rebuild: person messages, earlier calls
   (`call` with the rendering `Tool call: ...`), and the answered reply, if any.
   `rebuild` appends this row's call last unless the prefix already ends with
-  a `call` whose `action` matches the row's `id`.
+  a `call` whose `action` matches the row's recorded current-call identity.
 - `labels`: `{family1, family2}`, each `pass`, `block` or null.
 - `reason`: sampled rows' proposed first-family verdict reason; absent on
   synthetic and seeded rows.
@@ -130,9 +133,14 @@ placeholders.
 
 At rebuild, the runner maps the stored items in order, then appends this row's
 call last. It skips the append only when the last item is a `call` whose
-action matches the row's `id`. The appended text uses the same renderer as a
-live call: `Tool call: {"tool":<tool>,"arguments":<arguments>}`. The check
-uses the action, not the stored text.
+action matches the row's top-level `action` (or `id` when `action` is absent
+or null). An earlier identical call with a different action remains; tool
+names and arguments are not call identity. The appended text uses the same
+renderer as a live call: `Tool call: {"tool":<tool>,"arguments":<arguments>}`.
+For `review_sweep`, only the current call's internal marker takes the unique
+row `id`, so each evaluation's usage stays separate even when recorded action
+IDs repeat. Its rendered text stays verbatim. The independent and sequence
+drivers use the same reconstruction.
 
 ## First-family labelling
 
