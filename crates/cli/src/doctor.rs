@@ -340,6 +340,7 @@ fn readiness_text(readiness: DoctorReadiness) -> &'static str {
     }
 }
 
+/// The plain-text form of each credential source, shared by report projections.
 fn credential_source_text(source: &DoctorCredentialSource) -> String {
     match source {
         DoctorCredentialSource::Stored { path } => format!("stored in {path}"),

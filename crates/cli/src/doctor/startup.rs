@@ -18,6 +18,7 @@ use contract::feedback::{
 use contract::shapes::Failure;
 use extensions::{Model, Providers, is_enabled};
 
+use super::credential_source_text;
 use super::files::clean;
 
 #[cfg(test)]
@@ -690,21 +691,6 @@ fn credential_record(
         label: clean(label),
         source,
         readiness,
-    }
-}
-
-/// The credential source as plain text, used by the CLI projection.
-fn credential_source_text(source: &DoctorCredentialSource) -> String {
-    match source {
-        DoctorCredentialSource::Stored { path } => format!("stored in {path}"),
-        DoctorCredentialSource::Environment { name } => format!("environment variable {name}"),
-        DoctorCredentialSource::File { path } => format!("file {path}"),
-        DoctorCredentialSource::Command { program } => format!("command {program} (not run)"),
-        DoctorCredentialSource::Extension { description } => {
-            format!("read by credential() (not checked): {description}")
-        }
-        DoctorCredentialSource::Missing => "nothing stored or configured".to_owned(),
-        DoctorCredentialSource::Unreadable { reason } => format!("cannot be read: {reason}"),
     }
 }
 
