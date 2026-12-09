@@ -131,6 +131,14 @@ fn main() -> ExitCode {
 
 #[allow(
     clippy::print_stderr,
+    reason = "reports failures from the optional workspace identity writer"
+)]
+fn report_workspace_identity_failure(message: impl std::fmt::Display) {
+    eprintln!("fiber: {message}");
+}
+
+#[allow(
+    clippy::print_stderr,
     reason = "prints the usage sentence (docs/code-quality.md, \"Lints\")"
 )]
 fn run() -> i32 {
