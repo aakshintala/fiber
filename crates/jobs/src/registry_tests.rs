@@ -675,14 +675,23 @@ fn usage_forward_orders_in_flight_usage_before_job_completion() {
     let (callback_returned_tx, callback_returned_rx) = mpsc::channel();
     let (late_returned_tx, late_returned_rx) = mpsc::channel();
     let running_while_usage_is_held = thread::scope(|scope| {
-        // This sender belongs to the scope closure, so a panic drops it
-        // before the scope joins a callback blocked in the tap.
-        let (release_tx, release_rx) = mpsc::channel();
-        let release_rx = Mutex::new(release_rx);
+        // The test owns both release senders, so a panic drops them before
+        // the scope joins either callback blocked in the tap.
+        let (usage_release_tx, usage_release_rx) = mpsc::channel();
+        let (late_release_tx, late_release_rx) = mpsc::channel();
+        let usage_release_rx = Mutex::new(usage_release_rx);
+        let late_release_rx = Mutex::new(late_release_rx);
+        let tap_calls = std::sync::atomic::AtomicUsize::new(0);
         let tap: UsageTap = Arc::new(move |_| {
+            let call = tap_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             tap_entered_tx
-                .send(())
+                .send(call)
                 .expect("the test receives tap entry");
+            let release_rx = match call {
+                0 => &usage_release_rx,
+                1 => &late_release_rx,
+                _ => panic!("the test makes exactly two usage callbacks"),
+            };
             release_rx
                 .lock()
                 .unwrap()
@@ -701,8 +710,11 @@ fn usage_forward_orders_in_flight_usage_before_job_completion() {
                 .expect("the test receives callback return");
         });
 
-        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
-            .recv_or_fail(&tap_entered_rx, "the usage tap to start");
+        assert_eq!(
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+                .recv_or_fail(&tap_entered_rx, "the usage tap to start"),
+            0,
+        );
 
         let ending_registry = Arc::clone(&registry);
         let ending_id = job_id.0.clone();
@@ -722,9 +734,33 @@ fn usage_forward_orders_in_flight_usage_before_job_completion() {
             .recv_or_fail(&end_recorded_rx, "the job end to be recorded");
         let running = Jobs::running(registry.as_ref());
 
-        release_tx
+        let callback = Arc::clone(&forward);
+        let callback_session = session.clone();
+        let callback_line = line.clone();
+        scope.spawn(move || {
+            callback(callback_session, callback_line);
+            late_returned_tx
+                .send(())
+                .expect("the test receives the late callback return");
+        });
+        assert_eq!(
+            Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+                .recv_or_fail(&tap_entered_rx, "the late usage tap to run"),
+            1,
+        );
+        late_release_tx
             .send(())
-            .expect("the test releases the usage tap");
+            .expect("the test releases the late usage tap");
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&late_returned_rx, "the late usage callback to return");
+        assert!(
+            delivery_rx.try_recv().is_err(),
+            "a callback after the pending end is not copied into the parent's log"
+        );
+
+        usage_release_tx
+            .send(())
+            .expect("the test releases the admitted usage tap");
         let deliveries = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
         let first = deliveries.recv_or_fail(&delivery_rx, "the first parent delivery");
         let second = deliveries.recv_or_fail(&delivery_rx, "the second parent delivery");
@@ -733,22 +769,21 @@ fn usage_forward_orders_in_flight_usage_before_job_completion() {
         let mut event_kinds = vec!["job_started", "delegate_started"];
         let mut end_notices = 0;
         for delivery in [first, second] {
-            match delivery {
-                Delivery::DelegateUsage {
-                    session: copied_session,
-                    line: copied_line,
-                } => {
-                    assert_eq!(copied_session, session);
-                    assert_eq!(copied_line, line);
-                    event_kinds.push("usage_recorded");
-                }
-                Delivery::Job(notice) => {
-                    end_notices += 1;
-                    assert_eq!(notice.completed.job_id, job_id);
-                    assert!(notice.delegate.is_some(), "the delegate finish is present");
-                    event_kinds.extend(["delegate_finished", "job_completed"]);
-                }
-                other => panic!("unexpected parent delivery: {other:?}"),
+            if let Delivery::DelegateUsage {
+                session: copied_session,
+                line: copied_line,
+            } = delivery
+            {
+                assert_eq!(copied_session, session);
+                assert_eq!(copied_line, line);
+                event_kinds.push("usage_recorded");
+            } else if let Delivery::Job(notice) = delivery {
+                end_notices += 1;
+                assert_eq!(notice.completed.job_id, job_id);
+                assert!(notice.delegate.is_some(), "the delegate finish is present");
+                event_kinds.extend(["delegate_finished", "job_completed"]);
+            } else {
+                panic!("unexpected parent delivery");
             }
         }
         let completed_at = event_kinds
@@ -787,25 +822,6 @@ fn usage_forward_orders_in_flight_usage_before_job_completion() {
             "the job end is delivered once"
         );
 
-        let callback = Arc::clone(&forward);
-        let callback_session = session;
-        let callback_line = line;
-        scope.spawn(move || {
-            callback(callback_session, callback_line);
-            late_returned_tx
-                .send(())
-                .expect("the test receives the late callback return");
-        });
-        let late_callback = Deadline::after(fakes::MUST_SUCCEED_WITHIN);
-        late_callback.recv_or_fail(&tap_entered_rx, "the late usage tap to run");
-        release_tx
-            .send(())
-            .expect("the test releases the late usage tap");
-        late_callback.recv_or_fail(&late_returned_rx, "the late usage callback to return");
-        assert!(
-            delivery_rx.try_recv().is_err(),
-            "a late usage callback is not copied into the parent's log"
-        );
         running
     });
     assert_eq!(running_while_usage_is_held, vec![job_id]);
