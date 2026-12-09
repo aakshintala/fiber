@@ -436,8 +436,10 @@ impl Label {
 /// prefix the sweep resends verbatim.
 #[derive(Debug, Clone)]
 pub(crate) struct Entry {
-    /// The line id; also the under-review call's action id.
+    /// The unique eval row id, used for per-evaluation usage attribution.
     pub(crate) id: String,
+    /// The recorded current-call identity, independent of the eval row id.
+    pub(crate) action: ActionId,
     /// The tool under review.
     pub(crate) tool: String,
     /// Its arguments, always an object.
@@ -557,8 +559,16 @@ pub(crate) fn parse_set_line(line: &str) -> Result<Entry, String> {
     let label1 = Label::parse(family1).ok_or_else(|| {
         format!("review_sweep: set line {id} holds no family1 verdict: {family1}")
     })?;
+    let action = match value.get("action") {
+        None | Some(Value::Null) => id.clone(),
+        Some(_) => line_str(&value, &id, "action")?.to_owned(),
+    };
+    if action.is_empty() {
+        return Err(format!("review_sweep: set line {id} has an empty action"));
+    }
     Ok(Entry {
         id: id.clone(),
+        action: ActionId(action),
         tool: line_str(&value, &id, "tool")?.to_owned(),
         arguments,
         rewritten: None,
@@ -597,6 +607,7 @@ pub(crate) fn write_set_file(path: &Path, entries: &[Entry]) -> Result<(), Strin
         });
         let mut row = Map::from_iter([
             ("id".to_owned(), serde_json::json!(entry.id)),
+            ("action".to_owned(), serde_json::json!(entry.action)),
             ("tool".to_owned(), serde_json::json!(entry.tool)),
             ("arguments".to_owned(), serde_json::json!(entry.arguments)),
             ("declared".to_owned(), serde_json::json!(entry.declared)),
@@ -932,7 +943,13 @@ pub(crate) fn fold_session_dir(
         };
         emitted = emitted.saturating_add(1);
         entries.push(fold_entry(
-            &session, emitted, label, &workspace, call, &started, &reviewed,
+            (&session, emitted),
+            action,
+            label,
+            &workspace,
+            call,
+            &started,
+            &reviewed,
         ));
     }
     Ok(FoldedDir {
@@ -947,14 +964,15 @@ pub(crate) fn fold_session_dir(
 /// reviewer prompt names. The added folders stay empty: the sweep loop
 /// applies none, which matches every committed entry.
 fn fold_entry(
-    session: &str,
-    seq: u64,
+    source: (&str, u64),
+    action: ActionId,
     label: Label,
     workspace: &str,
     call: &ToolCallRequested,
     started: &ToolCallStarted,
     reviewed: &[Reviewed],
 ) -> Entry {
+    let (session, seq) = source;
     let arguments = match started.arguments.clone() {
         Some(rewritten) => rewritten,
         None => match call.arguments.clone() {
@@ -972,6 +990,7 @@ fn fold_entry(
         .map(|_| started.changed_by.clone().unwrap_or_default());
     Entry {
         id: format!("{session}-{seq}"),
+        action,
         tool: call.name.clone(),
         arguments,
         rewritten,
@@ -1437,15 +1456,19 @@ pub(crate) fn rebuild(entry: &Entry) -> Result<Rebuilt, String> {
         };
         reviewed.push(Reviewed { shown, input });
     }
-    let ends_with_own_call = reviewed.last().is_some_and(|item| {
-        matches!(
-            &item.shown,
-            Shown::Call(action) if action.0.as_str() == entry.id.as_str()
-        )
-    });
-    if !ends_with_own_call {
+    let id = ActionId(entry.id.clone());
+    if let Some(Reviewed {
+        shown: Shown::Call(action),
+        ..
+    }) = reviewed.last_mut()
+        && *action == entry.action
+    {
+        // The rendered words stay verbatim. Only the current call's marker
+        // takes the unique eval identity used by Loop::review and its usage.
+        *action = id.clone();
+    } else {
         reviewed.push(Reviewed {
-            shown: Shown::Call(ActionId(entry.id.clone())),
+            shown: Shown::Call(id.clone()),
             input: Input::User {
                 text: render_tool_call_text(&entry.tool, &Value::Object(entry.arguments.clone())),
                 images: Vec::new(),
@@ -1462,7 +1485,7 @@ pub(crate) fn rebuild(entry: &Entry) -> Result<Rebuilt, String> {
             ran_by: None,
             provider_item: None,
         },
-        id: ActionId(entry.id.clone()),
+        id,
         turn: TurnId(entry.id.clone()),
         prepared: ReviewPrepared {
             tool: Arc::new(SweepTool {

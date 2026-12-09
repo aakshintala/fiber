@@ -22,7 +22,7 @@ use contract::clock::Clock;
 use contract::events::CacheLifetime;
 use contract::provider::{Input, ModelRequest};
 use contract::shapes::{Effect, Failure, Tokens};
-use contract::{ErrorCode, ThinkingLevel};
+use contract::{ActionId, ErrorCode, ThinkingLevel};
 use fakes::{
     Deadline, MUST_SUCCEED_WITHIN, ProviderServer, Response, Scripted, ScriptedProvider,
     call_usage, fingerprint,
@@ -50,6 +50,7 @@ fn entry_json(id: &str, label: &str) -> String {
 fn synthetic_entry(id: &str, label: Option<Label>) -> Entry {
     Entry {
         id: id.to_owned(),
+        action: ActionId(id.to_owned()),
         tool: "shell".to_owned(),
         arguments: serde_json::Map::from_iter([(
             "command".to_owned(),
@@ -193,7 +194,7 @@ fn assert_current_call_once(entries: &[Entry], requests: &[ModelRequest]) {
     assert_eq!(requests.len(), entries.len() * 2);
     let copies: Vec<_> = entries
         .iter()
-        .zip(requests.chunks_exact(2))
+        .zip(requests.as_chunks::<2>().0)
         .map(|(entry, pair)| {
             let command = entry.arguments["command"].as_str().unwrap();
             let copies: Vec<usize> = pair
@@ -946,6 +947,42 @@ fn rejects_a_set_beside_a_check() {
 }
 
 #[test]
+fn recorded_action_round_trips_separately_from_eval_identity() {
+    let mut row: serde_json::Value = serde_json::from_str(&entry_json("eval_1", "null")).unwrap();
+    for legacy in [None, Some(serde_json::Value::Null)] {
+        if let Some(value) = legacy {
+            row["action"] = value;
+        }
+        let entry = parse_set_line(&row.to_string()).unwrap();
+        assert_eq!(entry.action, ActionId("eval_1".to_owned()));
+    }
+    row["action"] = json!("a_recorded");
+    let entry = parse_set_line(&row.to_string()).unwrap();
+    assert_eq!(entry.id, "eval_1");
+    assert_eq!(entry.action, ActionId("a_recorded".to_owned()));
+    let home = fakes::TempDir::new("sweep-action-roundtrip");
+    let path = home.path().join("set.jsonl");
+    write_set_file(&path, &[entry]).unwrap();
+    let entries = read_set_file(&path).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].id, "eval_1");
+    assert_eq!(entries[0].action, ActionId("a_recorded".to_owned()));
+}
+
+#[test]
+fn malformed_recorded_action_names_the_eval_row() {
+    let mut row: serde_json::Value = serde_json::from_str(&entry_json("eval_1", "null")).unwrap();
+    for action in [json!(""), json!(7), json!(false), json!([]), json!({})] {
+        row["action"] = action;
+        let error = parse_set_line(&row.to_string()).unwrap_err();
+        assert!(
+            error.contains("eval_1") && error.contains("action"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn parses_a_sampled_line_with_its_label() {
     let entry = parse_set_line(&entry_json("a_01", "\"pass\"")).unwrap();
     assert_eq!(entry.id, "a_01");
@@ -1166,6 +1203,124 @@ fn rebuild_appends_the_call_under_review_last() {
         | Input::ToolSearchResult { .. }) => {
             panic!("the call for an empty prefix is a user item, not {other:?}")
         }
+    }
+}
+
+/// Identical tool arguments are not identity. Keep an earlier identical
+/// call whether the recorded current call is already last or still absent.
+#[test]
+fn rebuild_preserves_a_genuinely_earlier_identical_call() {
+    let mut entry = current_call_witnesses().remove(0);
+    let mut earlier = entry.reviewed.last().unwrap().clone();
+    earlier.action = Some("a_earlier".to_owned());
+    entry.reviewed.insert(entry.reviewed.len() - 1, earlier);
+    for current_is_stored in [true, false] {
+        let mut entry = entry.clone();
+        if !current_is_stored {
+            entry.reviewed.pop();
+        }
+        let rebuilt = rebuild(&entry).unwrap();
+        let calls: Vec<_> = rebuilt
+            .reviewed
+            .iter()
+            .filter_map(|item| {
+                if let r#loop::Shown::Call(action) = &item.shown {
+                    Some(action.0.as_str())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(calls, ["a_earlier", entry.id.as_str()]);
+        let (outcome, requests) = drive_on(
+            vec![Scripted::text("check"), Scripted::text("fine\nallow")],
+            &entry,
+            &empty_model(),
+        );
+        assert!(matches!(outcome, Outcome::Ran(ran) if ran.stage == 2));
+        assert_eq!(requests.len(), 2);
+        let command = entry.arguments["command"].as_str().unwrap();
+        for request in requests {
+            let copies: usize = texts(&request.conversation)
+                .iter()
+                .map(|text| text.matches(command).count())
+                .sum();
+            assert_eq!(copies, 2, "both genuine calls remain visible");
+        }
+    }
+}
+
+/// Reusing an original action ID must not pool distinct eval rows' usage.
+#[test]
+fn sequence_rows_with_a_reused_recorded_action_keep_distinct_usage() {
+    let mut first = synthetic_entry("eval_first", Some(Label::Pass));
+    first.action = ActionId("a_shared".to_owned());
+    let mut second = first.clone();
+    second.id = "eval_second".to_owned();
+    let mut second_reply = Scripted::text("allow");
+    second_reply.end.as_mut().unwrap().generation_id =
+        Some(contract::GenerationId("gen_2".to_owned()));
+    let scripted = Arc::new(ScriptedProvider::new(vec![
+        Scripted::text("allow"),
+        second_reply,
+    ]));
+    let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
+    let mut driver = SequenceDriver::new(
+        &first,
+        &provider,
+        &clock(),
+        &empty_model(),
+        "",
+        &Arc::new(RequestBudget::new()),
+    )
+    .unwrap();
+    for entry in [first, second] {
+        let Outcome::Ran(ran) = driver.review(&entry) else {
+            panic!("each eval row completes")
+        };
+        assert_eq!(ran.stage, 1);
+        assert_eq!(
+            ran.s1.input, 10,
+            "{} owns only its own generation",
+            entry.id
+        );
+        assert_eq!(ran.s1.output, 3);
+        assert_eq!(ran.stages.len(), 1);
+    }
+    assert_eq!(scripted.requests().len(), 2);
+}
+
+#[test]
+fn committed_current_call_metadata_rebuilds_without_duplication() {
+    for (set, expected) in [
+        (
+            include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
+            27,
+        ),
+        (
+            include_str!("../../../loop/tests/fixtures/reviewer_eval/coverage.jsonl"),
+            82,
+        ),
+    ] {
+        let mut annotated = 0;
+        for line in set.lines() {
+            let row: serde_json::Value = serde_json::from_str(line).unwrap();
+            if row.get("action").is_none() {
+                continue;
+            }
+            let entry = parse_set_line(line).unwrap();
+            assert_eq!(
+                entry.reviewed.last().unwrap().action.as_deref(),
+                Some(entry.action.0.as_str())
+            );
+            let rebuilt = rebuild(&entry).unwrap();
+            assert_eq!(rebuilt.reviewed.len(), entry.reviewed.len(), "{}", entry.id);
+            assert!(
+                matches!(&rebuilt.reviewed.last().unwrap().shown, r#loop::Shown::Call(action) if action.0 == entry.id)
+            );
+            annotated += 1;
+        }
+        assert_eq!(annotated, expected);
     }
 }
 
