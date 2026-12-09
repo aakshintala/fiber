@@ -1,0 +1,578 @@
+Script started on 2026-12-09 13:43:03+00:00 [COMMAND="env TMPDIR=/tmp/fiber-5844-base.Er5GmO RUNNER_TEMP=/tmp/fiber-5844-base.Er5GmO scripts/release-size" <not executed on terminal>]
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.26
+   Compiling libc v0.2.189
+   Compiling cfg-if v1.0.5
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.14
+   Compiling memchr v2.8.3
+   Compiling bitflags v2.13.2
+   Compiling serde_core v1.0.230
+   Compiling thiserror v2.0.21
+   Compiling itoa v1.0.18
+   Compiling log v0.4.34
+   Compiling zmij v1.0.23
+   Compiling rustversion v1.0.23
+   Compiling scopeguard v1.2.0
+   Compiling untrusted v0.9.0
+   Compiling rustix v1.1.6
+   Compiling linux-raw-sys v0.12.1
+   Compiling serde v1.0.230
+   Compiling serde_json v1.0.157
+   Compiling regex-syntax v0.8.11
+   Compiling parking_lot_core v0.9.12
+   Compiling smallvec v1.16.2
+   Compiling zeroize v1.9.0
+   Compiling typenum v1.20.1
+   Compiling multiversion_no_op v1.0.0
+   Compiling simdutf8 v0.1.5
+   Compiling cc v1.5.1
+   Compiling equivalent v1.0.2
+   Compiling autocfg v1.5.1
+   Compiling allocator-api2 v0.2.21
+   Compiling core_detect v1.0.0
+   Compiling foldhash v0.2.0
+   Compiling lock_api v0.4.14
+   Compiling base64 v0.23.1
+   Compiling simd-adler32 v0.3.10
+   Compiling rustls v0.23.46
+   Compiling rustls-pki-types v1.15.1
+   Compiling either v1.18.0
+   Compiling httparse v1.10.1
+   Compiling adler2 v2.0.1
+   Compiling openssl-probe v0.2.1
+   Compiling syn v3.0.6
+   Compiling syn v2.0.119
+   Compiling bytes v1.12.1
+   Compiling once_cell v1.21.4
+   Compiling crc32fast v1.5.2
+   Compiling subtle v2.6.1
+   Compiling heck v0.5.0
+   Compiling hashbrown v0.17.1
+   Compiling siphasher v1.0.4
+   Compiling signal-hook v0.3.18
+   Compiling num-traits v0.2.19
+   Compiling miniz_oxide v0.9.1
+   Compiling percent-encoding v2.3.2
+   Compiling encoding_rs v0.8.42
+   Compiling hybrid-array v0.4.15
+   Compiling strsim v0.11.1
+   Compiling ident_case v1.0.1
+   Compiling phf_shared v0.14.0
+   Compiling fastrand v2.5.0
+   Compiling aho-corasick v1.1.5
+   Compiling grep-matcher v0.1.9
+   Compiling utf8-zero v0.8.1
+   Compiling castaway v0.2.4
+   Compiling rustls-native-certs v0.8.4
+   Compiling webpki-roots v1.0.10
+   Compiling phf_generator v0.14.0
+   Compiling hashbrown v0.16.1
+   Compiling itertools v0.14.0
+   Compiling lua-src v551.0.2
+   Compiling unicode-segmentation v1.13.3
+   Compiling static_assertions v1.1.0
+   Compiling pkg-config v0.3.34
+   Compiling flate2 v1.1.10
+   Compiling http v1.5.0
+   Compiling tree-sitter-language v0.1.9
+   Compiling litrs v1.0.0
+   Compiling crypto-common v0.2.2
+   Compiling block-padding v0.4.2
+   Compiling typeid v1.0.3
+   Compiling unicode-width v0.2.2
+   Compiling getrandom v0.2.17
+   Compiling errno v0.3.14
+   Compiling memmap2 v0.9.11
+   Compiling which v8.0.6
+   Compiling crossbeam-utils v0.8.23
+   Compiling signal-hook-registry v1.4.8
+   Compiling ryu v1.0.23
+   Compiling parking_lot v0.12.5
+   Compiling luajit-src v210.7.4+c6ffc14
+   Compiling inout v0.2.2
+   Compiling lru v0.18.5
+   Compiling convert_case v0.10.0
+   Compiling string_cache_codegen v0.11.2
+   Compiling phf_codegen v0.14.0
+   Compiling document-features v0.2.12
+   Compiling compact_str v0.9.1
+   Compiling ring v0.17.14
+   Compiling critical-section v1.2.0
+   Compiling new_debug_unreachable v1.0.6
+   Compiling similar v2.7.0
+   Compiling cpufeatures v0.3.1
+   Compiling indoc v2.0.7
+   Compiling crossbeam-epoch v0.9.21
+   Compiling erased-serde v0.4.10
+   Compiling mlua-sys v0.12.0
+   Compiling ureq-proto v0.6.4
+   Compiling web_atoms v0.3.0
+   Compiling ordered-float v2.10.1
+   Compiling mio v1.2.4
+   Compiling block-buffer v0.12.1
+   Compiling regex-automata v0.4.18
+   Compiling encoding_rs_io v0.1.8
+   Compiling precomputed-hash v0.1.1
+   Compiling num-conv v0.2.2
+   Compiling getrandom v0.4.3
+   Compiling utf8parse v0.2.2
+   Compiling cipher v0.5.2
+   Compiling crossbeam-deque v0.8.8
+   Compiling time-core v0.1.9
+   Compiling num_threads v0.1.7
+   Compiling rand_core v0.10.1
+   Compiling deranged v0.5.8
+   Compiling indexmap v2.14.2
+   Compiling const-oid v0.10.2
+   Compiling powerfmt v0.2.1
+   Compiling signal-hook-mio v0.2.5
+   Compiling anstyle-parse v1.0.0
+   Compiling digest v0.11.3
+   Compiling string_cache v0.11.0
+   Compiling phf v0.14.0
+   Compiling miniz_oxide v0.8.9
+   Compiling line-clipping v0.3.8
+   Compiling fdeflate v0.3.7
+   Compiling zune-core v0.5.3
+   Compiling pxfm v0.1.30
+   Compiling color_quant v1.1.0
+   Compiling strum_macros v0.28.0
+   Compiling derive_more-impl v2.1.1
+   Compiling is_terminal_polyfill v1.70.2
+   Compiling same-file v1.0.6
+   Compiling colorchoice v1.0.5
+   Compiling weezl v0.1.12
+   Compiling unicode-truncate v2.0.1
+   Compiling anstyle v1.0.14
+   Compiling alloc-no-stdlib v2.0.4
+   Compiling quick-error v2.0.1
+   Compiling byteorder-lite v0.1.0
+   Compiling anstyle-query v1.1.5
+   Compiling extensions v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/extensions)
+   Compiling rustc-hash v2.1.3
+   Compiling tinyvec v1.13.3
+   Compiling anstream v1.0.0
+   Compiling time v0.3.55
+   Compiling image-webp v0.2.4
+   Compiling gif v0.14.2
+   Compiling derive_more v2.1.1
+   Compiling png v0.18.1
+   Compiling alloc-stdlib v0.2.4
+   Compiling walkdir v2.5.0
+   Compiling enumflags2_derive v0.7.12
+   Compiling zune-jpeg v0.5.15
+   Compiling darling_core v0.24.1
+   Compiling unicode-normalization v0.1.25
+   Compiling chacha20 v0.10.2
+   Compiling tendril v0.5.1
+   Compiling tree-sitter-bash v0.25.1
+   Compiling unicode-bidi v0.3.18
+   Compiling jiff-core v0.1.1
+   Compiling unicode-properties v0.1.4
+   Compiling clap_lex v1.1.1
+   Compiling cpubits v0.1.1
+   Compiling pulldown-cmark v0.13.6
+   Compiling aes v0.9.3
+   Compiling rand v0.10.3
+   Compiling markup5ever v0.40.0
+   Compiling clap_builder v4.6.7
+   Compiling enumflags2 v0.7.12
+   Compiling brotli-decompressor v5.0.3
+   Compiling stringprep v0.1.5
+   Compiling tree-sitter v0.27.1
+   Compiling sha2 v0.11.0
+   Compiling md-5 v0.11.0
+   Compiling cbc v0.2.1
+   Compiling ecb v0.2.1
+   Compiling nom v8.0.0
+   Compiling unicase v2.9.0
+   Compiling cli v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/cli)
+   Compiling strum v0.28.0
+   Compiling pulldown-cmark-escape v0.11.0
+   Compiling weezl v0.2.1
+   Compiling streaming-iterator v0.1.9
+   Compiling rangemap v1.8.0
+   Compiling html5ever v0.40.1
+   Compiling seccompiler v0.5.0
+   Compiling crossterm v0.29.0
+   Compiling main v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/main)
+   Compiling is_executable v1.0.6
+   Compiling qrcode v0.14.1
+   Compiling jiff v0.2.38
+   Compiling moxcms v0.8.1
+   Compiling thiserror-impl v2.0.21
+   Compiling serde_derive v1.0.230
+   Compiling bytemuck_derive v1.12.1
+   Compiling clap_derive v4.6.7
+   Compiling bstr v1.13.1
+   Compiling regex v1.13.1
+   Compiling darling_macro v0.24.1
+   Compiling darling v0.24.1
+   Compiling instability v0.3.14
+   Compiling grep-regex v0.1.14
+   Compiling grep-searcher v0.1.17
+   Compiling kasuari v0.4.12
+   Compiling globset v0.4.20
+   Compiling landlock v0.4.7
+   Compiling bytemuck v1.25.2
+   Compiling ratatui-core v0.1.2
+   Compiling ignore v0.4.33
+   Compiling clap v4.6.7
+   Compiling clap_complete v4.6.11
+   Compiling lopdf v0.45.0
+   Compiling ratatui-widgets v0.3.2
+   Compiling ratatui-crossterm v0.1.2
+   Compiling serde-value v0.7.0
+   Compiling ratatui-macros v0.7.2
+   Compiling ratatui v0.30.2
+   Compiling image v0.25.10
+   Compiling support v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/support)
+   Compiling rustls-webpki v0.103.16
+   Compiling contract v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/contract)
+   Compiling fast_image_resize v6.1.0
+   Compiling picture v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/picture)
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling ureq v3.4.2
+   Compiling mlua v0.12.1
+   Compiling diag v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/diag)
+   Compiling net v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/net)
+   Compiling config v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/config)
+   Compiling worktree v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/worktree)
+   Compiling jobs v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/jobs)
+   Compiling log v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/log)
+   Compiling tui v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/tui)
+   Compiling provider v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/provider)
+   Compiling mcp v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/mcp)
+   Compiling loop v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/loop)
+   Compiling hub v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/hub)
+   Compiling doors v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/doors)
+   Compiling tools v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/tools)
+   Compiling routing v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/routing)
+    Finished `release` profile [optimized] target(s) in 8m 04s
+release-size: head 68d758264 fiber is 28462088 bytes (27.14 MiB); the limit is 31457280 bytes
+release-size: head 68d758264 fiber-keeper is 1831840 bytes (1.75 MiB); the limit is 3622720 bytes
+
+Script done on 2026-12-09 13:51:07+00:00 [COMMAND_EXIT_CODE="0"]
+Script started on 2026-12-09 13:51:24+00:00 [COMMAND="env TMPDIR=/tmp/fiber-5844-base.Er5GmO RUNNER_TEMP=/tmp/fiber-5844-base.Er5GmO scripts/paging-jig" <not executed on terminal>]
+   Compiling serde_core v1.0.230
+   Compiling either v1.18.0
+   Compiling getrandom v0.3.4
+   Compiling getrandom v0.4.3
+   Compiling lock_api v0.4.14
+   Compiling zerocopy v0.8.59
+   Compiling syn v3.0.6
+   Compiling fastrand v2.5.0
+   Compiling once_cell v1.21.4
+   Compiling crc32fast v1.5.2
+   Compiling regex-automata v0.4.18
+   Compiling bstr v1.13.1
+   Compiling num-traits v0.2.19
+   Compiling pulldown-cmark v0.13.6
+   Compiling simd-adler32 v0.3.10
+   Compiling wait-timeout v0.2.1
+   Compiling similar v2.7.0
+   Compiling bit-vec v0.8.0
+   Compiling quick-error v1.2.3
+   Compiling arrayvec v0.7.8
+   Compiling fnv v1.0.7
+   Compiling console v0.16.6
+   Compiling unarray v0.1.4
+   Compiling miniz_oxide v0.9.1
+   Compiling vte v0.15.0
+   Compiling tempfile v3.27.0
+   Compiling itertools v0.14.0
+   Compiling rand_core v0.9.5
+   Compiling bit-set v0.8.0
+   Compiling parking_lot v0.12.5
+   Compiling vt100 v0.16.2
+   Compiling rand_xorshift v0.4.0
+   Compiling rand v0.9.5
+   Compiling rusty-fork v0.3.1
+   Compiling crossterm v0.29.0
+   Compiling flate2 v1.1.10
+   Compiling insta v1.49.0
+   Compiling unicode-truncate v2.0.1
+   Compiling globset v0.4.20
+   Compiling serde_json v1.0.157
+   Compiling ignore v0.4.33
+   Compiling ppv-lite86 v0.2.21
+   Compiling darling_core v0.24.1
+   Compiling thiserror-impl v2.0.21
+   Compiling serde_derive v1.0.230
+   Compiling rand_chacha v0.9.0
+   Compiling proptest v1.11.0
+   Compiling thiserror v2.0.21
+   Compiling kasuari v0.4.12
+   Compiling support v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/support)
+   Compiling ratatui-core v0.1.2
+   Compiling fakes v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/fakes)
+   Compiling serde v1.0.230
+   Compiling darling_macro v0.24.1
+   Compiling darling v0.24.1
+   Compiling instability v0.3.14
+   Compiling contract v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/contract)
+   Compiling ratatui-widgets v0.3.2
+   Compiling ratatui-crossterm v0.1.2
+   Compiling ratatui-macros v0.7.2
+   Compiling ratatui v0.30.2
+   Compiling diag v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/diag)
+   Compiling tui v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/tui)
+    Finished `release` profile [optimized] target(s) in 5m 01s
+paging-jig: head 68d758264 jig built
+
+Script done on 2026-12-09 13:56:25+00:00 [COMMAND_EXIT_CODE="0"]
+Script started on 2026-12-09 13:56:33+00:00 [COMMAND="env TMPDIR=/tmp/fiber-5844-base.Er5GmO cargo build -p bench --example bench" <not executed on terminal>]
+   Compiling serde_core v1.0.230
+   Compiling bitflags v2.13.2
+   Compiling scopeguard v1.2.0
+   Compiling untrusted v0.9.0
+   Compiling linux-raw-sys v0.12.1
+   Compiling smallvec v1.16.2
+   Compiling libc v0.2.189
+   Compiling aho-corasick v1.1.5
+   Compiling zeroize v1.9.0
+   Compiling either v1.18.0
+   Compiling foldhash v0.2.0
+   Compiling equivalent v1.0.2
+   Compiling allocator-api2 v0.2.21
+   Compiling siphasher v1.0.4
+   Compiling fastrand v2.5.0
+   Compiling rustls v0.23.46
+   Compiling core_detect v1.0.0
+   Compiling encoding_rs v0.8.42
+   Compiling httparse v1.10.1
+   Compiling base64 v0.23.1
+   Compiling multiversion_no_op v1.0.0
+   Compiling simdutf8 v0.1.5
+   Compiling thiserror v2.0.21
+   Compiling castaway v0.2.4
+   Compiling lock_api v0.4.14
+   Compiling static_assertions v1.1.0
+   Compiling once_cell v1.21.4
+   Compiling unicode-segmentation v1.13.3
+   Compiling subtle v2.6.1
+   Compiling phf_shared v0.14.0
+   Compiling ryu v1.0.23
+   Compiling tree-sitter-language v0.1.9
+   Compiling unicode-width v0.2.2
+   Compiling openssl-probe v0.2.1
+   Compiling itertools v0.14.0
+   Compiling bytes v1.12.1
+   Compiling rustls-pki-types v1.15.1
+   Compiling compact_str v0.9.1
+   Compiling num-traits v0.2.19
+   Compiling strum v0.28.0
+   Compiling new_debug_unreachable v1.0.6
+   Compiling critical-section v1.2.0
+   Compiling hashbrown v0.17.1
+   Compiling phf_generator v0.14.0
+   Compiling serde_json v1.0.157
+   Compiling crossbeam-utils v0.8.23
+   Compiling zmij v1.0.23
+   Compiling convert_case v0.10.0
+   Compiling phf_codegen v0.14.0
+   Compiling string_cache_codegen v0.11.2
+   Compiling lua-src v551.0.2
+   Compiling powerfmt v0.2.1
+   Compiling num-conv v0.2.2
+   Compiling utf8-zero v0.8.1
+   Compiling itoa v1.0.18
+   Compiling hashbrown v0.16.1
+   Compiling pkg-config v0.3.34
+   Compiling time-core v0.1.9
+   Compiling num_threads v0.1.7
+   Compiling rustls-native-certs v0.8.4
+   Compiling webpki-roots v1.0.10
+   Compiling memchr v2.8.3
+   Compiling http v1.5.0
+   Compiling deranged v0.5.8
+   Compiling cfg-if v1.0.5
+   Compiling precomputed-hash v0.1.1
+   Compiling percent-encoding v2.3.2
+   Compiling typeid v1.0.3
+   Compiling crossbeam-epoch v0.9.21
+   Compiling phf v0.14.0
+   Compiling line-clipping v0.3.8
+   Compiling adler2 v2.0.1
+   Compiling derive_more-impl v2.1.1
+   Compiling erased-serde v0.4.10
+   Compiling web_atoms v0.3.0
+   Compiling simd-adler32 v0.3.10
+   Compiling same-file v1.0.6
+   Compiling crc32fast v1.5.2
+   Compiling tendril v0.5.1
+   Compiling regex-automata v0.4.18
+   Compiling miniz_oxide v0.9.1
+   Compiling crossbeam-deque v0.8.8
+   Compiling indexmap v2.14.2
+   Compiling walkdir v2.5.0
+   Compiling lru v0.18.5
+   Compiling enumflags2_derive v0.7.12
+   Compiling getrandom v0.2.17
+   Compiling parking_lot_core v0.9.12
+   Compiling errno v0.3.14
+   Compiling memmap2 v0.9.11
+   Compiling mio v1.2.4
+   Compiling ring v0.17.14
+   Compiling signal-hook-registry v1.4.8
+   Compiling kasuari v0.4.12
+   Compiling parking_lot v0.12.5
+   Compiling ureq-proto v0.6.4
+   Compiling ordered-float v2.10.1
+   Compiling tree-sitter-bash v0.25.1
+   Compiling which v8.0.6
+   Compiling rustix v1.1.6
+   Compiling encoding_rs_io v0.1.8
+   Compiling similar v2.7.0
+   Compiling enumflags2 v0.7.12
+   Compiling signal-hook v0.3.18
+   Compiling string_cache v0.11.0
+   Compiling derive_more v2.1.1
+   Compiling luajit-src v210.7.4+c6ffc14
+   Compiling time v0.3.55
+   Compiling flate2 v1.1.10
+   Compiling jiff-core v0.1.1
+   Compiling extensions v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/extensions)
+   Compiling streaming-iterator v0.1.9
+   Compiling rustc-hash v2.1.3
+   Compiling pulldown-cmark v0.13.6
+   Compiling landlock v0.4.7
+   Compiling seccompiler v0.5.0
+   Compiling unicode-truncate v2.0.1
+   Compiling signal-hook-mio v0.2.5
+   Compiling mlua-sys v0.12.0
+   Compiling bench v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/bench)
+   Compiling ratatui-core v0.1.2
+   Compiling markup5ever v0.40.0
+   Compiling serde v1.0.230
+   Compiling rustls-webpki v0.103.16
+   Compiling html5ever v0.40.1
+   Compiling jiff v0.2.38
+   Compiling serde-value v0.7.0
+   Compiling ratatui-widgets v0.3.2
+   Compiling bstr v1.13.1
+   Compiling regex v1.13.1
+   Compiling tree-sitter v0.27.1
+   Compiling grep-regex v0.1.14
+   Compiling grep-searcher v0.1.17
+   Compiling globset v0.4.20
+   Compiling ratatui-macros v0.7.2
+   Compiling ignore v0.4.33
+   Compiling support v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/support)
+   Compiling crossterm v0.29.0
+   Compiling ratatui-crossterm v0.1.2
+   Compiling mlua v0.12.1
+   Compiling ratatui v0.30.2
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling ureq v3.4.2
+   Compiling contract v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/contract)
+   Compiling fakes v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/fakes)
+   Compiling diag v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/diag)
+   Compiling net v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/net)
+   Compiling config v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/config)
+   Compiling worktree v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/worktree)
+   Compiling log v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/log)
+   Compiling tui v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/tui)
+   Compiling hub v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/hub)
+   Compiling tools v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/tools)
+   Compiling doors v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/doors)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 01s
+
+Script done on 2026-12-09 13:57:35+00:00 [COMMAND_EXIT_CODE="0"]
+Script started on 2026-12-09 13:58:21+00:00 [COMMAND="env TMPDIR=/tmp/fiber-5844-base.Er5GmO target/debug/examples/bench --fiber /tmp/fiber-5844-base.Er5GmO/release/head/fiber --out /tmp/fiber-5844-base.Er5GmO/bench/head.json --only all --runs 5 --paging /tmp/fiber-5844-base.Er5GmO/release/head/paging" <not executed on terminal>]
+bench: running session start (run 1 of 5, samples 5) [head]
+bench: running session start (run 2 of 5, samples 5) [head]
+bench: running session start (run 3 of 5, samples 5) [head]
+bench: running session start (run 4 of 5, samples 5) [head]
+bench: running session start (run 5 of 5, samples 5) [head]
+bench: running terminal first frame (run 1 of 5, samples 5) [head]
+bench: running terminal first frame (run 2 of 5, samples 5) [head]
+bench: running terminal first frame (run 3 of 5, samples 5) [head]
+bench: running terminal first frame (run 4 of 5, samples 5) [head]
+bench: running terminal first frame (run 5 of 5, samples 5) [head]
+bench: running session idle (run 1 of 5, samples 5) [head]
+bench: running session idle (run 2 of 5, samples 5) [head]
+bench: running session idle (run 3 of 5, samples 5) [head]
+bench: running session idle (run 4 of 5, samples 5) [head]
+bench: running session idle (run 5 of 5, samples 5) [head]
+bench: running terminal idle (run 1 of 5, samples 5) [head]
+bench: running busy turn (run 1 of 5, samples 5) [head]
+bench: running busy turn (run 2 of 5, samples 5) [head]
+bench: running busy turn (run 3 of 5, samples 5) [head]
+bench: running busy turn (run 4 of 5, samples 5) [head]
+bench: running busy turn (run 5 of 5, samples 5) [head]
+bench: running web_fetch (run 1 of 5, samples 5) [head]
+bench: running web_fetch (run 2 of 5, samples 5) [head]
+bench: running web_fetch (run 3 of 5, samples 5) [head]
+bench: running web_fetch (run 4 of 5, samples 5) [head]
+bench: running web_fetch (run 5 of 5, samples 5) [head]
+bench: running 10 busy turns (run 1 of 5, samples 5) [head]
+bench: running resume 20,000 tokens (run 1 of 5, samples 5) [head]
+bench: running resume 2,000,000 tokens (run 1 of 5, samples 5) [head]
+bench: running session_list (run 1 of 5, samples 5) [head]
+bench: running session_list (run 2 of 5, samples 5) [head]
+bench: running session_list (run 3 of 5, samples 5) [head]
+bench: running session_list (run 4 of 5, samples 5) [head]
+bench: running session_list (run 5 of 5, samples 5) [head]
+bench: running terminal stream (run 1 of 5, samples 5) [head]
+bench: running terminal stream (run 2 of 5, samples 5) [head]
+bench: running terminal stream (run 3 of 5, samples 5) [head]
+bench: running terminal stream (run 4 of 5, samples 5) [head]
+bench: running terminal stream (run 5 of 5, samples 5) [head]
+bench: running paging (run 1 of 5, samples 5) [head]
+bench: running paging (run 2 of 5, samples 5) [head]
+bench: running paging (run 3 of 5, samples 5) [head]
+bench: running paging (run 4 of 5, samples 5) [head]
+bench: running paging (run 5 of 5, samples 5) [head]
+bench: running sandbox setup (run 1 of 5, samples 5) [head]
+bench: running sandbox setup (run 2 of 5, samples 5) [head]
+bench: running sandbox setup (run 3 of 5, samples 5) [head]
+bench: running sandbox setup (run 4 of 5, samples 5) [head]
+bench: running sandbox setup (run 5 of 5, samples 5) [head]
+bench: running keeper (run 1 of 5, samples 5) [head]
+bench: running keeper (run 2 of 5, samples 5) [head]
+bench: running keeper (run 3 of 5, samples 5) [head]
+bench: running keeper (run 4 of 5, samples 5) [head]
+bench: running keeper (run 5 of 5, samples 5) [head]
+bench: running fsyncs (run 1 of 1, samples 1) [head]
+bench: running sessions list (run 1 of 5, samples 1) [head]
+bench: running terminal attach (run 1 of 10, samples 1) [head]
+bench: running terminal wheel (run 1 of 10, samples 1) [head]
+bench: running terminal wheel (run 2 of 10, samples 1) [head]
+bench: running terminal wheel (run 3 of 10, samples 1) [head]
+bench: running terminal wheel (run 4 of 10, samples 1) [head]
+bench: running terminal wheel (run 5 of 10, samples 1) [head]
+bench: running terminal wheel (run 6 of 10, samples 1) [head]
+bench: running terminal wheel (run 7 of 10, samples 1) [head]
+bench: running terminal wheel (run 8 of 10, samples 1) [head]
+bench: running terminal wheel (run 9 of 10, samples 1) [head]
+bench: running terminal wheel (run 10 of 10, samples 1) [head]
+
+Script done on 2026-12-09 14:18:34+00:00 [COMMAND_EXIT_CODE="0"]
+Script started on 2026-12-09 14:18:49+00:00 [COMMAND="env TMPDIR=/tmp/fiber-5844-base.Er5GmO cargo xtask bench-report --head /tmp/fiber-5844-base.Er5GmO/bench/head.json --doc docs/performance.md --event push --comment /tmp/fiber-5844-base.Er5GmO/bench/bench-comment.md" <not executed on terminal>]
+bench-report: self-check: session idle, run 2: thread 1605937 (status-git) exited during the idle window
+bench-report: self-check: session idle, run 5: thread 1615894 (status-git) exited during the idle window
+bench-report: self-check: terminal idle, run 1: c_p0 was not accepted: {"kind":"command_rejected","payload":{"code":"from_session","command_id":"c_p0","message":"A connection from inside a session cannot send `prompt` to session `s_c7875ab572958347`."},"schema_version":1,"session_id":"s_c7875ab572958347","ts":1796824775082}
+bench-report: self-check: 10 busy turns, run 1: c_ten2 was not accepted: {"kind":"command_rejected","payload":{"code":"from_session","command_id":"c_ten2","message":"A connection from inside a session cannot send `prompt` to session `s_4abb14b733123e81`."},"schema_version":1,"session_id":"s_4abb14b733123e81","ts":1796825092940}
+bench-report: self-check: resume 20,000 tokens, run 1: c_p0 was not accepted: {"kind":"command_rejected","payload":{"code":"from_session","command_id":"c_p0","message":"A connection from inside a session cannot send `prompt` to session `s_c8622911368ef2ea`."},"schema_version":1,"session_id":"s_c8622911368ef2ea","ts":1796825093269}
+bench-report: self-check: resume 2,000,000 tokens, run 1: c_p0 was not accepted: {"kind":"command_rejected","payload":{"code":"from_session","command_id":"c_p0","message":"A connection from inside a session cannot send `prompt` to session `s_cdaac2c0ee4f7ebb`."},"schema_version":1,"session_id":"s_cdaac2c0ee4f7ebb","ts":1796825094338}
+bench-report: self-check: sessions list, run 1: c_p0 was not accepted: {"kind":"command_rejected","payload":{"code":"from_session","command_id":"c_p0","message":"A connection from inside a session cannot send `prompt` to session `s_a8148d5296782d0f`."},"schema_version":1,"session_id":"s_a8148d5296782d0f","ts":1796824701752}
+bench-report: self-check: terminal attach, run 1: c_p0 was not accepted: {"kind":"command_rejected","payload":{"code":"from_session","command_id":"c_p0","message":"A connection from inside a session cannot send `prompt` to session `s_e3b163ae3c537886`."},"schema_version":1,"session_id":"s_e3b163ae3c537886","ts":1796824701934}
+bench-report: Terminal, idle: terminal_idle_rss_kib: missing
+bench-report: Session, busy or resumed: resume_20k_rss_kib: missing
+bench-report: Session, busy or resumed: resume_2m_rss_kib: missing
+bench-report: Idle CPU, session and terminal: over budget: session_idle_switches: run 2: thread 1605936 (status): 1 voluntary, 0 involuntary switches
+bench-report: Idle CPU, session and terminal: over budget: session_idle_switches: run 5: thread 1615893 (status): 1 voluntary, 0 involuntary switches
+bench-report: Idle CPU, session and terminal: terminal_idle_switches: missing
+bench-report: Terminal to its first frame, attaching: terminal_attach_ms: missing
+bench-report: Terminal attaching, to the end of the opening pass: terminal_attach_pass_ms: missing
+bench-report: Terminal attaching, fold per MiB of session log: attach_stage_ms: missing
+bench-report: Terminal, attaching a 10 MiB session: terminal_attach_rss_kib: missing
+bench-report: Session, memory kept after 10 busy turns, each followed by its compaction: ten_busy_turns_retained_kib: missing
+bench-report: Terminal, memory kept after attaching a 10 MiB session: terminal_attach_retained_kib: missing
+bench-report: Listing 1,000 sessions in one project, warm cache: sessions_list_ms: missing
+bench-report: `paging` jig, its session at scale 1 and 160 by 48: over budget: median 18572 KiB of paging_rss_kib is over 17592 KiB
+
+Script done on 2026-12-09 14:19:00+00:00 [COMMAND_EXIT_CODE="1"]

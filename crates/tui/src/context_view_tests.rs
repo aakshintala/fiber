@@ -599,6 +599,58 @@ fn result_rows_are_actionable_only_when_the_call_was_observed() {
 }
 
 #[test]
+fn paging_baseline_field_bytes_show_result_content_dominating() {
+    let mut fold = ContextFold::default();
+    let session = crate::paging_session(1);
+    for line in session.lines() {
+        let event: Envelope = serde_json::from_str(line).expect("paging event parses");
+        fold.fold(&event);
+    }
+
+    let history_content_bytes = fold
+        .results_history
+        .iter()
+        .map(|result| {
+            serde_json::to_vec(&result.content)
+                .expect("content encodes")
+                .len()
+        })
+        .sum::<usize>();
+    let largest_content_bytes = fold
+        .largest
+        .iter()
+        .map(|result| {
+            serde_json::to_vec(&result.content)
+                .expect("content encodes")
+                .len()
+        })
+        .sum::<usize>();
+    let mut other_fields = fold.slot_value();
+    for result in other_fields["results_history"]
+        .as_array_mut()
+        .expect("results history is an array")
+    {
+        result
+            .as_object_mut()
+            .expect("result is an object")
+            .remove("content")
+            .expect("result content is present");
+    }
+    let rest_bytes = serde_json::to_vec(&other_fields)
+        .expect("other fields encode")
+        .len()
+        .saturating_add(largest_content_bytes);
+
+    eprintln!(
+        "paging baseline field bytes: results_history.content={history_content_bytes}; largest.content duplicate={largest_content_bytes}; other fields plus duplicate={rest_bytes}; text bytes={}; results={}",
+        fold.results,
+        fold.results_history.len()
+    );
+    assert_eq!(fold.results_history.len(), 1_081);
+    assert_eq!(fold.results, 3_206_260);
+}
+
+#[test]
 fn a_completed_compaction_clears_tool_results_and_the_largest_list() {
     let mut fold = ContextFold::default();
     fold.fold(&requested("a1", "read"));
