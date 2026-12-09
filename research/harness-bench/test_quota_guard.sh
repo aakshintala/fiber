@@ -128,7 +128,7 @@ run_case() {
   }
 
   if [[ "$expected_runs" == 1 ]]; then
-    grep -Fqx 'regex-log-fiber-1|fiber_agent:FiberAgent' "$BENCH_HARBOR_RUNS"
+    grep -Fqx 'build-cython-ext-fiber-1|fiber_agent:FiberAgent' "$BENCH_HARBOR_RUNS"
   fi
 }
 

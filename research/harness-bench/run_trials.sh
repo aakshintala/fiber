@@ -60,13 +60,32 @@ EOF
 }
 
 tasks=(
+  "terminal-bench/build-cython-ext"
+  "terminal-bench/chess-best-move"
+  "terminal-bench/code-from-image"
+  "terminal-bench/constraints-scheduling"
+  "terminal-bench/db-wal-recovery"
+  "terminal-bench/dna-insert"
+  "terminal-bench/extract-elf"
+  "terminal-bench/gcode-to-text"
+  "terminal-bench/git-leak-recovery"
+  "terminal-bench/kv-store-grpc"
+  "terminal-bench/largest-eigenval"
+  "terminal-bench/log-summary-date-ranges"
+  "terminal-bench/merge-diff-arc-agi-task"
+  "terminal-bench/modernize-scientific-stack"
+  "terminal-bench/multi-source-data-merger"
+  "terminal-bench/openssl-selfsigned-cert"
+  "terminal-bench/polyglot-c-py"
   "terminal-bench/regex-log"
-  "datacurve/anko-typed-variable-bindings"
+  "terminal-bench/sanitize-git-repo"
+  "terminal-bench/sqlite-db-truncate"
+  "terminal-bench/vulnerable-secret"
 )
 
 # The manifest is created before any cell starts, so a quota stop leaves the
 # expected work visible for a later resume.
-samples=(1)
+samples=(1 2 3)
 manifest="$base/expected-cells.tsv"
 : > "$manifest"
 for task in "${tasks[@]}"; do

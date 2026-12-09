@@ -4,12 +4,42 @@ This directory prepares the Harbor side of a local comparison between Fiber and 
 
 ## Scope and selected tasks
 
+The bullets below record the earlier two-task setup in issue #4697. The full-run scope for #5795 follows them.
+
 The later comparison covers the two public tasks selected in issue #4697:
 
 - `terminal-bench/regex-log`
 - `datacurve/anko-typed-variable-bindings`
 
 This work prepares Harbor only. It does not build a Pier adapter or run any task. The wider 30-task FrontierHarness Eval v1.0 run is later work, after Codex quota allows.
+
+### Full Harbor run for #5795
+
+This run covers the 21 Terminal-Bench tasks assigned to Harbor in FrontierHarness Eval v1.0. Each task runs three times per arm:
+
+- `terminal-bench/build-cython-ext`
+- `terminal-bench/chess-best-move`
+- `terminal-bench/code-from-image`
+- `terminal-bench/constraints-scheduling`
+- `terminal-bench/db-wal-recovery`
+- `terminal-bench/dna-insert`
+- `terminal-bench/extract-elf`
+- `terminal-bench/gcode-to-text`
+- `terminal-bench/git-leak-recovery`
+- `terminal-bench/kv-store-grpc`
+- `terminal-bench/largest-eigenval`
+- `terminal-bench/log-summary-date-ranges`
+- `terminal-bench/merge-diff-arc-agi-task`
+- `terminal-bench/modernize-scientific-stack`
+- `terminal-bench/multi-source-data-merger`
+- `terminal-bench/openssl-selfsigned-cert`
+- `terminal-bench/polyglot-c-py`
+- `terminal-bench/regex-log`
+- `terminal-bench/sanitize-git-repo`
+- `terminal-bench/sqlite-db-truncate`
+- `terminal-bench/vulnerable-secret`
+
+The list comes from `benchmark.json` in FrontierHarness Eval v1.0 at frozen reference `e837a70bd6beb4e72eeeda62dd06e3bd34f6cb63`. The nine DeepSWE tasks belong to #5821 and run through Pier, not these Harbor adapters.
 
 ## Pinned environment
 
