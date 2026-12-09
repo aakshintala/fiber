@@ -292,6 +292,7 @@ fn command_attribution(
         ));
     }
     Some(match attribution {
+        // Without this hub's identity, a local walk may include a session owned by another hub.
         Attribution::Local { peer_pid, .. } => Attribution::Local {
             peer_pid: *peer_pid,
             session_process_pids: Vec::new(),
