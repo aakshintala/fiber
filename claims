@@ -707,3 +707,10 @@ docs/tui.md:1046-1052	fiber-5198	plan	2026-12-09T07:22:15Z	roundhouse-7010-plus-
 docs/tui.md:1055-1056	fiber-5198	plan	2026-12-09T07:22:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5198-view	
 docs/tui.md:1058-1066	fiber-5198	plan	2026-12-09T07:22:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5198-view	
 docs/tui.md:3693-3695	fiber-5198	plan	2026-12-09T07:22:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5198-view	
+crates/bench/examples/bench/busy.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
+crates/bench/examples/bench/home.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
+crates/bench/examples/bench/busy_tests.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
+crates/bench/examples/bench/home_tests.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
+crates/fakes/src/provider_server.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
+crates/fakes/src/provider_server_tests.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
+docs/performance.md	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
