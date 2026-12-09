@@ -56,3 +56,8 @@ crates/main/tests/session_turns/resume.rs	fiber-5847	plan	2026-12-09T22:33:22Z	r
 crates/main/tests/session_turns/rewind.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
 crates/main/tests/commands/change_workspace.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
 crates/main/tests/extension_host/extension_project.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
+crates/main/tests/support/review_sweep.rs	fiber-5807	plan	2026-12-09T22:34:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+crates/main/tests/extension_host/review_sweep.rs	fiber-5807	plan	2026-12-09T22:34:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+crates/main/examples/review_sweep.rs	fiber-5807	plan	2026-12-09T22:34:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+crates/loop/tests/fixtures/reviewer_eval/calls.jsonl	fiber-5807	plan	2026-12-09T22:34:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+crates/loop/tests/fixtures/reviewer_eval/seeded.jsonl	fiber-5807	plan	2026-12-09T22:34:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
