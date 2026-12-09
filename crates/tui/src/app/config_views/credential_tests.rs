@@ -189,7 +189,7 @@ fn credentials_80x24() {
     assert_eq!(lines[22], "  fake");
     assert_eq!(
         lines[23],
-        "↑↓ move · Enter choose · Ctrl+S this session · Esc close"
+        "↑↓/PgUp/PgDn move · Enter/Space choose · Ctrl+S this session · Esc close"
     );
     // The visible Esc label is clickable only where it is drawn (`docs/tui.md`, "Swapped views").
     let suffix = "Esc close";

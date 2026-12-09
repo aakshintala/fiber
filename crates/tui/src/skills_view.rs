@@ -977,10 +977,16 @@ impl Skills {
             right_body: self.right_body(pane_width(width)),
             right_scroll: self.text.as_ref().map_or(0, |text| text.list.top()),
         });
-        let footer = if self.shadow_stack.is_empty() {
-            "↑↓ move · ←→ switch · Enter toggle · PgUp PgDn scroll text · / filter · Ctrl+G open file · Esc close"
+        let footer = if let Some(filter) = &self.filter {
+            if filter.query.is_empty() {
+                "↑↓ move · ←→ query · Space type · Backspace erase · PgUp PgDn scroll text · Ctrl+G open file · Esc close"
+            } else {
+                "↑↓ move · ←→ query · Space type · Backspace erase · PgUp PgDn scroll text · Ctrl+G open file · Esc cancel"
+            }
+        } else if self.shadow_stack.is_empty() {
+            "↑↓ move · ←→ switch · Enter/Space toggle · PgUp PgDn scroll text · / filter · Ctrl+G open file · Esc close"
         } else {
-            "↑↓ move · ←→ switch · Enter toggle · PgUp PgDn scroll text · / filter · Ctrl+G open file · Esc back"
+            "↑↓ move · ←→ switch · Enter/Space toggle · PgUp PgDn scroll text · / filter · Ctrl+G open file · Esc back"
         };
         let mut frame = Frame {
             joins: Vec::new(),

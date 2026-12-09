@@ -965,7 +965,7 @@ install still running.
   "fake", or "Reading the labels…" before the answer, or
   "<provider> has no credential labels" for an empty answer. A rejected
   query shows its message instead. The dim footer on the last row is
-  "↑↓ move · Enter choose · Ctrl+S this session · Esc close".
+  "↑↓/PgUp/PgDn move · Enter/Space choose · Ctrl+S this session · Esc close".
   ↑ and ↓ move between rows. Enter or a click chooses a label and saves
   it; Ctrl+S, `session_only`'s key, chooses it for this session only.
   Esc closes. Typing does nothing: there is no filter. Choosing from an
@@ -990,7 +990,7 @@ install still running.
   that turn's start (turns start at 1); Enter elsewhere does nothing, and a
   click does the same as Enter. The final row reads "budget left $17.90 of
   $20.00" dim, or "no budget set (budget.usd)" when there is no budget. The
-  footer reads "↑↓ move · Enter go to turn · Esc close".
+  footer reads "↑↓/PgUp/PgDn move · Enter go to turn · Esc close".
 - **The quota view,** `/quota`: one row per entry of the `quota` answer
   (`docs/events.md`), in its order. Each provider is a heading: the
   provider bold in `accent`, then " · <credential>" dim, with a blank row
@@ -1088,8 +1088,8 @@ install still running.
   opens PATH and variables as detail pages. Each page scrolls and shows the
   whole leading entries that fit; if none fit, it shows the entry count and
   `…`. Enter on the newest error or crash opens its file. The root footer is
-  exactly `↑↓ move · Enter open · Esc close`. A detail page's footer is exactly
-  `↑↓ scroll · Esc back`. Esc returns from details, then closes the view. A
+  exactly `↑↓/PgUp/PgDn move · Enter open · Esc close`. A detail page's footer is exactly
+  `↑↓/PgUp/PgDn scroll · Esc back`. Esc returns from details, then closes the view. A
   matching click target performs each action. The report describes the
   terminal's machine, including from a remote hub. If capture fails, a notice
   says so and no view opens.
@@ -1120,8 +1120,8 @@ install still running.
 
   Enter or clicking a category row opens its page. System prompt, tool
   definitions and tool results take focus; messages have no action and take
-  no focus. The root footer reads "↑↓ move · Enter open · Esc close" when the
-  selected row has an action, and "↑↓ move · Esc close" otherwise. Clicking
+  no focus. The root footer reads `↑↓/PgUp/PgDn move · Enter/Space open · Esc close` when the
+  selected row has an action, and `↑↓/PgUp/PgDn move · Esc close` otherwise. Clicking
   the footer's "Esc close" label closes the view.
 
   - **System prompt:** the exact text sent in the latest preamble, wrapped and
@@ -1137,7 +1137,7 @@ install still running.
     definitions are largest first, with source order for equal sizes. A
     deferred tool has a dim "deferred" label. Enter or clicking a tool with
     a definition opens its pretty-printed JSON, wrapped and scrollable. The
-    list footer adds "Enter open" only when the selected row has a definition;
+    list footer adds "Enter/Space open" only when the selected row has a definition;
     the definition footer reads "↑↓/PgUp/PgDn scroll · Esc back".
   - **Tool results:** every result since the compaction in force, largest
     first, with arrival order for equal sizes. Each row names the tool, then
@@ -1147,7 +1147,7 @@ install still running.
     that call. A result without an observed call has no action. An empty
     result or empty text part shows muted "(empty)". Each non-text part gets
     its own muted line such as "[image]", without a size. The footer adds
-    "Enter open" only when the selected result has an originating call;
+    "Enter/Space open" only when the selected result has an originating call;
     otherwise it reads "↑↓/PgUp/PgDn move · Esc back".
 
   The top row is `Context` bold and `/context` dim, with no Esc label.
@@ -1261,10 +1261,10 @@ install still running.
   takes the place of the space before the switch, so columns do not move. It
   shows on the focused row only. When a row takes a switch, the body's last
   row is "a change rebuilds the cache (~84k tokens · $0.31) on reload", dim,
-  and the footer is "↑↓ move · ←→ switch · Space toggle · Esc close". When no
+  and the footer is "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close". When no
   row takes a switch, the body's last row is "Built-in tools are always on.
   Tools from MCP servers and extensions get switches here.", dim, instead;
-  the footer is "↑↓ move · Esc close". Footer keys are bold, words dim, joined
+  the footer is "↑↓/PgUp/PgDn move · Esc close". Footer keys are bold, words dim, joined
   by " · ".
 - **The hooks view,** `/hooks`: one row per hook and watcher the session
   registered, hooks first in hook-point table order and run order, then
@@ -1303,7 +1303,7 @@ install still running.
   remote terminal it opens the hub's file instead ("Swapped views"). "Global"
   and "This project" are bold headings; a rule's row is "allow
   shell:git status · added 2d ago in review #688 · " and the ✕ in `error`.
-  The footer is "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc
+  The footer is "↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc
   close"; keys are bold and words dim, joined by " · ". Clicking "Esc close"
   closes the view.
 - **`/settings`:** every configuration key with no `*` in its path, sorted
@@ -1452,9 +1452,8 @@ install still running.
       read-only, so the checklist does not open on it; a `tui.*` key
       offers only the client's global layer, so the checklist saves
       there. Esc goes back to `/settings` with the key's row focused.
-      The page has no search. The top row is the key's label with
-      "Esc back" at its right; the footer
-      is "Enter/Space tick · ⌥↑⌥↓ move". Applies when the terminal
+      The page has no search. The top row is only the key's label; the footer
+      is "Enter/Space tick · ⌥↑⌥↓ move · Esc back". Applies when the terminal
       starts again.
     - A list of paths or addresses (`sandbox.allow_write`,
       `sandbox.deny_read`, `repository_extensions`, `hub.allowed_origins`)
@@ -1467,7 +1466,8 @@ install still running.
         the sandbox lists start in the home directory but are not bounded
         by it; `repository_extensions` starts in the workspace, where the
         repository's `.fiber/config.json` is read, and cannot leave it. ↑↓ move, → opens the focused folder, ← goes up, and Enter
-        picks the focused folder. Only folders that exist are shown. Enter on
+        picks the focused folder. The folder browser footer reads
+        "↑↓/PgUp/PgDn move · → open · ← up · Enter pick · Esc back". Only folders that exist are shown. Enter on
         an entry opens the browser at that entry. With no home folder, the
         sandbox lists' browser doesn't open, and with no repository the
         `repository_extensions` browser doesn't. In either case the row says
@@ -1509,8 +1509,9 @@ install still running.
     config.").
   - **Search:** `/`, or typing a letter, opens a search across every tab.
     It matches labels and key paths, hides the tab bar and adds each
-    match's tab, dim, at the right. Esc clears the search. Deleting the
-    query to empty closes the search, as Esc does. Focus stays on the match
+    match's tab, dim, at the right. Esc clears the search. Deleting the query to empty closes the search, as Esc does. While the query is
+    non-empty, the footer ends "Esc cancel"; once it is empty, it ends
+    "Esc close". Focus stays on the match
     it was on, in that match's tab; with no match, it goes back
     to the row focused when the search opened. A second Esc returns.
   - **Footer:** the main view names `↑↓/PgUp/PgDn` move, `←→` tab, `/` search,
@@ -1562,16 +1563,18 @@ install still running.
 
   Press `/` to filter by skill name or description, without regard to case;
   empty groups disappear and no matches shows `No skills match.` Space inserts
-  a space in the query. Esc clears a non-empty query, then closes the filter,
+  a space in the query. Esc clears a non-empty query; with an empty query it closes the filter,
   then closes `/skills`. Ctrl+G opens the focused skill's file
   (`docs/system-prompt.md`, "Skills"); on a remote terminal it opens the
   hub's copy instead ("Swapped views"). Enter or Space opens a focused shadow
   link or toggles a focused switch; on a skill row they leave the selected
-  skill in view. The footer uses bold keys and muted
-  words; it shows `↑↓ move`, `←→ switch`, `Enter toggle`, `PgUp PgDn scroll
-  text`, `/ filter`, `Ctrl+G open file` and `Esc close` (or `Esc back` when
-  reading a shadowed skill). Below 80 columns, the right pane is hidden and
-  list rows are cut to fit.
+  skill in view. The list footer uses bold keys and muted words; it shows
+  `↑↓ move`, `←→ switch`, `Enter/Space toggle`, `PgUp PgDn scroll text`,
+  `/ filter`, `Ctrl+G open file` and `Esc close` (or `Esc back` when
+  reading a shadowed skill). While the filter is open, its footer names
+  `Space type` instead of `Enter toggle` and ends `Esc cancel` for a non-empty
+  query, or `Esc close` when the query is empty. Below 80 columns, the right
+  pane is hidden and list rows are cut to fit.
 - **`/rewind`** ("Rewind").
 - **`/fork`:** rewinds to the end of the conversation ("Rewind").
 - **A repository's offer**, before a new session's first request ("Approving
@@ -2145,7 +2148,7 @@ pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each contr
   job that still runs, all of which stop.
 - The history and its details follow the swapped-view margins, with a blank
   row under the top row. The summary checkbox and Rewind button are separate
-  controls below the history. The footer is `↑↓ move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox.
+  controls below the history. The footer is `↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓/PgUp/PgDn` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox.
 - An optional summary, then Rewind. The conversation is cut at the point, and a
   ⟲ line names the new session and says what was not restored and which jobs
   stopped. The new session waits for a prompt.

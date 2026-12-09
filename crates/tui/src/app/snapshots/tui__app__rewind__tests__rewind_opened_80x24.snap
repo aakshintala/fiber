@@ -25,4 +25,4 @@ expression: shot(&app)
   Calls that may have changed files: shell
   None of it is undone.
   Jobs that stop: task one, delegate work
-↑↓ move · Enter open/send · Space follows Enter · Esc close
+↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close

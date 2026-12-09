@@ -859,7 +859,10 @@ fn the_usage_view_snapshot_is_rendered_through_the_shared_frame() {
     let frame = frame(&fold, Some(5.0), List::default());
     assert_eq!(frame.title, "Usage");
     assert_eq!(frame.command, "/usage");
-    assert_eq!(frame.footer, "↑↓ move · Enter go to turn · Esc close");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter go to turn · Esc close"
+    );
     assert!(frame.footer_action);
 
     let area = Rect::new(0, 0, 80, 24);
@@ -868,7 +871,7 @@ fn the_usage_view_snapshot_is_rendered_through_the_shared_frame() {
         .iter()
         .find(|target| target.id == TargetId::View(Spot::Esc))
         .expect("the footer's Esc close text is clickable");
-    assert_eq!(close.rect, Rect::new(29, 23, 9, 1));
+    assert_eq!(close.rect, Rect::new(39, 23, 9, 1));
     assert_eq!(
         targets
             .iter()

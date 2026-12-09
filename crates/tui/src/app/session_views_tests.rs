@@ -750,7 +750,7 @@ fn slash_context_opens_the_view_and_clears_the_draft() {
         "{shown}"
     );
     let frame = app.session_view_screen(0).unwrap();
-    assert_eq!(frame.footer, "↑↓ move · Esc close");
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
     assert_eq!(frame.list.selected(), usize::MAX);
     assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
     assert!(!app.session_view_open());
@@ -860,7 +860,10 @@ fn tool_definitions_group_by_registered_owner_and_sort_by_definition_size() {
 
     let frame = app.session_view_screen(100).expect("tool definitions page");
     assert_eq!(frame.title, "Tool definitions");
-    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Enter open · Esc back");
+    assert_eq!(
+        frame.footer,
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc back"
+    );
     let shown = screen(&app, 100, 40).0;
     for heading in [
         "Built-in",

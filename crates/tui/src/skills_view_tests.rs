@@ -1816,7 +1816,33 @@ fn skills_rows_name_esc_close_only_in_the_footer() {
     let (title, footer) = rendered_title_and_footer(&skills);
     assert!(title.starts_with(" Skills  /skills"), "{title:?}");
     assert!(title.ends_with("1 skills"), "{title:?}");
+    assert_eq!(
+        skills.frame(80, 24).footer,
+        "↑↓ move · ←→ switch · Enter/Space toggle · PgUp PgDn scroll text · / filter · Ctrl+G open file · Esc close"
+    );
     assert_eq!(footer, "Ctrl+G open file · Esc close");
+}
+
+#[test]
+fn skills_filter_footer_names_space_and_the_current_esc_action() {
+    let fake = Fake::new(Vec::new());
+    let mut skills = opened(&fake, &[repository("tdd")]);
+    skills.key(&Key::Char('/'), &ctx(&fake));
+    assert_eq!(
+        skills.frame(80, 24).footer,
+        "↑↓ move · ←→ query · Space type · Backspace erase · PgUp PgDn scroll text · Ctrl+G open file · Esc close"
+    );
+
+    skills.key(&Key::Char('a'), &ctx(&fake));
+    assert_eq!(
+        skills.frame(80, 24).footer,
+        "↑↓ move · ←→ query · Space type · Backspace erase · PgUp PgDn scroll text · Ctrl+G open file · Esc cancel"
+    );
+    skills.key(&Key::Esc, &ctx(&fake));
+    assert_eq!(
+        skills.frame(80, 24).footer,
+        "↑↓ move · ←→ query · Space type · Backspace erase · PgUp PgDn scroll text · Ctrl+G open file · Esc close"
+    );
 }
 
 #[test]

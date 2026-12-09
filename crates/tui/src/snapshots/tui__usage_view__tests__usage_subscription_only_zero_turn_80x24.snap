@@ -25,4 +25,4 @@ expression: "rendered_usage_screen(&fold, None)"
 
 
 
-↑↓ move · Enter go to turn · Esc close
+↑↓/PgUp/PgDn move · Enter go to turn · Esc close

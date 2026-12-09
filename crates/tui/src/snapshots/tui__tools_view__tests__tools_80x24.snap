@@ -25,4 +25,4 @@ expression: "text.join(\"\\n\")"
 
 
   a change rebuilds the cache (~84k tokens · $0.31) on reload
-↑↓ move · ←→ switch · Space toggle · Esc close
+↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close

@@ -3071,7 +3071,7 @@ fn a_list_opens_its_own_page_titled_with_its_label() {
 |
 |
 |
-|↑↓/PgUp/PgDn move · Enter/Space edit · Delete remove · ⌥↑⌥↓ move · Esc back
+|↑↓/PgUp/PgDn move · Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back
 "#,
     );
     assert_eq!(
@@ -3110,7 +3110,7 @@ fn an_empty_list_shows_only_add_and_an_object_list_shows_path_and_required() {
 |
 |
 |
-|↑↓/PgUp/PgDn move · Enter/Space edit · Delete remove · ⌥↑⌥↓ move · Esc back
+|↑↓/PgUp/PgDn move · Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back
 "#,
     );
     let fake = Fake::new(extensions(
@@ -3154,7 +3154,7 @@ fn the_pages_footer_has_the_documented_words_with_bold_keys() {
     let frame = settings.frame(80, 24, None, 80);
     assert_eq!(
         frame.footer,
-        "↑↓/PgUp/PgDn move · Enter/Space edit · Delete remove · ⌥↑⌥↓ move · Esc back"
+        "↑↓/PgUp/PgDn move · Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back"
     );
     let spans = frame.chrome.unwrap().footer;
     let bold: Vec<&str> = spans
@@ -3162,10 +3162,7 @@ fn the_pages_footer_has_the_documented_words_with_bold_keys() {
         .filter(|(_, style)| style.add_modifier.contains(Modifier::BOLD))
         .map(|(text, _)| text.as_str())
         .collect();
-    assert_eq!(
-        bold,
-        ["↑↓/PgUp/PgDn", "Enter/Space", "Delete", "⌥↑⌥↓", "Esc"]
-    );
+    assert_eq!(bold, ["↑↓/PgUp/PgDn", "Enter", "Delete", "⌥↑⌥↓", "Esc"]);
     let text: String = spans.iter().map(|(text, _)| text.as_str()).collect();
     assert_eq!(text, frame.footer);
 }
@@ -3191,6 +3188,16 @@ fn settings_footers_name_the_active_keys_in_each_view_state() {
         footer_line(&search, 140),
         "↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer · Delete reset · Ctrl+G open file · Backspace erase · Esc close"
     );
+    one(&mut search, &fake, Key::Char('a'));
+    assert_eq!(
+        footer_line(&search, 140),
+        "↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer · Delete reset · Ctrl+G open file · Backspace erase · Esc cancel"
+    );
+    one(&mut search, &fake, Key::Esc);
+    assert_eq!(
+        footer_line(&search, 140),
+        "↑↓/PgUp/PgDn move · ←→ value · / search · Enter/Space change · Tab layer · Delete reset · Ctrl+G open file · Esc close"
+    );
 
     let field_fake = editor_fake();
     let mut field = at(&field_fake, "tui.editor");
@@ -3215,6 +3222,29 @@ fn settings_footers_name_the_active_keys_in_each_view_state() {
         "↑↓/PgUp/PgDn move · Enter/Space edit · Delete remove · ⌥↑⌥↓ move · Esc back"
     );
 
+    let path_fake = Fake::new(rows());
+    let deny_fake = Fake::new(row_on(
+        "sandbox.deny_read",
+        "Sandbox denied paths",
+        SettingsTab::Permissions,
+        value("[]"),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    for (fake, key) in [
+        (&path_fake, "sandbox.allow_write"),
+        (&deny_fake, "sandbox.deny_read"),
+    ] {
+        let page_settings = page(fake, key);
+        let footer = footer_line(&page_settings, 140);
+        assert_eq!(
+            footer,
+            "↑↓/PgUp/PgDn move · Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back"
+        );
+        assert!(!footer.contains("Space"), "{key}: {footer}");
+    }
+
     let object_page = page(&fake, "repository_extensions");
     assert_eq!(
         footer_line(&object_page, 140),
@@ -3230,7 +3260,7 @@ fn settings_footers_name_the_active_keys_in_each_view_state() {
     });
     assert_eq!(
         footer_line(&browser, 140),
-        "↑↓/PgUp/PgDn move · → open · ← up · Enter pick · Esc cancel"
+        "↑↓/PgUp/PgDn move · → open · ← up · Enter pick · Esc back"
     );
 
     let cards_fake = Fake::new(row_on(
@@ -3311,7 +3341,7 @@ fn settings_esc_targets_match_the_visible_action_through_nested_states() {
         list: crate::swapped::List::gutter(),
     });
     let (text, targets) = drawn_with_targets(&browser, None, 80, 24);
-    assert_esc_target(&text, &targets, "Esc cancel");
+    assert_esc_target(&text, &targets, "Esc back");
     assert!(matches!(one(&mut browser, &fake, Key::Esc), Act::Stay));
     assert!(browser.browser.is_none());
     assert!(browser.page.is_some());
@@ -3508,19 +3538,21 @@ fn panel_cards_checklist_screen_names_esc_back_in_the_footer() {
 }
 
 #[test]
-fn panel_cards_top_row_cuts_the_label_to_leave_room_for_esc_back() {
-    // `Esc back` takes 8 columns plus one space: at width 20 the room is
-    // 19, so a longer label cuts to 10 columns with one pad space before
-    // `Esc back` (`docs/tui.md`, "Swapped views").
-    assert_eq!(
-        super::cards_top_row("abcdefghijklmnopqrstuvwxyz", 20),
-        "abcdefghi… Esc back"
-    );
-    // A label that fits keeps the pad space before `Esc back`.
-    assert_eq!(
-        super::cards_top_row("Panel cards", 80),
-        format!("Panel cards{}Esc back", " ".repeat(60))
-    );
+fn panel_cards_title_leaves_the_esc_action_in_the_footer() {
+    let fake = Fake::new(row_on(
+        "tui.panel.cards",
+        "Panel cards",
+        SettingsTab::Appearance,
+        value(r#"["session","delegates"]"#),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    let mut settings = at(&fake, "tui.panel.cards");
+    settings.key(&Key::Enter, &widgets_ctx(&fake, 80, 24));
+    let frame = settings.frame(80, 24, None, 80);
+    assert_eq!(frame.title, "Panel cards");
+    assert!(frame.footer.ends_with("Esc back"), "{}", frame.footer);
 }
 
 #[test]
@@ -6229,7 +6261,7 @@ fn settings_search_matches_label_and_path_across_tabs() {
 |  About reviewer.model.
 |  reviewer.model · not set · changing reviewer.model needs a reload
 |↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer
-|Delete reset · Ctrl+G open file · Backspace erase · Esc close
+|Delete reset · Ctrl+G open file · Backspace erase · Esc cancel
 "#,
     );
 }
@@ -6461,7 +6493,7 @@ fn settings_search_matches_zero_results_says_so_and_takes_no_row() {
 |
 |
 |↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer
-|Delete reset · Ctrl+G open file · Backspace erase · Esc close
+|Delete reset · Ctrl+G open file · Backspace erase · Esc cancel
 "#,
     );
 }
@@ -6563,7 +6595,7 @@ fn settings_search_matches_narrow_annotation_cuts_the_value_short() {
 |↑↓/PgUp/PgDn move · ←→ query · / search
 |Enter change · Tab layer · Delete reset
 |Ctrl+G open file · Backspace erase
-|Esc close
+|Esc cancel
 "#,
     );
 }
@@ -6628,7 +6660,7 @@ fn settings_search_escape_keeps_the_match_in_its_tab_and_closes_next() {
 |  About tui.attention.bell.
 |  tui.attention.bell · using the default · Applies when the terminal starts ag
 |↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer
-|Delete reset · Ctrl+G open file · Backspace erase · Esc close
+|Delete reset · Ctrl+G open file · Backspace erase · Esc cancel
 "#,
     );
     // The first Esc clears but stays open, on the match in its own tab.

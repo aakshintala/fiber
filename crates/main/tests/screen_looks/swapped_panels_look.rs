@@ -286,17 +286,18 @@ fn tools_ready(grid: &Grid, project: &str, everywhere: &str, on_everywhere: bool
     let Some(advice) = find_row(grid, "a change rebuilds the cache") else {
         return false;
     };
-    let Some(footer) = find_row(grid, "↑↓ move · ←→ switch · Space toggle · Esc close")
-    else {
+    let Some(footer) = find_row(
+        grid,
+        "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close",
+    ) else {
         return false;
     };
     grid.rows
         .first()
         .is_some_and(|row| row.trim() == "Tools  /tools")
-        && grid
-            .rows
-            .get(usize::from(footer))
-            .is_some_and(|row| row.trim() == "↑↓ move · ←→ switch · Space toggle · Esc close")
+        && grid.rows.get(usize::from(footer)).is_some_and(|row| {
+            row.trim() == "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close"
+        })
         && is_bold(grid, footer, "↑↓")
         && is_dim(grid, footer, "move")
         && is_bold(grid, footer, "Esc")
@@ -391,7 +392,7 @@ fn the_tools_view_matches_the_doc() {
         ) else {
             return false;
         };
-        let Some(footer) = find_row(grid, "↑↓ move · Esc close") else {
+        let Some(footer) = find_row(grid, "↑↓/PgUp/PgDn move · Esc close") else {
             return false;
         };
         let Some(heading) = find_row(grid, "Built-in") else {
@@ -403,7 +404,7 @@ fn the_tools_view_matches_the_doc() {
             && grid
                 .rows
                 .get(usize::from(footer))
-                .is_some_and(|row| row.trim() == "↑↓ move · Esc close")
+                .is_some_and(|row| row.trim() == "↑↓/PgUp/PgDn move · Esc close")
             && is_bold(grid, heading, "Built-in")
             && is_dim(
                 grid,
@@ -459,11 +460,11 @@ fn the_rules_view_matches_the_doc() {
             && find_row(grid, "This project").is_some_and(|h| is_bold(grid, h, "This project"))
             && find_row(
                 grid,
-                "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close",
+                "↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc close",
             )
             .is_some_and(|footer| {
                 grid.rows.last().is_some_and(|row| {
-                    row.trim() == "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
+                    row.trim() == "↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
                 }) && is_bold(grid, footer, "↑↓")
                     && is_dim(grid, footer, "move")
                     && is_bold(grid, footer, "Esc")
@@ -1250,7 +1251,7 @@ fn skills_footer_in_order(grid: &Grid) -> bool {
     let labels = [
         "↑↓ move",
         "←→ switch",
-        "Enter toggle",
+        "Enter/Space toggle",
         "PgUp PgDn scroll text",
         "/ filter",
         "Ctrl+G open file",

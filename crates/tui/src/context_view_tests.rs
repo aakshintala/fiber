@@ -690,7 +690,7 @@ fn result_rows_are_actionable_only_when_the_call_was_observed() {
     list.select(known, frame.rows.len(), frame.rows.len());
     assert_eq!(
         super::frame(&fold, Rate::default(), None, list, 80).footer,
-        "↑↓/PgUp/PgDn move · Enter open · Esc back"
+        "↑↓/PgUp/PgDn move · Enter/Space open · Esc back"
     );
     list.select(unknown, frame.rows.len(), frame.rows.len());
     let unknown_frame = super::frame(&fold, Rate::default(), None, list, 80);
@@ -878,7 +878,7 @@ fn with_a_rate_the_view_shows_each_category_and_sizes_results_in_tokens() {
     assert!(shown.contains("read  ~6 tokens"), "{shown}");
     assert_eq!(frame.title, "Context");
     assert_eq!(frame.command, "/context");
-    assert_eq!(frame.footer, "↑↓ move · Esc close");
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
     assert_eq!(
         frame.below,
         ["Sizes are approximate: bytes at the session's own tokens-per-byte rate."]
@@ -1036,7 +1036,7 @@ fn the_context_view_snapshot_is_rendered_through_the_shared_frame() {
         List::default(),
         80,
     );
-    assert_eq!(view.footer, "↑↓ move · Esc close");
+    assert_eq!(view.footer, "↑↓/PgUp/PgDn move · Esc close");
     assert!(view.footer_action);
 
     let area = Rect::new(0, 0, 80, 24);
@@ -1050,7 +1050,7 @@ fn the_context_view_snapshot_is_rendered_through_the_shared_frame() {
     assert_eq!(esc_targets.len(), 1);
     assert_eq!(
         esc_targets.first().map(|target| target.rect),
-        Some(Rect::new(10, 23, 9, 1))
+        Some(Rect::new(20, 23, 9, 1))
     );
     let screen = (0..area.height)
         .map(|y| {
@@ -1101,7 +1101,7 @@ fn root_breakdown_actions_exclude_messages_and_the_footer_tracks_the_selection()
         list.select(at, initial.rows.len(), initial.rows.len());
         assert_eq!(
             frame(&fold, rate(), sized, list, 80).footer,
-            "↑↓ move · Enter open · Esc close"
+            "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
         );
     }
     let messages = category_at("messages");
@@ -1113,7 +1113,7 @@ fn root_breakdown_actions_exclude_messages_and_the_footer_tracks_the_selection()
     let mut list = List::default();
     list.select(messages, initial.rows.len(), initial.rows.len());
     let messages_frame = frame(&fold, rate(), sized, list, 80);
-    assert_eq!(messages_frame.footer, "↑↓ move · Esc close");
+    assert_eq!(messages_frame.footer, "↑↓/PgUp/PgDn move · Esc close");
     assert_eq!(messages_frame.list.selected(), usize::MAX);
 }
 

@@ -750,7 +750,11 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
         assert!(grid.cell(approximate_at + dx, approximate).dim);
     }
     // settled: the "view" wait shows the completed context frame.
-    assert!(grid.contents.contains("↑↓ move · Enter open · Esc close"));
+    assert!(
+        // settled: the "view" wait shows the completed context frame.
+        grid.contents
+            .contains("↑↓/PgUp/PgDn move · Enter/Space open · Esc close")
+    );
     // Enter opens the exact prompt captured from the latest preamble.
     run.write(b"\r");
     let prompt = run.wait_screen("the system prompt page", |grid| {
@@ -798,7 +802,7 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     );
     assert!(
         // settled: the "tool definitions page" wait shows the complete page.
-        definitions.contents.contains("Enter open"),
+        definitions.contents.contains("Enter/Space open"),
         "{}",
         // settled: the "tool definitions page" wait shows the complete page.
         definitions.contents
@@ -854,7 +858,7 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
         results
             // settled: the "tool results page" wait shows the complete page.
             .contents
-            .contains("↑↓/PgUp/PgDn move · Enter open · Esc back")
+            .contains("↑↓/PgUp/PgDn move · Enter/Space open · Esc back")
     );
     run.write(b"\x1b[27u");
     run.wait_screen("the context breakdown after results", |grid| {

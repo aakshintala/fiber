@@ -25,4 +25,4 @@ expression: "text.join(\"\\n\")"
 
 
   Built-in tools are always on. Tools from MCP servers and extensions get swit
-↑↓ move · Esc close
+↑↓/PgUp/PgDn move · Esc close

@@ -175,12 +175,15 @@ fn rows_name_esc_close_only_in_the_footer_for_both_switch_states() {
     let with_switch = opened(&fake, &[extension("t", "e")], None);
     let (title, footer) = rendered_title_and_footer(&with_switch);
     assert_eq!(title, " Tools  /tools");
-    assert_eq!(footer, "↑↓ move · ←→ switch · Space toggle · Esc close");
+    assert_eq!(
+        footer,
+        "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close"
+    );
 
     let built_in_only = opened(&fake, &[builtin("read")], None);
     let (title, footer) = rendered_title_and_footer(&built_in_only);
     assert_eq!(title, " Tools  /tools");
-    assert_eq!(footer, "↑↓ move · Esc close");
+    assert_eq!(footer, "↑↓/PgUp/PgDn move · Esc close");
 }
 
 #[test]
@@ -701,7 +704,7 @@ fn the_last_row_depends_on_whether_a_switch_can_change() {
     let context = ctx(&fake, None);
     let mut tools = Tools::open(ID.to_owned(), &context);
     let pending = tools.frame(80, None);
-    assert_eq!(pending.footer, "↑↓ move · Esc close");
+    assert_eq!(pending.footer, "↑↓/PgUp/PgDn move · Esc close");
     assert_eq!(
         pending.below.last().map(String::as_str),
         Some(BUILT_IN_NOTE)
@@ -711,7 +714,7 @@ fn the_last_row_depends_on_whether_a_switch_can_change() {
     let with_switch = tools.frame(80, None);
     assert_eq!(
         with_switch.footer,
-        "↑↓ move · ←→ switch · Space toggle · Esc close"
+        "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close"
     );
     assert_eq!(
         with_switch.below.last().map(String::as_str),
@@ -741,7 +744,7 @@ fn the_last_row_depends_on_whether_a_switch_can_change() {
     let mut rejected = Tools::open(ID.to_owned(), &context);
     rejected.rejected(ID, "busy");
     let rejected = rejected.frame(80, None);
-    assert_eq!(rejected.footer, "↑↓ move · Esc close");
+    assert_eq!(rejected.footer, "↑↓/PgUp/PgDn move · Esc close");
     assert_eq!(
         rejected.below.last().map(String::as_str),
         Some(BUILT_IN_NOTE)
@@ -918,7 +921,7 @@ fn esc_closes() {
 fn tools_no_switch_80x24() {
     let fake = Fake::new(Vec::new());
     let tools = opened(&fake, &[builtin("read")], None);
-    assert_eq!(frame(&tools).footer, "↑↓ move · Esc close");
+    assert_eq!(frame(&tools).footer, "↑↓/PgUp/PgDn move · Esc close");
     assert_eq!(
         frame(&tools).below.last().map(String::as_str),
         Some(BUILT_IN_NOTE)

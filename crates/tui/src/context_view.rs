@@ -604,7 +604,7 @@ fn tool_definitions_frame(fold: &ContextFold, rate: Rate, list: List, width: u16
         below: Vec::new(),
         field: None,
         footer: if selected_has_action {
-            "↑↓/PgUp/PgDn move · Enter open · Esc back".to_owned()
+            "↑↓/PgUp/PgDn move · Enter/Space open · Esc back".to_owned()
         } else {
             "↑↓/PgUp/PgDn move · Esc back".to_owned()
         },
@@ -777,7 +777,7 @@ fn tool_results_frame(fold: &ContextFold, rate: Rate, list: List, width: u16) ->
         below: Vec::new(),
         field: None,
         footer: if selected_has_action {
-            "↑↓/PgUp/PgDn move · Enter open · Esc back".to_owned()
+            "↑↓/PgUp/PgDn move · Enter/Space open · Esc back".to_owned()
         } else {
             "↑↓/PgUp/PgDn move · Esc back".to_owned()
         },
@@ -1048,9 +1048,9 @@ pub(crate) fn frame(
         below,
         field: None,
         footer: if selected_has_action {
-            "↑↓ move · Enter open · Esc close".to_owned()
+            "↑↓/PgUp/PgDn move · Enter/Space open · Esc close".to_owned()
         } else {
-            "↑↓ move · Esc close".to_owned()
+            "↑↓/PgUp/PgDn move · Esc close".to_owned()
         },
     }
 }

@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/usage_view_tests.rs
+assertion_line: 882
 expression: "screen_text(&buffer, area)"
 ---
  Usage  /usage
@@ -25,4 +26,4 @@ expression: "screen_text(&buffer, area)"
 
 
 
-↑↓ move · Enter go to turn · Esc close
+↑↓/PgUp/PgDn move · Enter go to turn · Esc close

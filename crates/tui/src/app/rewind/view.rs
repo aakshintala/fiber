@@ -419,14 +419,14 @@ pub(super) fn render(
         gutter_mark: Ink::Bold(Role::Accent).style(),
         below,
         field: None,
-        footer: "↑↓ move · Enter open/send · Space follows Enter · Esc close".to_owned(),
+        footer: "↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close".to_owned(),
         split_body: None,
         title_accessory: None,
         chrome: Some(Chrome {
             top: vec![Vec::new()],
             draft: None,
             footer: vec![
-                ("↑↓".to_owned(), Ink::Bold(Role::Text).style()),
+                ("↑↓/PgUp/PgDn".to_owned(), Ink::Bold(Role::Text).style()),
                 (" move · ".to_owned(), Ink::Muted.style()),
                 ("Enter".to_owned(), Ink::Bold(Role::Text).style()),
                 (" open/send · ".to_owned(), Ink::Muted.style()),
