@@ -232,3 +232,6 @@ docs/tui.md:1512-1513	fiber-5185	plan	2026-12-09T21:07:43Z	roundhouse-7010-plus-
 docs/tui.md:1565-1565	fiber-5185	plan	2026-12-09T21:07:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-footer-keys	
 docs/tui.md:1570-1574	fiber-5185	plan	2026-12-09T21:07:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-footer-keys	
 docs/tui.md:2148-2148	fiber-5185	plan	2026-12-09T21:07:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-footer-keys	
+.github/workflows/release.yml	fiber-5857	grant	2026-12-09T21:11:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
+scripts/release-stamp-version	fiber-5857	grant	2026-12-09T21:11:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
+crates/main/tests/commands/update.rs	fiber-5857	grant	2026-12-09T21:11:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
