@@ -84,7 +84,7 @@ fn doctor_view_matches_headless_doctor_output() {
         .map(|row| row.trim_end().to_owned())
         .collect();
     let footer = body.pop().expect("the doctor footer row");
-    assert_eq!(footer, "↑↓ move · Enter open · Esc close");
+    assert_eq!(footer, "↑↓/PgUp/PgDn move · Enter open · Esc close");
     while body.last().is_some_and(|row| row.is_empty()) {
         body.pop();
     }

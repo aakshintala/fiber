@@ -1215,7 +1215,7 @@ fn the_tools_footer_names_keys_and_the_last_row_says_what_the_rebuild_costs() {
     let frame = tools_view(Some(84_000), Some(priced("a/b", Some(3_690_000))));
     assert_eq!(
         frame.footer,
-        "↑↓ move · ←→ switch · Space toggle · Esc close"
+        "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close"
     );
     assert_eq!(
         frame.below.last().map(String::as_str),
@@ -1275,7 +1275,7 @@ fn the_tools_last_row_prices_the_status_model_over_the_preamble() {
     let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(
         frame.footer,
-        "↑↓ move · ←→ switch · Space toggle · Esc close"
+        "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close"
     );
     assert_eq!(
         frame.below.last().map(String::as_str),
@@ -1308,7 +1308,7 @@ fn the_tools_last_row_counts_only_the_session_on_screen() {
     let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(
         frame.footer,
-        "↑↓ move · ←→ switch · Space toggle · Esc close"
+        "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close"
     );
     assert_eq!(
         frame.below.last().map(String::as_str),
