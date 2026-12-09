@@ -1,0 +1,28 @@
+---
+source: crates/tui/src/context_view_tests.rs
+expression: screen
+---
+ Tool definitions  /context
+
+  Built-in
+    shell  ~19 tokens
+  MCP · fx
+    mcp__fx__peek  ~17 tokens
+  Extension · fixture
+    local_tool  ~2 tokens
+  Unknown
+    unknown_missing  ~2 tokens
+    unknown_empty  ~2 tokens
+
+
+
+
+
+
+
+
+
+
+
+
+↑↓/PgUp/PgDn move · Esc back

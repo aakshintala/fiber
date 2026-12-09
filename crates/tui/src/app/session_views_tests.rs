@@ -596,8 +596,9 @@ fn slash_context_opens_the_view_and_clears_the_draft() {
         shown.contains("50 tokens · 50% of the 100 window"),
         "{shown}"
     );
-    app.on_key(Key::Down, now());
-    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), 1);
+    let frame = app.session_view_screen(0).unwrap();
+    assert_eq!(frame.footer, "↑↓ move · Esc close");
+    assert_eq!(frame.list.selected(), usize::MAX);
     assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
     assert!(!app.session_view_open());
 }
@@ -635,19 +636,352 @@ fn context_folds_the_preamble_rate_total_compaction_and_tool_results() {
 }
 
 #[test]
-fn clicking_a_context_row_selects_it() {
-    let mut app = attached(100, 40);
-    app.on_line(context_preamble());
+fn entering_system_prompt_opens_its_exact_text_and_escape_returns_to_context() {
+    let mut app = attached(80, 24);
+    let prompt = "System prompt: keep this text exact.\nSecond line, including punctuation.";
+    app.on_line(session_line(
+        SESSION,
+        "preamble_built",
+        json!({"reason": "start", "model": "model/m", "context_window": 100,
+            "trigger_at": 80, "system_prompt": prompt, "tools": []}),
+        Some("a_1"),
+    ));
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
     app.on_line(context_status(50, 100));
     open_context(&mut app);
+
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+    let frame = app.session_view_screen(80).expect("context page");
+    assert_eq!(frame.title, "System prompt");
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn scroll · Esc back");
+    let shown = screen(&app, 80, 24).0;
+    assert!(
+        shown.contains("System prompt: keep this text exact."),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("Second line, including punctuation."),
+        "{shown}"
+    );
+
+    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
+    assert_eq!(app.session_view_screen(80).unwrap().title, "Context");
+    assert!(app.session_view_open());
+}
+
+#[test]
+fn tool_definitions_group_by_registered_owner_and_sort_by_definition_size() {
+    let mut app = attached(100, 40);
+    let tools = json!([
+        {"name": "same_first", "registered_by": "builtin", "deferred": false,
+            "definition": {"type": "string"}},
+        {"name": "large", "registered_by": "builtin", "deferred": false,
+            "definition": {"description": "a longer definition", "type": "object"}},
+        {"name": "same_second", "registered_by": "builtin", "deferred": true,
+            "definition": {"type": "string"}},
+        {"name": "mcp__fs__read", "registered_by": "fs", "deferred": false,
+            "definition": {"type": "string"}},
+        {"name": "lint_check", "registered_by": "lint", "deferred": false,
+            "definition": {"type": "object"}},
+        {"name": "mcp__not_fs__read", "registered_by": "fs", "deferred": false,
+            "definition": {"type": "string"}},
+        {"name": "unknown_missing", "deferred": false,
+            "definition": {"type": "string"}},
+        {"name": "unknown_empty", "registered_by": "", "deferred": false,
+            "definition": {"type": "string"}}
+    ]);
+    app.on_line(session_line(
+        SESSION,
+        "preamble_built",
+        json!({"reason": "start", "model": "model/m", "context_window": 100,
+            "trigger_at": 80, "system_prompt": "prompt", "tools": tools}),
+        Some("a_1"),
+    ));
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    assert_eq!(app.on_key(Key::Down, now()), Effect::None);
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+
+    let frame = app.session_view_screen(100).expect("tool definitions page");
+    assert_eq!(frame.title, "Tool definitions");
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Enter open · Esc back");
+    let shown = screen(&app, 100, 40).0;
+    for heading in [
+        "Built-in",
+        "MCP · fs",
+        "Extension · lint",
+        "Extension · fs",
+        "Unknown",
+    ] {
+        assert!(shown.contains(heading), "missing {heading:?} in {shown}");
+    }
+    let row = |name: &str| {
+        shown
+            .lines()
+            .position(|line| line.contains(name))
+            .expect(name)
+    };
+    assert!(row("large") < row("same_first"), "{shown}");
+    assert!(row("same_first") < row("same_second"), "{shown}");
+    assert!(row("same_second") < row("mcp__fs__read"), "{shown}");
+    assert!(shown.contains("deferred"), "{shown}");
+    assert!(row("unknown_missing") < row("unknown_empty"), "{shown}");
+}
+
+#[test]
+fn enter_on_a_tool_definition_opens_pretty_json_and_escape_returns_one_page() {
+    let mut app = attached(100, 40);
+    app.on_line(session_line(
+        SESSION,
+        "preamble_built",
+        json!({"reason": "start", "model": "model/m", "context_window": 100,
+        "trigger_at": 80, "system_prompt": "prompt", "tools": [
+            {"name": "read_file", "registered_by": "builtin", "deferred": false,
+                "definition": {"type": "object", "required": ["path"],
+                    "properties": {"path": {"type": "string"}}}}
+        ]}),
+        Some("a_1"),
+    ));
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    app.on_key(Key::Down, now());
+    app.on_key(Key::Enter, now());
+    assert_eq!(
+        app.session_view_screen(100).unwrap().title,
+        "Tool definitions"
+    );
+
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+    let frame = app.session_view_screen(100).expect("definition page");
+    assert!(frame.title.contains("read_file"), "{}", frame.title);
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn scroll · Esc back");
+    let shown = screen(&app, 100, 40).0;
+    assert!(shown.contains("\"type\": \"object\""), "{shown}");
+    assert!(shown.contains("\"required\": ["), "{shown}");
+    assert!(shown.contains("\"path\": {"), "{shown}");
+
+    app.on_key(Key::Esc, now());
+    assert_eq!(
+        app.session_view_screen(100).unwrap().title,
+        "Tool definitions"
+    );
+    app.on_key(Key::Esc, now());
+    assert_eq!(app.session_view_screen(100).unwrap().title, "Context");
+}
+
+#[test]
+fn clicking_tool_definitions_category_opens_the_definitions_page() {
+    let mut app = attached(100, 40);
+    app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    let frame = app.session_view_screen(100).unwrap();
+    let row = frame
+        .rows
+        .iter()
+        .position(|row| {
+            row.iter()
+                .map(|(text, _, _)| text.as_str())
+                .collect::<String>()
+                .contains("tool definitions")
+        })
+        .expect("tool definitions row");
     let (_, targets) = screen(&app, 100, 40);
     assert!(
         targets
             .iter()
-            .any(|target| { target.id == TargetId::View(ViewSpot::Row(1)) })
+            .any(|target| { target.id == TargetId::View(ViewSpot::Row(row)) })
     );
-    app.on_click(TargetId::View(ViewSpot::Row(1)));
-    assert_eq!(app.session_view_screen(100).unwrap().list.selected(), 1);
+    app.on_click(TargetId::View(ViewSpot::Row(row)));
+    assert_eq!(
+        app.session_view_screen(100).unwrap().title,
+        "Tool definitions"
+    );
+}
+
+#[test]
+fn clicking_tool_results_category_opens_the_results_page() {
+    let mut app = attached(100, 40);
+    app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    let frame = app.session_view_screen(100).unwrap();
+    let results = frame
+        .rows
+        .iter()
+        .position(|row| {
+            row.iter()
+                .map(|(text, _, _)| text.as_str())
+                .collect::<String>()
+                .contains("tool results")
+        })
+        .expect("tool results row");
+
+    app.on_click(TargetId::View(ViewSpot::Row(results)));
+
+    assert_eq!(app.session_view_screen(100).unwrap().title, "Tool results");
+}
+
+#[test]
+fn enter_on_the_largest_result_closes_context_and_shows_its_call() {
+    let mut app = attached(100, 24);
+    app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    let mut seq = 1;
+    long_turns(&mut app, &mut seq, 15);
+    let action = "a_context_result";
+    let turn = "t_context_result";
+    app.on_line(turn_started(turn));
+    app.on_line(session_line_in_turn(
+        SESSION,
+        "tool_call_requested",
+        turn,
+        json!({"name": "read", "arguments": {}}),
+        Some(action),
+    ));
+    app.on_line(session_line_in_turn(
+        SESSION,
+        "tool_call_completed",
+        turn,
+        json!({"status": "completed", "content": [{"type": "text", "text": "result output"}]}),
+        Some(action),
+    ));
+    app.jump(0);
+    let call = TargetId::Line(crate::app::Target::Call(crate::turn::target_id(action)));
+    let call_rows: Vec<_> = app
+        .pages()
+        .focus_items()
+        .into_iter()
+        .filter_map(|(row, _, target)| (target == call).then_some(row))
+        .collect();
+    assert!(call_rows.is_empty());
+    assert!(
+        !screen(&app, 100, 24)
+            .1
+            .iter()
+            .any(|target| target.id == call)
+    );
+
+    open_context(&mut app);
+    for _ in 0..3 {
+        app.on_key(Key::Down, now());
+    }
+    let frame = app.session_view_screen(100).unwrap();
+    let selected = frame.list.selected();
+    let selected_text = frame.rows[selected]
+        .iter()
+        .map(|(text, _, _)| text.as_str())
+        .collect::<String>();
+    assert!(selected_text.contains("read"), "{selected_text:?}");
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+
+    assert!(!app.session_view_open());
+    let (shown, targets) = screen(&app, 100, 24);
+    assert!(targets.iter().any(|target| target.id == call), "{shown}");
+}
+
+#[test]
+fn context_selection_moves_only_over_actionable_categories() {
+    let mut app = attached(100, 40);
+    app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    let frame = app.session_view_screen(100).unwrap();
+    let row_for = |name: &str| {
+        frame
+            .rows
+            .iter()
+            .position(|row| {
+                row.iter()
+                    .map(|(text, _, _)| text.as_str())
+                    .collect::<String>()
+                    .contains(name)
+            })
+            .expect("context category row")
+    };
+    let prompt = row_for("system prompt");
+    let definitions = row_for("tool definitions");
+    let results = row_for("tool results");
+    let messages = row_for("messages");
+    assert_eq!(frame.list.selected(), prompt);
+    for next in [definitions, results, prompt] {
+        app.on_key(Key::Down, now());
+        assert_eq!(app.session_view_screen(100).unwrap().list.selected(), next);
+    }
+    app.on_click(TargetId::View(ViewSpot::Row(messages)));
+    assert_eq!(
+        app.session_view_screen(100).unwrap().list.selected(),
+        prompt
+    );
+}
+
+#[test]
+fn context_page_keys_rest_on_action_rows_and_other_keys_keep_their_selection() {
+    let mut app = attached(80, 24);
+    open_context(&mut app);
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        usize::MAX
+    );
+
+    // The view opened before its data, so its default selection stays on
+    // the non-actionable total row as the categories arrive. The frame
+    // reports that focus as blurred until a key settles onto an action.
+    for line in [
+        context_preamble(),
+        context_request_started(),
+        context_usage(None),
+        context_status(50, 100),
+    ] {
+        app.on_line(line);
+    }
+    let frame = app.session_view_screen(0).unwrap();
+    let takes: Vec<_> = frame
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(at, row)| {
+            row.iter()
+                .any(|(_, spot, _)| matches!(spot, Some(ViewSpot::Row(_))))
+                .then_some(at)
+        })
+        .collect();
+    assert!(!takes.is_empty());
+    assert!(!takes.contains(&frame.list.selected()));
+
+    let where_key_over_left_selection = frame.list.selected();
+    app.on_key(Key::Char('x'), now());
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        where_key_over_left_selection,
+        "a non-page key does not call rest_on"
+    );
+
+    app.on_key(Key::PageUp, now());
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        takes[0],
+        "PageUp settles on the first action row"
+    );
+    app.on_key(Key::PageDown, now());
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        *takes.last().expect("an action row"),
+        "PageDown settles on the last action row"
+    );
 }
 
 #[test]
@@ -1807,7 +2141,7 @@ fn clicking_a_row_tail_only_selects_the_row() {
 
 #[test]
 fn a_non_row_click_in_a_usage_quota_or_context_view_selects_nothing() {
-    for view in [SessionView::Usage, SessionView::Quota, SessionView::Context] {
+    for view in [SessionView::Usage, SessionView::Quota] {
         let mut app = attached(80, 24);
         app.outbox.link = crate::app::Link::Up;
         app.on_line(usage_line(SESSION, "g1", "model/m", None));
@@ -1843,6 +2177,33 @@ fn a_non_row_click_in_a_usage_quota_or_context_view_selects_nothing() {
         assert!(app.session_view_open());
         assert_eq!(selected_session_view_row(&app), 1);
     }
+    let mut app = attached(80, 24);
+    app.on_line(context_preamble());
+    app.on_line(context_request_started());
+    app.on_line(context_usage(None));
+    app.on_line(context_status(50, 100));
+    open_context(&mut app);
+    let selected = app.session_view_screen(80).unwrap().list.selected();
+    let messages = app
+        .session_view_screen(80)
+        .unwrap()
+        .rows
+        .iter()
+        .position(|row| {
+            row.iter()
+                .map(|(text, _, _)| text.as_str())
+                .collect::<String>()
+                .contains("messages")
+        })
+        .expect("messages row");
+    assert_eq!(
+        app.on_click(TargetId::View(ViewSpot::Row(messages))),
+        Effect::None
+    );
+    assert_eq!(
+        app.session_view_screen(80).unwrap().list.selected(),
+        selected
+    );
 }
 
 #[test]
@@ -2469,12 +2830,23 @@ fn wheel_over_context_scrolls_the_list_not_the_conversation() {
     open_context(&mut app);
     let top = app.top();
     assert!(top.is_some(), "opening keeps the scrolled conversation");
+    let initial_selected = app
+        .session_view_screen(0)
+        .expect("context frame")
+        .list
+        .selected();
     for _ in 0..3 {
         app.on_key(Key::Down, now());
     }
     let frame = app.session_view_screen(0).expect("context frame");
     assert!(frame.rows.len() >= 4, "the list fits three steps");
-    assert_eq!(frame.list.selected(), 3);
+    let selected_before_wheel = frame.list.selected();
+    assert_ne!(selected_before_wheel, initial_selected);
+    assert!(frame.rows.iter().any(|row| {
+        row.iter().any(
+            |(_, spot, _)| matches!(spot, Some(ViewSpot::Row(at)) if *at == selected_before_wheel),
+        )
+    }));
     let shown_top = frame.list.top();
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
@@ -2486,7 +2858,7 @@ fn wheel_over_context_scrolls_the_list_not_the_conversation() {
     );
     assert_eq!(
         frame.list.selected(),
-        3,
+        selected_before_wheel,
         "a selection still on screen stays where it was"
     );
 }
