@@ -151,6 +151,8 @@ run_pair() {
   local sample="$5"
   local short="${task##*/}"
   local copy="$base/$short-$arm-$sample"
+  local jobs_dir="$base/jobs/$short-$arm-$sample"
+  local events_path="$jobs_dir/events.jsonl"
   local quota_status
   local cell="$task"$'\t'"$arm"$'\t'"$sample"
 
@@ -173,7 +175,24 @@ run_pair() {
   rm -rf "$copy"
   cp -r "$registry/$short" "$copy"
   add_agent_allowlist "$copy/task.toml" "$host"
-  "$harbor" run -p "$copy" --agent "$agent"
+  case "$arm" in
+    fiber)
+      "$harbor" run \
+        -p "$copy" \
+        --agent "$agent" \
+        --yes \
+        --jobs-dir "$jobs_dir" \
+        --ak "events_output=$events_path"
+      ;;
+    codex)
+      "$harbor" run \
+        -p "$copy" \
+        --agent "$agent" \
+        --yes \
+        --jobs-dir "$jobs_dir" \
+        -m openai/gpt-6-luna
+      ;;
+  esac
   remove_completed_cell "$task" "$arm" "$sample"
 }
 
