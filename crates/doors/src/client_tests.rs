@@ -1155,7 +1155,7 @@ mod attribution_tests {
     }
 
     #[test]
-    fn a_missing_hub_keeps_the_existing_connection_attribution() {
+    fn a_missing_hub_does_not_attribute_sessions_from_an_unknown_hub() {
         let opened = super::support::Opened::open(Vec::new());
         let gate = std::sync::Arc::clone(opened.session.gate_for_test());
         *::support::lock(&gate.hub_pid) = None;
@@ -1165,7 +1165,10 @@ mod attribution_tests {
         };
         assert_eq!(
             command_attribution(&gate, Some(&caller), "prompt"),
-            Some(caller)
+            Some(Attribution::Local {
+                peer_pid: support::peer::Pid(10),
+                session_process_pids: Vec::new(),
+            })
         );
         drop(gate);
         opened.close();
