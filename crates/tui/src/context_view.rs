@@ -985,7 +985,7 @@ pub(crate) fn frame(
         below,
         field: None,
         footer: if selected_has_action {
-            "↑↓/PgUp/PgDn move · Enter open · Esc close".to_owned()
+            "↑↓/PgUp/PgDn move · Enter/Space open · Esc close".to_owned()
         } else {
             "↑↓/PgUp/PgDn move · Esc close".to_owned()
         },

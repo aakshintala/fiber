@@ -3485,9 +3485,14 @@ impl Settings {
                 ("Esc", " back"),
             ])
         } else {
+            let enter = if is_path_list(&page.key) {
+                "Enter"
+            } else {
+                "Enter/Space"
+            };
             footer(&[
                 ("↑↓/PgUp/PgDn", " move · "),
-                ("Enter", " edit · "),
+                (enter, " edit · "),
                 ("Delete", " remove · "),
                 ("⌥↑⌥↓", " move · "),
                 ("Esc", " back"),
@@ -3527,9 +3532,8 @@ impl Settings {
     /// ticked and `[ ]` when not, bold on the focused row and dim when
     /// unticked, as on `/scoped-models`. A name that is neither a
     /// built-in card nor an installed widget shows ticked in its place,
-    /// dim with "(not installed)" after it. The top row is the key's
-    /// label with `Esc back` at its right; Esc goes back to `/settings`
-    /// with the key's row focused.
+    /// dim with "(not installed)" after it. The top row is the key's label;
+    /// Esc goes back to `/settings` with the key's row focused.
     fn cards_frame(&self, cards: &Cards, width: usize, height: usize) -> Frame {
         let rows_data = card_rows(&cards.saved, &cards.widgets);
         let rows = rows_data

@@ -998,7 +998,7 @@ fn root_breakdown_actions_exclude_messages_and_the_footer_tracks_the_selection()
         list.select(at, initial.rows.len(), initial.rows.len());
         assert_eq!(
             frame(&fold, rate(), sized, list, 80).footer,
-            "↑↓/PgUp/PgDn move · Enter open · Esc close"
+            "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
         );
     }
     let messages = category_at("messages");

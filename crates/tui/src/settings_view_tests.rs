@@ -3219,7 +3219,7 @@ fn settings_footers_name_the_active_keys_in_each_view_state() {
     let page_settings = page(&page_fake, "hooks.order.before_tool");
     assert_eq!(
         footer_line(&page_settings, 140),
-        "↑↓/PgUp/PgDn move · Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back"
+        "↑↓/PgUp/PgDn move · Enter/Space edit · Delete remove · ⌥↑⌥↓ move · Esc back"
     );
 
     let path_fake = Fake::new(rows());
