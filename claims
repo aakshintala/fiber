@@ -252,3 +252,5 @@ crates/worktree/tests/fixtures/fake-git-rev-list-failure/git	fiber-5297	plan	202
 crates/worktree/tests/fixtures/fake-git-rev-list-stall/git	fiber-5297	plan	2026-12-09T19:17:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo2	
 docs/events.md:364-365	fiber-5297	plan	2026-12-09T19:17:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo2	
 docs/invocation.md:777-778	fiber-5297	plan	2026-12-09T19:17:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo2	
+research/reviewer-prompts/held-out/cases.jsonl	fiber-5807	plan	2026-12-09T19:21:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+research/reviewer-prompts/held-out/README.md	fiber-5807	plan	2026-12-09T19:21:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
