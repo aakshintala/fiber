@@ -612,9 +612,6 @@ docs/tui.md:1046-1052	fiber-5198	plan	2026-12-09T04:08:48Z	roundhouse-7010-plus-
 docs/tui.md:1055-1056	fiber-5198	plan	2026-12-09T04:08:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5198-view	
 docs/tui.md:1058-1066	fiber-5198	plan	2026-12-09T04:08:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5198-view	
 docs/tui.md:3693-3695	fiber-5198	plan	2026-12-09T04:08:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5198-view	
-crates/loop/src/compaction.rs	fiber-5817	plan	2026-12-09T04:09:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
-crates/loop/src/compaction/note.rs	fiber-5817	plan	2026-12-09T04:09:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
-crates/loop/src/compaction/tests.rs	fiber-5817	plan	2026-12-09T04:09:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
 crates/main/tests/screen_looks/search_look.rs:679-679	fiber-5192	plan	2026-12-09T04:27:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
 crates/main/tests/screen_looks/search_look.rs:683-683	fiber-5192	plan	2026-12-09T04:27:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
 crates/main/tests/screen_looks/search_look.rs:689-690	fiber-5192	plan	2026-12-09T04:27:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
@@ -806,3 +803,15 @@ crates/tui/src/view/panel/quota_tests.rs:69-73	fiber-5195	plan	2026-12-09T05:12:
 crates/tui/src/view/panel/quota_tests.rs:85-85	fiber-5195	plan	2026-12-09T05:12:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5195-view	
 docs/tui.md:596-601	fiber-5195	plan	2026-12-09T05:12:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5195-view	
 docs/tui.md:980-989	fiber-5195	plan	2026-12-09T05:12:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5195-view	
+crates/loop/src/compaction.rs:386-386	fiber-5817	plan	2026-12-09T05:14:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
+crates/loop/src/compaction.rs:449-449	fiber-5817	plan	2026-12-09T05:14:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
+crates/loop/src/compaction.rs:490-490	fiber-5817	plan	2026-12-09T05:14:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
+crates/loop/src/compaction/note.rs:53-54	fiber-5817	plan	2026-12-09T05:14:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
+crates/loop/src/compaction/note.rs:70-71	fiber-5817	plan	2026-12-09T05:14:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
+crates/loop/src/compaction/note.rs:82-83	fiber-5817	plan	2026-12-09T05:14:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
+crates/loop/src/compaction/note.rs:99-100	fiber-5817	plan	2026-12-09T05:14:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
+crates/loop/src/compaction/note.rs:135-136	fiber-5817	plan	2026-12-09T05:14:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
+crates/loop/src/compaction/note.rs:484-485	fiber-5817	plan	2026-12-09T05:14:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
+crates/loop/src/compaction/note.rs:633-634	fiber-5817	plan	2026-12-09T05:14:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
+crates/loop/src/compaction/note.rs:636-636	fiber-5817	plan	2026-12-09T05:14:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
+crates/loop/src/compaction/tests.rs:476-477	fiber-5817	plan	2026-12-09T05:14:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
