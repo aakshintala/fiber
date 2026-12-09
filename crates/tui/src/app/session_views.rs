@@ -239,6 +239,85 @@ impl App {
         }
     }
 
+    fn open_context_row(&mut self, row: usize) -> bool {
+        let takes = self.context_action_rows();
+        let Some(action) = takes.iter().position(|at| *at == row) else {
+            return false;
+        };
+        let rate = self.session_views.rate.rate();
+        let width = self.column_width();
+        let sized = self.session().and_then(|session| {
+            let status = self.panel_state.status_for(session)?;
+            let context = status.context.as_ref()?;
+            Some(Sized {
+                total: context.tokens,
+                window: self.panel_state.window_for(session)?,
+                trigger: self.panel_state.compaction(),
+            })
+        });
+        if let Some(action) = self
+            .session_views
+            .context
+            .result_action_at_row(row, rate, sized, width)
+        {
+            let target =
+                crate::mouse::TargetId::Line(super::Target::Call(crate::turn::target_id(&action)));
+            let mut call_row = self
+                .pages()
+                .focus_items()
+                .into_iter()
+                .find_map(|(row, _, item)| (item == target).then_some(row));
+            if call_row.is_none() {
+                // Result events identify their call, not the ledger that contains it.
+                let groups: Vec<_> = self
+                    .pages()
+                    .focus_items()
+                    .into_iter()
+                    .filter_map(|(_, _, item)| match item {
+                        crate::mouse::TargetId::Line(super::Target::Group(id)) => Some(id),
+                        _ => None,
+                    })
+                    .collect();
+                for group in groups {
+                    self.screen.force_open(&super::Target::Group(group));
+                }
+                call_row = self
+                    .pages()
+                    .focus_items()
+                    .into_iter()
+                    .find_map(|(row, _, item)| (item == target).then_some(row));
+            }
+            if let Some(row) = call_row {
+                self.close_session_view();
+                self.jump(row);
+                return true;
+            }
+        }
+        let next = match self.session_views.context.page {
+            context_view::Page::Breakdown => match action {
+                0 => Some(context_view::Page::SystemPrompt),
+                1 => Some(context_view::Page::ToolDefinitions),
+                2 => Some(context_view::Page::ToolResults),
+                _ => None,
+            },
+            context_view::Page::ToolDefinitions => self
+                .session_views
+                .context
+                .definition_at_action(action)
+                .map(context_view::Page::ToolDefinition),
+            _ => None,
+        };
+        let Some(next) = next else {
+            return false;
+        };
+        self.session_views.context.page = next;
+        if let Some(Open::Context(list)) = self.session_views.open.as_mut() {
+            *list = List::default();
+        }
+        self.reseat_context_list();
+        true
+    }
+
     /// The context view's actionable rows in the current frame.
     fn context_action_rows(&self) -> Vec<usize> {
         self.session_view_screen(0)
@@ -387,6 +466,24 @@ impl App {
         if matches!(self.session_views.open, Some(Open::Rewind(_))) {
             return self.rewind_key(key);
         }
+        if *key == Key::Esc && matches!(self.session_views.open, Some(Open::Context(_))) {
+            let page = self.session_views.context.page;
+            let back = match page {
+                context_view::Page::Breakdown => None,
+                context_view::Page::ToolDefinition(_) => Some(context_view::Page::ToolDefinitions),
+                context_view::Page::SystemPrompt
+                | context_view::Page::ToolDefinitions
+                | context_view::Page::ToolResults => Some(context_view::Page::Breakdown),
+            };
+            if let Some(back) = back {
+                self.session_views.context.page = back;
+                if let Some(Open::Context(list)) = self.session_views.open.as_mut() {
+                    *list = List::default();
+                }
+                self.reseat_context_list();
+                return Some(Effect::None);
+            }
+        }
         if *key == Key::Esc {
             self.close_session_view();
             return Some(Effect::None);
@@ -422,6 +519,15 @@ impl App {
             return Some(Effect::None);
         }
         if matches!(self.session_views.open, Some(Open::Context(_))) {
+            if key.is_enter_or_space() {
+                let selected = match self.session_views.open.as_ref() {
+                    Some(Open::Context(list)) => list.selected(),
+                    _ => usize::MAX,
+                };
+                if self.open_context_row(selected) {
+                    return Some(Effect::None);
+                }
+            }
             let takes = self.context_action_rows();
             if let Some(Open::Context(list)) = self.session_views.open.as_mut() {
                 list.key_over(key, rows, height, &takes);
@@ -585,6 +691,7 @@ impl App {
             {
                 list.select(at, rows, height);
             }
+            self.open_context_row(at);
             return Effect::None;
         }
         if let Some(Open::Rewind(_)) = self.session_views.open {
@@ -830,7 +937,12 @@ impl App {
     }
 
     fn session_view_list_metrics(&self) -> Option<(usize, usize)> {
-        let frame = self.session_view_screen(0)?;
+        let width = if matches!(self.session_views.open, Some(Open::Context(_))) {
+            self.column_width()
+        } else {
+            0
+        };
+        let frame = self.session_view_screen(width)?;
         // The notes page the drawn height: the conversation's attached,
         // the whole screen's on home.
         let height = if matches!(self.session_views.open, Some(Open::ReleaseNotes(_))) {

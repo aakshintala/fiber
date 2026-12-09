@@ -1,7 +1,9 @@
 //! Tests for the context breakdown's fold, estimates, bar and frame
 //! (`docs/tui.md`, "Swapped views").
 
-use super::{Category, Compaction, ContextFold, LARGEST_SHOWN, Sized, bar, categories, frame};
+use super::{
+    Category, Compaction, ContextFold, LARGEST_SHOWN, Page, Sized, bar, categories, frame,
+};
 use crate::mouse::TargetId;
 use crate::swapped::{Ink, List, Spot, render};
 use crate::theme::Role;
@@ -461,6 +463,139 @@ fn largest_results_show_five_largest_and_keep_arrival_order_for_ties() {
     assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
     assert!(!shown.contains("tool-3"));
     assert!(!shown.contains("tool-4"));
+}
+
+#[test]
+fn tool_results_page_shows_every_post_compaction_result_by_size_and_content() {
+    let mut fold = ContextFold::default();
+    fold.fold(&requested("old", "old-tool"));
+    fold.fold(&completed(
+        Some("old"),
+        vec![text_part("before".to_owned())],
+    ));
+    fold.fold(&envelope(
+        "compaction_completed",
+        None,
+        json!({"outcome": "completed"}),
+    ));
+    for (action, name, content) in [
+        (
+            "first-large",
+            "first-large",
+            vec![text_part("x".repeat(10))],
+        ),
+        ("small", "small", vec![text_part("s".repeat(1))]),
+        ("tie-first", "tie-first", vec![text_part("t".repeat(6))]),
+        (
+            "second-large",
+            "second-large",
+            vec![
+                text_part("y".repeat(10)),
+                json!({"type": "image", "path": "i.png"}),
+            ],
+        ),
+        ("empty", "empty", Vec::new()),
+        ("tie-second", "tie-second", vec![text_part("u".repeat(6))]),
+    ] {
+        fold.fold(&requested(action, name));
+        fold.fold(&completed(Some(action), content));
+    }
+    fold.page = Page::ToolResults;
+
+    let shown = text(&fold, Rate::default(), None, 80);
+    let positions: Vec<usize> = [
+        "first-large",
+        "second-large",
+        "tie-first",
+        "tie-second",
+        "small",
+        "empty",
+    ]
+    .iter()
+    .map(|name| shown.find(name).expect("result row is visible"))
+    .collect();
+    assert!(
+        positions.windows(2).all(|pair| pair[0] < pair[1]),
+        "{shown}"
+    );
+    assert!(!shown.contains("old-tool"), "{shown}");
+    assert!(shown.contains("[image]"), "{shown}");
+    assert!(shown.contains("(empty)"), "{shown}");
+}
+
+#[test]
+fn deferred_tool_definition_marker_uses_muted_ink() {
+    let mut fold = ContextFold::default();
+    fold.fold(&preamble(
+        "prompt",
+        vec![tool("deferred-tool", json!({"type": "object"}), true)],
+        Some(80),
+    ));
+    fold.page = Page::ToolDefinitions;
+    let frame = frame(&fold, rate(), None, List::default(), 80);
+
+    let deferred = frame
+        .rows
+        .iter()
+        .flatten()
+        .find(|(text, _, _)| text == "deferred")
+        .expect("deferred marker");
+    assert_eq!(deferred.2, Ink::Muted);
+}
+
+#[test]
+fn result_rows_are_actionable_only_when_the_call_was_observed() {
+    let mut fold = ContextFold::default();
+    fold.fold(&requested("known", "read"));
+    fold.fold(&completed(
+        Some("known"),
+        vec![text_part("output".to_owned())],
+    ));
+    fold.fold(&completed(
+        Some("unknown"),
+        vec![text_part("orphan".to_owned())],
+    ));
+    fold.page = Page::ToolResults;
+
+    let frame = frame(&fold, Rate::default(), None, List::default().blur(), 80);
+    let result_row = |name: &str| {
+        frame
+            .rows
+            .iter()
+            .position(|row| {
+                row.iter()
+                    .map(|(text, _, _)| text.as_str())
+                    .collect::<String>()
+                    .contains(name)
+            })
+            .expect("result row")
+    };
+    let known = result_row("read");
+    let unknown = result_row("tool");
+    assert_eq!(
+        frame.rows[known].iter().find_map(|(_, spot, _)| *spot),
+        Some(Spot::Row(known))
+    );
+    assert!(
+        frame.rows[unknown]
+            .iter()
+            .all(|(_, spot, _)| spot.is_none())
+    );
+    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc back");
+
+    let mut list = List::default();
+    list.select(known, frame.rows.len(), frame.rows.len());
+    assert_eq!(
+        super::frame(&fold, Rate::default(), None, list, 80).footer,
+        "↑↓/PgUp/PgDn move · Enter open · Esc back"
+    );
+    list.select(unknown, frame.rows.len(), frame.rows.len());
+    let unknown_frame = super::frame(&fold, Rate::default(), None, list, 80);
+    assert_eq!(
+        unknown_frame.footer, "↑↓/PgUp/PgDn move · Esc back",
+        "{:?}",
+        unknown_frame.rows
+    );
 }
 
 #[test]
