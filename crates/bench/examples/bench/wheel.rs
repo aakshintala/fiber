@@ -201,6 +201,7 @@ fn typed(line: &Envelope, n: usize) -> Result<Typed, String> {
             line.action_id.clone(),
         ))),
         EventKind::FiberExited
+        | EventKind::WorkspaceIdentified
         | EventKind::Rewound
         | EventKind::Moved
         | EventKind::TurnStarted
