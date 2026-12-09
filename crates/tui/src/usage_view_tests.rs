@@ -2,7 +2,7 @@
 
 use super::{UsageFold, budget_row, frame};
 use crate::mouse::{Target, TargetId};
-use crate::swapped::{List, Spot, render};
+use crate::swapped::{Ink, List, Spot, render};
 use contract::events::{DelegateStarted, UsageRecorded};
 use contract::shapes::Tokens;
 use contract::{GenerationId, JobId, SessionId, TurnId};
@@ -62,6 +62,41 @@ fn row_cells(frame: &crate::swapped::Frame, label: &str) -> Vec<String> {
         .find(|row| row.first().is_some_and(|cell| cell.0.trim() == label))
         .map(|row| row.iter().map(|cell| cell.0.trim().to_owned()).collect())
         .unwrap_or_default()
+}
+
+fn header_cells(frame: &crate::swapped::Frame) -> &[(String, Option<Spot>, Ink)] {
+    frame
+        .rows
+        .iter()
+        .find(|row| row.first().is_some_and(|cell| cell.0.trim().is_empty()))
+        .map(Vec::as_slice)
+        .expect("a table header row")
+}
+
+fn usage_cell<'a>(
+    frame: &'a crate::swapped::Frame,
+    row_label: &str,
+    column_label: &str,
+) -> &'a (String, Option<Spot>, Ink) {
+    let column = header_cells(frame)
+        .iter()
+        .position(|cell| cell.0.trim() == column_label)
+        .expect("the requested column is in the header");
+    frame
+        .rows
+        .iter()
+        .find(|row| row.first().is_some_and(|cell| cell.0.trim() == row_label))
+        .and_then(|row| row.get(column))
+        .expect("the requested row has the requested column")
+}
+
+fn table_note<'a>(frame: &'a crate::swapped::Frame, heading: &str) -> &'a str {
+    frame
+        .rows
+        .iter()
+        .find(|row| row.first().is_some_and(|cell| cell.0.trim() == heading))
+        .and_then(|row| row.get(1))
+        .map_or("", |cell| cell.0.as_str())
 }
 
 fn render_screen(frame: &crate::swapped::Frame, area: Rect) -> (Buffer, Vec<Target>) {
@@ -172,6 +207,125 @@ fn a_turn_with_cache_reads_adds_the_cache_kinds() {
     assert_eq!(
         row_cells(&frame, "turn 1"),
         ["turn 1", "120k", "1k", "6k", "100", "$1.35"]
+    );
+}
+
+#[test]
+fn zero_count_columns_are_absent_from_the_header_row() {
+    let mut fold = UsageFold::default();
+    fold.turn_started(turn("t1"));
+    let mut call = recorded("g1", "m", 12, Some(0.25), None);
+    call.tokens.output = 0;
+    call.tokens.cache_read = 0;
+    call.tokens.cache_write = [("5m".to_owned(), 0)].into_iter().collect();
+    fold.recorded(Some(turn("t1")), call);
+
+    let frame = frame(&fold, None, List::default());
+    assert_eq!(
+        header_cells(&frame)
+            .iter()
+            .map(|cell| cell.0.trim())
+            .collect::<Vec<_>>(),
+        ["", "input", "cost"]
+    );
+}
+
+#[test]
+fn zero_counts_in_kept_columns_are_muted_and_nonzero_counts_are_plain() {
+    let mut fold = UsageFold::default();
+    fold.turn_started(turn("t1"));
+    fold.turn_started(turn("t2"));
+    let mut zero = recorded("g1", "m1", 12, Some(0.25), None);
+    zero.tokens.output = 0;
+    zero.tokens.cache_read = 0;
+    zero.tokens.cache_write = [("5m".to_owned(), 0)].into_iter().collect();
+    fold.recorded(Some(turn("t1")), zero);
+    fold.recorded(Some(turn("t2")), recorded("g2", "m2", 34, Some(0.50), None));
+
+    let frame = frame(&fold, None, List::default());
+    for column in ["output", "cache read", "cache write"] {
+        assert_eq!(
+            usage_cell(&frame, "turn 1", column).2,
+            Ink::Muted,
+            "{column}"
+        );
+        assert_eq!(
+            usage_cell(&frame, "turn 2", column).2,
+            Ink::Plain,
+            "{column}"
+        );
+    }
+}
+
+#[test]
+fn zero_cost_cells_are_muted_and_nonzero_cost_cells_keep_value_ink() {
+    let mut fold = UsageFold::default();
+    fold.turn_started(turn("t1"));
+    fold.turn_started(turn("t2"));
+    fold.recorded(Some(turn("t1")), recorded("g1", "m1", 12, Some(0.0), None));
+    fold.recorded(Some(turn("t2")), recorded("g2", "m2", 34, Some(0.50), None));
+
+    let frame = frame(&fold, None, List::default());
+    assert_eq!(usage_cell(&frame, "turn 1", "cost").0.trim(), "–");
+    assert_eq!(usage_cell(&frame, "turn 1", "cost").2, Ink::Muted);
+    assert_eq!(usage_cell(&frame, "turn 2", "cost").0.trim(), "$0.50");
+    assert_eq!(usage_cell(&frame, "turn 2", "cost").2, Ink::Plain);
+}
+
+#[test]
+fn billed_only_costs_name_the_absent_subscription() {
+    let mut fold = UsageFold::default();
+    fold.recorded(None, recorded("g1", "m", 12, Some(0.25), None));
+
+    let frame = frame(&fold, None, List::default());
+    assert!(
+        header_cells(&frame)
+            .iter()
+            .any(|cell| cell.0.trim() == "cost")
+    );
+    assert_eq!(table_note(&frame, "By model"), " · nothing on subscription");
+}
+
+#[test]
+fn subscription_only_nonzero_costs_name_that_everything_was_subscribed() {
+    let mut fold = UsageFold::default();
+    let mut call = recorded("g1", "m", 12, Some(0.25), None);
+    call.subscription = Some(true);
+    fold.recorded(None, call);
+
+    let frame = frame(&fold, None, List::default());
+    assert!(
+        header_cells(&frame)
+            .iter()
+            .any(|cell| cell.0.trim() == "cost")
+    );
+    assert_eq!(
+        table_note(&frame, "By model"),
+        " · all on subscription · nothing billed"
+    );
+}
+
+#[test]
+fn zero_cost_notes_distinguish_mixed_calls_from_all_subscription_calls() {
+    let mut mixed = UsageFold::default();
+    mixed.recorded(None, recorded("g1", "billed", 12, Some(0.0), None));
+    let mut subscription = recorded("g2", "subscription", 34, Some(0.0), None);
+    subscription.subscription = Some(true);
+    mixed.recorded(None, subscription);
+    let mixed_frame = frame(&mixed, None, List::default());
+    assert_eq!(
+        table_note(&mixed_frame, "By model"),
+        " · nothing billed · nothing on subscription"
+    );
+
+    let mut all_subscription = UsageFold::default();
+    let mut subscription = recorded("g3", "subscription", 56, Some(0.0), None);
+    subscription.subscription = Some(true);
+    all_subscription.recorded(None, subscription);
+    let subscription_frame = frame(&all_subscription, None, List::default());
+    assert_eq!(
+        table_note(&subscription_frame, "By model"),
+        " · all on subscription · nothing billed"
     );
 }
 

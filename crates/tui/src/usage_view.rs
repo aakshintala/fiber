@@ -474,11 +474,8 @@ fn draw_entry(
 ) -> Vec<Cell> {
     let mut row = vec![label_cell(&entry.label, widths.label, label_ink)];
     let count_cell = |value: u64, width: usize| {
-        let ink = if total || value > 0 {
-            value_ink
-        } else {
-            Ink::Muted
-        };
+        // removed: every section total covers all calls, so a kept count column has a positive total.
+        let ink = if value > 0 { value_ink } else { Ink::Muted };
         number_cell(&count_text(value), width, ink)
     };
     if columns.input {

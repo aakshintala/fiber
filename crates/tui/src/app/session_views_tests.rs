@@ -304,6 +304,61 @@ fn down_and_pages_move_the_list_and_page_down_stops_at_the_last_row() {
 }
 
 #[test]
+fn page_keys_keep_usage_selection_on_turn_rows() {
+    let mut app = attached(80, 24);
+    for at in 0..30u64 {
+        app.on_line(sequenced_turn_started(&format!("t{at}"), at));
+        app.on_line(usage_line(
+            SESSION,
+            &format!("g{at}"),
+            &format!("model/{at:02}"),
+            None,
+        ));
+    }
+    open_usage(&mut app);
+
+    let frame = app.session_view_screen(0).expect("the usage frame");
+    let turn_rows = frame
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(at, row)| {
+            row.first()
+                .is_some_and(|cell| cell.0.trim().starts_with("turn "))
+                .then_some(at)
+        })
+        .collect::<Vec<_>>();
+    let last = *turn_rows.last().expect("turn rows");
+    let page = crate::swapped::rows_height(&frame, app.conversation_height())
+        .saturating_sub(1)
+        .max(1);
+    let plain_page_up = frame.list.selected().saturating_sub(page);
+    assert!(!turn_rows.contains(&plain_page_up));
+
+    app.on_key(Key::PageUp, now());
+    assert!(
+        turn_rows.contains(&app.session_view_screen(0).unwrap().list.selected()),
+        "PageUp settles on a turn row"
+    );
+
+    for _ in 1..turn_rows.len() {
+        app.on_key(Key::Down, now());
+    }
+    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), last);
+    let plain_page_down = last
+        .saturating_add(page)
+        .min(frame.rows.len().saturating_sub(1));
+    assert!(!turn_rows.contains(&plain_page_down));
+
+    app.on_key(Key::PageDown, now());
+    assert!(
+        turn_rows.contains(&app.session_view_screen(0).unwrap().list.selected()),
+        "PageDown settles on a turn row"
+    );
+    assert!(screen(&app, 80, 24).0.contains("Usage"));
+}
+
+#[test]
 fn a_footer_esc_click_closes_the_view() {
     let mut app = attached(80, 24);
     open_usage(&mut app);
