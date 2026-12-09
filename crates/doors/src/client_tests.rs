@@ -2592,4 +2592,14 @@ mod refusal_tests {
             refused.message
         );
     }
+
+    #[test]
+    fn refusal_nested_hub_ignores_a_shared_other_hub_session_host() {
+        let script = host_target(session_argv(OWNED));
+        let refusal = refused(&local(PEER, &[HOST]), &prompt(), &other_id(), &script);
+        match refusal {
+            Some(refusal) => panic!("unexpected from_session refusal: {}", refusal.message),
+            None => {}
+        }
+    }
 }
