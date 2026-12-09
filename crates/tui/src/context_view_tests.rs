@@ -543,7 +543,6 @@ fn paging_residency_paging_traffic_stays_below_a_third_of_baseline() {
             total.checked_add(result.content.resident_bytes()?)
         })
         .expect("nonempty result content is stored compressed");
-    eprintln!("paging compressed result-content bytes: {resident_bytes}");
     assert!(
         resident_bytes <= 3_235_447 / 3,
         "resident content uses {resident_bytes} bytes"
