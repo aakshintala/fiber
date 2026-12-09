@@ -403,10 +403,6 @@ docs/tui.md:682-682	fiber-5189	plan	2026-12-09T04:07:20Z	roundhouse-7010-plus-1:
 docs/tui.md:1452-1460	fiber-5189	plan	2026-12-09T04:07:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
 docs/tui.md:1462-1481	fiber-5189	plan	2026-12-09T04:07:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
 docs/tui.md:3637-3637	fiber-5189	plan	2026-12-09T04:07:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5189-view	
-xtask/src/models_dev_table.rs	fiber-5814	grant	2026-12-09T06:50:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5814-catalog-rows	
-xtask/tests/models_dev.rs	fiber-5814	grant	2026-12-09T06:50:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5814-catalog-rows	
-providers/opencode/providers/opencode-zen.json	fiber-5814	grant	2026-12-09T06:50:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5814-catalog-rows	
-xtask/tests/models-dev.json	fiber-5814	grant	2026-12-09T06:50:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5814-catalog-rows	
 crates/loop/prompt/reviewer.md	fiber-5807	plan	2026-12-09T07:10:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
 crates/loop/src/reviewer_tests.rs	fiber-5807	plan	2026-12-09T07:10:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
 crates/loop/src/prompt_tests.rs	fiber-5807	plan	2026-12-09T07:10:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
