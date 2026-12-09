@@ -708,3 +708,7 @@ crates/tui/src/usage_view_tests.rs:383-385	fiber-5192	plan	2026-12-09T06:14:48Z	
 crates/tui/src/usage_view_tests.rs:390-390	fiber-5192	plan	2026-12-09T06:14:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
 crates/tui/src/usage_view_tests.rs:398-408	fiber-5192	plan	2026-12-09T06:14:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
 docs/tui.md:970-978	fiber-5192	plan	2026-12-09T06:14:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
+xtask/src/models_dev_table.rs	fiber-5814	grant	2026-12-09T06:50:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5814-catalog-rows	
+xtask/tests/models_dev.rs	fiber-5814	grant	2026-12-09T06:50:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5814-catalog-rows	
+providers/opencode/providers/opencode-zen.json	fiber-5814	grant	2026-12-09T06:50:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5814-catalog-rows	
+xtask/tests/models-dev.json	fiber-5814	grant	2026-12-09T06:50:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5814-catalog-rows	
