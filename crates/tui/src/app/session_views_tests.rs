@@ -1828,16 +1828,20 @@ fn a_non_row_click_in_a_usage_quota_or_context_view_selects_nothing() {
             ));
         }
         assert_eq!(app.open_session_view(view), Effect::None);
+        if view == SessionView::Quota {
+            let frame = app.session_view_screen(80).expect("quota frame");
+            assert_eq!(frame.rows.len(), 2, "heading then the window row");
+            assert!(text_of(&frame.rows[1]).contains("weekly"));
+        }
         app.on_click(TargetId::View(ViewSpot::Row(1)));
-        let selected = app.session_view_screen(80).unwrap().list.selected();
-        assert_eq!(selected, 1);
+        assert_eq!(selected_session_view_row(&app), 1);
         // A click that names no row selects nothing: only a row click moves.
         assert_eq!(
             app.on_click(TargetId::View(ViewSpot::Item(7))),
             Effect::None
         );
         assert!(app.session_view_open());
-        assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
+        assert_eq!(selected_session_view_row(&app), 1);
     }
 }
 
@@ -1993,6 +1997,18 @@ fn all_delegates_list_draws_every_delegate_with_no_heading() {
 /// One frame row's text.
 fn text_of(cells: &[(String, Option<ViewSpot>, crate::swapped::Ink)]) -> String {
     cells.iter().map(|cell| cell.0.as_str()).collect()
+}
+
+/// The stored selection; quota deliberately blurs it in its rendered frame.
+fn selected_session_view_row(app: &App) -> usize {
+    match app.session_views.open.as_ref() {
+        Some(
+            crate::app::session_views::Open::Usage(list)
+            | crate::app::session_views::Open::Quota(list)
+            | crate::app::session_views::Open::Context(list),
+        ) => list.selected(),
+        _ => panic!("a usage, quota or context view is open"),
+    }
 }
 
 #[test]
@@ -2413,7 +2429,8 @@ fn wheel_over_quota_scrolls_the_list_not_the_conversation() {
     }
     let frame = app.session_view_screen(80).expect("quota frame");
     assert!(frame.rows.len() >= 4, "the list fits three steps");
-    assert_eq!(frame.list.selected(), 3);
+    assert!(text_of(&frame.rows[3]).contains("w3"));
+    assert_eq!(selected_session_view_row(&app), 3);
     let shown_top = frame.list.top();
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
@@ -2424,7 +2441,7 @@ fn wheel_over_quota_scrolls_the_list_not_the_conversation() {
         "one wheel step shifts the visible rows three"
     );
     assert_eq!(
-        frame.list.selected(),
+        selected_session_view_row(&app),
         3,
         "a selection still on screen stays where it was"
     );
