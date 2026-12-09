@@ -2595,11 +2595,70 @@ mod refusal_tests {
 
     #[test]
     fn refusal_nested_hub_ignores_a_shared_other_hub_session_host() {
-        let script = host_target(session_argv(OWNED));
-        let refusal = refused(&local(PEER, &[HOST]), &prompt(), &other_id(), &script);
-        match refusal {
-            Some(refusal) => panic!("unexpected from_session refusal: {}", refusal.message),
-            None => {}
-        }
+        use super::super::{Conn, Sink, command_attribution, dispatch_with_attribution};
+        use contract::commands::CommandLine;
+        use contract::inbox::Ack;
+        use contract::shapes::Origin;
+
+        let opened = super::support::Opened::open(Vec::new());
+        let gate = std::sync::Arc::clone(opened.session.gate_for_test());
+        let target_pid = support::peer::Pid(std::process::id());
+        let read: std::sync::Arc<dyn support::peer::ProcessRead + Send + Sync> =
+            std::sync::Arc::new(fakes::process_read::ProcessReadScript::scripted(Script {
+                current: support::peer::EffectiveUid(1000),
+                parents: [
+                    (PEER, HOST),
+                    (target_pid, HOST),
+                    (HOST, support::peer::Pid(1)),
+                    (support::peer::Pid(1), support::peer::Pid(0)),
+                ]
+                .into_iter()
+                .collect(),
+                euids: [
+                    (HOST, support::peer::EffectiveUid(1000)),
+                    (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+                ]
+                .into_iter()
+                .collect(),
+                argvs: [
+                    (HOST, session_argv(OWNED)),
+                    (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+                ]
+                .into_iter()
+                .collect(),
+                ..Default::default()
+            }));
+        *support::lock(&gate.test_read) = Some(std::sync::Arc::clone(&read));
+        *support::lock(&gate.hub_pid) = None;
+
+        let peer_attribution = attribute_peer(Ok(PEER), read.as_ref());
+        let attribution = command_attribution(&gate, Some(&peer_attribution), "prompt")
+            .expect("a local peer keeps its attribution");
+        let (answer_tx, answer_rx) = std::sync::mpsc::channel();
+        let mut conn = Conn {
+            id: 1,
+            gate,
+            sink: Sink::Driven {
+                answer: Ack(Box::new(move |answer| {
+                    answer_tx.send(answer).unwrap_or(());
+                })),
+                origin: Origin::Driver,
+            },
+            full: false,
+            gone: false,
+            attribution: Some(attribution.clone()),
+        };
+        let line = CommandLine {
+            id: contract::CommandId("c_nested".to_owned()),
+            command: prompt(),
+        };
+        dispatch_with_attribution(&mut conn, line, "prompt", Some(&attribution));
+        let answer = answer_rx.try_recv();
+        assert!(
+            !matches!(answer, Ok(Err(ref rejection)) if rejection.code == contract::ErrorCode::FromSession),
+            "a foreign-hub session host must not reject this prompt: {answer:?}"
+        );
+        drop(conn);
+        opened.close();
     }
 }

@@ -291,7 +291,13 @@ fn command_attribution(
             gate.clock.as_ref(),
         ));
     }
-    Some(attribution.clone())
+    Some(match attribution {
+        Attribution::Local { peer_pid, .. } => Attribution::Local {
+            peer_pid: *peer_pid,
+            session_process_pids: Vec::new(),
+        },
+        incomplete @ Attribution::Incomplete { .. } => incomplete.clone(),
+    })
 }
 
 fn on_line(bytes: &[u8], conn: &mut Conn) {

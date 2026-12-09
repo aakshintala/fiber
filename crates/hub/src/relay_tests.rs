@@ -6963,16 +6963,16 @@ mod shell_parent_refusal_tests {
         let read = ProcessReadScript::scripted(ScriptedReads {
             current: support::peer::EffectiveUid(1000),
             parents: [
-                (TARGET_PID, FOREIGN_HOST),
-                (FOREIGN_HOST, support::peer::Pid(1)),
-                (support::peer::Pid(1), support::peer::Pid(0)),
+                (TARGET_PID, support::peer::Pid(1)),
+                (support::peer::Pid(1), FOREIGN_HOST),
+                (FOREIGN_HOST, support::peer::Pid(0)),
             ]
             .into_iter()
             .collect(),
             euids: [
                 (TARGET_PID, support::peer::EffectiveUid(1000)),
-                (FOREIGN_HOST, support::peer::EffectiveUid(1000)),
                 (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+                (FOREIGN_HOST, support::peer::EffectiveUid(1000)),
             ]
             .into_iter()
             .collect(),
