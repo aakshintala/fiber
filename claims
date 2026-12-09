@@ -9,11 +9,6 @@ crates/tui/src/snapshots/	fiber-5185	plan	2026-12-09T16:23:23Z	roundhouse-7010-p
 crates/tui/src/view/snapshots/	fiber-5185	plan	2026-12-09T16:23:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-footer-keys	
 crates/tui/src/app/snapshots/	fiber-5185	plan	2026-12-09T16:23:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-footer-keys	
 crates/main/tests/screens/snapshots/	fiber-5185	plan	2026-12-09T16:23:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-footer-keys	
-crates/main/src/configure/models_tests.rs	fiber-5210	grant	2026-12-09T18:53:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5210-models-refresh	
-crates/main/src/configure/models.rs	fiber-5210	grant	2026-12-09T18:53:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5210-models-refresh	
-crates/cli/src/model_lists.rs	fiber-5210	grant	2026-12-09T18:53:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5210-models-refresh	
-crates/extensions/src/lua_provider.rs	fiber-5210	grant	2026-12-09T18:53:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5210-models-refresh	
-crates/main/src/model_list.rs	fiber-5210	grant	2026-12-09T19:01:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5210-models-refresh	
 crates/bench/examples/bench/wheel.rs:203-204	fiber-5297	plan	2026-12-09T19:17:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo2	
 crates/contract/src/events.rs:50-51	fiber-5297	plan	2026-12-09T19:17:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo2	
 crates/contract/src/events.rs:129-130	fiber-5297	plan	2026-12-09T19:17:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo2	
