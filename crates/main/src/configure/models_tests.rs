@@ -196,6 +196,16 @@ fn date_cache(home: &Path, name: &str, age: Duration, wall: SystemTime) {
         .unwrap();
 }
 
+/// Keeps model-list tests off the live models.dev catalog, which they do
+/// not exercise.
+fn disable_models_dev(home: &Path) {
+    std::fs::write(
+        home.join("config.json"),
+        json!({"model_lists": {"models_dev": false}}).to_string(),
+    )
+    .unwrap();
+}
+
 /// Sets every file and directory in an installed extension source tree
 /// to the same mtime, including the root directory.
 fn call(
@@ -450,6 +460,7 @@ fn hub_models_refresh_every_runs_the_refresh() {
         &json!({"acme": [format!("{}/v1", server.url())]}),
     );
     write_cache(&rig.home, "acme", &server.url(), &["cached"]);
+    disable_models_dev(&rig.home);
     let cache_path = rig.home.join("cache/models/acme.json");
     let cache_before = cache_stamp(&cache_path);
     let home = rig.home.clone();
@@ -498,6 +509,7 @@ fn hub_models_refresh_stale_checks_the_age() {
         &json!({"acme": [format!("{}/v1", server.url())]}),
     );
     write_cache(&rig.home, "acme", &server.url(), &["cached"]);
+    disable_models_dev(&rig.home);
     set_source_mtime(&rig.home.join("extensions").join("acme-ext"), UNIX_EPOCH);
     let wall = fakes::clock::FakeClock::new().wall();
     // A fresh list stays: no refresh runs.
@@ -859,7 +871,11 @@ fn hub_models_debug_refresh_logs_the_fetch_lines() {
     let cache_before = cache_stamp(&cache_path);
     std::fs::write(
         rig.home.join("config.json"),
-        json!({"diagnostics": {"level": "debug"}}).to_string(),
+        json!({
+            "diagnostics": {"level": "debug"},
+            "model_lists": {"models_dev": false},
+        })
+        .to_string(),
     )
     .unwrap();
     let home = rig.home.clone();
@@ -883,6 +899,7 @@ fn hub_models_debug_refresh_logs_the_fetch_lines() {
         || refresh_timeout_diagnostics(&server, &cache_path, &cache_before, &rig.home),
     );
     assert_eq!(references(&catalogue), ["acme/served"]);
+    assert_eq!(server.requests().len(), 1);
     let log = hub_log(&rig.home);
     let requests: Vec<&Value> = log
         .iter()
@@ -921,6 +938,7 @@ fn hub_models_info_refresh_writes_no_request_lines() {
     write_cache(&rig.home, "acme", &server.url(), &["cached"]);
     let cache_path = rig.home.join("cache/models/acme.json");
     let cache_before = cache_stamp(&cache_path);
+    disable_models_dev(&rig.home);
     let home = rig.home.clone();
     let workspace = rig.workspace.clone();
     let clock = fakes::clock::FakeClock::new();
@@ -942,6 +960,7 @@ fn hub_models_info_refresh_writes_no_request_lines() {
         || refresh_timeout_diagnostics(&server, &cache_path, &cache_before, &rig.home),
     );
     assert_eq!(references(&catalogue), ["acme/served"]);
+    assert_eq!(server.requests().len(), 1);
     let requests: Vec<Value> = hub_log(&rig.home)
         .into_iter()
         .filter(|line| line["code"] == "http_request")
