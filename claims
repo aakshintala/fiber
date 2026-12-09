@@ -459,3 +459,4 @@ crates/main/tests/screens/steer_drawn.rs	fiber-5564	grant	2026-12-09T10:25:48Z	r
 crates/tui/src/app/commands.rs:1416-1416	fiber-5564	plan	2026-12-09T12:10:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5564-steer-drawn	
 crates/tui/src/event_loop.rs:2658-2659	fiber-5564	plan	2026-12-09T12:10:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5564-steer-drawn	
 crates/tui/src/event_loop.rs:2801-2802	fiber-5564	plan	2026-12-09T12:10:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5564-steer-drawn	
+.github/workflows/models-catalog.yml	fiber-5842	grant	2026-12-09T13:02:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5842-catalog-pr-lookup	
