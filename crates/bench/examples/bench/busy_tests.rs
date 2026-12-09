@@ -450,3 +450,18 @@ fn a_background_note_with_focus_instructions_preserves_the_turn_script() {
         first
     );
 }
+
+#[test]
+fn turn_model_requests_are_counted_from_assistant_message_lines() {
+    let lines = log_lines(concat!(
+        r#"{"kind":"assistant_message_started","seq":0}"#,
+        "\n",
+        r#"{"kind":"assistant_message_started","seq":1}"#,
+        "\n",
+        r#"{"kind":"compaction_started","seq":2}"#,
+        "\n",
+    ))
+    .unwrap();
+
+    assert_eq!(super::turn_model_requests(&lines), 2);
+}
