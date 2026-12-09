@@ -91,6 +91,9 @@ struct Inner {
     /// Set by [`Log::end_watchers`]: nothing more is written, and a watcher
     /// registered afterwards starts closed.
     ended: bool,
+    /// Set after `moved` or `rewound`, so a racing identity write cannot
+    /// become the session's last line after either terminal event.
+    terminal_written: bool,
 }
 
 impl Log {
@@ -249,6 +252,12 @@ impl Log {
                 session: inner.session_id.as_str().to_owned(),
             });
         }
+        // debt: join or cancel the identity write before writing moved/rewound, then remove this refusal
+        if inner.terminal_written && matches!(event, Event::WorkspaceIdentified(_)) {
+            return Err(Error::Ended {
+                session: inner.session_id.as_str().to_owned(),
+            });
+        }
         let sync = fsyncs(event, action_id.is_some());
         let mut line = Envelope {
             kind: EventKind::from_name(event.kind()),
@@ -280,6 +289,9 @@ impl Log {
                 if let Err(e) = inner.write(&bytes, sync, installed, &mut spans) {
                     inner.stop(&e);
                     return Err(e);
+                }
+                if matches!(event, Event::Moved(_) | Event::Rewound(_)) {
+                    inner.terminal_written = true;
                 }
             }
             Class::Ephemeral => {}
@@ -653,6 +665,7 @@ impl Inner {
             latest: BTreeMap::new(),
             failed: None,
             ended: false,
+            terminal_written: false,
         }
     }
 
@@ -927,6 +940,7 @@ fn fsyncs(event: &Event, in_action: bool) -> bool {
         | Event::FiberExited(_)
         | Event::Archived(_)
         | Event::SessionStarted(_)
+        | Event::WorkspaceIdentified(_)
         | Event::Rewound(_)
         | Event::TurnStarted(_)
         | Event::StepStarted(_)

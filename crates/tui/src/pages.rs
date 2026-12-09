@@ -288,6 +288,7 @@ impl Index {
             ) => {}
             Section::SessionAndTurn(
                 SessionAndTurnKind::SessionStarted
+                | SessionAndTurnKind::WorkspaceIdentified
                 | SessionAndTurnKind::Rewound
                 | SessionAndTurnKind::Moved
                 | SessionAndTurnKind::SteeringApplied

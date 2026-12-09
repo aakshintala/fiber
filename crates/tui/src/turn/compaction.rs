@@ -479,6 +479,7 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
         EventKind::FiberStarted
         | EventKind::FiberExited
         | EventKind::SessionStarted
+        | EventKind::WorkspaceIdentified
         | EventKind::Rewound
         | EventKind::Moved
         | EventKind::TurnStarted

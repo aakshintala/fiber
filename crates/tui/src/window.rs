@@ -2732,6 +2732,7 @@ pub(crate) fn fold(part: &mut Part, envelope: &Envelope, recipients: &Recipients
         | EventKind::KeeperBound
         | EventKind::CommandAccepted
         | EventKind::CommandRejected
+        | EventKind::WorkspaceIdentified
         | EventKind::Unknown(_) => Folded::Nothing,
     }
 }

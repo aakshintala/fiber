@@ -101,6 +101,41 @@ fn second_workspace(setup: &Setup) -> PathBuf {
     workspace
 }
 
+struct RunWithoutOptionalWorkspaceIdentity(Run);
+
+impl RunWithoutOptionalWorkspaceIdentity {
+    fn kinds(&self) -> Vec<&str> {
+        let identities: Vec<_> = self
+            .0
+            .lines
+            .iter()
+            .filter(|line| line["kind"] == "workspace_identified")
+            .collect();
+        assert!(identities.len() <= 1, "at most one identity event");
+        if !identities.is_empty() {
+            fakes::event_kinds::assert_order(
+                &support::kinds(&self.0.lines),
+                ("session_started", "workspace_identified"),
+                fakes::event_kinds::Relation::After,
+                r#"`docs/events.md`, "`workspace_identified`": Durable. A new session writes this event after `session_started` from a background thread."#,
+            );
+        }
+        self.0
+            .kinds()
+            .into_iter()
+            .filter(|kind| *kind != "workspace_identified")
+            .collect()
+    }
+}
+
+impl std::ops::Deref for RunWithoutOptionalWorkspaceIdentity {
+    type Target = Run;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 fn names(run: &Run) -> Vec<&str> {
     run.first("extensions_loaded")["payload"]["extensions"]
         .as_array()
@@ -370,6 +405,7 @@ fn git_worktrees_share_project_scope() {
             );
             let run = ask(&setup, &b, "fake/m");
             assert_eq!(run.code, Some(0));
+            let run = RunWithoutOptionalWorkspaceIdentity(run);
             assert_eq!(run.kinds(), HELLO_KINDS);
             assert_eq!(names(&run), ["acme", "fake"]);
             assert!(!a.join(".fiber").exists());

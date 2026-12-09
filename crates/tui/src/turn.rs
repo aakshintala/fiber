@@ -883,6 +883,7 @@ pub(crate) fn fold_line(
             answers::fold(turns, envelope)
         }
         EventKind::SessionStarted
+        | EventKind::WorkspaceIdentified
         | EventKind::Moved
         | EventKind::SteeringQueue
         | EventKind::ShellCommand
@@ -1012,6 +1013,7 @@ fn fold_action(
         kind @ (EventKind::FiberStarted
         | EventKind::FiberExited
         | EventKind::SessionStarted
+        | EventKind::WorkspaceIdentified
         | EventKind::Rewound
         | EventKind::Moved
         | EventKind::TurnStarted
@@ -1107,6 +1109,7 @@ fn fold_action(
                 EventKind::FiberStarted
                 | EventKind::FiberExited
                 | EventKind::SessionStarted
+                | EventKind::WorkspaceIdentified
                 | EventKind::Rewound
                 | EventKind::Moved
                 | EventKind::TurnStarted

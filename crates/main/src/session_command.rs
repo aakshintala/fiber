@@ -5,10 +5,13 @@
 use std::cell::RefCell;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use contract::diag::DebugLog;
-use contract::events::{Parent, VariablesSource};
+use contract::events::{Event, Parent, VariablesSource, WorkspaceIdentified};
 use contract::shapes::{Failure, Worktree};
 use contract::{ErrorCode, SessionId};
 use doors::Session;
@@ -747,6 +750,101 @@ enum Seed {
     Fresh(Box<FreshSeed>),
 }
 
+struct IdentityWorker {
+    cancel: Arc<AtomicBool>,
+    done: Arc<(Mutex<bool>, Condvar)>,
+    join: JoinHandle<()>,
+}
+
+/// Starts the fresh session's repository identity read after `session_started`
+/// and joins it before the process writes its terminal line.
+pub(crate) struct WorkspaceIdentityWrite {
+    log: Arc<Log>,
+    workspace: PathBuf,
+    clock: Arc<dyn contract::clock::Clock>,
+    started: AtomicBool,
+    worker: Mutex<Option<IdentityWorker>>,
+}
+
+impl WorkspaceIdentityWrite {
+    pub(crate) fn new(
+        log: Arc<Log>,
+        workspace: PathBuf,
+        clock: Arc<dyn contract::clock::Clock>,
+    ) -> Self {
+        Self {
+            log,
+            workspace,
+            clock,
+            started: AtomicBool::new(false),
+            worker: Mutex::new(None),
+        }
+    }
+
+    /// Starts the one background read after the session's opening line.
+    pub(crate) fn start(&self) {
+        if self.started.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let done = Arc::new((Mutex::new(false), Condvar::new()));
+        let thread_cancel = Arc::clone(&cancel);
+        let thread_done = Arc::clone(&done);
+        let workspace = self.workspace.clone();
+        let log = Arc::clone(&self.log);
+        let spawned = std::thread::Builder::new()
+            .name("fiber-workspace-identity".to_owned())
+            .spawn(move || {
+                if let Some(root_commits) =
+                    worktree::root_commits_cancelled(&workspace, &thread_cancel)
+                    && !thread_cancel.load(Ordering::SeqCst)
+                {
+                    let event = Event::WorkspaceIdentified(WorkspaceIdentified { root_commits });
+                    if let Err(error) = log.append(&event, None, None) {
+                        crate::report_workspace_identity_failure(format_args!(
+                            "could not append workspace identity event: {error}"
+                        ));
+                    }
+                }
+                let (finished, changed) = &*thread_done;
+                *support::lock(finished) = true;
+                changed.notify_all();
+            });
+        if let Ok(join) = spawned {
+            *support::lock(&self.worker) = Some(IdentityWorker { cancel, done, join });
+        }
+    }
+
+    /// Waits one second for the read, then cancels Git and joins the worker.
+    pub(crate) fn finish(&self) {
+        let Some(worker) = support::lock(&self.worker).take() else {
+            return;
+        };
+        let until = self.clock.now() + Duration::from_secs(1);
+        let (finished, changed) = &*worker.done;
+        let mut finished = support::lock(finished);
+        while !*finished && self.clock.now() < until {
+            finished = support::clock::park(
+                self.clock.as_ref(),
+                Some(until),
+                None,
+                changed,
+                finished,
+                |finished| *finished,
+            )
+            .unwrap_or_else(|| unreachable!("the clock wait always returns its guard"));
+        }
+        let completed = *finished;
+        drop(finished);
+        if !completed {
+            worker.cancel.store(true, Ordering::SeqCst);
+        }
+        if worker.join.join().is_err() {
+            crate::report_workspace_identity_failure("workspace identity writer thread panicked");
+        }
+    }
+}
+
 /// One function assembles every session after its [`Parts`] are built:
 /// the single exhaustive [`Start`] dispatch feeds one body.
 pub(crate) fn assemble_session(
@@ -1322,6 +1420,12 @@ pub(crate) fn assemble_session(
         let run_one_turn = startup_admission != StartupAdmission::Serve;
         let mut startup_failure = None;
         let mut joined_servers = None;
+        let workspace_identity = Arc::new(WorkspaceIdentityWrite::new(
+            Arc::clone(&log),
+            workspace.clone(),
+            Arc::clone(&clock),
+        ));
+        let identity_start = Arc::clone(&workspace_identity);
         let code = run_turn(
             &session,
             &log,
@@ -1331,6 +1435,7 @@ pub(crate) fn assemble_session(
             Arc::clone(&cancel),
             &diag,
             &current,
+            Some(workspace_identity),
             |inbox, cancel, slot| {
                 let (tools, infos, _driver, session_servers) = match pending_tools.join() {
                     Ok(joined) => joined,
@@ -1432,6 +1537,7 @@ pub(crate) fn assemble_session(
                         (None, None) => Loop::start(loop_session, worktree),
                     };
                     started.and_then(|looped| {
+                        identity_start.start();
                         r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), false)?;
                         crate::session_extensions::written(&log, &current.get())?;
                         let notices =
@@ -1802,6 +1908,14 @@ pub(crate) fn assemble_session(
         startup_admission
     };
     let run_one_turn = startup_admission != StartupAdmission::Serve;
+    let workspace_identity = matches!(&seed, Seed::Fresh(_)).then(|| {
+        Arc::new(WorkspaceIdentityWrite::new(
+            Arc::clone(&log),
+            workspace.clone(),
+            Arc::clone(&clock),
+        ))
+    });
+    let identity_start = workspace_identity.clone();
     let code = run_turn(
         &session,
         &log,
@@ -1811,6 +1925,7 @@ pub(crate) fn assemble_session(
         cancel,
         &diag,
         &current,
+        workspace_identity,
         |inbox, cancel, slot| {
             // The turn runs the resume's fold or the fresh start's variants.
             let loop_session = r#loop::Session {
@@ -1863,6 +1978,9 @@ pub(crate) fn assemble_session(
                             (None, None) => Loop::start(loop_session, worktree),
                         };
                         started.and_then(|looped| {
+                            if let Some(identity_start) = &identity_start {
+                                identity_start.start();
+                            }
                             r#loop::fiber_started(&log, env!("CARGO_PKG_VERSION"), false)?;
                             session_extensions::written(&log, &current.get())?;
                             // The providers load reports the same shadow the

@@ -131,6 +131,18 @@ fn main() -> ExitCode {
 
 #[allow(
     clippy::print_stderr,
+    reason = "reports failures from the optional workspace identity writer"
+)]
+// Exempt from mutation testing: the stderr line is a diagnostic aid no doc
+// promises and no test observes (no seam reaches stderr text), so replacing
+// it with `()` changes no asserted behaviour (docs/testing/mutants.md).
+#[cfg_attr(false, mutants::skip)]
+fn report_workspace_identity_failure(message: impl std::fmt::Display) {
+    eprintln!("fiber: {message}");
+}
+
+#[allow(
+    clippy::print_stderr,
     reason = "prints the usage sentence (docs/code-quality.md, \"Lints\")"
 )]
 fn run() -> i32 {
@@ -999,6 +1011,7 @@ fn run_turn(
     cancel: Arc<r#loop::TurnCancel>,
     diag: &Arc<log::diag::Diag>,
     current: &Arc<session_extensions::Current>,
+    identity_write: Option<Arc<session_command::WorkspaceIdentityWrite>>,
     run: impl FnOnce(
         Receiver<Delivery>,
         Arc<r#loop::TurnCancel>,
@@ -1070,10 +1083,16 @@ fn run_turn(
     // Nothing was written to the session log for this process: the commit found a recorded
     // signal, so the log stays as it was and the code is the exit code.
     if let Some(code) = committed {
+        if let Some(identity_write) = &identity_write {
+            identity_write.finish();
+        }
         return code;
     }
     // `fiber_exited` is the last line: nothing on the door side follows it.
     session.quiesce();
+    if let Some(identity_write) = &identity_write {
+        identity_write.finish();
+    }
     let written = write_state_at_exit(log, dir, &current.get());
     let ran = ran.and(written.map_err(|error| failed(error.code(), error)));
     // The exit line belongs to the session-end drain, not the live fan-out:
