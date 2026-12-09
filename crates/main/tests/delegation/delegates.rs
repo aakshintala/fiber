@@ -4135,29 +4135,36 @@ fn a_delegate_spend_tripping_the_budget_stops_the_whole_tree() {
                     _ => cstream(&[ctext_id("c_done", "done"), cusage_id("c_done", 0.0)]),
                 };
             }
-            // The grandchild's reply costs past the budget on its own.
-            if deep {
-                let at = stage.load(std::sync::atomic::Ordering::SeqCst);
-                route(at, at, "g_cost");
-                return cstream(&[
-                    ctext_id("g_cost", "deep scan done"),
-                    cusage_id("g_cost", 100.0),
-                ]);
-            }
             let at = stage.load(std::sync::atomic::Ordering::SeqCst);
             route(at, at, "c_spawn");
             cstream(&[
                 ccall_id(
                     "c_spawn",
                     "delegate_spawn",
-                    &json!({"description": "scan", "prompt": "scan deep", "model": "fiber:pb/m"}),
+                    &json!({"description": "scan", "prompt": "scan deep", "model": "fiber:pc/m"}),
                 ),
                 cusage_id("c_spawn", 0.0),
             ])
         }
     })
     .unwrap();
+    let grandchild = ProviderServer::start_responding(|_request: &Request| {
+        cstream(&[
+            ctext_id("g_cost", "deep scan done"),
+            cusage_id("g_cost", 100.0),
+        ])
+    })
+    .unwrap();
+    grandchild.hold();
     providers_url(&setup, &parent.url(), &child.url(), "openai-completions");
+    install_url(
+        &setup,
+        "pc",
+        &grandchild.url(),
+        "openai-completions",
+        &json!({}),
+        None,
+    );
     standing_allow(&setup);
     support::write_json(
         &setup.home().join("config.json"),
@@ -4261,7 +4268,7 @@ fn a_delegate_spend_tripping_the_budget_stops_the_whole_tree() {
         |line| line["kind"] == "tool_call_started" && line["action_id"] == child_wait_action,
     ));
     assert!(
-        child.await_requests(3, setup.deadline),
+        grandchild.await_requests(1, setup.deadline),
         "the costly grandchild call is held"
     );
     let grandchild_socket =
@@ -4292,7 +4299,7 @@ fn a_delegate_spend_tripping_the_budget_stops_the_whole_tree() {
         );
         child_exit_tx.send(lines).unwrap();
     });
-    child.release();
+    grandchild.release_one();
     // The crossing copy trips the budget while the root waits: the wait
     // ends, the next request is refused, and the turn ends failed.
     let first = running.wait_line("the budget end", |line| {
