@@ -1,4 +1,5 @@
 use crate::MUST_SUCCEED_WITHIN;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::{
@@ -1899,4 +1900,68 @@ fn await_requests_observes_request_while_responder_is_blocked() {
 
     drop(release_tx);
     ignore_result(Deadline::after(crate::MUST_SUCCEED_WITHIN).recv(&post_rx));
+}
+
+#[test]
+fn an_interleaved_background_note_does_not_advance_an_ordered_responder_script() {
+    let replies = Arc::new(Mutex::new(VecDeque::from([
+        Response::status(200, "first turn reply"),
+        Response::status(200, "second turn reply"),
+    ])));
+    let scripted = Arc::clone(&replies);
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let server = ProviderServer::start_responding(move |request: &Request| {
+        if request.body == b"background note" {
+            return Response::status(200, "background note reply");
+        }
+        let response = scripted.lock().unwrap().pop_front().unwrap();
+        if request.body == b"first turn request" {
+            entered_tx.send(()).unwrap();
+            release_rx.lock().unwrap().recv().unwrap();
+        }
+        response
+    })
+    .unwrap();
+    let addr = server.addr;
+    let (done_tx, done_rx) = mpsc::channel();
+    let first = done_tx.clone();
+    thread::spawn(move || {
+        ignore_result(first.send(("first", post(addr, b"first turn request"))));
+    });
+    assert!(server.await_requests(1, Deadline::after(READ_WITHIN)));
+    Deadline::after(READ_WITHIN).recv_or_fail(&entered_rx, "the first responder to hold");
+
+    let note = done_tx.clone();
+    thread::spawn(move || {
+        ignore_result(note.send(("note", post(addr, b"background note"))));
+    });
+    assert!(server.await_requests(2, Deadline::after(READ_WITHIN)));
+    thread::spawn(move || {
+        ignore_result(done_tx.send(("second", post(addr, b"second turn request"))));
+    });
+    assert!(server.await_requests(3, Deadline::after(READ_WITHIN)));
+    release_tx.send(()).unwrap();
+
+    let deadline = Deadline::after(READ_WITHIN);
+    let mut results = BTreeMap::new();
+    for _ in 0..3 {
+        let (name, response) = deadline.recv_or_fail(&done_rx, "the three interleaved responses");
+        results.insert(name, response);
+    }
+    assert!(results.get("first").unwrap().ends_with(b"first turn reply"));
+    assert!(
+        results
+            .get("note")
+            .unwrap()
+            .ends_with(b"background note reply")
+    );
+    assert!(
+        results
+            .get("second")
+            .unwrap()
+            .ends_with(b"second turn reply")
+    );
+    assert!(replies.lock().unwrap().is_empty());
 }
