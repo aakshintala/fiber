@@ -187,6 +187,11 @@ pub(crate) fn text_reply(text: &str, context: usize) -> Response {
     )
 }
 
+/// A scripted compaction note, marked by role without changing its body.
+pub(crate) fn note_reply(text: &str, context: usize) -> Response {
+    text_reply(text, context).header("x-fiber-bench-note", "compaction-note")
+}
+
 /// A reply calling `name` with `arguments`, a JSON object's text.
 pub(crate) fn call_reply(id: &str, name: &str, arguments: &str, context: usize) -> Response {
     stream(
@@ -567,7 +572,7 @@ pub(crate) const COMPACTION_NOTE: &str = "the busy turns so far are in the sessi
 /// turn's own replies do: after it the session holds the note and what
 /// comes after (`docs/performance.md`, "What a budget covers").
 fn compaction_note(turn: &Turn) -> Response {
-    text_reply(COMPACTION_NOTE, turn.content)
+    note_reply(COMPACTION_NOTE, turn.content)
 }
 
 /// The 10-turn run's script: each turn's replies, then its compaction's

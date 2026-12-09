@@ -1,7 +1,8 @@
 use super::{
     COMPACTION_NOTE, PAGE_BYTES, RESULT_BYTES, RETAINED_SETTLE, TEN_TURNS, TOOL_CALLS,
     TRIGGER_TOKENS, Turn, busy_turn_samples, count, fdatasync_calls, filler, log_lines, page,
-    quiescent_anon_kib, retained_anon_kib, ten_turn_samples, ten_turn_script, turn_bytes,
+    quiescent_anon_kib, retained_anon_kib, ten_turn_samples, ten_turn_script, text_reply,
+    turn_bytes,
 };
 use crate::run::PROBE;
 
@@ -135,6 +136,15 @@ fn the_ten_turn_script_serves_each_turn_then_its_compaction_note() {
         .filter(|reply| String::from_utf8_lossy(&reply.body).contains(COMPACTION_NOTE))
         .count();
     assert_eq!(noted, TEN_TURNS);
+}
+
+#[test]
+fn a_busy_compaction_note_is_role_marked_without_changing_its_body() {
+    let turn = Turn::new();
+    let expected =
+        text_reply(COMPACTION_NOTE, turn.content).header("x-fiber-bench-note", "compaction-note");
+
+    assert_eq!(super::compaction_note(&turn), expected);
 }
 
 const STATUS: &str = "Name:\tfiber\nState:\tS (sleeping)\nVmHWM:\t   10840 kB\nVmRSS:\t   10812 kB\nRssAnon:\t    4100 kB\nRssFile:\t    4800 kB\n";
@@ -413,7 +423,11 @@ fn an_interleaved_background_note_preserves_every_busy_turn_reply() {
         .child(turn.script.clone())
         .expect("a child home scripts the busy turn");
 
-    let _note_reply = provider_reply(&home, COMPACTION_NOTE_REQUEST);
+    let note_reply = provider_reply(&home, COMPACTION_NOTE_REQUEST);
+    assert!(
+        note_reply.starts_with(b"HTTP/1.1 200"),
+        "the background note receives an answer"
+    );
     for (index, expected) in turn.script.iter().enumerate() {
         let reply = provider_reply(&home, "read each file");
         assert!(

@@ -315,3 +315,46 @@ fn attach_compaction_note_consumes_a_role_marked_scripted_reply() {
     );
     assert_eq!(home.server().requests().len(), 1);
 }
+
+#[test]
+fn the_attach_fixture_marks_its_compaction_note_by_role() {
+    let prefix = crate::resume::LARGE.script_prefix();
+    let note = prefix
+        .get(1)
+        .expect("the attach script puts its first note after its first turn");
+
+    assert!(
+        note.headers
+            .iter()
+            .any(|(name, value)| { name == "x-fiber-bench-note" && value == "compaction-note" })
+    );
+}
+
+#[test]
+fn a_background_note_with_focus_instructions_keeps_the_turn_reply_script() {
+    let exe = std::env::current_exe().expect("the test binary has a path");
+    let root = Home::new(&exe).expect("a home installs a provider");
+    let expected = crate::busy::text_reply("turn reply", 0);
+    let expected_body = expected.body.clone();
+    let home = root
+        .child([expected])
+        .expect("a child home scripts a turn reply");
+
+    let note = provider_reply(
+        &home,
+        concat!(
+            "Fiber is about to restart your context. Write a compaction note.\n\n",
+            "The person asked that the next stretch of work focus on:\n\n",
+            "focus on tests"
+        ),
+    );
+    assert!(
+        note.starts_with(b"HTTP/1.1 200"),
+        "the focused note is answered"
+    );
+    let turn = provider_reply(&home, "continue the turn");
+    assert!(
+        turn.ends_with(&expected_body),
+        "focus instructions do not consume the turn reply"
+    );
+}
