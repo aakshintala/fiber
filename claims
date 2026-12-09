@@ -173,3 +173,4 @@ crates/tui/src/snapshots/	fiber-5185	plan	2026-12-09T16:23:23Z	roundhouse-7010-p
 crates/tui/src/view/snapshots/	fiber-5185	plan	2026-12-09T16:23:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-footer-keys	
 crates/tui/src/app/snapshots/	fiber-5185	plan	2026-12-09T16:23:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-footer-keys	
 crates/main/tests/screens/snapshots/	fiber-5185	plan	2026-12-09T16:23:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-footer-keys	
+docs/dependencies.md	fiber-5844	grant	2026-12-09T17:19:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5844-paging-rss	
