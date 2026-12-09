@@ -211,7 +211,8 @@ Notes:
 - pulldown-cmark's figure is parsing a 2 KiB reply of headings, emphasis,
   lists and code blocks.
 - flate2 is already in the tree through `png`, with the same `rust_backend`
-  (`miniz_oxide`, pure Rust), so listing it directly adds no crate. No other
+  (`miniz_oxide`, pure Rust), so listing it directly adds no crate. `tui`
+  lists it directly for the compressed `ContextFold` result store. No other
   backend is enabled. Its figure is gzipping a 4 MiB ustar-like stream in
   process, a block at a time, then streaming it from memory through the
   decoder; the compressing side is the fixtures', not Fiber's. It was measured
