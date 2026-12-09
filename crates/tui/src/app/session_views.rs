@@ -13,13 +13,13 @@ use crate::context_view::{self, ContextFold, Sized};
 use crate::keys::{Edit, Key};
 use crate::shell;
 use crate::swapped::{Frame, List, Spot};
-use crate::usage_view::UsageFold;
-use contract::Envelope;
+use crate::usage_view::{self, UsageFold};
 use contract::ErrorCode;
 use contract::commands::Command;
 use contract::events::{
     CommandAccepted, CommandRejected, DelegateStarted, JobStarted, ToolCallCompleted, UsageRecorded,
 };
+use contract::{Envelope, Seq, TurnId};
 
 /// A session view the person can open from a command or a click.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +84,7 @@ pub(super) enum Open {
 pub(in crate::app) struct SessionViews {
     pub(super) open: Option<Open>,
     pub(super) usage: UsageFold,
+    usage_turn_starts: Vec<(TurnId, Option<Seq>)>,
     pub(super) rate: diag::RateFold,
     pub(super) context: ContextFold,
     request: Option<(String, String)>,
@@ -493,7 +494,25 @@ impl App {
             self.close_session_view();
             return Some(Effect::None);
         }
+        if *key == Key::Enter
+            && let Some(Open::Usage(list)) = self.session_views.open.as_ref()
+        {
+            self.open_usage_turn(list.selected());
+            return Some(Effect::None);
+        }
         let (rows, height) = self.session_view_list_metrics()?;
+        if matches!(self.session_views.open, Some(Open::Usage(_))) {
+            let takes = self.session_view_usage_turn_rows();
+            if let Some(Open::Usage(list)) = self.session_views.open.as_mut() {
+                if *key == Key::PageUp || *key == Key::PageDown {
+                    list.key(key, rows, height);
+                    list.rest_on(&takes, rows, height);
+                } else {
+                    list.key_over(key, rows, height, &takes);
+                }
+            }
+            return Some(Effect::None);
+        }
         if matches!(
             self.session_views.open,
             Some(Open::Delegates(_)) | Some(Open::Jobs(_)) | Some(Open::AllDelegates(_))
@@ -581,6 +600,46 @@ impl App {
         Some(Effect::None)
     }
 
+    /// Closes `/usage` and scrolls to the selected turn's start when the
+    /// selected row is a turn row with a durable start event.
+    fn open_usage_turn(&mut self, row: usize) -> bool {
+        let Some(target) = self.usage_turn_target(row) else {
+            return false;
+        };
+        self.close_session_view();
+        self.jump(target);
+        true
+    }
+
+    /// The `/usage` turn rows that can take list focus.
+    fn session_view_usage_turn_rows(&self) -> Vec<usize> {
+        self.session_view_screen(0)
+            .map(|frame| {
+                frame
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(at, row)| {
+                        row.first()
+                            .and_then(|cell| usage_view::displayed_turn_number(&cell.0))
+                            .map(|_| at)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Resolves a frame row through its displayed turn number to the
+    /// conversation row where that turn started.
+    fn usage_turn_target(&self, row: usize) -> Option<usize> {
+        let frame = self.session_view_screen(0)?;
+        let label = frame.rows.get(row)?.first()?.0.trim();
+        let number = usage_view::displayed_turn_number(label)?;
+        let turn_index = number.checked_sub(1)?;
+        let seq = self.session_views.usage_turn_starts.get(turn_index)?.1?;
+        self.pages().seq_row(self.session()?, seq, 0)
+    }
+
     /// Shifts the open session view's window one wheel step through its
     /// own entry point: the call's viewport and the rewind list through
     /// theirs; running lists settle onto an item row, while other lists
@@ -596,6 +655,14 @@ impl App {
         let (rows, height) = self.session_view_list_metrics()?;
         if self.session_views.diff.is_some() {
             self.session_views.diff_list.wheel(up, rows, height, 3);
+            return Some(Effect::None);
+        }
+        if matches!(self.session_views.open, Some(Open::Usage(_))) {
+            let takes = self.session_view_usage_turn_rows();
+            if let Some(Open::Usage(list)) = self.session_views.open.as_mut() {
+                list.wheel(up, rows, height, 3);
+                list.rest_on(&takes, rows, height);
+            }
             return Some(Effect::None);
         }
         let takes = self.session_view_list_takes();
@@ -704,6 +771,12 @@ impl App {
         }
         if spot == Spot::Close {
             self.close_session_view();
+            return Effect::None;
+        }
+        if let Spot::Row(at) = spot
+            && matches!(self.session_views.open, Some(Open::Usage(_)))
+        {
+            self.open_usage_turn(at);
             return Effect::None;
         }
         let Some((rows, height)) = self.session_view_list_metrics() else {
@@ -1227,6 +1300,16 @@ impl App {
         let kind = envelope.kind();
         if kind == contract::events::EventKind::TurnStarted {
             if let Some(turn) = &envelope.turn_id {
+                if !self
+                    .session_views
+                    .usage_turn_starts
+                    .iter()
+                    .any(|(seen, _)| seen == turn)
+                {
+                    self.session_views
+                        .usage_turn_starts
+                        .push((turn.clone(), envelope.seq));
+                }
                 self.session_views.usage.turn_started(turn.clone());
             }
         } else if kind == contract::events::EventKind::JobStarted {

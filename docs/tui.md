@@ -968,15 +968,27 @@ install still running.
   it; Ctrl+S, `session_only`'s key, chooses it for this session only.
   Esc closes. Typing does nothing: there is no filter. Choosing from an
   empty list does nothing. A session-only choice adds no extra row.
-- **The usage view,** `/usage`: the session's `usage` (`docs/events.md`) broken
-  down by turn, by model and by delegate, each with tokens by kind, cost billed
-  and cost on subscription, and the budget left when `budget.usd` is set.
-  "By turn", "By model" and "By delegate" are bold headings, then one row
-  each: "turn 3 · 120k in · 15k out · $1.35 billed · $0.00 subscription".
-  The final body row is "budget left $17.90 of $20.00", dim. Its top row reads
-  "Usage" bold and "/usage" dim. The footer reads
-  "↑↓/PgUp/PgDn move · Esc close". Esc closes the view,
-  and clicking "Esc close" does the same.
+- **The usage view,** `/usage`: aligned tables group the session's `usage`
+  (`docs/events.md`) by turn, model and delegate, with tokens by kind and cost.
+  The top row reads "Usage" bold and "/usage" dim. The first body row carries
+  the session total on the right: "session total" dim, counts bold, and cost.
+  Each section has a bold `accent` heading: "By turn", "By model" and, only
+  when a delegate ran, "By delegate". One dim label row names the columns:
+  "in", "out", "cache read", "cache write", "billed" and "subscription";
+  when only one cost column is non-zero, its label is "cost". Numbers align
+  right and row labels align left: "turn 3", a model id, "this session" or
+  "◆ <delegate description>". "outside a turn" and "session <id>" labels stay.
+  All-zero columns are left out with a dim note on the heading line: "all on
+  subscription · nothing billed", "nothing on subscription" or "nothing
+  billed · nothing on subscription". A zero in a kept column reads "–". An
+  unknown billed cost reads "unknown" dim; totals with unknown rows show the
+  known sum plus dim " + unknown". A bold total row follows a `rule` line,
+  except for a one-row table, and blank rows separate sections. Selection uses
+  the shared list style. Enter on a turn row closes the view and scrolls to
+  that turn's start (turns start at 1); Enter elsewhere does nothing, and a
+  click does the same as Enter. The final row reads "budget left $17.90 of
+  $20.00" dim, or "no budget set (budget.usd)" when there is no budget. The
+  footer reads "↑↓ move · Enter go to turn · Esc close".
 - **The quota view,** `/quota`: one row per entry of the `quota` answer
   (`docs/events.md`), in its order. Each provider is a heading: the
   provider bold in `accent`, then " · <credential>" dim, with a blank row
