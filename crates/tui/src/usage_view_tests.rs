@@ -231,6 +231,25 @@ fn zero_count_columns_are_absent_from_the_header_row() {
 }
 
 #[test]
+fn zero_output_on_every_call_leaves_output_out_of_the_header() {
+    let mut fold = UsageFold::default();
+    fold.turn_started(turn("t1"));
+    for (generation, input) in [("g1", 12), ("g2", 34)] {
+        let mut call = recorded(generation, "m", input, Some(0.25), None);
+        call.tokens.output = 0;
+        fold.recorded(Some(turn("t1")), call);
+    }
+
+    let frame = frame(&fold, None, List::default());
+    let labels = header_cells(&frame)
+        .iter()
+        .map(|cell| cell.0.trim())
+        .collect::<Vec<_>>();
+    assert!(labels.contains(&"input"));
+    assert!(!labels.contains(&"output"), "labels: {labels:?}");
+}
+
+#[test]
 fn zero_counts_in_kept_columns_are_muted_and_nonzero_counts_are_plain() {
     let mut fold = UsageFold::default();
     fold.turn_started(turn("t1"));
