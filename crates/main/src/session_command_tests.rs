@@ -780,7 +780,12 @@ fn identity_write_finish_waits_for_a_late_worker_instead_of_cancelling_it() {
     write.finish();
     // The driver may have left on a diverged run; its exit is recorded in
     // `rescued`, asserted below.
-    drop(returned_tx.send(()));
+    match returned_tx.send(()) {
+        Ok(()) => {}
+        Err(_) => {
+            // The driver already left: `rescued` says whether it diverged.
+        }
+    }
     assert!(
         !rescued.load(Ordering::SeqCst),
         "the late write settled without a rescue"
@@ -846,7 +851,12 @@ fn identity_write_finish_at_the_exact_second_bound_cancels_without_waiting_again
     write.finish();
     // The driver may have left on a diverged run; its exit is recorded in
     // `rescued`, asserted below.
-    drop(returned_tx.send(()));
+    match returned_tx.send(()) {
+        Ok(()) => {}
+        Err(_) => {
+            // The driver already left: `rescued` says whether it diverged.
+        }
+    }
     assert!(
         !rescued.load(Ordering::SeqCst),
         "the bound settled without a rescue"
