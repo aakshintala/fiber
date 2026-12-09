@@ -277,9 +277,12 @@ fn command_attribution(
     gate: &Gate,
     attribution: Option<&Attribution>,
     name: &str,
+    approval_reply: bool,
 ) -> Option<Attribution> {
     let attribution = attribution?;
-    if !contract::commands::is_from_session_command(name) {
+    // An approval reply is refused for a session caller on any live session socket;
+    // rule 1 does not depend on the target hub's process boundary.
+    if approval_reply || !contract::commands::is_from_session_command(name) {
         return Some(attribution.clone());
     }
     if let (Some(hub_pid), Some(peer_pid)) = (hub_pid_for(gate), attribution.peer_pid()) {
@@ -360,8 +363,14 @@ fn on_line(bytes: &[u8], conn: &mut Conn) {
             conn.gate.clock.as_ref(),
         )
     });
-    let attribution = forwarded_attribution
-        .or_else(|| command_attribution(&conn.gate, conn.attribution.as_ref(), &name));
+    let attribution = forwarded_attribution.or_else(|| {
+        command_attribution(
+            &conn.gate,
+            conn.attribution.as_ref(),
+            &name,
+            is_approval_reply(&parsed.command),
+        )
+    });
     dispatch_with_attribution(conn, parsed, &name, attribution.as_ref());
 }
 

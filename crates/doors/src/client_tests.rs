@@ -1135,11 +1135,16 @@ mod attribution_tests {
         let Attribution::Local {
             session_process_pids,
             ..
-        } = command_attribution(&gate, Some(&caller), "prompt").unwrap()
+        } = command_attribution(&gate, Some(&caller), "prompt", false).unwrap()
         else {
             panic!("a complete boundary walk is local");
         };
         assert_eq!(session_process_pids, [support::peer::Pid(20)]);
+        assert_eq!(
+            command_attribution(&gate, Some(&caller), "reply", true),
+            Some(caller.clone()),
+            "approval attribution keeps session hosts above the target hub"
+        );
         let incomplete = Attribution::Incomplete {
             peer_pid: None,
             pid: None,
@@ -1147,7 +1152,7 @@ mod attribution_tests {
             walk: None,
         };
         assert_eq!(
-            command_attribution(&gate, Some(&incomplete), "prompt"),
+            command_attribution(&gate, Some(&incomplete), "prompt", false),
             Some(incomplete)
         );
         drop(gate);
@@ -1164,11 +1169,16 @@ mod attribution_tests {
             session_process_pids: vec![support::peer::Pid(20), support::peer::Pid(40)],
         };
         assert_eq!(
-            command_attribution(&gate, Some(&caller), "prompt"),
+            command_attribution(&gate, Some(&caller), "prompt", false),
             Some(Attribution::Local {
                 peer_pid: support::peer::Pid(10),
                 session_process_pids: Vec::new(),
             })
+        );
+        assert_eq!(
+            command_attribution(&gate, Some(&caller), "reply", true),
+            Some(caller.clone()),
+            "approval attribution survives when the hub boundary is unavailable"
         );
         drop(gate);
         opened.close();
@@ -2635,7 +2645,7 @@ mod refusal_tests {
         *support::lock(&gate.hub_pid) = None;
 
         let peer_attribution = attribute_peer(Ok(PEER), read.as_ref());
-        let attribution = command_attribution(&gate, Some(&peer_attribution), "prompt")
+        let attribution = command_attribution(&gate, Some(&peer_attribution), "prompt", false)
             .expect("a local peer keeps its attribution");
         let (answer_tx, answer_rx) = std::sync::mpsc::channel();
         let mut conn = Conn {
