@@ -98,7 +98,6 @@ fn session_log_path(setup: &Setup, id: &str) -> PathBuf {
 }
 
 /// The `seq` of every `turn_started` in `lines`.
-
 fn turn_starts(lines: &[Value]) -> Vec<u64> {
     lines
         .iter()
