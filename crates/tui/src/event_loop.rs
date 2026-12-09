@@ -2656,6 +2656,10 @@ mod steer_diagnostic_tests {
     #[test]
     fn enter_records_the_id_of_a_new_pending_steer() {
         let (mut lp, home, session, _peer) = debug_loop(true, true);
+        assert!(
+            lp.app.working_line().is_none(),
+            "this fixture has a busy attached session without a drawn working line"
+        );
         enter(&mut lp, "steer me");
 
         let records = records(home.path());
@@ -2796,6 +2800,60 @@ mod steer_diagnostic_tests {
         enter(&mut lp, "a prompt");
 
         assert_not_queued_reason(home.path(), "prompt-queued");
+    }
+
+    #[test]
+    fn enter_while_turn_runs_queues_steer() {
+        let (mut lp, _, session, _peer) = debug_loop(false, false);
+        lp.app.set_now(testkit::now(), 0);
+        enter(&mut lp, "go");
+        let start_id = lp
+            .app
+            .outbox
+            .pending
+            .iter()
+            .find_map(|(id, (kind, _))| (*kind == Kind::Start).then_some(id.clone()))
+            .expect("the first Enter starts a session");
+        lp.app.on_line_inner(Line::Hub(contract::HubLine {
+            kind: contract::HubEventKind::CommandAccepted,
+            ts: 0,
+            schema_version: contract::SCHEMA_VERSION,
+            payload: serde_json::json!({
+                "command_id": start_id,
+                "result": {"session_id": session.0},
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        }));
+        let mcp_id = lp
+            .app
+            .outbox
+            .startup_mcp
+            .as_ref()
+            .and_then(|progress| progress.request.clone())
+            .expect("session startup requests MCP progress");
+        lp.app.on_line_inner(Line::Session(testkit::envelope(
+            &session.0,
+            "command_accepted",
+            serde_json::json!({
+                "command_id": mcp_id,
+                "result": {"servers": []},
+            }),
+        )));
+
+        let screen = testkit::rendered_rows(&lp.app).join("\n");
+        assert!(screen.contains("Esc to interrupt"), "{screen}");
+        enter(&mut lp, "steer me");
+
+        assert!(
+            lp.app
+                .outbox
+                .pending
+                .values()
+                .any(|(kind, _)| *kind == Kind::Steer),
+            "Enter while the interrupt line is visible queues a steer"
+        );
     }
 
     #[test]
