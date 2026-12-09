@@ -194,3 +194,4 @@ crates/main/src/configure/models_tests.rs	fiber-5210	grant	2026-12-09T18:53:30Z	
 crates/main/src/configure/models.rs	fiber-5210	grant	2026-12-09T18:53:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5210-models-refresh	
 crates/cli/src/model_lists.rs	fiber-5210	grant	2026-12-09T18:53:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5210-models-refresh	
 crates/extensions/src/lua_provider.rs	fiber-5210	grant	2026-12-09T18:53:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5210-models-refresh	
+crates/main/src/model_list.rs	fiber-5210	grant	2026-12-09T19:01:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5210-models-refresh	
