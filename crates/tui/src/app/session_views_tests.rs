@@ -929,6 +929,62 @@ fn context_selection_moves_only_over_actionable_categories() {
 }
 
 #[test]
+fn context_page_keys_rest_on_action_rows_and_other_keys_keep_their_selection() {
+    let mut app = attached(80, 24);
+    open_context(&mut app);
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        usize::MAX
+    );
+
+    // The view opened before its data, so its default selection stays on
+    // the non-actionable total row as the categories arrive. The frame
+    // reports that focus as blurred until a key settles onto an action.
+    for line in [
+        context_preamble(),
+        context_request_started(),
+        context_usage(None),
+        context_status(50, 100),
+    ] {
+        app.on_line(line);
+    }
+    let frame = app.session_view_screen(0).unwrap();
+    let takes: Vec<_> = frame
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(at, row)| {
+            row.iter()
+                .any(|(_, spot, _)| matches!(spot, Some(ViewSpot::Row(_))))
+                .then_some(at)
+        })
+        .collect();
+    assert!(!takes.is_empty());
+    assert!(!takes.contains(&frame.list.selected()));
+
+    let where_key_over_left_selection = frame.list.selected();
+    app.on_key(Key::Char('x'), now());
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        where_key_over_left_selection,
+        "a non-page key does not call rest_on"
+    );
+
+    app.on_key(Key::PageUp, now());
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        takes[0],
+        "PageUp settles on the first action row"
+    );
+    app.on_key(Key::PageDown, now());
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        *takes.last().expect("an action row"),
+        "PageDown settles on the last action row"
+    );
+}
+
+#[test]
 fn a_request_with_input_media_keeps_result_sizes_in_bytes() {
     let mut app = attached(100, 40);
     app.on_line(context_preamble());

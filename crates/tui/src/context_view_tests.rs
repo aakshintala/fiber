@@ -1122,6 +1122,25 @@ fn tool_definition_groups_classify_owners_on_the_rendered_screen() {
 }
 
 #[test]
+fn definition_actions_resolve_to_their_flat_definition_position() {
+    let mut fold = ContextFold::default();
+    fold.fold(&preamble(
+        "prompt",
+        vec![
+            tool(
+                "first",
+                json!({"description": "a longer definition"}),
+                false,
+            ),
+            tool("second", json!({"type": "string"}), false),
+        ],
+        Some(80),
+    ));
+
+    assert_eq!(fold.definition_at_action(1), Some(1));
+}
+
+#[test]
 fn empty_pages_and_equal_size_rows_keep_their_screen_content() {
     let mut fold = ContextFold::default();
     fold.fold(&preamble(
