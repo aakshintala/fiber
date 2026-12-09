@@ -49,7 +49,16 @@ fn a_ready_home_reports_the_model_and_requests_nothing() {
     );
     let text = stdout_text(&output);
     let mut lines = text.lines();
-    assert_eq!(lines.next(), Some(version_line()).as_deref(), "{text}");
+    let expected_version = version_line();
+    assert_eq!(lines.next(), Some("✓ A session can start."), "{text}");
+    assert_eq!(
+        lines.next(),
+        Some("No key is checked against its server."),
+        "{text}"
+    );
+    assert_eq!(lines.next(), Some(""), "{text}");
+    assert_eq!(lines.next(), Some("Fiber"), "{text}");
+    assert_eq!(lines.next(), Some(expected_version.as_str()), "{text}");
     assert!(text.contains("model: fake/m (provider fake)"), "{text}");
     assert!(
         server.requests().is_empty(),
@@ -269,7 +278,9 @@ fn assert_bedrock_profile_is_its_source(setup: &Setup) {
     );
     let text = stdout_text(&output);
     assert!(
-        text.contains("bedrock:\n  * work  AWS profile work, read by credential() (not checked)\n"),
+        text.contains(
+            "bedrock: not checked\n  * work  read by credential() (not checked): AWS profile work (not checked)\n"
+        ),
         "{text}"
     );
     assert!(!text.contains("credentials/bedrock"), "{text}");
@@ -315,8 +326,7 @@ fn vertex_s_default_label_is_its_source_and_never_a_missing_key() {
     let text = stdout_text(&output);
     assert!(
         text.contains(
-            "vertex:\n  * default  the active gcloud configuration, or Application Default \
-             Credentials, read by credential() (not checked)\n"
+            "vertex: not checked\n  * default  read by credential() (not checked): the active gcloud configuration, or Application Default Credentials (not checked)\n"
         ),
         "{text}"
     );
