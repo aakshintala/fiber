@@ -337,7 +337,6 @@ crates/tui/src/usage_view_tests.rs:383-385	fiber-5192	plan	2026-12-09T09:59:35Z	
 crates/tui/src/usage_view_tests.rs:390-390	fiber-5192	plan	2026-12-09T09:59:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
 crates/tui/src/usage_view_tests.rs:398-408	fiber-5192	plan	2026-12-09T09:59:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
 docs/tui.md:971-979	fiber-5192	plan	2026-12-09T09:59:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
-.github/workflows/models-catalog.yml	fiber-5842	grant	2026-12-09T13:02:41Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5842-catalog-pr-lookup	
 crates/bench/examples/bench/wheel.rs:203-204	fiber-5297	plan	2026-12-09T13:06:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo2	
 crates/contract/src/events.rs:50-51	fiber-5297	plan	2026-12-09T13:06:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo2	
 crates/contract/src/events.rs:129-130	fiber-5297	plan	2026-12-09T13:06:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo2	
