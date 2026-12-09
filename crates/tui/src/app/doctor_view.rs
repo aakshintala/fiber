@@ -162,6 +162,8 @@ impl Doctor {
         let mut frame = Frame {
             footer_action: true,
             joins: Vec::new(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
             title: detail.map_or_else(|| "Doctor".to_owned(), |page| page.title().to_owned()),
             command: "/doctor".to_owned(),

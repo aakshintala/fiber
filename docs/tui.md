@@ -680,7 +680,9 @@ row is marked with a bold "›" in `accent` on the `surface` tint, in a
 two-column gutter; it never uses an inverted selection bar.
 
 A swapped view's body is inset 2 columns from the frame on both sides, with
-one blank row under the title row.
+one blank row under the title row. A frame may set `split_body` for a second
+pane and `title_accessory` for styled, right-aligned title text; leaving both
+unset preserves the existing layout.
 
 Rows sit under group headings, bold in `accent`, with one blank row between
 groups. A view with one group may omit its heading.
@@ -1534,36 +1536,42 @@ install still running.
   reviewer.model · set in global · Applies at /reload (~4k tokens).
   ```
 - **`/keys`:** the rebinding screen ("Bindings").
-- **`/skills`:** one row per skill with its name, one-line description, where
-  it comes from (`repo`, `personal`, an extension by its bare name, or
-  `built in`; an extension named `repo`, `personal` or `built in` reads
-  `extension <name>`), whether the model can see it (`seen` or `hidden`),
-  and any skill it shadows, plus whether it is switched off. A switch turns
-  a skill off or on for this project or everywhere, writing
-  `skills.disabled` in that layer; the change reaches the model at the next
-  turn start. Enter shows the skill's text, after every skill it shadows
-  with its source and path, Ctrl+G opens its file
+- **`/skills`:** a grouped list with the focused skill's Markdown in a right
+  pane. Groups appear in this order: Repo, Personal, one `Extension · <name>`
+  group per extension, then Built in. Names are alphabetical within each group.
+  Group headings use bold `added`, `accent`, `secondary` and `heading`, in
+  that order. Each skill row starts with one mark: `●` in `added` when enabled
+  and not declared hidden, `○` in `error` when switched off in either layer,
+  or `◌` in `muted` when enabled but declared hidden. A shadowed skill keeps
+  the mark for its own state; `⤳` in `warning` marks a skill that shadows
+  another, and `shadowed` appears dim on a shadowed row. The focused row has
+  a bold `›` in `accent` on the `surface` tint. The title is
+  `Skills  /skills`; its right-aligned `muted` counts show the total skills,
+  skills off, and skills hidden, omitting any zero count.
+
+  The pane header shows the skill name, source and whether the model can see
+  it, followed by its muted path. Shadow links appear most-specific first,
+  with a muted path below each; focus a link and press Enter to read that
+  shadowed skill's text. The pane then shows the project's and everywhere's
+  switches, the `rule` row, and the skill text rendered as Markdown. PgUp and
+  PgDn scroll the text independently; when it overflows, a muted `↓ N more
+  lines` marker shows how much remains. The project's and everywhere's
+  switches each write only `skills.disabled` in their own layer. A switch
+  turns the skill off or on for that layer; the change reaches the model at
+  the next turn start.
+
+  Press `/` to filter by skill name or description, without regard to case;
+  empty groups disappear and no matches shows `No skills match.` Space inserts
+  a space in the query. Esc clears a non-empty query, then closes the filter,
+  then closes `/skills`. Ctrl+G opens the focused skill's file
   (`docs/system-prompt.md`, "Skills"); on a remote terminal it opens the
-  hub's copy instead ("Swapped views").
-  With row focus, Enter or Space shows its text; with a focused switch,
-  Enter or Space toggles that switch. A row is "review · checks a diff
-  · repo · seen · this project " and its switch, then " · everywhere " and
-  its switch, as on `/tools`; a shadowing skill adds " · shadows <source>,
-  …" after the switches, cut with "…" so both switches stay whole.
-  Several shadowed sources list after one "shadows", separated by ", ",
-  most specific first (repo, personal, extensions by extension name, then
-  built in), each source once. An unresolved shadow path — no matching
-  skill entry, or an extension entry with no extension name — leaves out
-  the whole "shadows …" clause. When the row runs out of width
-  the description is cut first, then the name, then the skill's own source,
-  keeping room for " · shadows …"; the clause is left out only when the
-  fixed fields and both switches leave less than that minimum. With row
-  focus, the title is "Skills  /skills" and the footer is
-  "↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G
-  open · Esc close". The text pane title is "Skill <name>  /skills" and
-  its footer is
-  "↑↓/PgUp/PgDn scroll · Ctrl+G open file · Esc back". Footer keys are
-  bold and words dim.
+  hub's copy instead ("Swapped views"). Enter or Space opens a focused shadow
+  link or toggles a focused switch; on a skill row they leave the selected
+  skill in view. The footer uses bold keys and muted
+  words; it shows `↑↓ move`, `←→ switch`, `Enter toggle`, `PgUp PgDn scroll
+  text`, `/ filter`, `Ctrl+G open file` and `Esc close` (or `Esc back` when
+  reading a shadowed skill). Below 80 columns, the right pane is hidden and
+  list rows are cut to fit.
 - **`/rewind`** ("Rewind").
 - **`/fork`:** rewinds to the end of the conversation ("Rewind").
 - **A repository's offer**, before a new session's first request ("Approving
@@ -3719,7 +3727,7 @@ Each built-in swapped view has a `view:<name>` slot. It receives source values a
 |---|---|
 | `skills` | Skill source rows returned by the configure seam |
 | `disabled` | Project and everywhere disabled skill names |
-| `text` | Whether a skill text view is open and, when open, its name, path and source text |
+| `text` | The selected skill's source text, name and path, when available |
 
 **`view:rules`** draws `/rules`.
 

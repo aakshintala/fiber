@@ -248,6 +248,8 @@ pub(in crate::app) fn build_frame(
     Frame {
         footer_action: false,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: title.to_owned(),
         command: command.to_owned(),

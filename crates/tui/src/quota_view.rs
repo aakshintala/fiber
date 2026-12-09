@@ -408,6 +408,8 @@ pub(crate) fn frame(
     Frame {
         footer_action: false,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: "Quota".to_owned(),
         command: if fetching {

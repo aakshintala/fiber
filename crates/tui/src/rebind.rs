@@ -560,6 +560,8 @@ impl KeysScreen {
             below,
             field: None,
             footer: self.footer(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
         };
         let shown = rows_height(&frame, height);

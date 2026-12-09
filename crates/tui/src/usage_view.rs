@@ -241,6 +241,8 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
     Frame {
         footer_action: true,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: "Usage".to_owned(),
         command: "/usage".to_owned(),

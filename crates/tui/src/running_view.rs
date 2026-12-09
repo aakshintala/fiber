@@ -68,6 +68,8 @@ pub(crate) fn all_delegates_frame(app: &App, list: List) -> Frame {
     Frame {
         footer_action: true,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: "Delegates".to_owned(),
         command: "/delegates".to_owned(),
@@ -246,6 +248,8 @@ fn frame(
     Frame {
         footer_action: true,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: title.to_owned(),
         command: command.to_owned(),
