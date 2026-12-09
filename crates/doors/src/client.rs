@@ -280,9 +280,7 @@ fn command_attribution(
     approval_reply: bool,
 ) -> Option<Attribution> {
     let attribution = attribution?;
-    // An approval reply is refused for a session caller on any live session socket;
-    // rule 1 does not depend on the target hub's process boundary.
-    if approval_reply || !contract::commands::is_from_session_command(name) {
+    if !contract::commands::is_from_session_command(name) {
         return Some(attribution.clone());
     }
     if let (Some(hub_pid), Some(peer_pid)) = (hub_pid_for(gate), attribution.peer_pid()) {
@@ -293,6 +291,10 @@ fn command_attribution(
             read.as_ref(),
             gate.clock.as_ref(),
         ));
+    }
+    if approval_reply {
+        // Without the hub boundary, keep the caller evidence needed to refuse approval replies.
+        return Some(attribution.clone());
     }
     Some(match attribution {
         // Without this hub's identity, a local walk may include a session owned by another hub.

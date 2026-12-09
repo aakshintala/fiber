@@ -1142,8 +1142,11 @@ mod attribution_tests {
         assert_eq!(session_process_pids, [support::peer::Pid(20)]);
         assert_eq!(
             command_attribution(&gate, Some(&caller), "reply", true),
-            Some(caller.clone()),
-            "approval attribution keeps session hosts above the target hub"
+            Some(Attribution::Local {
+                peer_pid: support::peer::Pid(10),
+                session_process_pids: vec![support::peer::Pid(20)],
+            }),
+            "approval attribution remains bounded by a known hub"
         );
         let incomplete = Attribution::Incomplete {
             peer_pid: None,
