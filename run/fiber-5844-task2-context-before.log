@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.17s
+────────────
+ Nextest run ID e4b4dabf-6e93-4670-acf3-ed68f2f844dd with nextest profile: default
+    Starting 2 tests across 4 binaries (9318 tests skipped)
+        PASS [   0.016s] (1/2) tui context_view::tests::tool_results_page_shows_every_post_compaction_result_by_size_and_content
+        PASS [   0.017s] (2/2) tui context_view::tests::tool_results_draw_in_error
+────────────
+     Summary [   0.056s] 2 tests run: 2 passed, 9318 skipped

@@ -1,0 +1,6 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.31s
+tui context_view::tests::tool_results_draw_in_error
+tui context_view::tests::tool_results_page_shows_every_post_compaction_result_by_size_and_content

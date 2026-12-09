@@ -1,0 +1,47 @@
+warning: ignoring --test-threads because --no-capture is specified
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.16s
+────────────
+ Nextest run ID b5e27e80-2250-448a-9076-5a93bcbac649 with nextest profile: default
+    Starting 5 tests across 4 binaries (9316 tests skipped)
+       START [         ] (1/5) tui app::session_views::tests::context_folds_the_preamble_rate_total_compaction_and_tool_results
+
+running 1 test
+test app::session_views::tests::context_folds_the_preamble_rate_total_compaction_and_tool_results ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9306 filtered out; finished in 0.01s
+
+        PASS [   0.021s] (1/5) tui app::session_views::tests::context_folds_the_preamble_rate_total_compaction_and_tool_results
+       START [         ] (2/5) tui app::session_views::tests::context_page_keys_rest_on_action_rows_and_other_keys_keep_their_selection
+
+running 1 test
+test app::session_views::tests::context_page_keys_rest_on_action_rows_and_other_keys_keep_their_selection ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9306 filtered out; finished in 0.01s
+
+        PASS [   0.026s] (2/5) tui app::session_views::tests::context_page_keys_rest_on_action_rows_and_other_keys_keep_their_selection
+       START [         ] (3/5) tui app::session_views::tests::context_selection_moves_only_over_actionable_categories
+
+running 1 test
+test app::session_views::tests::context_selection_moves_only_over_actionable_categories ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9306 filtered out; finished in 0.00s
+
+        PASS [   0.016s] (3/5) tui app::session_views::tests::context_selection_moves_only_over_actionable_categories
+       START [         ] (4/5) tui app::session_views::tests::context_with_a_triggerless_preamble_keeps_the_off_row
+
+running 1 test
+test app::session_views::tests::context_with_a_triggerless_preamble_keeps_the_off_row ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9306 filtered out; finished in 0.01s
+
+        PASS [   0.021s] (4/5) tui app::session_views::tests::context_with_a_triggerless_preamble_keeps_the_off_row
+       START [         ] (5/5) tui app::session_views::tests::context_without_an_own_preamble_uses_the_reported_window
+
+running 1 test
+test app::session_views::tests::context_without_an_own_preamble_uses_the_reported_window ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9306 filtered out; finished in 0.01s
+
+        PASS [   0.019s] (5/5) tui app::session_views::tests::context_without_an_own_preamble_uses_the_reported_window
+────────────
+     Summary [   0.132s] 5 tests run: 5 passed, 9316 skipped

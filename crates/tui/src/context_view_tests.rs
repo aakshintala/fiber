@@ -524,6 +524,77 @@ fn tool_results_page_shows_every_post_compaction_result_by_size_and_content() {
 }
 
 #[test]
+fn tool_results_paging_content_stays_below_a_third_of_baseline() {
+    let mut fold = ContextFold::default();
+    for line in crate::paging_session(1).lines() {
+        let event: Envelope = serde_json::from_str(line).expect("paging event parses");
+        fold.fold(&event);
+    }
+
+    assert_eq!(
+        std::mem::size_of::<super::Largest>(),
+        std::mem::size_of::<(String, String, Option<String>, u64)>(),
+        "largest entries keep only their metadata"
+    );
+    let resident_bytes = fold
+        .results_history
+        .iter()
+        .try_fold(0usize, |total, result| {
+            total.checked_add(result.content.resident_bytes()?)
+        })
+        .expect("nonempty result content is stored compressed");
+    eprintln!("paging compressed result-content bytes: {resident_bytes}");
+    assert!(
+        resident_bytes <= 3_235_447 / 3,
+        "resident content uses {resident_bytes} bytes"
+    );
+}
+
+#[test]
+fn tool_results_slot_history_keeps_content_parts_unchanged() {
+    let mut fold = ContextFold::default();
+    fold.fold(&requested("a1", "read"));
+    fold.fold(&completed(
+        Some("a1"),
+        vec![
+            text_part("alpha".to_owned()),
+            json!({"type": "image", "path": "image.png"}),
+        ],
+    ));
+
+    let actual = serde_json::to_vec(&fold.slot_value()).expect("slot value encodes");
+    let expected = serde_json::to_vec(&json!({
+        "preamble": false,
+        "system_prompt": null,
+        "tool_definitions": [],
+        "system": 0,
+        "tools": 0,
+        "results": 5,
+        "results_history": [{
+            "tool": "read",
+            "summary": "",
+            "action": "a1",
+            "content": [
+                {"type": "text", "text": "alpha"},
+                {"type": "image", "path": "image.png"}
+            ],
+            "bytes": 5
+        }],
+        "largest": [{
+            "tool": "read",
+            "summary": "",
+            "action": "a1",
+            "bytes": 5
+        }],
+        "names": {},
+        "summaries": {},
+        "forked": false
+    }))
+    .expect("expected slot value encodes");
+    assert_eq!(actual, expected);
+}
+
+#[test]
 fn deferred_tool_definition_marker_uses_muted_ink() {
     let mut fold = ContextFold::default();
     fold.fold(&preamble(
@@ -596,58 +667,6 @@ fn result_rows_are_actionable_only_when_the_call_was_observed() {
         "{:?}",
         unknown_frame.rows
     );
-}
-
-#[test]
-fn paging_baseline_field_bytes_show_result_content_dominating() {
-    let mut fold = ContextFold::default();
-    let session = crate::paging_session(1);
-    for line in session.lines() {
-        let event: Envelope = serde_json::from_str(line).expect("paging event parses");
-        fold.fold(&event);
-    }
-
-    let history_content_bytes = fold
-        .results_history
-        .iter()
-        .map(|result| {
-            serde_json::to_vec(&result.content)
-                .expect("content encodes")
-                .len()
-        })
-        .sum::<usize>();
-    let largest_content_bytes = fold
-        .largest
-        .iter()
-        .map(|result| {
-            serde_json::to_vec(&result.content)
-                .expect("content encodes")
-                .len()
-        })
-        .sum::<usize>();
-    let mut other_fields = fold.slot_value();
-    for result in other_fields["results_history"]
-        .as_array_mut()
-        .expect("results history is an array")
-    {
-        result
-            .as_object_mut()
-            .expect("result is an object")
-            .remove("content")
-            .expect("result content is present");
-    }
-    let rest_bytes = serde_json::to_vec(&other_fields)
-        .expect("other fields encode")
-        .len()
-        .saturating_add(largest_content_bytes);
-
-    eprintln!(
-        "paging baseline field bytes: results_history.content={history_content_bytes}; largest.content duplicate={largest_content_bytes}; other fields plus duplicate={rest_bytes}; text bytes={}; results={}",
-        fold.results,
-        fold.results_history.len()
-    );
-    assert_eq!(fold.results_history.len(), 1_081);
-    assert_eq!(fold.results, 3_206_260);
 }
 
 #[test]

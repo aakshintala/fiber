@@ -2,7 +2,11 @@
 //! (`docs/tui.md`, "Swapped views").
 
 use contract::events::EventKind;
+use flate2::Compression;
+use flate2::read::ZlibDecoder;
+use flate2::write::ZlibEncoder;
 use std::collections::BTreeMap;
+use std::io::{Read as _, Write as _};
 
 use contract::Envelope;
 use diag::Rate;
@@ -50,7 +54,7 @@ pub(crate) struct ContextFold {
     system: u64,
     tools: u64,
     results: u64,
-    results_history: Vec<Largest>,
+    results_history: Vec<ResultHistory>,
     largest: Vec<Largest>,
     names: BTreeMap<String, String>,
     summaries: BTreeMap<String, String>,
@@ -242,10 +246,12 @@ impl ContextFold {
             tool,
             summary,
             action: call,
-            content,
             bytes,
         };
-        self.results_history.push(result.clone());
+        self.results_history.push(ResultHistory {
+            largest: result.clone(),
+            content: StoredContent::compress(content),
+        });
         self.keep_largest(result);
     }
 
@@ -314,11 +320,11 @@ impl ContextFold {
             "tools": self.tools,
             "results": self.results,
             "results_history": self.results_history.iter().map(|result| serde_json::json!({
-                "tool": result.tool,
-                "summary": result.summary,
-                "action": result.action,
-                "content": result.content,
-                "bytes": result.bytes,
+                "tool": result.largest.tool,
+                "summary": result.largest.summary,
+                "action": result.largest.action,
+                "content": result.content.decode(),
+                "bytes": result.largest.bytes,
             })).collect::<Vec<_>>(),
             "largest": self.largest.iter().map(|largest| serde_json::json!({
                 "tool": largest.tool,
@@ -333,6 +339,63 @@ impl ContextFold {
     }
 }
 
+#[derive(Debug)]
+struct ResultHistory {
+    largest: Largest,
+    content: StoredContent,
+}
+
+#[derive(Debug)]
+enum StoredContent {
+    Compressed(Box<[u8]>),
+    Empty,
+    Plain(Vec<serde_json::Value>),
+}
+
+impl StoredContent {
+    fn compress(content: Vec<serde_json::Value>) -> Self {
+        if content.is_empty() {
+            return Self::Empty;
+        }
+        let bytes = match serde_json::to_vec(&content) {
+            Ok(bytes) => bytes,
+            Err(_) => return Self::Plain(content),
+        };
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        if encoder.write_all(&bytes).is_err() {
+            return Self::Plain(content);
+        }
+        match encoder.finish() {
+            Ok(compressed) => Self::Compressed(compressed.into_boxed_slice()),
+            Err(_) => Self::Plain(content),
+        }
+    }
+
+    fn decode(&self) -> Vec<serde_json::Value> {
+        match self {
+            Self::Compressed(bytes) => {
+                let mut decoder = ZlibDecoder::new(bytes.as_ref());
+                let mut json = Vec::new();
+                match decoder.read_to_end(&mut json) {
+                    Ok(_) => serde_json::from_slice(&json).unwrap_or_default(),
+                    Err(_) => Vec::new(),
+                }
+            }
+            Self::Empty => Vec::new(),
+            Self::Plain(content) => content.clone(),
+        }
+    }
+
+    #[cfg(test)]
+    fn resident_bytes(&self) -> Option<usize> {
+        match self {
+            Self::Compressed(bytes) => Some(bytes.len()),
+            Self::Empty => Some(0),
+            Self::Plain(_) => None,
+        }
+    }
+}
+
 /// A largest tool result, in text bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Largest {
@@ -342,8 +405,6 @@ pub(crate) struct Largest {
     pub(crate) summary: String,
     /// The originating tool-call action id, when the request was observed.
     pub(crate) action: Option<String>,
-    /// The raw result content parts, preserving text and non-text parts.
-    pub(crate) content: Vec<serde_json::Value>,
     /// The result's text size in bytes.
     pub(crate) bytes: u64,
 }
@@ -623,17 +684,18 @@ type ResultRows = Vec<(Vec<(String, Option<Spot>, Ink)>, Option<String>)>;
 
 fn tool_results_rows(fold: &ContextFold, rate: Rate, width: u16) -> ResultRows {
     let mut rows = Vec::new();
-    let mut results: Vec<&Largest> = fold.results_history.iter().collect();
-    results.sort_by_key(|result| std::cmp::Reverse(result.bytes));
+    let mut results: Vec<&ResultHistory> = fold.results_history.iter().collect();
+    results.sort_by_key(|result| std::cmp::Reverse(result.largest.bytes));
     for result in results {
-        let size = rate.tokens(result.bytes).map_or_else(
-            || format!("{} bytes", about(result.bytes)),
+        let largest = &result.largest;
+        let size = rate.tokens(largest.bytes).map_or_else(
+            || format!("{} bytes", about(largest.bytes)),
             |tokens| format!("~{} tokens", about(tokens)),
         );
-        let name = if result.summary.is_empty() {
-            result.tool.clone()
+        let name = if largest.summary.is_empty() {
+            largest.tool.clone()
         } else {
-            format!("{} {}", result.tool, result.summary)
+            format!("{} {}", largest.tool, largest.summary)
         };
         let row_width = usize::from(width.saturating_sub(10));
         let name = crate::text::cut(
@@ -647,19 +709,20 @@ fn tool_results_rows(fold: &ContextFold, rate: Rate, width: u16) -> ResultRows {
                 ("  ".to_owned(), None, Ink::Plain),
                 (
                     name,
-                    result.action.as_ref().map(|_| Spot::Row(at)),
+                    largest.action.as_ref().map(|_| Spot::Row(at)),
                     Ink::Muted,
                 ),
                 ("  ".to_owned(), None, Ink::Plain),
                 (size, None, Ink::Plain),
             ]),
-            result.action.clone(),
+            largest.action.clone(),
         ));
-        if result.content.is_empty() {
+        let content = result.content.decode();
+        if content.is_empty() {
             rows.push((indented(row("(empty)", Ink::Muted)), None));
             continue;
         }
-        for part in &result.content {
+        for part in &content {
             if part.get("type").and_then(serde_json::Value::as_str) == Some("text") {
                 let content = part
                     .get("text")
