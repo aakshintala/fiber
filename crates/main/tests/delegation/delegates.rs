@@ -352,14 +352,16 @@ fn event_windows_reject_missing_extra_duplicate_and_invalid_anchors() {
     );
 }
 
-/// The cancellation window holds the delegate finish, and its job is named
-/// by that finish. The complete stream multiset counts usage copies without
-/// constraining them to the turn/job window; the caller checks the finish
-/// against the cited delegate relations (`docs/events.md`, "Jobs").
+/// The cancellation window holds one usage and one finish, in either
+/// order; the turn end, the finish and the job end after it hold
+/// `expected` as a set. The window's finish names its job, which the
+/// caller checks against the cited delegate relations
+/// (`docs/events.md`, "Jobs").
 fn cancellation_kinds<'a>(lines: &'a [Value], lo: usize, hi: usize, expected: &[&str]) -> &'a str {
     // `docs/events.md`, "Usage and notices": one copied usage and one finish
-    // per run. The finish is inside the turn/job window; the whole-stream
-    // multiset counts the usage without pinning its position.
+    // per run, in either order within the window; the turn end and the job
+    // end bound it.
+    support::assert_set_between(lines, lo, hi, &["usage_recorded", "delegate_finished"]);
     let finish = lines[lo + 1..hi]
         .iter()
         .find(|line| line["kind"] == "delegate_finished")
@@ -369,8 +371,10 @@ fn cancellation_kinds<'a>(lines: &'a [Value], lo: usize, hi: usize, expected: &[
         .and_then(|payload| payload.get("job_id"))
         .and_then(Value::as_str)
         .expect("the finish names its job");
-    let outer = owned_kinds(lines);
-    support::assert_kinds_multiset(&outer, expected, &[], None, COUNT_DOC);
+    let mut outer: Vec<Value> = lines[..=lo].to_vec();
+    outer.extend(lines[hi..].to_vec());
+    outer.push(finish.clone());
+    support::assert_kinds_multiset(&owned_kinds(&outer), expected, &[], None, COUNT_DOC);
     job
 }
 
@@ -410,7 +414,6 @@ fn cancellation_windows_allow_both_usage_positions_but_require_one_call() {
                 "delegate_started",
                 "turn_completed",
                 "delegate_finished",
-                "usage_recorded",
                 "job_completed",
                 "fiber_exited",
             ],
@@ -471,48 +474,6 @@ fn cancellation_windows_allow_both_usage_positions_but_require_one_call() {
             .is_err()
         );
     }
-}
-
-#[test]
-fn cancellation_accepts_a_usage_copy_after_job_completion() {
-    // The finish stays in the promised window, while the copied usage is
-    // counted across the whole stream and may follow the job end.
-    let mut lines = support::expected(&[
-        "job_started",
-        "delegate_started",
-        "turn_completed",
-        "delegate_finished",
-        "job_completed",
-        "usage_recorded",
-        "fiber_exited",
-    ]);
-    for line in &mut lines {
-        if [
-            "job_started",
-            "delegate_started",
-            "delegate_finished",
-            "job_completed",
-        ]
-        .contains(&line["kind"].as_str().unwrap())
-        {
-            line["payload"]["job_id"] = json!("j_cancel");
-        }
-    }
-    let job = cancellation_kinds(
-        &lines,
-        2,
-        4,
-        &[
-            "job_started",
-            "delegate_started",
-            "turn_completed",
-            "delegate_finished",
-            "job_completed",
-            "usage_recorded",
-            "fiber_exited",
-        ],
-    );
-    assert_eq!(job, "j_cancel");
 }
 
 /// The verbatim count rule the multiset calls cite
@@ -10637,7 +10598,6 @@ fn a_reload_that_disables_the_extension_ends_its_delegate_cancelled() {
             "reloaded",
             "extensions_loaded",
             "preamble_built",
-            "usage_recorded",
             "delegate_finished",
             "job_completed",
         ],
@@ -10711,7 +10671,6 @@ fn a_reload_that_disables_the_extension_ends_its_delegate_cancelled() {
             "command_accepted",
             "extensions_loaded",
             "preamble_built",
-            "usage_recorded",
             "delegate_finished",
             "job_completed",
             "command_accepted",
@@ -10765,7 +10724,6 @@ const ASK_END_CANCEL_EXIT: &[&str] = &[
     "usage_recorded",
     "assistant_message_completed",
     "turn_completed",
-    "usage_recorded",
     "delegate_finished",
     "job_completed",
     "fiber_exited",
