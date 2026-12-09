@@ -893,3 +893,164 @@ fn stop_identity_child_kills_and_reaps_a_running_child() {
         "the stopped child is reaped"
     );
 }
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the test observes process time where a fake clock passes vacuously: it ends on the stopped child, and the bound only names the prompt-kill edge"
+)]
+#[test]
+fn stop_identity_child_kills_promptly_and_leaves_no_zombie() {
+    use std::process::Stdio;
+
+    let mut child = Command::new("sleep")
+        .arg("30")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "the sleep child is running before the stop"
+    );
+    // A fake clock cannot move a real child, so the suite observes the
+    // process clock: the stop ends on the reaped child, never on a wait.
+    let started = std::time::Instant::now();
+    stop_identity_child(&mut child);
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(10),
+        "the stop kills at once instead of waiting out the 30 s sleep: {elapsed:?}"
+    );
+    // `kill -0` names a zombie as living: only a reaped child is gone. The
+    // check reads the pid without touching the child, so it cannot reap
+    // what the stop left behind.
+    assert!(
+        process_exited(child.id()),
+        "the stopped child is reaped, not left as a zombie"
+    );
+}
+
+/// Whether the process is gone: `kill -0` succeeds for a zombie, so only a
+/// reaped child reports as gone.
+fn process_exited(pid: u32) -> bool {
+    use std::process::Stdio;
+
+    !Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .expect("the test environment has kill")
+        .success()
+}
+
+/// A `git` stand-in that answers every command from the real Git except the
+/// roots scan, which records the hung child's pid and stalls: the recorded
+/// pid proves the read reached the scan, and the stall lets the test cancel
+/// it there. When `record_all` holds, every invocation records its pid, so
+/// the test observes even the first spawn.
+fn hanging_roots_git(dir: &fakes::TempDir, pid_file: &Path, record_all: bool) -> PathBuf {
+    let program = dir.path().join("git");
+    let pid = pid_file
+        .to_str()
+        .expect("the pid file path is UTF-8")
+        .replace('\'', "'\\''");
+    let record = format!("printf '%s\\n' \"$$\" > '{pid}'\n");
+    let record_all = if record_all { record.as_str() } else { "" };
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\n{record_all}for arg in \"$@\"; do\n  if [ \"$arg\" = \"rev-list\" ]; then\n    printf '%s\\n' \"$$\" > '{pid}'\n    exec sleep 30\n  fi\ndone\nexec git \"$@\"\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    program
+}
+
+/// Spins until the roots scan records its hung child: the recorded pid is
+/// the signal the scan started, so the test ends on it, never on a clock.
+/// The cap only fails a runaway scan instead of hanging on it.
+fn await_roots_scan(pid_file: &Path) {
+    for _ in 0..10_000_000 {
+        if let Ok(pid) = fs::read_to_string(pid_file)
+            && !pid.trim().is_empty()
+        {
+            return;
+        }
+        std::thread::yield_now();
+    }
+    panic!("the roots scan never recorded its child");
+}
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the test observes process time where a fake clock passes vacuously: it ends on the cancelled read's return, and the bound only names the prompt-cancel edge"
+)]
+#[test]
+fn root_commits_cancelled_mid_run_kills_its_git_and_reaps_it() {
+    let home = repo("worktree-roots-cancel-mid-run");
+    let scratch = fakes::TempDir::new("worktree-roots-cancel-mid-run-git");
+    let pid_file = scratch.path().join("roots.pid");
+    let program = hanging_roots_git(&scratch, &pid_file, false);
+    let cancel = std::sync::Arc::new(AtomicBool::new(false));
+    let thread_cancel = std::sync::Arc::clone(&cancel);
+    let pid_path = pid_file.clone();
+    let setter = thread::spawn(move || {
+        await_roots_scan(&pid_path);
+        thread_cancel.store(true, Ordering::SeqCst);
+    });
+    // A fake clock advances past the bound while polling a child that only
+    // the cancel stops, so the read would time out instead of cancelling:
+    // the process clock keeps the cancel as the only way out.
+    let started = std::time::Instant::now();
+    let roots = root_commits_with_cancel(
+        program.to_str().expect("the stand-in path is UTF-8"),
+        &support::clock::System,
+        WORKSPACE_IDENTITY_BOUND,
+        home.path(),
+        &cancel,
+    );
+    let elapsed = started.elapsed();
+    setter.join().unwrap();
+    assert_eq!(roots, None, "cancelling the roots scan records no roots");
+    assert!(
+        elapsed < WORKSPACE_IDENTITY_BOUND,
+        "the cancel stops the scan instead of waiting out its bound: {elapsed:?}"
+    );
+    let pid: u32 = fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .expect("the scan records its child's pid");
+    assert!(
+        process_exited(pid),
+        "the cancelled scan reaps its git child"
+    );
+}
+
+#[test]
+fn root_commits_cancelled_before_start_spawns_no_git() {
+    let home = repo("worktree-roots-cancel-before-start");
+    let scratch = fakes::TempDir::new("worktree-roots-cancel-before-start-git");
+    let pid_file = scratch.path().join("roots.pid");
+    let program = hanging_roots_git(&scratch, &pid_file, true);
+    let cancel = AtomicBool::new(true);
+    assert_eq!(
+        root_commits_with_cancel(
+            program.to_str().expect("the stand-in path is UTF-8"),
+            &support::clock::System,
+            WORKSPACE_IDENTITY_BOUND,
+            home.path(),
+            &cancel,
+        ),
+        None,
+        "a scan cancelled before starting records no roots"
+    );
+    assert!(
+        !pid_file.exists(),
+        "a scan cancelled before starting spawns no git child"
+    );
+}
