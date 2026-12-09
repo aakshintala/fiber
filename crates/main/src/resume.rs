@@ -856,3 +856,74 @@ mod stdout_exit_tests {
         );
     }
 }
+
+/// The identity-check join maps every completed handle into the resume's
+/// answer without waiting on a clock: each arm below fails when it flips,
+/// so replacing the body with `Ok(())` fails fast instead of timing out.
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code joins immediately-returning handles"
+)]
+mod finish_identity_check_tests {
+    use super::finish_identity_check;
+
+    #[test]
+    fn absent_and_matching_checks_pass() {
+        assert!(finish_identity_check(None).is_ok());
+        let handle = std::thread::spawn(|| Ok(()));
+        assert!(finish_identity_check(Some(handle)).is_ok());
+    }
+
+    #[test]
+    fn different_repository_is_an_error() {
+        let handle = std::thread::spawn(|| {
+            Err(worktree::IdentityError::DifferentRepository {
+                path: std::path::PathBuf::from("/wt"),
+            })
+        });
+        let Err(failure) = finish_identity_check(Some(handle)) else {
+            panic!("a moved repository must fail the resume");
+        };
+        assert_eq!(failure.code, contract::ErrorCode::IoFailed);
+        assert!(
+            failure.message.contains("different repository"),
+            "unexpected message: {}",
+            failure.message
+        );
+    }
+
+    #[test]
+    fn failed_check_is_an_error() {
+        let handle = std::thread::spawn(|| {
+            Err(worktree::IdentityError::Failed(worktree::Error::GitMissing))
+        });
+        let Err(failure) = finish_identity_check(Some(handle)) else {
+            panic!("a failed git check must fail the resume");
+        };
+        assert_eq!(failure.code, contract::ErrorCode::IoFailed);
+        assert!(
+            failure.message.contains("git is not installed"),
+            "unexpected message: {}",
+            failure.message
+        );
+    }
+
+    #[test]
+    fn panicking_check_is_an_error() {
+        let handle = std::thread::spawn(|| -> Result<(), worktree::IdentityError> {
+            panic!("identity check exploded")
+        });
+        let Err(failure) = finish_identity_check(Some(handle)) else {
+            panic!("a panicking check must fail the resume");
+        };
+        assert_eq!(failure.code, contract::ErrorCode::IoFailed);
+        assert!(
+            failure.message.contains("panicked"),
+            "unexpected message: {}",
+            failure.message
+        );
+    }
+}
