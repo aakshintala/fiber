@@ -1720,7 +1720,7 @@ fn a_workspace_identity_write_is_refused_after_moved_or_rewound() {
             .expect_err("the late identity cannot follow a terminal event");
         assert!(matches!(error, Error::Ended { .. }), "{error:?}");
         assert_eq!(log.count(), before, "the refusal writes no line");
-        let lines = crate::read(&log.dir().to_path_buf()).unwrap();
+        let lines = crate::read(log.dir()).unwrap();
         assert_eq!(lines.last().unwrap().kind(), kind);
     }
 }

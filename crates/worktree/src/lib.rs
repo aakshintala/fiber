@@ -435,30 +435,30 @@ fn root_commits_with_cancel(
     cancel: &AtomicBool,
 ) -> Option<Vec<String>> {
     let started = clock.now();
-    let shallow = run_identity_command(
+    let shallow = run_identity_command(IdentityCommand {
         program,
         clock,
         started,
         bound,
         path,
-        &["rev-parse", "--is-shallow-repository"],
-        None,
-        Some(cancel),
-    )
+        args: &["rev-parse", "--is-shallow-repository"],
+        input: None,
+        cancel: Some(cancel),
+    })
     .ok()??;
     if shallow.status.success() && String::from_utf8_lossy(&shallow.stdout).trim() == "true" {
         return None;
     }
-    let roots = run_identity_command(
+    let roots = run_identity_command(IdentityCommand {
         program,
         clock,
         started,
         bound,
         path,
-        &["rev-list", "--max-parents=0", "HEAD"],
-        None,
-        Some(cancel),
-    )
+        args: &["rev-list", "--max-parents=0", "HEAD"],
+        input: None,
+        cancel: Some(cancel),
+    })
     .ok()??;
     if !roots.status.success() || cancel.load(Ordering::SeqCst) {
         return None;
@@ -494,18 +494,31 @@ fn read_output(reader: OutputReader) -> io::Result<Vec<u8>> {
         .map_err(|_| io::Error::other("git output reader panicked"))?
 }
 
-/// Runs one bounded git identity command, using `started` as the common
-/// deadline for a multi-command root read. `None` means cancellation.
-fn run_identity_command(
-    program: &str,
-    clock: &dyn Clock,
+/// A bounded Git invocation and its cancellation signal.
+struct IdentityCommand<'a> {
+    program: &'a str,
+    clock: &'a dyn Clock,
     started: std::time::Instant,
     bound: Duration,
-    path: &Path,
-    args: &[&str],
-    input: Option<&[u8]>,
-    cancel: Option<&AtomicBool>,
-) -> io::Result<Option<Output>> {
+    path: &'a Path,
+    args: &'a [&'a str],
+    input: Option<&'a [u8]>,
+    cancel: Option<&'a AtomicBool>,
+}
+
+/// Runs one bounded Git identity command, using `started` as the common
+/// deadline for a multi-command root read. `None` means cancellation.
+fn run_identity_command(command: IdentityCommand<'_>) -> io::Result<Option<Output>> {
+    let IdentityCommand {
+        program,
+        clock,
+        started,
+        bound,
+        path,
+        args,
+        input,
+        cancel,
+    } = command;
     if cancel.is_some_and(|cancel| cancel.load(Ordering::SeqCst)) {
         return Ok(None);
     }
@@ -541,7 +554,7 @@ fn run_identity_command(
         Some(reader) => reader,
         None => {
             stop_identity_child(&mut child);
-            let _ = read_output(stdout);
+            drop(read_output(stdout));
             return Err(io::Error::other("could not read git stderr"));
         }
     };
@@ -558,8 +571,8 @@ fn run_identity_command(
     let status = loop {
         if cancel.is_some_and(|cancel| cancel.load(Ordering::SeqCst)) {
             stop_identity_child(&mut child);
-            let _ = read_output(stdout);
-            let _ = read_output(stderr);
+            drop(read_output(stdout));
+            drop(read_output(stderr));
             return Ok(None);
         }
         match child.try_wait() {
@@ -567,16 +580,16 @@ fn run_identity_command(
             Ok(None) => {}
             Err(error) => {
                 stop_identity_child(&mut child);
-                let _ = read_output(stdout);
-                let _ = read_output(stderr);
+                drop(read_output(stdout));
+                drop(read_output(stderr));
                 return Err(error);
             }
         }
         let elapsed = clock.now().saturating_duration_since(started);
         if elapsed >= bound {
             stop_identity_child(&mut child);
-            let _ = read_output(stdout);
-            let _ = read_output(stderr);
+            drop(read_output(stdout));
+            drop(read_output(stderr));
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "git command did not finish before its bound",
@@ -657,16 +670,16 @@ fn check_identity_with(
         input.push(b'\n');
     }
     let started = clock.now();
-    let output = run_identity_command(
+    let output = run_identity_command(IdentityCommand {
         program,
         clock,
         started,
         bound,
         path,
-        &["cat-file", "--batch-check"],
-        Some(&input),
-        None,
-    )
+        args: &["cat-file", "--batch-check"],
+        input: Some(&input),
+        cancel: None,
+    })
     .map_err(|source| {
         IdentityError::Failed(command_failed(path, "cat-file --batch-check", source))
     })?
