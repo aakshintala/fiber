@@ -459,5 +459,3 @@ crates/tui/src/context_view.rs	fiber-5844	grant	2026-12-09T13:34:50Z	roundhouse-
 crates/tui/src/context_view_tests.rs	fiber-5844	grant	2026-12-09T13:34:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5844-paging-rss	
 crates/tui/src/app/session_views_tests.rs	fiber-5844	grant	2026-12-09T13:34:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5844-paging-rss	
 crates/tui/Cargo.toml	fiber-5844	grant	2026-12-09T13:34:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5844-paging-rss	
-crates/mcp/src/sync/tests.rs:49-56	fiber-5833	plan	2026-12-09T13:51:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5833-mcp-sync	
-crates/mcp/src/sync/tests.rs:647-648	fiber-5833	plan	2026-12-09T13:51:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5833-mcp-sync	
