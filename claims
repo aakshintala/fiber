@@ -706,3 +706,4 @@ crates/loop/src/reviewer_tests.rs	fiber-5807	plan	2026-12-09T07:10:48Z	roundhous
 crates/loop/src/prompt_tests.rs	fiber-5807	plan	2026-12-09T07:10:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
 docs/permissions.md	fiber-5807	plan	2026-12-09T07:10:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
 research/reviewer-prompts/README.md	fiber-5807	plan	2026-12-09T07:10:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+research/harness-bench/results-full-2026-12.md	fiber-5795	grant	2026-12-09T07:10:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
