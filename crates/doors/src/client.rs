@@ -277,6 +277,7 @@ fn command_attribution(
     gate: &Gate,
     attribution: Option<&Attribution>,
     name: &str,
+    approval_reply: bool,
 ) -> Option<Attribution> {
     let attribution = attribution?;
     if !contract::commands::is_from_session_command(name) {
@@ -291,7 +292,18 @@ fn command_attribution(
             gate.clock.as_ref(),
         ));
     }
-    Some(attribution.clone())
+    if approval_reply {
+        // Without the hub boundary, keep the caller evidence needed to refuse approval replies.
+        return Some(attribution.clone());
+    }
+    Some(match attribution {
+        // Without this hub's identity, a local walk may include a session owned by another hub.
+        Attribution::Local { peer_pid, .. } => Attribution::Local {
+            peer_pid: *peer_pid,
+            session_process_pids: Vec::new(),
+        },
+        incomplete @ Attribution::Incomplete { .. } => incomplete.clone(),
+    })
 }
 
 fn on_line(bytes: &[u8], conn: &mut Conn) {
@@ -353,8 +365,14 @@ fn on_line(bytes: &[u8], conn: &mut Conn) {
             conn.gate.clock.as_ref(),
         )
     });
-    let attribution = forwarded_attribution
-        .or_else(|| command_attribution(&conn.gate, conn.attribution.as_ref(), &name));
+    let attribution = forwarded_attribution.or_else(|| {
+        command_attribution(
+            &conn.gate,
+            conn.attribution.as_ref(),
+            &name,
+            is_approval_reply(&parsed.command),
+        )
+    });
     dispatch_with_attribution(conn, parsed, &name, attribution.as_ref());
 }
 

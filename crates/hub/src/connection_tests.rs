@@ -6884,4 +6884,50 @@ mod session_refusal_tests {
         );
         assert!(message.ends_with("`steer` is refused."), "{message}");
     }
+
+    #[test]
+    fn refusal_nested_hub_does_not_attribute_its_outer_session_host() {
+        let read = PeerScript {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (support::peer::Pid(10), support::peer::Pid(20)),
+                (support::peer::Pid(20), support::peer::Pid(30)),
+                (support::peer::Pid(30), support::peer::Pid(40)),
+                (support::peer::Pid(40), support::peer::Pid(1)),
+                (support::peer::Pid(1), support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (support::peer::Pid(20), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(30), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(40), support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (support::peer::Pid(20), vec![b"/bin/sh".to_vec()]),
+                (support::peer::Pid(40), host_argv()),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        };
+        let attribution = attribute_peer_at_boundary(
+            Ok(support::peer::Pid(10)),
+            support::peer::Pid(30),
+            &fakes::process_read::ProcessReadScript::scripted(read),
+            support::clock::Manual::new().as_ref(),
+        );
+
+        assert!(matches!(
+            attribution,
+            Attribution::Local {
+                session_process_pids,
+                ..
+            } if session_process_pids.is_empty()
+        ));
+    }
 }

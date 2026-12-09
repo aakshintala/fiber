@@ -6953,4 +6953,60 @@ mod shell_parent_refusal_tests {
         let denied = refusal(&invalid, &bare).expect("an incomplete bare parent is refused");
         assert_eq!(denied.code, contract::ErrorCode::FromSession);
     }
+
+    #[test]
+    fn refusal_nested_hub_ignores_a_shared_other_hub_session_host() {
+        use fakes::process_read::{ProcessReadScript, ScriptedReads};
+
+        const FOREIGN_HOST: support::peer::Pid = support::peer::Pid(440);
+        const TARGET_PID: support::peer::Pid = support::peer::Pid(777);
+        let read = ProcessReadScript::scripted(ScriptedReads {
+            current: support::peer::EffectiveUid(1000),
+            parents: [
+                (TARGET_PID, support::peer::Pid(1)),
+                (support::peer::Pid(1), FOREIGN_HOST),
+                (FOREIGN_HOST, support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            euids: [
+                (TARGET_PID, support::peer::EffectiveUid(1000)),
+                (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+                (FOREIGN_HOST, support::peer::EffectiveUid(1000)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [
+                (
+                    FOREIGN_HOST,
+                    ["/path/to/fiber", "session"]
+                        .iter()
+                        .map(|word| word.as_bytes().to_vec())
+                        .collect(),
+                ),
+                (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+            ]
+            .into_iter()
+            .collect(),
+            ..Default::default()
+        });
+        let attribution = crate::connection::Attribution::Local {
+            peer_pid: support::peer::Pid(10),
+            session_process_pids: vec![FOREIGN_HOST],
+        };
+        let target = contract::SessionId::parse("s_0123456789abcdef").expect("session ID");
+        let command = json!({"command": "prompt"});
+
+        let refusal = crate::relay::session_command_refusal(
+            &attribution,
+            command.as_object().expect("command object"),
+            &target,
+            crate::relay::RelayTarget::Live { pid: TARGET_PID },
+            &read,
+            support::clock::Manual::new().as_ref(),
+        );
+        if let Some(refusal) = refusal {
+            panic!("unexpected from_session refusal: {}", refusal.message);
+        }
+    }
 }
