@@ -251,11 +251,10 @@ fn framed(
     // The text wraps at the preferred width first and the overlay
     // shrinks to what the wrapped content needs (`docs/tui.md`,
     // "Overlays").
-    let room = usize::from(PREFER.saturating_sub(crate::swapped::FRAME_INSET as u16))
-        .min(usize::from(
-            area.width
-                .saturating_sub(crate::swapped::FRAME_INSET as u16),
-        ))
+    let room = usize::from(PREFER.saturating_sub(crate::text::to_u16(crate::swapped::FRAME_INSET)))
+        .min(usize::from(area.width.saturating_sub(crate::text::to_u16(
+            crate::swapped::FRAME_INSET,
+        ))))
         .max(1);
     let mut body: Vec<Row> = Vec::new();
     let mut joins: Vec<crate::rows::Join> = Vec::new();

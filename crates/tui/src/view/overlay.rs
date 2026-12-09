@@ -90,8 +90,8 @@ pub(crate) enum Place {
 /// wide.
 pub(crate) fn width(content: u16, prefer: u16, area: u16) -> u16 {
     (content
-        .min(prefer.min(area.saturating_sub(crate::swapped::FRAME_INSET as u16)))
-        .saturating_add(crate::swapped::FRAME_INSET as u16))
+        .min(prefer.min(area.saturating_sub(crate::text::to_u16(crate::swapped::FRAME_INSET))))
+        .saturating_add(crate::text::to_u16(crate::swapped::FRAME_INSET)))
     .clamp(MIN_W, MAX_W)
     .min(area)
 }
@@ -131,7 +131,7 @@ pub(crate) fn footer_width_row(footer: &Row, inner_width: u16) -> Row {
 
 /// The text columns inside an overlay `width` wide.
 pub(crate) fn inner(width: u16) -> u16 {
-    width.saturating_sub(crate::swapped::FRAME_INSET as u16)
+    width.saturating_sub(crate::text::to_u16(crate::swapped::FRAME_INSET))
 }
 
 /// The text columns inside the drawn `slab`, with the first text
@@ -145,7 +145,8 @@ pub(crate) fn inner_width(slab: Rect) -> (u16, u16) {
 /// frame's four blank columns off, kept where wrapping stays readable
 /// (67 content columns at the 71-column preference).
 pub(crate) fn question_inner(area_w: u16) -> usize {
-    usize::from(area_w.saturating_sub(crate::swapped::FRAME_INSET as u16)).clamp(1, 67)
+    usize::from(area_w.saturating_sub(crate::text::to_u16(crate::swapped::FRAME_INSET)))
+        .clamp(1, 67)
 }
 
 /// The question-class frame's body rows in `height` rows: two edges,

@@ -109,7 +109,7 @@ impl Keyboard {
         match map.press(
             key,
             keyset,
-            width.saturating_sub(crate::swapped::FRAME_INSET as u16),
+            width.saturating_sub(crate::text::to_u16(crate::swapped::FRAME_INSET)),
             height,
         ) {
             KeyPress::Close => self.keymap = None,

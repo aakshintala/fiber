@@ -919,7 +919,7 @@ pub(crate) fn frame(
         let span = trigger.unwrap_or(sized.window);
         // The bar follows the shared body width, then leaves the row indent's two columns.
         let body_width = crate::swapped::body_width(usize::from(width));
-        let cells = usize::from(body_width.saturating_sub(2));
+        let cells = body_width.saturating_sub(2);
         let runs = if sized.window == 0 {
             Vec::new()
         } else {

@@ -180,11 +180,10 @@ pub(super) fn draw(
     // once at what fits, and the frame shrinks to what they need. The
     // body holds what fits below the chrome: two edges, two pad rows,
     // the title and its gap, and the footer's gap and rows.
-    let wrap = usize::from(PREFER.saturating_sub(crate::swapped::FRAME_INSET as u16))
-        .min(usize::from(
-            area.width
-                .saturating_sub(crate::swapped::FRAME_INSET as u16),
-        ))
+    let wrap = usize::from(PREFER.saturating_sub(crate::text::to_u16(crate::swapped::FRAME_INSET)))
+        .min(usize::from(area.width.saturating_sub(crate::text::to_u16(
+            crate::swapped::FRAME_INSET,
+        ))))
         .max(1);
     let footer = overlay::legend(&[("Enter", "recalls"), ("Esc", "closes")]);
     let footer_rows = overlay::footer::height(&footer, area.width);

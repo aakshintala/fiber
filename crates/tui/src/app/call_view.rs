@@ -488,7 +488,7 @@ impl App {
         };
         let width = self
             .column_width()
-            .saturating_sub(crate::swapped::FRAME_INSET as u16);
+            .saturating_sub(crate::text::to_u16(crate::swapped::FRAME_INSET));
         let mut view = CallView::open(call, session, width);
         if !self.connected() {
             view.notice = Some("The call's output could not load: not connected.".to_owned());
@@ -523,7 +523,7 @@ impl App {
         let id = crate::turn::target_id(action);
         let width = self
             .column_width()
-            .saturating_sub(crate::swapped::FRAME_INSET as u16);
+            .saturating_sub(crate::text::to_u16(crate::swapped::FRAME_INSET));
         let Some(view) = self.call_view_mut() else {
             return Vec::new();
         };
@@ -542,7 +542,7 @@ impl App {
     pub(in crate::app) fn rewrap_call_view(&mut self) {
         let width = self
             .column_width()
-            .saturating_sub(crate::swapped::FRAME_INSET as u16);
+            .saturating_sub(crate::text::to_u16(crate::swapped::FRAME_INSET));
         let Some(view) = self.call_view_mut() else {
             return;
         };
