@@ -977,15 +977,16 @@ fn many_shadows_keep_rows_shown_and_navigable() {
             let has_row_target = targets
                 .iter()
                 .any(|target| matches!(target.id, TargetId::View(Spot::Row(_))));
-            assert!(
-                targets.iter().all(|target| match target.id {
-                    TargetId::View(Spot::Row(at)) => frame.rows.get(at).is_some_and(|cells| cells
-                        .iter()
-                        .any(|(_, spot, _)| matches!(spot, Some(Spot::Row(_))))),
-                    _ => true,
-                }),
-                "height {height}"
-            );
+            for target in &targets {
+                if let TargetId::View(Spot::Row(at)) = target.id {
+                    assert!(
+                        frame.rows.get(at).is_some_and(|cells| cells
+                            .iter()
+                            .any(|(_, spot, _)| matches!(spot, Some(Spot::Row(_))))),
+                        "height {height}"
+                    );
+                }
+            }
             if height == 24 {
                 assert!(
                     has_row_target,

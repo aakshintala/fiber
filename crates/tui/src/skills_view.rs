@@ -191,6 +191,14 @@ enum SkillsFocus {
     Switch(SwitchScope),
 }
 
+#[derive(Debug)]
+struct SkillGroup {
+    key: (u8, String),
+    title: String,
+    ink: Ink,
+    indices: Vec<usize>,
+}
+
 fn source_group(info: &SkillInfo) -> (u8, String, String, Ink) {
     match info.source {
         SkillSource::Repository => (0, String::new(), "Repo".to_owned(), Ink::Bold(Role::Added)),
@@ -268,7 +276,7 @@ impl Skills {
             .filter
             .as_ref()
             .map(|filter| filter.query.to_lowercase());
-        let mut groups: Vec<((u8, String), String, Ink, Vec<usize>)> = Vec::new();
+        let mut groups: Vec<SkillGroup> = Vec::new();
         for (index, info) in self.infos.iter().enumerate() {
             if query.as_ref().is_some_and(|query| {
                 let name = info.name.to_lowercase();
@@ -279,22 +287,34 @@ impl Skills {
             }
             let (rank, key, title, ink) = source_group(info);
             let group_key = (rank, key);
-            if let Some((_, _, _, indices)) = groups
-                .iter_mut()
-                .find(|(existing, _, _, _)| *existing == group_key)
-            {
-                indices.push(index);
+            if let Some(group) = groups.iter_mut().find(|group| group.key == group_key) {
+                group.indices.push(index);
             } else {
-                groups.push((group_key, title, ink, vec![index]));
+                groups.push(SkillGroup {
+                    key: group_key,
+                    title,
+                    ink,
+                    indices: vec![index],
+                });
             }
         }
-        groups.sort_by(|left, right| left.0.cmp(&right.0));
+        groups.sort_by(|left, right| left.key.cmp(&right.key));
         let mut entries = Vec::with_capacity(self.infos.len() + groups.len() + 2);
         if self.filter.is_some() {
             entries.push(SkillEntry::Filter);
         }
-        for (_, title, ink, mut indices) in groups {
-            indices.sort_by_cached_key(|index| self.infos[*index].name.to_lowercase());
+        for SkillGroup {
+            title,
+            ink,
+            mut indices,
+            ..
+        } in groups
+        {
+            indices.sort_by_cached_key(|index| {
+                self.infos
+                    .get(*index)
+                    .map_or_else(String::new, |info| info.name.to_lowercase())
+            });
             entries.push(SkillEntry::Group(title, ink));
             entries.extend(indices.into_iter().map(SkillEntry::Skill));
         }
@@ -351,7 +371,32 @@ impl Skills {
             let changed = match key {
                 Key::Char(char) => self.insert_filter(&char.to_string()),
                 Key::Backspace => self.backspace_filter(),
-                _ => false,
+                Key::Enter
+                | Key::Esc
+                | Key::CtrlC
+                | Key::CtrlO
+                | Key::PageUp
+                | Key::PageDown
+                | Key::End
+                | Key::Up
+                | Key::Down
+                | Key::AltA
+                | Key::Tab
+                | Key::BackTab
+                | Key::F1
+                | Key::CtrlG
+                | Key::CtrlR
+                | Key::CtrlF
+                | Key::AltUp
+                | Key::AltDown
+                | Key::ShiftUp
+                | Key::ShiftDown
+                | Key::AltX
+                | Key::AltP
+                | Key::AltR
+                | Key::AltDigit(_)
+                | Key::CtrlV
+                | Key::CtrlL => false,
             };
             if changed {
                 self.refresh_filter(ctx);
@@ -453,8 +498,9 @@ impl Skills {
                 caret
             }
             Edit::DeleteWord => {
-                let start = chars[..caret]
+                let start = chars
                     .iter()
+                    .take(caret)
                     .rposition(|char| char.is_whitespace())
                     .map_or(0, |at| at + 1);
                 chars.drain(start..caret);
@@ -565,9 +611,20 @@ impl Skills {
         let next = match edit {
             Edit::Left => (at + stops.len() - 1) % stops.len(),
             Edit::Right => (at + 1) % stops.len(),
-            _ => return,
+            Edit::ShiftEnter
+            | Edit::CtrlJ
+            | Edit::WordLeft
+            | Edit::WordRight
+            | Edit::DeleteWord
+            | Edit::DeleteToLineStart
+            | Edit::LineStart
+            | Edit::LineEnd
+            | Edit::Delete
+            | Edit::Paste(_) => return,
         };
-        self.focus = stops[next];
+        if let Some(next_focus) = stops.get(next) {
+            self.focus = *next_focus;
+        }
     }
 
     fn focus_stops(&self) -> Vec<SkillsFocus> {
@@ -605,8 +662,13 @@ impl Skills {
                 let key = index.map_or_else(
                     || (4, String::new(), path.clone()),
                     |index| {
-                        let (rank, name, _, _) = source_group(&self.infos[index]);
-                        (rank, name, self.infos[index].path.clone())
+                        self.infos.get(index).map_or_else(
+                            || (4, String::new(), path.clone()),
+                            |info| {
+                                let (rank, name, _, _) = source_group(info);
+                                (rank, name, info.path.clone())
+                            },
+                        )
                     },
                 );
                 (key, path.clone(), index)
@@ -638,7 +700,7 @@ impl Skills {
         } else {
             (at + shadows.len() - 1) % shadows.len()
         };
-        self.focus = shadows[next];
+        self.focus = shadows.get(next).copied().unwrap_or(SkillsFocus::Row);
     }
 
     /// A click selects a skill, opens a shadow link or flips a switch.
@@ -903,12 +965,15 @@ impl Skills {
                 SkillEntry::Filter => self.filter_cells(),
                 SkillEntry::Message(message) => vec![(message.clone(), None, Ink::Muted)],
                 SkillEntry::Group(title, ink) => vec![(title.clone(), None, *ink)],
-                SkillEntry::Skill(index) if narrow => self.skill_cells(
-                    row,
-                    &self.infos[*index],
-                    body_width(width).saturating_sub(GUTTER),
-                ),
-                SkillEntry::Skill(index) => self.list_cells(row, &self.infos[*index]),
+                SkillEntry::Skill(index) if narrow => {
+                    self.infos.get(*index).map_or_else(Vec::new, |info| {
+                        self.skill_cells(row, info, body_width(width).saturating_sub(GUTTER))
+                    })
+                }
+                SkillEntry::Skill(index) => self
+                    .infos
+                    .get(*index)
+                    .map_or_else(Vec::new, |info| self.list_cells(row, info)),
             })
             .collect();
         let mut below = self.said.clone();
@@ -1036,18 +1101,19 @@ impl Skills {
                 ),
             ];
             if let Some(index) = index {
-                let shadow = &self.infos[*index];
-                line.push((source_word(shadow), None, source_group(shadow).3.style()));
-                line.push((
-                    format!(" {}", shadow.name),
-                    None,
-                    Ink::Role(Role::Warning).style(),
-                ));
+                if let Some(shadow) = self.infos.get(*index) {
+                    line.push((source_word(shadow), None, source_group(shadow).3.style()));
+                    line.push((
+                        format!(" {}", shadow.name),
+                        None,
+                        Ink::Role(Role::Warning).style(),
+                    ));
+                }
             } else {
                 line.push((path.clone(), None, Ink::Role(Role::Warning).style()));
             }
             if focused {
-                for (_, _, style) in &mut line[1..] {
+                for (_, _, style) in line.iter_mut().skip(1) {
                     *style = style.patch(background);
                 }
             }
