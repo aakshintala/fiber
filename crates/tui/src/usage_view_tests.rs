@@ -250,6 +250,123 @@ fn zero_output_on_every_call_leaves_output_out_of_the_header() {
 }
 
 #[test]
+fn each_usage_column_is_shown_only_above_its_presence_threshold() {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Column {
+        Input,
+        Output,
+        CacheRead,
+        CacheWrite,
+        Billed,
+        Subscription,
+    }
+
+    let cases: [(Column, &[&str]); 6] = [
+        (
+            Column::Input,
+            &[
+                "",
+                "output",
+                "cache read",
+                "cache write",
+                "billed",
+                "subscription",
+            ],
+        ),
+        (
+            Column::Output,
+            &[
+                "",
+                "input",
+                "cache read",
+                "cache write",
+                "billed",
+                "subscription",
+            ],
+        ),
+        (
+            Column::CacheRead,
+            &[
+                "",
+                "input",
+                "output",
+                "cache write",
+                "billed",
+                "subscription",
+            ],
+        ),
+        (
+            Column::CacheWrite,
+            &[
+                "",
+                "input",
+                "output",
+                "cache read",
+                "billed",
+                "subscription",
+            ],
+        ),
+        (
+            Column::Billed,
+            &["", "input", "output", "cache read", "cache write", "cost"],
+        ),
+        (
+            Column::Subscription,
+            &["", "input", "output", "cache read", "cache write", "cost"],
+        ),
+    ];
+
+    for (column, expected_headings) in cases {
+        let set_threshold = |call: &mut UsageRecorded| {
+            call.subscription = Some(false);
+            match column {
+                Column::Input => call.tokens.input = 0,
+                Column::Output => call.tokens.output = 0,
+                Column::CacheRead => call.tokens.cache_read = 0,
+                Column::CacheWrite => {
+                    call.tokens.cache_write = [("5m".to_owned(), 0)].into_iter().collect();
+                }
+                Column::Billed => call.cost = Some(0.0),
+                Column::Subscription => {}
+            }
+        };
+
+        let mut fold = UsageFold::default();
+        let mut call = recorded("g1", "m", 12, Some(0.25), None);
+        set_threshold(&mut call);
+        fold.recorded(None, call);
+
+        if column != Column::Subscription {
+            let mut subscription = recorded("g2", "m", 12, Some(0.25), None);
+            set_threshold(&mut subscription);
+            subscription.cost = Some(0.25);
+            subscription.subscription = Some(true);
+            fold.recorded(None, subscription);
+        }
+
+        let frame = frame(&fold, None, List::default());
+        let headings = header_cells(&frame)
+            .iter()
+            .map(|cell| cell.0.trim())
+            .collect::<Vec<_>>();
+        assert_eq!(headings, expected_headings, "{column:?}");
+    }
+
+    let mut all_zero = recorded("g1", "m", 0, Some(0.0), None);
+    all_zero.tokens.output = 0;
+    all_zero.tokens.cache_read = 0;
+    all_zero.tokens.cache_write = [("5m".to_owned(), 0)].into_iter().collect();
+    let mut fold = UsageFold::default();
+    fold.recorded(None, all_zero);
+    let frame = frame(&fold, None, List::default());
+    let headings = header_cells(&frame)
+        .iter()
+        .map(|cell| cell.0.trim())
+        .collect::<Vec<_>>();
+    assert_eq!(headings, [""], "all-zero usage has no metric headings");
+}
+
+#[test]
 fn zero_counts_in_kept_columns_are_muted_and_nonzero_counts_are_plain() {
     let mut fold = UsageFold::default();
     fold.turn_started(turn("t1"));
