@@ -220,16 +220,14 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
 
     let takes = turn_rows
         .iter()
-        .filter_map(|entry| entry.label.strip_prefix("turn "))
-        .filter_map(|number| number.parse::<usize>().ok())
+        .filter_map(|entry| displayed_turn_number(&entry.label))
         .collect::<BTreeSet<_>>();
     let turn_rows = rows
         .iter()
         .enumerate()
         .filter_map(|(at, row)| {
             row.first()
-                .and_then(|(text, _, _)| text.trim().strip_prefix("turn "))
-                .and_then(|number| number.parse::<usize>().ok())
+                .and_then(|(text, _, _)| displayed_turn_number(text))
                 .filter(|number| takes.contains(number))
                 .map(|_| at)
         })
@@ -253,6 +251,10 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
         field: None,
         footer: "↑↓ move · Enter go to turn · Esc close".to_owned(),
     }
+}
+
+pub(crate) fn displayed_turn_number(label: &str) -> Option<usize> {
+    label.trim().strip_prefix("turn ")?.parse().ok()
 }
 
 const MAX_LABEL_WIDTH: usize = 24;
@@ -524,13 +526,22 @@ fn draw_entry(
 
 fn header_row(columns: &Columns, widths: &Widths) -> Vec<Cell> {
     let mut row = vec![label_cell("", widths.label, Ink::Muted)];
+    let (billed_label, subscription_label) = match (columns.billed, columns.subscription) {
+        (true, false) => ("cost", "subscription"),
+        (false, true) => ("billed", "cost"),
+        _ => ("billed", "subscription"),
+    };
     for (enabled, label, width) in [
         (columns.input, "input", widths.input),
         (columns.output, "output", widths.output),
         (columns.cache_read, "cache read", widths.cache_read),
         (columns.cache_write, "cache write", widths.cache_write),
-        (columns.billed, "billed", widths.billed),
-        (columns.subscription, "subscription", widths.subscription),
+        (columns.billed, billed_label, widths.billed),
+        (
+            columns.subscription,
+            subscription_label,
+            widths.subscription,
+        ),
     ] {
         if enabled {
             row.push(number_cell(label, width, Ink::Muted));

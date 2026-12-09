@@ -1,16 +1,16 @@
 ---
 source: crates/tui/src/usage_view_tests.rs
-expression: screen
+expression: "screen_text(&buffer, area)"
 ---
  Usage  /usage
 
     session total         1k     1k         6k         100  $0.12
     By turn · nothing on subscription
-                       input output cache read cache write billed
+                       input output cache read cache write   cost
     turn 1                1k     1k         6k         100  $0.12
 
     By model · nothing on subscription
-                       input output cache read cache write billed
+                       input output cache read cache write   cost
     anthropic/claude-x    1k     1k         6k         100  $0.12
     budget left $4.88 of $5.00
 

@@ -1,7 +1,7 @@
 //! Tests for the usage view's fold and frame (`docs/tui.md`, "Swapped views").
 
 use super::{UsageFold, budget_row, frame};
-use crate::mouse::TargetId;
+use crate::mouse::{Target, TargetId};
 use crate::swapped::{List, Spot, render};
 use contract::events::{DelegateStarted, UsageRecorded};
 use contract::shapes::Tokens;
@@ -62,6 +62,33 @@ fn row_cells(frame: &crate::swapped::Frame, label: &str) -> Vec<String> {
         .find(|row| row.first().is_some_and(|cell| cell.0.trim() == label))
         .map(|row| row.iter().map(|cell| cell.0.trim().to_owned()).collect())
         .unwrap_or_default()
+}
+
+fn render_screen(frame: &crate::swapped::Frame, area: Rect) -> (Buffer, Vec<Target>) {
+    let mut buffer = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(frame, area, &mut buffer, &mut targets);
+    (buffer, targets)
+}
+
+fn screen_text(buffer: &Buffer, area: Rect) -> String {
+    (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn rendered_usage_screen(fold: &UsageFold, budget: Option<f64>) -> String {
+    let frame = frame(fold, budget, List::default());
+    let area = Rect::new(0, 0, 80, 24);
+    let (buffer, _) = render_screen(&frame, area);
+    screen_text(&buffer, area)
 }
 
 fn turn(id: &str) -> TurnId {
@@ -140,11 +167,39 @@ fn a_turn_with_cache_reads_adds_the_cache_kinds() {
         .expect("a token header row");
     assert_eq!(
         headers.iter().map(|cell| cell.0.trim()).collect::<Vec<_>>(),
-        ["", "input", "output", "cache read", "cache write", "billed"]
+        ["", "input", "output", "cache read", "cache write", "cost"]
     );
     assert_eq!(
         row_cells(&frame, "turn 1"),
         ["turn 1", "120k", "1k", "6k", "100", "$1.35"]
+    );
+}
+
+#[test]
+fn both_cost_kinds_keep_distinct_headers() {
+    let mut fold = UsageFold::default();
+    fold.recorded(None, recorded("g1", "model/billed", 1, Some(0.25), None));
+    let mut subscription = recorded("g2", "model/subscription", 1, Some(0.75), None);
+    subscription.subscription = Some(true);
+    fold.recorded(None, subscription);
+
+    let frame = frame(&fold, None, List::default());
+    let headers = frame
+        .rows
+        .iter()
+        .find(|row| row.iter().any(|cell| cell.0.trim() == "input"))
+        .expect("a token header row");
+    assert_eq!(
+        headers.iter().map(|cell| cell.0.trim()).collect::<Vec<_>>(),
+        [
+            "",
+            "input",
+            "output",
+            "cache read",
+            "cache write",
+            "billed",
+            "subscription"
+        ]
     );
 }
 
@@ -451,6 +506,59 @@ fn an_empty_fold_without_a_budget_still_names_the_budget_setting() {
 }
 
 #[test]
+fn subscription_only_usage_screen_shows_a_zero_turn() {
+    let mut fold = UsageFold::default();
+    fold.turn_started(turn("t1"));
+    fold.turn_started(turn("t2"));
+    let mut call = recorded("g1", "anthropic/claude-x", 1_234, Some(0.42), None);
+    call.subscription = Some(true);
+    fold.recorded(Some(turn("t1")), call);
+
+    insta::assert_snapshot!(
+        "usage_subscription_only_zero_turn_80x24",
+        rendered_usage_screen(&fold, None)
+    );
+}
+
+#[test]
+fn billed_model_delegate_and_budget_share_the_usage_screen() {
+    let mut fold = UsageFold::default();
+    fold.turn_started(turn("t1"));
+    fold.job_started(JobId("j1".to_owned()), "review the change".to_owned());
+    fold.delegate_started(&delegate("j1", "s_delegate", "anthropic/claude-x"));
+    fold.recorded(
+        Some(turn("t1")),
+        recorded(
+            "g1",
+            "anthropic/claude-x",
+            1_234,
+            Some(0.42),
+            Some("s_delegate"),
+        ),
+    );
+
+    insta::assert_snapshot!(
+        "usage_billed_model_delegate_budget_80x24",
+        rendered_usage_screen(&fold, Some(5.0))
+    );
+}
+
+#[test]
+fn unknown_billed_cost_is_visible_on_the_usage_screen() {
+    let mut fold = UsageFold::default();
+    fold.turn_started(turn("t1"));
+    fold.recorded(
+        Some(turn("t1")),
+        recorded("g1", "anthropic/claude-x", 1_234, None, None),
+    );
+
+    insta::assert_snapshot!(
+        "usage_unknown_billed_80x24",
+        rendered_usage_screen(&fold, None)
+    );
+}
+
+#[test]
 fn the_usage_view_snapshot_is_rendered_through_the_shared_frame() {
     let mut fold = UsageFold::default();
     fold.turn_started(turn("t1"));
@@ -465,9 +573,7 @@ fn the_usage_view_snapshot_is_rendered_through_the_shared_frame() {
     assert!(frame.footer_action);
 
     let area = Rect::new(0, 0, 80, 24);
-    let mut buffer = Buffer::empty(area);
-    let mut targets = Vec::new();
-    render(&frame, area, &mut buffer, &mut targets);
+    let (buffer, targets) = render_screen(&frame, area);
     let close = targets
         .iter()
         .find(|target| target.id == TargetId::View(Spot::Esc))
@@ -480,17 +586,7 @@ fn the_usage_view_snapshot_is_rendered_through_the_shared_frame() {
             .count(),
         1
     );
-    let screen = (0..area.height)
-        .map(|y| {
-            (0..area.width)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect::<String>()
-                .trim_end()
-                .to_owned()
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    insta::assert_snapshot!("usage_80x24", screen);
+    insta::assert_snapshot!("usage_80x24", screen_text(&buffer, area));
 }
 
 #[test]
@@ -529,7 +625,7 @@ fn tables_start_with_a_session_total_and_end_multirow_sections_with_totals() {
         .position(|line| line.starts_with("By turn"))
         .expect("turn table heading");
     assert!(lines.get(by_turn.saturating_add(1)).is_some_and(|line| {
-        line.contains("input") && line.contains("output") && line.contains("billed")
+        line.contains("input") && line.contains("output") && line.contains("cost")
     }));
     assert!(lines.iter().any(|line| line.starts_with("turn 1")));
     assert!(lines.iter().any(|line| line.starts_with("turn 2")));

@@ -183,23 +183,21 @@ fn clicking_a_usage_turn_row_closes_and_jumps_to_its_turn_start() {
         .seq_row(&SessionId(SESSION.to_owned()), contract::Seq(2), 0)
         .expect("the third turn start has a conversation row");
     open_usage(&mut app);
-    let frame = app.session_view_screen(0).expect("the usage frame");
-    let turn_three = frame
-        .rows
-        .iter()
-        .position(|row| row.first().is_some_and(|cell| cell.0.trim() == "turn 3"))
-        .expect("the third turn row");
+    for _ in 0..3 {
+        app.on_key(Key::Down, now());
+    }
+    let turn_three = app
+        .session_view_screen(0)
+        .expect("the usage frame")
+        .list
+        .selected();
     let (_, targets) = screen(&app, 80, 24);
-    assert!(
-        targets
-            .iter()
-            .any(|target| { target.id == TargetId::View(ViewSpot::Row(turn_three)) })
-    );
+    let click_target = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(ViewSpot::Row(turn_three)))
+        .expect("the selected turn row has a rendered click target");
 
-    assert_eq!(
-        app.on_click(TargetId::View(ViewSpot::Row(turn_three))),
-        Effect::None
-    );
+    assert_eq!(app.on_click(click_target.id), Effect::None);
     assert!(!app.session_view_open());
     assert_eq!(app.top(), Some(start));
 }

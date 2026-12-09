@@ -13,7 +13,7 @@ use crate::context_view::{self, ContextFold, Sized};
 use crate::keys::{Edit, Key};
 use crate::shell;
 use crate::swapped::{Frame, List, Spot};
-use crate::usage_view::UsageFold;
+use crate::usage_view::{self, UsageFold};
 use contract::ErrorCode;
 use contract::commands::Command;
 use contract::events::{
@@ -472,12 +472,8 @@ impl App {
                     .iter()
                     .enumerate()
                     .filter_map(|(at, row)| {
-                        row.first()?
-                            .0
-                            .trim()
-                            .strip_prefix("turn ")?
-                            .parse::<usize>()
-                            .ok()
+                        row.first()
+                            .and_then(|cell| usage_view::displayed_turn_number(&cell.0))
                             .map(|_| at)
                     })
                     .collect()
@@ -490,7 +486,7 @@ impl App {
     fn usage_turn_target(&self, row: usize) -> Option<usize> {
         let frame = self.session_view_screen(0)?;
         let label = frame.rows.get(row)?.first()?.0.trim();
-        let number = label.strip_prefix("turn ")?.parse::<usize>().ok()?;
+        let number = usage_view::displayed_turn_number(label)?;
         let turn_index = number.checked_sub(1)?;
         let seq = self.session_views.usage_turn_starts.get(turn_index)?.1?;
         self.pages().seq_row(self.session()?, seq, 0)
