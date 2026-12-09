@@ -681,6 +681,7 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     // dim budget row with `budget.usd` set.
     let grid = open_view(&mut run, "usage");
     assert_top_row(&grid, "Usage", "/usage");
+    let body = &grid.contents;
     for heading in ["By turn", "By model"] {
         let row = row_with(&grid, heading);
         let at = col_at(&grid, row, heading);
@@ -689,9 +690,9 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
         }
     }
     assert!(
-        !grid.contents.contains("By delegate"),
+        !body.contains("By delegate"),
         "By delegate is absent when no delegate ran\n{}",
-        grid.contents
+        body
     );
     let budget = row_with(&grid, "budget left $20.00 of $20.00");
     let at = col_at(&grid, budget, "budget left $20.00 of $20.00");
