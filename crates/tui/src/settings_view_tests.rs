@@ -3191,6 +3191,16 @@ fn settings_footers_name_the_active_keys_in_each_view_state() {
         footer_line(&search, 140),
         "↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer · Delete reset · Ctrl+G open file · Backspace erase · Esc close"
     );
+    one(&mut search, &fake, Key::Char('a'));
+    assert_eq!(
+        footer_line(&search, 140),
+        "↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer · Delete reset · Ctrl+G open file · Backspace erase · Esc cancel"
+    );
+    one(&mut search, &fake, Key::Esc);
+    assert_eq!(
+        footer_line(&search, 140),
+        "↑↓/PgUp/PgDn move · ←→ query · / search · Enter change · Tab layer · Delete reset · Ctrl+G open file · Backspace erase · Esc close"
+    );
 
     let field_fake = editor_fake();
     let mut field = at(&field_fake, "tui.editor");
@@ -3215,6 +3225,29 @@ fn settings_footers_name_the_active_keys_in_each_view_state() {
         "↑↓/PgUp/PgDn move · Enter/Space edit · Delete remove · ⌥↑⌥↓ move · Esc back"
     );
 
+    let path_fake = Fake::new(rows());
+    let deny_fake = Fake::new(row_on(
+        "sandbox.deny_read",
+        "Sandbox denied paths",
+        SettingsTab::Permissions,
+        value("[]"),
+        "global",
+        ANY,
+        SettingControl::StringList,
+    ));
+    for (fake, key) in [
+        (&path_fake, "sandbox.allow_write"),
+        (&deny_fake, "sandbox.deny_read"),
+    ] {
+        let page_settings = page(fake, key);
+        let footer = footer_line(&page_settings, 140);
+        assert_eq!(
+            footer,
+            "↑↓/PgUp/PgDn move · Enter edit · Delete remove · ⌥↑⌥↓ move · Esc back"
+        );
+        assert!(!footer.contains("Space"), "{key}: {footer}");
+    }
+
     let object_page = page(&fake, "repository_extensions");
     assert_eq!(
         footer_line(&object_page, 140),
@@ -3230,7 +3263,7 @@ fn settings_footers_name_the_active_keys_in_each_view_state() {
     });
     assert_eq!(
         footer_line(&browser, 140),
-        "↑↓/PgUp/PgDn move · → open · ← up · Enter pick · Esc cancel"
+        "↑↓/PgUp/PgDn move · → open · ← up · Enter pick · Esc back"
     );
 
     let cards_fake = Fake::new(row_on(

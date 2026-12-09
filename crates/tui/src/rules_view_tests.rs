@@ -263,7 +263,7 @@ fn the_headings_are_bold_and_the_x_is_in_error() {
     );
     assert_eq!(
         frame.footer,
-        "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
+        "↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
     );
     assert!(frame.list.is_gutter());
 }
@@ -276,7 +276,7 @@ fn rows_name_esc_close_only_in_the_footer() {
     assert_eq!(title, " Rules  /rules");
     assert_eq!(
         footer,
-        "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
+        "↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
     );
 }
 

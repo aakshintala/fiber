@@ -214,9 +214,9 @@ fn ready_report_draws_the_shared_facts_in_group_order() {
     );
     assert_eq!(
         doctor.frame(100, 40).footer,
-        "↑↓ move · Enter open · Esc close"
+        "↑↓/PgUp/PgDn move · Enter open · Esc close"
     );
-    assert_eq!(lines[39], "↑↓ move · Enter open · Esc close");
+    assert_eq!(lines[39], "↑↓/PgUp/PgDn move · Enter open · Esc close");
 }
 
 #[test]
@@ -299,12 +299,19 @@ fn detail_pages_scroll_show_exact_footer_and_escape_back() {
         .expect("PATH action row");
     assert!(matches!(doctor.key(&Key::Enter, 80, 12), Act::Stay));
     assert_eq!(doctor.frame(80, 12).title, "PATH");
-    assert_eq!(doctor.frame(80, 12).footer, "↑↓ scroll · Esc back");
+    assert_eq!(
+        doctor.frame(80, 12).footer,
+        "↑↓/PgUp/PgDn scroll · Esc back"
+    );
     let before = screen(&doctor, 80, 12);
     assert!(matches!(doctor.key(&Key::PageDown, 80, 12), Act::Stay));
     let after = screen(&doctor, 80, 12);
     assert_ne!(before, after);
-    assert!(after.iter().any(|row| row == "↑↓ scroll · Esc back"));
+    assert!(
+        after
+            .iter()
+            .any(|row| row == "↑↓/PgUp/PgDn scroll · Esc back")
+    );
     assert!(matches!(doctor.key(&Key::Esc, 80, 12), Act::Stay));
     assert_eq!(doctor.frame(80, 12).title, "Doctor");
     assert!(doctor.frame(80, 12).rows[path_row][0].1 == Some(Spot::Row(path_row)));
