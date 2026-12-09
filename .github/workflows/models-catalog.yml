@@ -74,7 +74,59 @@ jobs:
           step_name="Generate model lists"
           exec > >(tee "$logs/${step_name// /-}.log") 2>&1
           trap 'rc=$?; printf "%s\n" "$step_name" > "$logs/failed"; exit "$rc"' ERR
-          cargo xtask models-dev
+          stderr_log="$logs/${step_name// /-}.stderr.log"
+          if cargo xtask models-dev 2> "$stderr_log"; then
+            :
+          else
+            rc=$?
+            cat "$stderr_log" >&2
+            printf "%s\n" "$step_name" > "$logs/failed"
+            exit "$rc"
+          fi
+          cat "$stderr_log" >&2
+          awk '/^skipped / { sub(/^skipped /, ""); sub(/: no thinking row$/, ""); print }' \
+            "$stderr_log" > "$RUNNER_TEMP/models-catalog-skipped"
+
+      - name: Sync the thinking-row issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: 'Model catalog: models without a thinking row'
+        run: |
+          set -Eeuo pipefail
+          logs="$RUNNER_TEMP/models-catalog-logs"
+          mkdir -p "$logs"
+          step_name="Sync the thinking-row issue"
+          exec > >(tee "$logs/${step_name// /-}.log") 2>&1
+          trap 'rc=$?; printf "%s\n" "$step_name" > "$logs/failed"; exit "$rc"' ERR
+          skipped="$RUNNER_TEMP/models-catalog-skipped"
+          body_file="$RUNNER_TEMP/models-catalog-issue.md"
+          if [ -s "$skipped" ]; then
+            {
+              echo "Models in the nightly catalog without a thinking row:"
+              echo
+              cat "$skipped"
+            } > "$body_file"
+          fi
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" --json number,title \
+            -q "map(select(.title == \"$TITLE\")) | .[0].number // empty")
+          if [ -s "$skipped" ]; then
+            if [ -n "$number" ]; then
+              current=$(gh issue view "$number" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
+              desired=$(cat "$body_file")
+              if [ "$current" = "$desired" ]; then
+                echo "The thinking-row issue already has the current model list"
+              else
+                gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body-file "$body_file"
+              fi
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$body_file"
+            fi
+          elif [ -n "$number" ]; then
+            gh issue close "$number" --repo "$GITHUB_REPOSITORY" \
+              --comment "No models without a thinking row remain in the nightly catalog."
+          else
+            echo "No models without a thinking row and no open issue"
+          fi
 
       - name: Check for changes
         id: changes
