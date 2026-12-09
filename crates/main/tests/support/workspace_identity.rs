@@ -52,7 +52,7 @@ pub(crate) fn await_workspace_identity(
     session: &str,
     what: &str,
     roots: &[String],
-    log: &[Value],
+    read_log: impl FnOnce() -> Vec<Value>,
 ) {
     let identified = until(client, what, |line| {
         line["session_id"] == session && line["kind"] == "workspace_identified"
@@ -63,7 +63,8 @@ pub(crate) fn await_workspace_identity(
         "the fresh session records its own repository roots"
     );
 
-    assert_identity_order(log);
+    let log = read_log();
+    assert_identity_order(&log);
     let identities: Vec<_> = log
         .iter()
         .enumerate()
