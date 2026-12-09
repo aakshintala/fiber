@@ -1417,7 +1417,9 @@ fn a_hub_resume_into_the_same_repository_with_a_later_commit_is_allowed() {
 #[test]
 fn a_hub_resume_with_an_identity_and_deleted_workspace_keeps_no_longer_exists() {
     let setup = Setup::new_with_fr_root();
-    let workspace = setup.workspace();
+    // The live session records its getcwd, which is canonical: on macOS
+    // `/var` is a symlink to `/private/var`, so the text form mismatches.
+    let workspace = fs::canonicalize(setup.workspace()).unwrap();
     init_identity_repo(&workspace, "original");
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     setup.provider(&server);

@@ -9353,14 +9353,12 @@ fn an_isolated_fork_records_and_holds_its_own_worktree_and_explains_its_workspac
     let parent_id = lines[0]["session_id"].as_str().unwrap();
     let fork_lines = read_lines(&fork_log);
     // `docs/events.md`, "Kinds", defines these lines; cross-trigger order
-    // is open, so the durable lines are asserted as a multiset.
-    support::assert_kinds_multiset(
-        &durable_lines(&fork_lines),
-        &FORK_DURABLE_SEGMENTS.concat(),
-        &[],
-        None,
-        COUNT_DOC,
-    );
+    // is open, so the durable lines are asserted as a multiset. The fork
+    // runs in its own worktree, so the background identity write lands
+    // before the exit (`docs/events.md`, "`workspace_identified`").
+    let mut expected = FORK_DURABLE_SEGMENTS.concat();
+    expected.push("workspace_identified");
+    support::assert_kinds_multiset(&durable_lines(&fork_lines), &expected, &[], None, COUNT_DOC);
     let parent_body = fork_call_request(&server, "scan the tree");
     let fork_body = fork_first(&server);
     let (parent_input, fork_input) = assert_continues(&parent_body, &fork_body, parent_id);
