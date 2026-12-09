@@ -568,16 +568,18 @@ fn offline_dump_provider_runs_a_sweep_without_credentials() {
     let set = setup.root.path().join("set.jsonl");
     std::fs::write(&set, entry_json("dump_01", "\"pass\"")).unwrap();
     let set_path = set.display().to_string();
-    for with_notes in [false, true] {
-        let dump_dir = setup.root.path().join(if with_notes {
-            "with-notes"
-        } else {
-            "empty-notes"
-        });
+    for (sequence, with_notes) in [(false, false), (false, true), (true, false), (true, true)] {
+        let dump_dir = setup
+            .root
+            .path()
+            .join(format!("sequence-{sequence}-notes-{with_notes}"));
         let dump_path = dump_dir.display().to_string();
         let mut args = vec![
             "--models", "fake/m", "--set", &set_path, "--runs", "1", "--dump", &dump_path,
         ];
+        if sequence {
+            args.push("--seq");
+        }
         if with_notes {
             args.extend(["--notes", &notes_path]);
         }
