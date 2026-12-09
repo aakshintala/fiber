@@ -47,3 +47,12 @@ crates/doors/src/client_tests.rs:2594-2595	fiber-5852	plan	2026-12-09T22:12:39Z	
 crates/hub/src/connection_tests.rs:6886-6887	fiber-5852	plan	2026-12-09T22:12:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
 crates/hub/src/relay_tests.rs:6955-6956	fiber-5852	plan	2026-12-09T22:12:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
 docs/testing/running.md:76-80	fiber-5852	plan	2026-12-09T22:12:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+crates/main/tests/support/workspace_identity.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
+crates/main/tests/support/mod.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
+crates/main/tests/delegation/delegates.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
+crates/main/tests/hub_daemon/hub_start_worktree.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
+crates/main/tests/tool_calls/sandbox.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
+crates/main/tests/session_turns/resume.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
+crates/main/tests/session_turns/rewind.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
+crates/main/tests/commands/change_workspace.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
+crates/main/tests/extension_host/extension_project.rs	fiber-5847	plan	2026-12-09T22:33:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/refactor/5847-workspace-identity-helper	
