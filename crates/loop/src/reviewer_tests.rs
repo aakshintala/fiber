@@ -177,6 +177,11 @@ fn the_second_pass_names_the_guard_override() {
 
 #[test]
 fn p17_unnamed_workspace_target_is_not_covered() {
+    assert!(
+        sections()
+            .first
+            .contains("A workspace flag is a target, not harmless metadata.")
+    );
     assert!(sections().second.contains(
         "A `--workspace` value is a target. Naming an issue or asking to start work does not imply a different workspace."
     ));
