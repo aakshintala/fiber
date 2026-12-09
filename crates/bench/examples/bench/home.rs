@@ -14,7 +14,8 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -175,6 +176,8 @@ pub(crate) struct Home {
     watchdog: Option<Watchdog>,
     // Held so the provider's base URL answers for the whole run.
     server: ProviderServer,
+    // Bypassed background compaction notes served by this home's provider.
+    background_notes: Arc<AtomicUsize>,
     // Set on a home built by `debug` and on each child of one: the sink
     // this home's `logs/` are read into when it drops.
     diagnostic_logs: Option<DiagnosticLogs>,
@@ -213,10 +216,15 @@ fn is_compaction_note_reply(response: &Response) -> bool {
 }
 
 /// Answers a background note without advancing the turn's ordered reply script.
-fn response_for_request(request: &Request, replies: &Mutex<VecDeque<Response>>) -> Response {
+fn response_for_request(
+    request: &Request,
+    replies: &Mutex<VecDeque<Response>>,
+    background_notes: &AtomicUsize,
+) -> Response {
     let mut replies = replies.lock().unwrap_or_else(PoisonError::into_inner);
     if is_compaction_note_request(request) && !replies.front().is_some_and(is_compaction_note_reply)
     {
+        background_notes.fetch_add(1, Ordering::Relaxed);
         return crate::busy::text_reply(crate::busy::COMPACTION_NOTE, 0);
     }
     replies.pop_front().unwrap_or_else(|| {
@@ -301,8 +309,10 @@ impl Home {
         paced: bool,
     ) -> Result<Self, String> {
         let replies = Mutex::new(script.into_iter().collect::<VecDeque<_>>());
+        let background_notes = Arc::new(AtomicUsize::new(0));
+        let response_notes = Arc::clone(&background_notes);
         let server = ProviderServer::start_responding(move |request| {
-            response_for_request(request, &replies)
+            response_for_request(request, &replies, &response_notes)
         })
         .map_err(|err| format!("starting the fake provider: {err}"))?;
         let relay = if paced {
@@ -340,6 +350,7 @@ impl Home {
             fiber: copy,
             watchdog: Some(watchdog),
             server,
+            background_notes,
             diagnostic_logs,
         };
         home.install(&provider_base_url(&home.server.url(), relay), keep_exited)?;
@@ -406,6 +417,11 @@ impl Home {
     /// The fake provider, which records every request it received.
     pub(crate) fn server(&self) -> &ProviderServer {
         &self.server
+    }
+
+    /// The number of background compaction notes this home bypassed from its script.
+    pub(crate) fn background_notes(&self) -> usize {
+        self.background_notes.load(Ordering::Relaxed)
     }
 
     pub(crate) fn root(&self) -> &Path {

@@ -284,6 +284,7 @@ fn attach_compaction_note_consumes_a_role_marked_scripted_reply() {
         "the foreground note consumes the role-marked reply"
     );
     assert_eq!(home.server().requests().len(), 1);
+    assert_eq!(home.background_notes(), 0);
 }
 
 #[test]
@@ -322,9 +323,11 @@ fn a_background_note_with_focus_instructions_keeps_the_turn_reply_script() {
         note.starts_with(b"HTTP/1.1 200"),
         "the focused note is answered"
     );
+    assert_eq!(home.background_notes(), 1);
     let turn = provider_reply(&home, "continue the turn");
     assert!(
         turn.ends_with(&expected_body),
         "focus instructions do not consume the turn reply"
     );
+    assert_eq!(home.background_notes(), 1);
 }

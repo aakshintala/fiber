@@ -466,14 +466,27 @@ pub(crate) fn expect(notes: &mut Vec<String>, what: &str, got: usize, want: usiz
 }
 
 /// The self-checks of a turn that ran `calls` tool calls, one model
-/// request more than that, and no compaction.
+/// request more than that, and exactly `expected_background_notes` bypassed notes.
 fn check_turn(
     notes: &mut Vec<String>,
-    server: &ProviderServer,
+    home: &Home,
     lines: &[(usize, Value)],
     calls: usize,
+    expected_background_notes: usize,
 ) {
-    expect(notes, "model requests", server.requests().len(), calls + 1);
+    let background_notes = home.background_notes();
+    expect(
+        notes,
+        "background compaction notes",
+        background_notes,
+        expected_background_notes,
+    );
+    expect(
+        notes,
+        "model requests",
+        home.server().requests().len(),
+        calls + 1 + background_notes,
+    );
     expect(
         notes,
         "completed tool calls",
@@ -548,7 +561,7 @@ fn busy_turn(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> 
         let (rss, retained) = measured?;
         stopped?;
         let lines = read_log(home, &id)?;
-        check_turn(notes, home.server(), &lines, TOOL_CALLS);
+        check_turn(notes, home, &lines, TOOL_CALLS, 1);
         busy_turn_samples(rss, retained, &lines, turn.content)
     })
 }
@@ -671,11 +684,18 @@ fn ten_turns(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> 
         let (first, last) = measured?;
         stopped?;
         let lines = read_log(home, &id)?;
+        let background_notes = home.background_notes();
+        expect(
+            notes,
+            "background compaction notes",
+            background_notes,
+            TEN_TURNS,
+        );
         expect(
             notes,
             "model requests",
             home.server().requests().len(),
-            TEN_TURNS * (TOOL_CALLS + 2),
+            TEN_TURNS * (TOOL_CALLS + 2) + background_notes,
         );
         expect(
             notes,
@@ -751,7 +771,7 @@ fn fsyncs(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> {
         let strace =
             fs::read_to_string(&out).map_err(|err| format!("reading {}: {err}", out.display()))?;
         let lines = read_log(home, &id)?;
-        check_turn(notes, home.server(), &lines, TOOL_CALLS);
+        check_turn(notes, home, &lines, TOOL_CALLS, 1);
         Ok(vec![(
             "fsyncs",
             json!({
@@ -800,7 +820,7 @@ fn web_fetch(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> 
         let rss = measured?;
         stopped?;
         expect(notes, "page requests", site.requests().len(), 1);
-        check_turn(notes, home.server(), &read_log(home, &id)?, 1);
+        check_turn(notes, home, &read_log(home, &id)?, 1, 0);
         Ok(vec![("web_fetch_rss_kib", json!(rss))])
     })
 }
