@@ -545,7 +545,7 @@ pub(crate) struct Sized {
 
 fn tool_definitions_frame(fold: &ContextFold, rate: Rate, list: List, width: u16) -> Frame {
     let mut rows = Vec::new();
-    let body_width = usize::from(width.saturating_sub(4));
+    let body_width = crate::swapped::body_width(usize::from(width));
     for (group, definitions) in definition_groups(fold) {
         rows.push(vec![(group.heading(), None, group.ink())]);
         let mut definitions = definitions;
@@ -734,9 +734,12 @@ fn tool_results_rows(fold: &ContextFold, rate: Rate, width: u16) -> ResultRows {
                     rows.push((indented(row("(empty)", Ink::Muted)), None));
                 } else {
                     rows.extend(
-                        crate::format::wrap(content, usize::from(width.saturating_sub(4).max(1)))
-                            .into_iter()
-                            .map(|line| (indented(row(line, Ink::Plain)), None)),
+                        crate::format::wrap(
+                            content,
+                            crate::swapped::body_width(usize::from(width)).max(1),
+                        )
+                        .into_iter()
+                        .map(|line| (indented(row(line, Ink::Plain)), None)),
                     );
                 }
             } else {
@@ -798,10 +801,13 @@ fn tool_definition_frame(fold: &ContextFold, at: usize, list: List, width: u16) 
         .unwrap_or(serde_json::Value::Null);
     let pretty =
         serde_json::to_string_pretty(&definition).unwrap_or_else(|_| definition.to_string());
-    let rows = crate::format::wrap(&pretty, usize::from(width.saturating_sub(4).max(1)))
-        .into_iter()
-        .map(|line| vec![(line, None, Ink::Plain)])
-        .collect();
+    let rows = crate::format::wrap(
+        &pretty,
+        crate::swapped::body_width(usize::from(width)).max(1),
+    )
+    .into_iter()
+    .map(|line| vec![(line, None, Ink::Plain)])
+    .collect();
     Frame {
         title: format!("Tool definition · {name}"),
         command: "/context".to_owned(),
@@ -830,7 +836,10 @@ fn system_prompt_frame(fold: &ContextFold, rate: Rate, list: List, width: u16) -
         (vec!["(empty)".to_owned()], Ink::Muted)
     } else {
         (
-            crate::format::wrap(prompt, usize::from(width.saturating_sub(4).max(1))),
+            crate::format::wrap(
+                prompt,
+                crate::swapped::body_width(usize::from(width)).max(1),
+            ),
             Ink::Plain,
         )
     };
@@ -909,7 +918,7 @@ pub(crate) fn frame(
         };
         let span = trigger.unwrap_or(sized.window);
         // The bar follows the shared body width, then leaves the row indent's two columns.
-        let body_width = width.saturating_sub(4);
+        let body_width = crate::swapped::body_width(usize::from(width));
         let cells = usize::from(body_width.saturating_sub(2));
         let runs = if sized.window == 0 {
             Vec::new()

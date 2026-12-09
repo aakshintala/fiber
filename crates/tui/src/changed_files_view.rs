@@ -844,7 +844,7 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
     let target = "Open in editor ›";
     let gap = {
         let gap_w = usize::from(width)
-            .saturating_sub(4)
+            .saturating_sub(crate::swapped::FRAME_INSET)
             .saturating_sub(crate::text::width(&safe_line(path)) + crate::text::width(target))
             .max(2);
         " ".repeat(gap_w)

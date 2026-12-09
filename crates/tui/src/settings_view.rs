@@ -16,7 +16,9 @@ use crate::configure::{Configure, Layer, SettingRow, Shown, WriteScope};
 use crate::input::Draft;
 use crate::keys::{Edit, Key};
 use crate::layout::{PANEL_CEILING, PANEL_FLOOR, RAIL_CEILING, RAIL_FLOOR, share_of};
-use crate::swapped::{Chrome, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_height};
+use crate::swapped::{
+    Chrome, FRAME_INSET, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_height,
+};
 use crate::text;
 use crate::theme::Role;
 use crate::view::panel::{
@@ -2437,7 +2439,7 @@ impl Settings {
                 vec![(
                     text::cut(
                         &path.file_name().unwrap_or_default().to_string_lossy(),
-                        width.saturating_sub(4 + GUTTER),
+                        width.saturating_sub(FRAME_INSET + GUTTER),
                         "…",
                     ),
                     None,
@@ -3381,7 +3383,13 @@ impl Settings {
         let suffix_room = suffix.as_ref().map_or(0, |suffix| text::width(suffix));
         let room = width
             .saturating_sub(
-                GUTTER + 4 + layout.label_col + GAP + tag_room + annotation_room + suffix_room,
+                GUTTER
+                    + FRAME_INSET
+                    + layout.label_col
+                    + GAP
+                    + tag_room
+                    + annotation_room
+                    + suffix_room,
             )
             .max(1);
         let shown = text::cut(&value, room, "…");
@@ -3399,7 +3407,7 @@ impl Settings {
             ));
         }
         if let Some(name) = annotation {
-            let gap = width.saturating_sub(4 + used + text::width(&name));
+            let gap = width.saturating_sub(FRAME_INSET + used + text::width(&name));
             cells.push((format!("{}{name}", " ".repeat(gap)), None, Ink::Muted));
         }
         cells
@@ -3544,7 +3552,7 @@ impl Settings {
                 if !row.known() {
                     text.push_str(" (not installed)");
                 }
-                let text = text::cut(&text, width.saturating_sub(4 + GUTTER), "…");
+                let text = text::cut(&text, width.saturating_sub(FRAME_INSET + GUTTER), "…");
                 // The focused row's mark draws in `accent`, bold.
                 let ink = if at == cards.list.selected() {
                     Ink::Bold(Role::Accent)
