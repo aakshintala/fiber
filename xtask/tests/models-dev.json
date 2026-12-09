@@ -14698,6 +14698,33 @@
         "provider": {},
         "tool_call": true
       },
+      "muse-ember-1.1-free": {
+        "cost": {
+          "cache_read": 0,
+          "input": 0,
+          "output": 0
+        },
+        "limit": {
+          "context": 1048576,
+          "output": 270000
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image",
+            "video",
+            "pdf"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Muse Ember 1.1 Free",
+        "provider": {
+          "npm": "@ai-sdk/openai"
+        },
+        "tool_call": true
+      },
       "muse-spark-1.2-contributor": {
         "cost": {
           "cache_read": 0.002,

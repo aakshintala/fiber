@@ -504,6 +504,13 @@ const OPENCODE_GO: Package = Package {
         // accepts low, medium, high, xhigh and max (thinking cannot be
         // disabled); models.dev names the same five for this id.
         ("minimax-m3.1-flash", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-09): reasoning
+        // options are minimal, low, medium, high, xhigh and max.
+        (
+            "muse-ember-1.1-free",
+            MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
+            None,
+        ),
         // research/opencode-thinking/raw/go-muse-spark-1.2-contributor.json:
         // the route enumerates minimal through xhigh.
         (
