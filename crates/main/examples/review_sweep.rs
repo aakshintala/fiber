@@ -146,8 +146,15 @@ fn run(argv: &[String]) -> Result<(), String> {
             live,
             dump,
             seq,
+            notes,
             ..
         } => {
+            let notes = match notes {
+                Some(path) => std::fs::read_to_string(&path).map_err(|error| {
+                    format!("cannot read notes from {}: {error}", path.display())
+                })?,
+                None => String::new(),
+            };
             // The special table is for the labelled coverage set; another
             // file named coverage.jsonl may have content that would misrender.
             let coverage_set = set.as_ref().is_some_and(|path| {
@@ -202,6 +209,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                             provider: &provider,
                             clock: &clock,
                             model: &sweep_model,
+                            notes: &notes,
                             budget: &budget,
                         },
                         || {
@@ -216,7 +224,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                             if let Some(dumper) = &dumper {
                                 dumper.begin_entry();
                             }
-                            sweep::drive(entry, &provider, &clock, &sweep_model, &budget)
+                            sweep::drive(entry, &provider, &clock, &sweep_model, &notes, &budget)
                         })?;
                     (tallies, outcomes, truncated, 0)
                 };
