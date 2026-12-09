@@ -383,7 +383,7 @@ impl Loop {
             recorded,
             pending.usage.lookup.clone(),
             Some(&pending.usage.turn),
-            None,
+            Some(pending.action()),
         )?;
         pending.mark_usage_recorded();
         Ok(())
@@ -446,7 +446,7 @@ impl Loop {
     /// already carried before it are marked so the restart does not repeat them.
     fn take_background_note(
         &mut self,
-    ) -> Result<Option<(contract::provider::Reply, BackgroundTail)>, Error> {
+    ) -> Result<Option<(contract::provider::Reply, BackgroundTail, ActionId)>, Error> {
         let Some(mut pending) = self.compaction.background.take() else {
             return Ok(None);
         };
@@ -487,7 +487,7 @@ impl Loop {
         {
             return Ok(None);
         }
-        Ok(Some((reply, tail)))
+        Ok(Some((reply, tail, pending.action().clone())))
     }
 
     /// The check before each request (`docs/loop.md`, "One step"): compacts

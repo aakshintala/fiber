@@ -593,12 +593,13 @@ cut with "…". The cards draw:
   `summary` connection.
 - **Jobs.** "N running" in `attention` while one runs, then a dim "▸".
 - **Quota.** "extension" dim in the title. Each limit is its name dim with
-  the share left right-aligned, and a bar of ▆ under it in `accent`, or in
-  `error` with the share when little is left. A window shows `100 -
-  percent_used`, floored at zero, as a rounded whole percent. A credit with
-  a positive limit shows remaining divided by limit, clamped to 0–100%.
-  The figure and bar use `error` at or past `quota.notice_at` percent used
-  (default 80). A reset window says "reset" with a full `accent` bar.
+  the share left right-aligned, and a bar of ▆ under it: `accent` at 25%
+  left and above, `warning` below 25%, `error` below 10%. A window shows
+  `100 - percent_used`, floored at zero, as a rounded whole percent. A
+  credit with a positive limit shows remaining divided by limit, clamped
+  to 0–100%. The figure uses `error` at or past `quota.notice_at` percent
+  used (default 80); the bar's tiers are by share left, independent of that
+  threshold. A reset window says "reset" with a full `accent` bar.
   A credit without a positive limit shows remaining to two decimals, with
   no bar or `error` colour. The bar fills to the share left, rounded to
   the nearest cell, with at least one cell for any positive share.
@@ -989,16 +990,38 @@ install still running.
   $20.00" dim, or "no budget set (budget.usd)" when there is no budget. The
   footer reads "↑↓ move · Enter go to turn · Esc close".
 - **The quota view,** `/quota`: one row per entry of the `quota` answer
-  (`docs/events.md`), in its order, with the same name, figure and bar as
-  the panel card. The top row reads "Quota" bold and "  /quota" dim. The
-  footer ends with "Esc close". Each window's reset time follows its
-  bar, dim ("resets in 3h12m"). An unreachable entry shows its last value
-  and "unreachable" in `error`, or "unreachable" alone when it has no
-  last value. With no entries, one dim line reads "No provider reports
-  quota". While the fetch is in flight, the top row shows "fetching" dim.
-  Opening the view sends `quota` with `fetch: true`.
-  The view draws the cached answer at once and redraws on the fetch's
-  answer, which also updates the panel card.
+  (`docs/events.md`), in its order. Each provider is a heading: the
+  provider bold in `accent`, then " · <credential>" dim, with a blank row
+  between providers. Each window is one row: its name dim, padded to the
+  longest name; a bar 24 cells wide; the percentage left bold, then
+  " left"; then "resets in 3h12m" dim; then the pace words. The bar fills
+  from the left with what is left: `accent` at 25% left and above,
+  `warning` below 25%, `error` below 10%, and empty cells `rule`. When the
+  window has `window_ms` and `resets_at`, a bold `text` "┃" sits in the bar
+  at the share of the window still to run, `(resets_at − now) / window_ms`:
+  the bar ending to the right of the mark means the quota is being used
+  more slowly than the window runs. The pace words follow the reset time:
+  " · under pace" in `accent` when the share left is at or above the share
+  of time left, else " · over pace" with ", out in ~<time>" when the
+  estimate lands before the reset. The time is the remaining share divided
+  by the rate so far, `used / (window_ms − (resets_at − now))`, rounded
+  like the reset time; it reads `warning`, or `error` below 10% left. With
+  no `window_ms` or no `resets_at`, there is no mark and no pace words, and
+  the row is otherwise the same. An unreachable entry reads "unreachable"
+  in `error`, then " · <reason>" dim; with a last value, the row is drawn
+  from it and "unreachable · <reason>" takes the pace words' place. A
+  `credit` entry is one row: "credit", then "$12.40 left of $20.00" bold,
+  and a bar like the windows' when it has a limit. Below 80 columns, the pace
+  words move to a second row under the bar, indented. On a narrow row the
+  name cuts first, at its end with "…" at a word boundary, then whole
+  elements drop from the right — the reset time first, then the
+  percentage — while the bar stays; no value is ever drawn partly. The top
+  row reads "Quota" bold and "  /quota" dim, with " · fetching" while the
+  fetch is in flight. Its footer reads "↑↓/PgUp/PgDn scroll · Esc close":
+  ↑↓ scrolls, and the shared frame's Esc closes the view. With no entries,
+  one dim line reads "No provider reports quota". Opening the view sends
+  `quota` with `fetch: true`. The view draws the cached answer at once
+  and redraws on the fetch's answer, which also updates the panel card.
 - **The status view,** `/status`: what the terminal already holds about the
   session on screen, asking nothing. The top row reads "Status" bold and
   "  /status" dim. Its footer reads "↑↓/PgUp/PgDn move · Esc close", with
