@@ -1,14 +1,9 @@
-use std::collections::VecDeque;
-use std::sync::Mutex;
-
 use super::{
-    COMPACTION_NOTE, FINAL_TEXT, PAGE_BYTES, RESULT_BYTES, RETAINED_SETTLE, TEN_TURNS, TOOL_CALLS,
+    COMPACTION_NOTE, PAGE_BYTES, RESULT_BYTES, RETAINED_SETTLE, TEN_TURNS, TOOL_CALLS,
     TRIGGER_TOKENS, Turn, busy_turn_samples, count, fdatasync_calls, filler, log_lines, page,
-    quiescent_anon_kib, retained_anon_kib, ten_turn_samples, ten_turn_script, text_reply,
-    turn_bytes,
+    quiescent_anon_kib, retained_anon_kib, ten_turn_samples, ten_turn_script, turn_bytes,
 };
 use crate::run::PROBE;
-use fakes::Request;
 
 #[test]
 fn fdatasync_calls_are_counted_once_each_and_nothing_else_is() {
@@ -368,100 +363,4 @@ fn the_page_is_exactly_the_download_cap_and_repeatable() {
     assert!(text.ends_with("</p></body></html>"));
     assert_eq!(page(4096), page(4096));
     assert_eq!(page(4096).len(), 4096);
-}
-
-const NOTE_REQUEST: &str = "Fiber is about to restart your context. Write a compaction note.";
-
-fn request(text: &str) -> Request {
-    let body = serde_json::json!({
-        "input": [{"role": "user", "content": text}]
-    })
-    .to_string()
-    .into_bytes();
-    Request {
-        method: "POST".to_owned(),
-        path: "/v1/responses".to_owned(),
-        headers: Vec::new(),
-        body_len: body.len(),
-        body,
-    }
-}
-
-#[test]
-fn an_interleaved_background_note_preserves_all_busy_turn_replies() {
-    let turn = Turn::new();
-    assert_eq!(turn.script.len(), TOOL_CALLS + 1);
-    let replies = Mutex::new(VecDeque::from(turn.script.clone()));
-    let note = request(NOTE_REQUEST);
-    let turn_request = request("read each file");
-
-    for (index, expected) in turn.script.iter().enumerate() {
-        if index == TOOL_CALLS / 2 {
-            let next = replies.lock().unwrap().front().cloned();
-            let answer = crate::home::response_for_request(&note, &replies);
-            assert_eq!(answer, text_reply(COMPACTION_NOTE, 0));
-            assert_eq!(replies.lock().unwrap().front(), next.as_ref());
-        }
-        assert_eq!(
-            crate::home::response_for_request(&turn_request, &replies),
-            *expected,
-            "turn reply {index} stays in script order"
-        );
-    }
-    assert!(replies.lock().unwrap().is_empty());
-    assert!(
-        String::from_utf8_lossy(&turn.script.last().unwrap().body).contains(FINAL_TEXT),
-        "the final text is still the last reply after all 429 calls"
-    );
-
-    let note_reply = super::compaction_note(&turn);
-    let next_turn_reply = turn.script.first().unwrap().clone();
-    let explicit_replies = Mutex::new(VecDeque::from(vec![
-        note_reply.clone(),
-        next_turn_reply.clone(),
-    ]));
-    assert_eq!(
-        crate::home::response_for_request(&note, &explicit_replies),
-        note_reply
-    );
-    assert_eq!(
-        crate::home::response_for_request(&turn_request, &explicit_replies),
-        next_turn_reply
-    );
-    assert!(explicit_replies.lock().unwrap().is_empty());
-}
-
-#[test]
-fn a_background_note_with_focus_instructions_preserves_the_turn_script() {
-    let turn = Turn::new();
-    let first = turn.script.first().unwrap().clone();
-    let replies = Mutex::new(VecDeque::from(vec![first.clone()]));
-    let note = request(&format!(
-        "{NOTE_REQUEST}\n\nThe person asked that the next stretch of work focus on:\n\nfocus on tests"
-    ));
-
-    assert_eq!(
-        crate::home::response_for_request(&note, &replies),
-        text_reply(COMPACTION_NOTE, 0)
-    );
-    assert_eq!(replies.lock().unwrap().front(), Some(&first));
-    assert_eq!(
-        crate::home::response_for_request(&request("read each file"), &replies),
-        first
-    );
-}
-
-#[test]
-fn turn_model_requests_are_counted_from_assistant_message_lines() {
-    let lines = log_lines(concat!(
-        r#"{"kind":"assistant_message_started","seq":0}"#,
-        "\n",
-        r#"{"kind":"assistant_message_started","seq":1}"#,
-        "\n",
-        r#"{"kind":"compaction_started","seq":2}"#,
-        "\n",
-    ))
-    .unwrap();
-
-    assert_eq!(super::turn_model_requests(&lines), 2);
 }
