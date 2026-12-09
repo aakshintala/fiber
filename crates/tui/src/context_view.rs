@@ -750,12 +750,15 @@ fn system_prompt_frame(fold: &ContextFold, rate: Rate, list: List, width: u16) -
         |tokens| format!("~{} tokens", about(tokens)),
     );
     let mut rows = vec![vec![(size, None, Ink::Muted)]];
-    let lines = if prompt.is_empty() {
-        vec!["(empty)".to_owned()]
+    let (lines, ink) = if prompt.is_empty() {
+        (vec!["(empty)".to_owned()], Ink::Muted)
     } else {
-        crate::format::wrap(prompt, usize::from(width.saturating_sub(4).max(1)))
+        (
+            crate::format::wrap(prompt, usize::from(width.saturating_sub(4).max(1))),
+            Ink::Plain,
+        )
     };
-    rows.extend(lines.into_iter().map(|line| vec![(line, None, Ink::Plain)]));
+    rows.extend(lines.into_iter().map(|line| vec![(line, None, ink)]));
     Frame {
         title: "System prompt".to_owned(),
         command: "/context".to_owned(),

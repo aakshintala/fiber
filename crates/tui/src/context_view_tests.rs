@@ -1056,3 +1056,211 @@ fn largest_shell_results_show_distinct_command_summaries() {
         assert!(shown.contains(command), "missing {command:?} in {shown}");
     }
 }
+
+fn rendered_screen(
+    view: &crate::swapped::Frame,
+    width: u16,
+    height: u16,
+) -> (String, Vec<TargetId>) {
+    let area = Rect::new(0, 0, width, height);
+    let mut buffer = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(view, area, &mut buffer, &mut targets);
+    let screen = (0..area.height)
+        .map(|y| {
+            (0..area.width)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    (
+        screen,
+        targets.into_iter().map(|target| target.id).collect(),
+    )
+}
+
+#[test]
+fn tool_definition_groups_classify_owners_on_the_rendered_screen() {
+    let mut fold = ContextFold::default();
+    fold.fold(&preamble(
+        "prompt",
+        vec![
+            json!({"name": "shell", "registered_by": "builtin", "deferred": false,
+                "definition": {"type": "function"}}),
+            json!({"name": "mcp__fx__peek", "registered_by": "fx", "deferred": false,
+                "definition": {"type": "object"}}),
+            json!({"name": "local_tool", "registered_by": "fixture", "deferred": false,
+                "definition": {}}),
+            json!({"name": "unknown_missing", "deferred": false, "definition": {}}),
+            json!({"name": "unknown_empty", "registered_by": "", "deferred": false,
+                "definition": {}}),
+        ],
+        Some(80),
+    ));
+    fold.page = Page::ToolDefinitions;
+    let view = frame(&fold, rate(), None, List::default(), 80);
+    let (screen, _) = rendered_screen(&view, 80, 24);
+    let headings = ["Built-in", "MCP · fx", "Extension · fixture", "Unknown"];
+    let positions: Vec<usize> = headings
+        .iter()
+        .map(|heading| screen.find(heading).expect("classification heading"))
+        .collect();
+    assert!(positions.windows(2).all(|pair| pair[0] < pair[1]));
+    let unknown = view
+        .rows
+        .iter()
+        .flatten()
+        .find(|(text, _, _)| text == "Unknown")
+        .expect("Unknown heading");
+    assert_eq!(unknown.2, Ink::Muted);
+    assert!(screen.contains("unknown_missing"), "{screen}");
+    assert!(screen.contains("unknown_empty"), "{screen}");
+    insta::assert_snapshot!("context_definition_owner_groups_80x24", screen);
+}
+
+#[test]
+fn empty_pages_and_equal_size_rows_keep_their_screen_content() {
+    let mut fold = ContextFold::default();
+    fold.fold(&preamble(
+        "",
+        vec![
+            json!({"name": "first", "registered_by": "builtin", "deferred": false,
+                "definition": {"type": "object"}}),
+            json!({"name": "second", "registered_by": "builtin", "deferred": false,
+                "definition": {"type": "object"}}),
+            json!({"name": "empty-definition", "registered_by": "builtin",
+                "deferred": false, "definition": {}}),
+        ],
+        Some(80),
+    ));
+
+    fold.page = Page::SystemPrompt;
+    let prompt = frame(&fold, rate(), None, List::default(), 80);
+    let empty_prompt = prompt
+        .rows
+        .iter()
+        .flatten()
+        .find(|(text, _, _)| text == "(empty)")
+        .expect("empty prompt placeholder");
+    assert_eq!(empty_prompt.2, Ink::Muted);
+    let (prompt_screen, _) = rendered_screen(&prompt, 80, 24);
+    insta::assert_snapshot!("context_empty_prompt_80x24", prompt_screen);
+
+    fold.page = Page::ToolDefinitions;
+    let definitions = frame(&fold, rate(), None, List::default(), 80);
+    let definition_row = |name: &str| {
+        definitions
+            .rows
+            .iter()
+            .position(|row| {
+                row.iter()
+                    .map(|(text, _, _)| text.as_str())
+                    .collect::<String>()
+                    .contains(name)
+            })
+            .expect("definition row")
+    };
+    assert!(definition_row("first") < definition_row("second"));
+
+    fold.page = Page::ToolDefinition(2);
+    let empty_definition = frame(&fold, rate(), None, List::default(), 80);
+    let (definition_screen, _) = rendered_screen(&empty_definition, 80, 24);
+    assert!(definition_screen.contains("{}"), "{definition_screen}");
+    insta::assert_snapshot!("context_empty_definition_80x24", definition_screen);
+
+    fold.fold(&requested("first-result", "first-result"));
+    fold.fold(&completed(
+        Some("first-result"),
+        vec![text_part("same".to_owned())],
+    ));
+    fold.fold(&requested("second-result", "second-result"));
+    fold.fold(&completed(
+        Some("second-result"),
+        vec![text_part("same".to_owned())],
+    ));
+    fold.fold(&completed(Some("empty-result"), Vec::new()));
+    fold.fold(&completed(
+        Some("image-result"),
+        vec![json!({"type": "image", "path": "image.png"})],
+    ));
+    fold.page = Page::ToolResults;
+    let results = frame(&fold, rate(), None, List::default(), 80);
+    let result_row = |name: &str| {
+        results
+            .rows
+            .iter()
+            .position(|row| {
+                row.iter()
+                    .map(|(text, _, _)| text.as_str())
+                    .collect::<String>()
+                    .contains(name)
+            })
+            .expect("result row")
+    };
+    assert!(result_row("first-result") < result_row("second-result"));
+    for placeholder in ["(empty)", "[image]"] {
+        let cell = results
+            .rows
+            .iter()
+            .flatten()
+            .find(|(text, _, _)| text == placeholder)
+            .expect("muted result placeholder");
+        assert_eq!(cell.2, Ink::Muted, "{placeholder}");
+    }
+    let image_row = results
+        .rows
+        .iter()
+        .find(|row| row.iter().any(|(text, _, _)| text == "[image]"))
+        .expect("image placeholder row");
+    let image_text = image_row
+        .iter()
+        .map(|(text, _, _)| text.as_str())
+        .collect::<String>();
+    assert!(!image_text.contains("bytes"), "{image_text}");
+    assert!(!image_text.contains("tokens"), "{image_text}");
+    let (results_screen, _) = rendered_screen(&results, 80, 24);
+    insta::assert_snapshot!(
+        "context_equal_empty_and_non_text_results_80x24",
+        results_screen
+    );
+}
+
+#[test]
+fn a_result_without_a_call_has_no_action_target_or_enter_action() {
+    let mut fold = ContextFold::default();
+    fold.fold(&preamble("prompt", Vec::new(), Some(80)));
+    fold.fold(&completed(
+        Some("orphan-result"),
+        vec![text_part("orphan output".to_owned())],
+    ));
+    fold.page = Page::ToolResults;
+    let view = frame(&fold, rate(), None, List::default(), 80);
+    assert_eq!(view.footer, "↑↓/PgUp/PgDn move · Esc back");
+    assert!(
+        view.rows
+            .iter()
+            .flatten()
+            .all(|(_, spot, _)| spot.is_none())
+    );
+    let result_row = view
+        .rows
+        .iter()
+        .position(|row| {
+            row.iter()
+                .map(|(text, _, _)| text.as_str())
+                .collect::<String>()
+                .contains("tool")
+        })
+        .expect("orphan result row");
+    assert!(
+        fold.result_action_at_row(result_row, rate(), None, 80)
+            .is_none()
+    );
+    let (screen, _targets) = rendered_screen(&view, 80, 24);
+    assert!(screen.contains("orphan output"), "{screen}");
+    assert!(!screen.contains("Enter open"), "{screen}");
+    insta::assert_snapshot!("context_result_without_call_80x24", screen);
+}

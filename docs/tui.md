@@ -1043,27 +1043,59 @@ install still running.
   system prompt, tool definitions, tool results since the compaction in force,
   and messages, which takes the rest of the session's context total. Each
   of the first three is estimated from its bytes at the session's own
-  tokens-per-byte rate, and the view says the sizes are approximate.
-  Until a request gives a rate, and when the session logged no
-  `preamble_built` of its own, it shows the total alone. After attaching,
-  the terminal uses context totals and windows only from that session's
-  `session_status`, and uses that status's reported window when there is
-  no own preamble; it does not reuse the previous session's context. A
-  `session_started` also clears preamble-derived category estimates, so a
+  tokens-per-byte rate. Until a request gives a rate, or when the session
+  logged no `preamble_built` of its own, it shows the total alone. After
+  attaching, the terminal uses context totals and windows only from that
+  session's `session_status`, and uses that status's reported window when
+  there is no own preamble; it does not reuse the previous session's context.
+  A `session_started` also clears preamble-derived category estimates, so a
   fork cannot reuse its parent's. Largest results stay in bytes until this
   session has its own first-request rate; the view never reuses a prior
-  session's rate. It is drawn indented two columns: "268k tokens" bold,
-  then " · 26% of the 1M window · automatic compaction at 400k" dim; the bar,
+  session's rate. When it shows the categories, it draws a dim note that
+  sizes are approximate.
+
+  The breakdown is indented two columns: "268k tokens" bold, then
+  " · 26% of the 1M window · automatic compaction at 400k" dim; the bar,
   one █ run per category in its colour, ▁ in `rule` for the room left, and │
-  in `attention` at the compaction
-  point, with "compaction 400k" in `attention` right-aligned under the marker;
-  one row per category, "■ " in its colour, the name padded to 20 columns,
-  the size and its share dim; then "Largest tool results" bold, one row
-  each, what it was dim and its size; and the note that sizes are
-  approximate, dim. Each category has its own colour; tool results are
-  `error`. The top row is `Context` bold and `/context` dim, with no Esc
-  label; the footer reads `↑↓/PgUp/PgDn move · Esc close`, and clicking its
-  `Esc close` label closes the view.
+  in `attention` at the compaction point, with "compaction 400k" in
+  `attention` right-aligned under the marker. Each category row shows "■ "
+  in its colour, the name padded to 20 columns, its size and share dim; tool
+  results use `error`. The view then shows "Largest tool results" bold and
+  one dim row per result, with its tool, call summary and size.
+
+  Enter or clicking a category row opens its page. System prompt, tool
+  definitions and tool results take focus; messages have no action and take
+  no focus. The root footer reads "↑↓ move · Enter open · Esc close" when the
+  selected row has an action, and "↑↓ move · Esc close" otherwise. Clicking
+  the footer's "Esc close" label closes the view.
+
+  - **System prompt:** the exact text sent in the latest preamble, wrapped and
+    scrolled with ↑↓ and PgUp/PgDn. Its top row gives the approximate size. An
+    empty prompt shows muted "(empty)". The footer reads
+    "↑↓/PgUp/PgDn scroll · Esc back".
+  - **Tool definitions:** one row per tool, grouped by `registered_by` under
+    bold "Built-in", "MCP · <server>" or "Extension · <name>" headings.
+    Fiber uses `registered_by: "builtin"` for Built-in, and uses an MCP
+    heading only when the tool name starts with
+    `mcp__<registered_by>__`. Other non-empty owners are Extensions; missing
+    or empty owners are grouped under muted "Unknown". Within each group,
+    definitions are largest first, with source order for equal sizes. A
+    deferred tool has a dim "deferred" label. Enter or clicking a tool with
+    a definition opens its pretty-printed JSON, wrapped and scrollable. The
+    list footer adds "Enter open" only when the selected row has a definition;
+    the definition footer reads "↑↓/PgUp/PgDn scroll · Esc back".
+  - **Tool results:** every result since the compaction in force, largest
+    first, with arrival order for equal sizes. Each row names the tool, then
+    its call summary as the ledger does, then the size. A shell summary shows
+    its command, cut with "…" when needed. Enter or clicking a result with an
+    observed originating call closes the view and scrolls the conversation to
+    that call. A result without an observed call has no action. An empty
+    result or empty text part shows muted "(empty)". Each non-text part gets
+    its own muted line such as "[image]", without a size. The footer adds
+    "Enter open" only when the selected result has an originating call;
+    otherwise it reads "↑↓/PgUp/PgDn move · Esc back".
+
+  The top row is `Context` bold and `/context` dim, with no Esc label.
 - **Changed files:** the files Fiber changed, grouped by folder, with the
   chosen file's hunks. The hunks are the workspace's current diff against
   `HEAD`, read when the file is chosen, so they include changes Fiber did
@@ -3692,10 +3724,10 @@ Each built-in swapped view has a `view:<name>` slot. It receives source values a
 |---|---|
 | `preamble`, `system`, `tools`, `results` | Whether a preamble is known and the folded source byte counts |
 | `system_prompt` | The exact prompt sent in the latest preamble, when present |
-| `tool_definitions` | The latest preamble's raw `tools` records, in source order |
-| `largest` | The five largest results, each with its tool, call summary, optional action id and text-byte count |
-| `results_history` | Every result since the latest completed compaction, with its tool, summary, optional action id, raw content parts and text-byte count |
-| `names`, `summaries` | Pending tool names and call summaries by action id |
+| `tool_definitions` | The latest preamble's raw `tools` records, in source order, including `name`, `registered_by`, `deferred` and `definition` |
+| `largest` | The five largest results, ordered by size with arrival order for ties, each with its tool, call summary, optional action id and text-byte count |
+| `results_history` | Every result since the latest completed compaction, in arrival order, with its tool, summary, optional action id, raw content parts and text-byte count |
+| `names`, `summaries` | Pending tool names and call summaries by action id; an absent call leaves its result without an action target |
 | `forked` | Whether the session was forked |
 | `rate` | `input_bytes` and `input_tokens` when known |
 | `sized` | When known, `total`, `window` and `trigger` (`at` with `tokens`, `off` or `unknown`) |
