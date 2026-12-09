@@ -7005,9 +7005,8 @@ mod shell_parent_refusal_tests {
             &read,
             support::clock::Manual::new().as_ref(),
         );
-        match refusal {
-            Some(refusal) => panic!("unexpected from_session refusal: {}", refusal.message),
-            None => {}
+        if let Some(refusal) = refusal {
+            panic!("unexpected from_session refusal: {}", refusal.message);
         }
     }
 }
