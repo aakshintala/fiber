@@ -2064,7 +2064,7 @@ impl SequenceDriver {
         let home = fakes::TempDir::new("fiber-sweep-seq");
         let log = log::Log::create(
             home.path(),
-            SessionId("s_sweep".to_owned()),
+            SessionId("s_c59459b7e7c021ae".to_owned()),
             Arc::clone(clock),
         )
         .map_err(|error| format!("review_sweep: cannot start its loop: {error}"))?;

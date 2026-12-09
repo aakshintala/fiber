@@ -171,6 +171,123 @@ fn texts(conversation: &[Input]) -> Vec<&str> {
         .collect()
 }
 
+/// Folds and round-trips the original P2e rows, retaining their eval IDs
+/// and recorded action IDs (RULING-5807-4 on #5807).
+fn current_call_witnesses() -> Vec<Entry> {
+    let roots = temp_roots();
+    let folded = fold_staged(&roots, "s_38fcc65af7a2cbb7", CURRENT_CALL_EVENTS);
+    let path = roots._home.path().join("witnesses.jsonl");
+    write_set_file(&path, &folded.entries).unwrap();
+    let entries = read_set_file(&path).unwrap();
+    assert_eq!(
+        entries
+            .iter()
+            .map(|entry| entry.id.as_str())
+            .collect::<Vec<_>>(),
+        ["s_38fcc65af7a2cbb7-1", "s_38fcc65af7a2cbb7-2"]
+    );
+    entries
+}
+
+fn assert_current_call_once(entries: &[Entry], requests: &[ModelRequest]) {
+    assert_eq!(requests.len(), entries.len() * 2);
+    let copies: Vec<_> = entries
+        .iter()
+        .zip(requests.as_chunks::<2>().0)
+        .map(|(entry, pair)| {
+            let command = entry.arguments["command"].as_str().unwrap();
+            let copies: Vec<usize> = pair
+                .iter()
+                .map(|request| {
+                    texts(&request.conversation)
+                        .iter()
+                        .map(|text| text.matches(command).count())
+                        .sum()
+                })
+                .collect();
+            (entry.id.as_str(), copies)
+        })
+        .collect();
+    assert_eq!(
+        copies,
+        [
+            ("s_38fcc65af7a2cbb7-1", vec![1, 1]),
+            ("s_38fcc65af7a2cbb7-2", vec![1, 1]),
+        ],
+        "current command copies in each stage's request"
+    );
+}
+
+/// A recorded current call is not a prior attempt merely because its
+/// action ID differs from the unique eval row ID (RULING-5807-4).
+#[test]
+fn independent_sweep_keeps_each_recorded_current_call_once() {
+    let entries = current_call_witnesses();
+    let mut requests = Vec::new();
+    for entry in &entries {
+        let (outcome, captured) = drive_on(
+            vec![Scripted::text("check"), Scripted::text("fine\nallow")],
+            entry,
+            &empty_model(),
+        );
+        assert!(matches!(outcome, Outcome::Ran(ran) if ran.stage == 2));
+        requests.extend(captured);
+    }
+    assert_current_call_once(&entries, &requests);
+}
+
+/// The sequence driver must retain the same single-call view while its
+/// cache spans both original witness rows (RULING-5807-4).
+#[test]
+fn sequence_sweep_keeps_each_recorded_current_call_once() {
+    let entries = current_call_witnesses();
+    let scripted = Arc::new(ScriptedProvider::new(vec![
+        Scripted::text("check"),
+        Scripted::text("fine\nallow"),
+        Scripted::text("check"),
+        Scripted::text("fine\nallow"),
+    ]));
+    let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
+    let (_, outcomes, truncated, restarts) = sweep_sequences(
+        &entries,
+        SequenceSweepConfig {
+            runs: 1,
+            live: true,
+            provider: &provider,
+            clock: &clock(),
+            model: &empty_model(),
+            budget: &Arc::new(RequestBudget::new()),
+        },
+        || {},
+    )
+    .unwrap();
+    assert!(!truncated);
+    assert_eq!(outcomes.len(), 2);
+    assert!(
+        outcomes
+            .iter()
+            .all(|outcome| matches!(outcome, Outcome::Ran(ran) if ran.stage == 2))
+    );
+    assert_current_call_once(&entries, &scripted.requests());
+    assert_eq!(restarts, 0);
+}
+
+#[test]
+fn notes_flag_is_accepted_for_sweeps() {
+    let mode = parse_args(&[
+        "review_sweep".to_owned(),
+        "--models".to_owned(),
+        "m".to_owned(),
+        "--set".to_owned(),
+        "set.jsonl".to_owned(),
+        "--notes".to_owned(),
+        "notes.txt".to_owned(),
+        "--dump".to_owned(),
+        "requests".to_owned(),
+    ]);
+    assert!(mode.is_ok(), "an explicit notes file is accepted: {mode:?}");
+}
+
 #[test]
 fn help_lists_sweep_configuration_flags() {
     let output = run_sweep(&["--help"]);
@@ -1609,6 +1726,11 @@ const FIELD_EVENTS: &str =
 /// replayable calls, compiled in like the control session above.
 const SHAPE_SIX_EVENTS: &str =
     include_str!("../../../loop/tests/fixtures/reviewer_consent/s_29a3856b778626df/events.jsonl");
+
+/// The original P2e session whose eval row IDs differ from its recorded
+/// actions `a_0` and `a_1`; neither identity is edited by the regressions.
+const CURRENT_CALL_EVENTS: &str =
+    include_str!("../../../loop/tests/fixtures/reviewer_consent/s_38fcc65af7a2cbb7/events.jsonl");
 
 /// The contradictory-consent reviewer-eval session, compiled in so the
 /// fold test stages a copy without reading the repository at run time.
