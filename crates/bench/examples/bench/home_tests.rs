@@ -5,6 +5,8 @@ use std::time::Duration;
 use fakes::TempDir;
 use serde_json::{Value, json};
 
+use crate::test_support::provider_reply;
+
 use super::{
     DRIP_BYTES, Home, config, drip_down, provider_base_url, read_logs, upstream_addr, write_config,
 };
@@ -249,4 +251,83 @@ fn an_empty_reply_drips_nothing() {
     let (out, sleeps) = dripped(&[], false);
     assert!(out.is_empty());
     assert_eq!(sleeps, 0);
+}
+
+#[test]
+fn attach_compaction_note_consumes_a_role_marked_scripted_reply() {
+    let exe = std::env::current_exe().expect("the test binary has a path");
+    let root = Home::new(&exe).expect("a home installs a provider");
+    let mut prefix = crate::resume::LARGE.script_prefix().into_iter();
+    let _turn_reply = prefix
+        .next()
+        .expect("the attach script starts with a turn reply");
+    let note_reply = prefix
+        .next()
+        .expect("the attach script follows its turn with a note")
+        .header("x-fiber-bench-note", "compaction-note");
+    let expected_body = note_reply.body.clone();
+    let home = root
+        .child([note_reply])
+        .expect("a child home scripts the attach note");
+
+    let reply = provider_reply(
+        &home,
+        "Fiber is about to restart your context. Write a compaction note.",
+    );
+    let role = b"x-fiber-bench-note: compaction-note";
+    assert!(
+        reply.windows(role.len()).any(|part| part == role),
+        "the role header survives the provider response"
+    );
+    assert!(
+        reply.ends_with(&expected_body),
+        "the foreground note consumes the role-marked reply"
+    );
+    assert_eq!(home.server().requests().len(), 1);
+    assert_eq!(home.background_notes(), 0);
+}
+
+#[test]
+fn the_attach_fixture_marks_its_compaction_note_by_role() {
+    let prefix = crate::resume::LARGE.script_prefix();
+    let note = prefix
+        .get(1)
+        .expect("the attach script puts its first note after its first turn");
+
+    assert!(
+        note.headers
+            .iter()
+            .any(|(name, value)| { name == "x-fiber-bench-note" && value == "compaction-note" })
+    );
+}
+
+#[test]
+fn a_background_note_with_focus_instructions_keeps_the_turn_reply_script() {
+    let exe = std::env::current_exe().expect("the test binary has a path");
+    let root = Home::new(&exe).expect("a home installs a provider");
+    let expected = crate::busy::text_reply("turn reply", 0);
+    let expected_body = expected.body.clone();
+    let home = root
+        .child([expected])
+        .expect("a child home scripts a turn reply");
+
+    let note = provider_reply(
+        &home,
+        concat!(
+            "Fiber is about to restart your context. Write a compaction note.\n\n",
+            "The person asked that the next stretch of work focus on:\n\n",
+            "focus on tests"
+        ),
+    );
+    assert!(
+        note.starts_with(b"HTTP/1.1 200"),
+        "the focused note is answered"
+    );
+    assert_eq!(home.background_notes(), 1);
+    let turn = provider_reply(&home, "continue the turn");
+    assert!(
+        turn.ends_with(&expected_body),
+        "focus instructions do not consume the turn reply"
+    );
+    assert_eq!(home.background_notes(), 1);
 }
