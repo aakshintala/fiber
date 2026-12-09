@@ -928,19 +928,11 @@ fn stop_identity_child_kills_promptly_and_leaves_no_zombie() {
     );
 }
 
-/// Whether the process is gone: `kill -0` succeeds for a zombie, so only a
-/// reaped child reports as gone.
+/// Whether the process is gone: the `0` probe succeeds for a zombie, so only a
+/// reaped child reads as gone. The probe goes through `fakes` (kill(2)
+/// directly, starting no process) per the signal-sites trust list.
 fn process_exited(pid: u32) -> bool {
-    use std::process::Stdio;
-
-    !Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .expect("the test environment has kill")
-        .success()
+    !fakes::pid_alive(pid)
 }
 
 /// The checked-in `git` stand-in whose roots scan hangs, and the pid file it
