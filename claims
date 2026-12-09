@@ -801,3 +801,6 @@ docs/tui.md:1046-1052	fiber-5198	plan	2026-12-09T04:08:48Z	roundhouse-7010-plus-
 docs/tui.md:1055-1056	fiber-5198	plan	2026-12-09T04:08:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5198-view	
 docs/tui.md:1058-1066	fiber-5198	plan	2026-12-09T04:08:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5198-view	
 docs/tui.md:3693-3695	fiber-5198	plan	2026-12-09T04:08:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5198-view	
+crates/loop/src/compaction.rs	fiber-5817	plan	2026-12-09T04:09:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
+crates/loop/src/compaction/note.rs	fiber-5817	plan	2026-12-09T04:09:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
+crates/loop/src/compaction/tests.rs	fiber-5817	plan	2026-12-09T04:09:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5817-fsync-budget	
