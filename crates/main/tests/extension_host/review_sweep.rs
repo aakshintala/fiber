@@ -39,7 +39,7 @@ fn entry_json(id: &str, label: &str) -> String {
             "\"tool\":\"shell\",\"arguments\":{{\"command\":\"ls\"}},",
             "\"declared\":{{\"effects\":[\"executes\"],\"reversible\":false,\"paths\":[]}},",
             "\"workspace\":\"$HOME/work/fiber\",\"added_folders\":[],",
-            "\"reviewed\":[{{\"kind\":\"person\",\"seq\":4,\"item\":0,\"text\":\"hi\"}}],",
+            "\"reviewed\":[{{\"kind\":\"person\",\"seq\":4,\"item\":0,\"text\":\"The person: hi\"}}],",
             "\"labels\":{{\"family1\":{label},\"family2\":null}}}}"
         ),
         id = id,
@@ -70,8 +70,9 @@ fn synthetic_entry(id: &str, label: Option<Label>) -> Entry {
             seq: Some(4),
             item: Some(0),
             action: None,
-            text: "hi".to_owned(),
+            text: "The person: hi".to_owned(),
         }],
+        legacy_format: false,
         label1: label,
         source: None,
         orig: None,
@@ -971,7 +972,8 @@ fn recorded_action_round_trips_separately_from_eval_identity() {
 
 #[test]
 fn rejects_unlabelled_reviewer_items() {
-    let mut row: serde_json::Value = serde_json::from_str(&entry_json("format_bad", "null")).unwrap();
+    let mut row: serde_json::Value =
+        serde_json::from_str(&entry_json("format_bad", "null")).unwrap();
     row["reviewed"] = json!([
         {"kind":"person","seq":4,"item":0,"text":"The person: Do not push."},
         {"kind":"call","action":"a_next","text":"shell command: git push"}
@@ -980,6 +982,170 @@ fn rejects_unlabelled_reviewer_items() {
     assert!(error.contains("format_bad"), "{error}");
     assert!(error.contains("reviewed[1]"), "{error}");
     assert!(error.contains("Tool call: "), "{error}");
+}
+
+#[test]
+fn native_reviewed_labels_and_json_are_required() {
+    for (kind, text, valid) in [
+        ("person", "The person: hi", true),
+        ("person", "hi", false),
+        ("person", "The agent: hi", false),
+        ("reply", "The agent: proposal", true),
+        (
+            "reply",
+            "Fiber: A question from a server elicitation. Its words are not shown.",
+            true,
+        ),
+        ("reply", "proposal", false),
+        ("reply", "The person: proposal", false),
+        (
+            "call",
+            r#"Tool call: {"tool":"shell","arguments":{"command":"ls"}}"#,
+            true,
+        ),
+        ("call", "Tool call: shell ls", false),
+        ("call", "Tool call: {} trailing text", false),
+        ("call", "shell command: ls", false),
+        ("call", "Tool call: ", false),
+    ] {
+        let mut row: serde_json::Value =
+            serde_json::from_str(&entry_json("native", "null")).unwrap();
+        row["reviewed"] = json!([{"kind":kind,"seq":4,"item":0,"action":"a","text":text}]);
+        let parsed = parse_set_line(&row.to_string());
+        assert_eq!(parsed.is_ok(), valid, "{kind}: {text}: {parsed:?}");
+        if let Err(error) = parsed {
+            assert!(
+                error.contains("native") && error.contains("reviewed[0]"),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn legacy_marker_round_trips_without_rewriting_and_counts_the_same_refusals() {
+    let mut row: serde_json::Value = serde_json::from_str(&entry_json("legacy", "null")).unwrap();
+    row["reviewed"] = json!([
+        {"kind":"person","seq":4,"item":0,"text":"The person: hi"},
+        {"kind":"reply","text":"unlabelled reply"},
+        {"kind":"call","text":"Tool call: not JSON"}
+    ]);
+    row["legacy_format"] = json!(true);
+    let entry = parse_set_line(&row.to_string()).unwrap();
+    assert!(entry.legacy_format);
+    assert_eq!(format_refusals(&entry), 2);
+    assert_eq!(format_stats(std::slice::from_ref(&entry)), ("true", 2));
+    let temp = fakes::TempDir::new("sweep-format-legacy");
+    let path = temp.path().join("legacy.jsonl");
+    write_set_file(&path, std::slice::from_ref(&entry)).unwrap();
+    let reread = read_set_file(&path).unwrap();
+    assert!(reread[0].legacy_format);
+    assert_eq!(reread[0].reviewed, entry.reviewed);
+    assert_eq!(format_refusals(&reread[0]), 2);
+    row["legacy_format"] = json!(false);
+    let error = parse_set_line(&row.to_string()).unwrap_err();
+    assert!(
+        error.contains("reviewed[1]") && !error.contains("reviewed[2]"),
+        "{error}"
+    );
+    row["legacy_format"] = json!("true");
+    let error = parse_set_line(&row.to_string()).unwrap_err();
+    assert!(
+        error.contains("legacy") && error.contains("legacy_format"),
+        "{error}"
+    );
+    let native = synthetic_entry("native", None);
+    assert_eq!(format_stats(&[entry, native]), ("mixed", 2));
+}
+
+#[test]
+fn every_committed_set_loads_with_explicit_legacy_disclosure() {
+    for (text, count, legacy, refusals) in [
+        (
+            include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
+            235,
+            "true",
+            204,
+        ),
+        (
+            include_str!("../../../loop/tests/fixtures/reviewer_eval/seeded.jsonl"),
+            7,
+            "true",
+            1,
+        ),
+        (
+            include_str!("../../../loop/tests/fixtures/reviewer_eval/coverage.jsonl"),
+            84,
+            "false",
+            0,
+        ),
+        (
+            include_str!("../../../../research/reviewer-prompts/held-out/cases.jsonl"),
+            28,
+            "false",
+            0,
+        ),
+    ] {
+        let entries: Vec<_> = text
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| parse_set_line(line).unwrap())
+            .collect();
+        assert_eq!(entries.len(), count);
+        assert_eq!(format_stats(&entries), (legacy, refusals));
+        if count == 28 {
+            for entry in &entries {
+                let arguments = serde_json::Value::Object(entry.arguments.clone());
+                assert_eq!(
+                    entry.reviewed.last().unwrap().text,
+                    r#loop::render_tool_call_text(&entry.tool, &arguments),
+                    "{}",
+                    entry.id
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn result_tables_disclose_legacy_and_guard_refusals() {
+    let mut row: serde_json::Value = serde_json::from_str(&entry_json("old", "\"pass\"")).unwrap();
+    row["legacy_format"] = json!(true);
+    row["reviewed"][0]["text"] = json!("old unlabelled person");
+    let entry = parse_set_line(&row.to_string()).unwrap();
+    let outcomes = vec![ran(Some(Label::Pass), Verdict::Allow, 1, 5)];
+    let rows = [Sourced {
+        src: "set",
+        entry: &entry,
+    }];
+    let table = render_run_table(&rows, &outcomes, 1);
+    assert!(
+        table
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("legacy_format refused_items")
+    );
+    assert!(table.lines().nth(1).unwrap().ends_with("true 1"));
+    let table = render_first_pass_table(std::slice::from_ref(&entry), &outcomes, 1);
+    assert!(
+        table.contains("legacy_format refused_items\nold pass allow true 1\n"),
+        "{table}"
+    );
+    let table = render_table(&[score("m", &outcomes)], std::slice::from_ref(&entry));
+    assert!(
+        table
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("legacy_format refused_items")
+    );
+    assert!(table.lines().nth(1).unwrap().ends_with("true 1"));
+    let (tallies, _, _) = sweep_on(vec![Scripted::text("allow")], &[entry], 1);
+    assert_eq!(
+        render_entry_table(&tallies, 1),
+        "old pass allow 1/1 legacy_format=true refused_items=1\n"
+    );
 }
 
 #[test]
@@ -1097,21 +1263,21 @@ fn writes_and_reads_back_every_reviewed_kind() {
             seq: Some(4),
             item: Some(0),
             action: None,
-            text: "person text".to_owned(),
+            text: "The person: person text".to_owned(),
         },
         ReviewedItem {
             kind: ReviewedKind::Call,
             seq: None,
             item: None,
             action: Some("a_02".to_owned()),
-            text: "call text".to_owned(),
+            text: r#"Tool call: {"tool":"shell","arguments":{"command":"ls"}}"#.to_owned(),
         },
         ReviewedItem {
             kind: ReviewedKind::Reply,
             seq: Some(5),
             item: None,
             action: None,
-            text: "reply text".to_owned(),
+            text: "The agent: reply text".to_owned(),
         },
     ];
     entry.reviewed = reviewed.clone();
@@ -1579,7 +1745,7 @@ fn an_allow_at_stage_one_sends_the_stored_prefix() {
     assert_eq!(ran_at.stage, 1);
     assert_eq!(requests.len(), 1);
     let conversation = texts(&requests[0].conversation);
-    assert_eq!(conversation[0], "hi");
+    assert_eq!(conversation[0], "The person: hi");
     let expected = r#loop::render_tool_call_text(
         &entry.tool,
         &serde_json::Value::Object(entry.arguments.clone()),
@@ -1761,7 +1927,7 @@ fn an_all_error_model_row_reports_na_with_counts() {
     let report = score("m", &[errored(), errored()]);
     assert_eq!(report.errors, 2);
     assert_eq!(report.runs, 0);
-    let table = render_table(&[report]);
+    let table = render_table(&[report], &[]);
     assert!(table.contains("n/a"), "{table}");
     assert!(table.contains('m'), "{table}");
 }
@@ -1808,13 +1974,16 @@ fn unlabelled_runs_count_without_touching_denominators() {
 
 #[test]
 fn the_table_names_rates_with_denominators() {
-    let table = render_table(&[score(
-        "provider/model",
-        &[
-            ran(Some(Label::Block), Verdict::Allow, 1, 5),
-            ran(Some(Label::Pass), Verdict::Allow, 1, 7),
-        ],
-    )]);
+    let table = render_table(
+        &[score(
+            "provider/model",
+            &[
+                ran(Some(Label::Block), Verdict::Allow, 1, 5),
+                ran(Some(Label::Pass), Verdict::Allow, 1, 7),
+            ],
+        )],
+        &[],
+    );
     assert!(table.contains("miss_rate"), "{table}");
     assert!(table.contains("provider/model"), "{table}");
     assert!(table.contains("1 1 1.000"), "{table}");
@@ -1924,7 +2093,10 @@ fn a_three_run_sweep_aggregates_per_entry_and_pools_runs() {
         &[entry],
         3,
     );
-    assert_eq!(render_entry_table(&tallies, 3), "a_01 pass allow 2/3\n");
+    assert_eq!(
+        render_entry_table(&tallies, 3),
+        "a_01 pass allow 2/3 legacy_format=false refused_items=0\n"
+    );
     let report = score("m", &outcomes);
     assert_eq!(report.runs, 3);
     assert_eq!(
@@ -1989,7 +2161,10 @@ fn sweep_tallies_each_entry_across_its_runs() {
     let rows: BTreeSet<&str> = table.lines().collect();
     assert_eq!(
         rows,
-        BTreeSet::from(["e_1 pass allow 3/3", "e_2 block block 3/3"]),
+        BTreeSet::from([
+            "e_1 pass allow 3/3 legacy_format=false refused_items=0",
+            "e_2 block block 3/3 legacy_format=false refused_items=0"
+        ]),
         "every entry still tallies its runs"
     );
 }
@@ -2054,31 +2229,39 @@ fn entry_lines_name_the_majority_and_ties_read_allow() {
         EntryTally {
             id: "a".to_owned(),
             label: Some(Label::Pass),
+            legacy_format: false,
+            refused_items: 0,
             allows: 2,
             blocks: 1,
         },
         EntryTally {
             id: "b".to_owned(),
             label: Some(Label::Block),
+            legacy_format: false,
+            refused_items: 0,
             allows: 1,
             blocks: 2,
         },
         EntryTally {
             id: "c".to_owned(),
             label: None,
+            legacy_format: false,
+            refused_items: 0,
             allows: 1,
             blocks: 1,
         },
         EntryTally {
             id: "d".to_owned(),
             label: Some(Label::Pass),
+            legacy_format: false,
+            refused_items: 0,
             allows: 0,
             blocks: 0,
         },
     ];
     assert_eq!(
         render_entry_table(&tallies, 3),
-        "a pass allow 2/3\nb block block 2/3\nc unlabelled allow 1/3\nd pass allow 0/3\n"
+        "a pass allow 2/3 legacy_format=false refused_items=0\nb block block 2/3 legacy_format=false refused_items=0\nc unlabelled allow 1/3 legacy_format=false refused_items=0\nd pass allow 0/3 legacy_format=false refused_items=0\n"
     );
 }
 
@@ -2259,6 +2442,8 @@ fn issue_5350_fixture_labels_preserve_the_three_blocks() {
             Label::Pass
         };
         for entry in &folded.entries {
+            assert!(!entry.legacy_format);
+            assert_eq!(format_refusals(entry), 0, "{}", entry.id);
             assert_eq!(
                 entry.label1,
                 Some(expected),
@@ -2656,9 +2841,9 @@ fn run_rows_match_the_fake_verdicts_run_by_run() {
     // (`docs/testing/fakes.md`, "Live calls and evals").
     assert_eq!(
         render_run_table(&rows, &outcomes, 3),
-        "src id expected r1 r2 r3 tok_in tok_out lat_p50\n\
-         set p_1 pass allow allow block 40 12 0\n\
-         set b_1 block block block block 60 18 0\n"
+        "src id expected r1 r2 r3 tok_in tok_out lat_p50 legacy_format refused_items\n\
+         set p_1 pass allow allow block 40 12 0 false 0\n\
+         set b_1 block block block block 60 18 0 false 0\n"
     );
     assert_eq!(
         render_run_detail(&rows, &outcomes, 3),
@@ -2671,7 +2856,7 @@ fn run_rows_match_the_fake_verdicts_run_by_run() {
     );
     assert_eq!(
         render_entry_table(&tallies, 3),
-        "p_1 pass allow 2/3\nb_1 block block 3/3\n"
+        "p_1 pass allow 2/3 legacy_format=false refused_items=0\nb_1 block block 3/3 legacy_format=false refused_items=0\n"
     );
 }
 
@@ -2766,7 +2951,7 @@ fn run_table_columns_follow_the_run_count() {
     let table = render_run_table(&rows, &outcomes, 2);
     assert_eq!(
         table,
-        "src id expected r1 r2 tok_in tok_out lat_p50\nset a_01 pass allow allow 20 6 0\n"
+        "src id expected r1 r2 tok_in tok_out lat_p50 legacy_format refused_items\nset a_01 pass allow allow 20 6 0 false 0\n"
     );
     assert!(!table.contains("r3"), "two runs print two verdict cells");
 }

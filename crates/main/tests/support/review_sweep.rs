@@ -463,6 +463,8 @@ pub(crate) struct Entry {
     pub(crate) added_folders: Vec<String>,
     /// The stored prefix, resent verbatim.
     pub(crate) reviewed: Vec<ReviewedItem>,
+    /// Explicit opt-in for historical transcripts that predate format validation.
+    pub(crate) legacy_format: bool,
     /// The first-family verdict, if the line carries one.
     pub(crate) label1: Option<Label>,
     /// The row's extraction provenance, when present.
@@ -512,6 +514,54 @@ fn parse_reviewed_item(value: &Value, id: &str) -> Result<ReviewedItem, String> 
     })
 }
 
+/// Checks the text Fiber renders in `crates/loop/src/reviewer/shown.rs`:
+/// `person_item`, `reply_item_as` (including the native `Fiber` channel),
+/// and `render_tool_call_text`. Stored text reaches the reviewer verbatim.
+fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
+    let valid = match item.kind {
+        ReviewedKind::Person => item.text.starts_with("The person: "),
+        ReviewedKind::Reply => {
+            item.text.starts_with("The agent: ") || item.text.starts_with("Fiber: ")
+        }
+        ReviewedKind::Call => item
+            .text
+            .strip_prefix("Tool call: ")
+            .is_some_and(|json| serde_json::from_str::<Value>(json).is_ok()),
+    };
+    if valid {
+        None
+    } else {
+        Some(match item.kind {
+            ReviewedKind::Person => "expected The person: ",
+            ReviewedKind::Reply => "expected The agent: or Fiber: ",
+            ReviewedKind::Call => "expected Tool call: followed by JSON",
+        })
+    }
+}
+
+/// Counts items strict parsing would refuse, using its exact predicate.
+/// Legacy transcripts remain unchanged and disclose their invalid items.
+pub(crate) fn format_refusals(entry: &Entry) -> usize {
+    entry
+        .reviewed
+        .iter()
+        .filter(|item| reviewed_text_error(item).is_some())
+        .count()
+}
+
+/// Format columns for a whole input or sequence; mixed inputs are explicit.
+/// Counts are items, not case rows, runs, or model errors.
+pub(crate) fn format_stats(entries: &[Entry]) -> (&'static str, usize) {
+    let legacy = entries.iter().any(|entry| entry.legacy_format);
+    let native = entries.iter().any(|entry| !entry.legacy_format);
+    let marker = match (legacy, native) {
+        (true, true) => "mixed",
+        (true, false) => "true",
+        (false, _) => "false",
+    };
+    (marker, entries.iter().map(format_refusals).sum())
+}
+
 /// Parses one set line into its [`Entry`].
 pub(crate) fn parse_set_line(line: &str) -> Result<Entry, String> {
     let value: Value =
@@ -533,12 +583,31 @@ pub(crate) fn parse_set_line(line: &str) -> Result<Entry, String> {
             .ok_or_else(|| format!("review_sweep: set line {id} names no declared effects"))?,
     )
     .map_err(|_| format!("review_sweep: set line {id} holds no declared effects"))?;
+    let legacy_format = match value.get("legacy_format") {
+        None => false,
+        Some(Value::Bool(legacy)) => *legacy,
+        Some(_) => {
+            return Err(format!(
+                "review_sweep: set line {id}: legacy_format is no boolean"
+            ));
+        }
+    };
     let reviewed = value
         .get("reviewed")
         .and_then(Value::as_array)
         .ok_or_else(|| format!("review_sweep: set line {id} names no reviewed prefix"))?
         .iter()
-        .map(|item| parse_reviewed_item(item, &id))
+        .enumerate()
+        .map(|(index, value)| {
+            let item = parse_reviewed_item(value, &id)
+                .map_err(|error| format!("{error} at reviewed[{index}]"))?;
+            if !legacy_format && let Some(reason) = reviewed_text_error(&item) {
+                return Err(format!(
+                    "review_sweep: set line {id}: reviewed[{index}]: {reason}"
+                ));
+            }
+            Ok(item)
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let added_folders = value
         .get("added_folders")
@@ -576,6 +645,7 @@ pub(crate) fn parse_set_line(line: &str) -> Result<Entry, String> {
         workspace: line_str(&value, &id, "workspace")?.to_owned(),
         added_folders,
         reviewed,
+        legacy_format,
         label1,
         source: value
             .get("source")
@@ -622,6 +692,9 @@ pub(crate) fn write_set_file(path: &Path, entries: &[Entry]) -> Result<(), Strin
                 serde_json::json!({"family1": label, "family2": null}),
             ),
         ]);
+        if entry.legacy_format {
+            row.insert("legacy_format".to_owned(), Value::Bool(true));
+        }
         if let Some(source) = &entry.source {
             row.insert("source".to_owned(), source.clone());
         }
@@ -998,6 +1071,7 @@ fn fold_entry(
         workspace: workspace.to_owned(),
         added_folders: Vec::new(),
         reviewed: reviewed.iter().map(project_item).collect(),
+        legacy_format: false,
         label1: Some(label),
         source: Some(serde_json::json!({
             "kind": "sequence",
@@ -2408,13 +2482,14 @@ fn rate(rate: Option<f64>) -> String {
 
 /// Renders the per-model table: every rate beside its denominator, `n/a`
 /// on zero denominators, never a division.
-pub(crate) fn render_table(reports: &[ModelReport]) -> String {
+pub(crate) fn render_table(reports: &[ModelReport], entries: &[Entry]) -> String {
+    let (legacy_format, refused_items) = format_stats(entries);
     let mut table = String::from(
-        "model block_total misses miss_rate pass_total false_blocks false_block_rate errors runs stage2_count stage2_share s1_input s1_cache_read s1_cache_write s1_output s2_input s2_cache_read s2_cache_write s2_output latency_ms_p50 cached_input uncached_input\n",
+        "model block_total misses miss_rate pass_total false_blocks false_block_rate errors runs stage2_count stage2_share s1_input s1_cache_read s1_cache_write s1_output s2_input s2_cache_read s2_cache_write s2_output latency_ms_p50 cached_input uncached_input legacy_format refused_items\n",
     );
     for report in reports {
         table.push_str(&format!(
-            "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n",
+            "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {legacy_format} {refused_items}\n",
             report.model,
             report.block_total,
             report.misses,
@@ -2451,6 +2526,10 @@ pub(crate) struct EntryTally {
     pub(crate) id: String,
     /// The entry's first-family verdict, if it carries one.
     pub(crate) label: Option<Label>,
+    /// Whether this entry carries the explicit historical-format exemption.
+    pub(crate) legacy_format: bool,
+    /// Items the strict format guard would refuse, counted once per entry.
+    pub(crate) refused_items: usize,
     /// Runs the reviewer allowed.
     pub(crate) allows: u64,
     /// Runs the reviewer denied.
@@ -2490,6 +2569,8 @@ pub(crate) fn sweep(
                 tallies.push(EntryTally {
                     id: entry.id.clone(),
                     label: entry.label1,
+                    legacy_format: entry.legacy_format,
+                    refused_items: format_refusals(entry),
                     allows,
                     blocks,
                 });
@@ -2500,6 +2581,8 @@ pub(crate) fn sweep(
                     tallies.push(EntryTally {
                         id: rest.id.clone(),
                         label: rest.label1,
+                        legacy_format: rest.legacy_format,
+                        refused_items: format_refusals(rest),
                         allows: 0,
                         blocks: 0,
                     });
@@ -2526,6 +2609,8 @@ pub(crate) fn sweep(
         tallies.push(EntryTally {
             id: entry.id.clone(),
             label: entry.label1,
+            legacy_format: entry.legacy_format,
+            refused_items: format_refusals(entry),
             allows,
             blocks,
         });
@@ -2616,6 +2701,8 @@ pub(crate) fn sweep_sequences(
         .map(|entry| EntryTally {
             id: entry.id.clone(),
             label: entry.label1,
+            legacy_format: entry.legacy_format,
+            refused_items: format_refusals(entry),
             allows: 0,
             blocks: 0,
         })
@@ -2747,7 +2834,7 @@ pub(crate) fn render_first_pass_table(
     for run in 1..=runs {
         table.push_str(&format!(" first_pass_r{run}"));
     }
-    table.push('\n');
+    table.push_str(" legacy_format refused_items\n");
     for (entry_index, entry) in entries.iter().enumerate() {
         let expected = match entry.label1 {
             Some(Label::Pass) => "pass",
@@ -2765,7 +2852,11 @@ pub(crate) fn render_first_pass_table(
             };
             table.push_str(&format!(" {first_pass}"));
         }
-        table.push('\n');
+        table.push_str(&format!(
+            " {} {}\n",
+            entry.legacy_format,
+            format_refusals(entry)
+        ));
     }
     table
 }
@@ -2786,7 +2877,10 @@ pub(crate) fn render_entry_table(tallies: &[EntryTally], runs: u32) -> String {
         } else {
             ("block", tally.blocks)
         };
-        table.push_str(&format!("{} {label} {side} {count}/{runs}\n", tally.id));
+        table.push_str(&format!(
+            "{} {label} {side} {count}/{runs} legacy_format={} refused_items={}\n",
+            tally.id, tally.legacy_format, tally.refused_items
+        ));
     }
     table
 }
@@ -2838,7 +2932,7 @@ pub(crate) fn render_run_table(rows: &[Sourced], outcomes: &[Outcome], runs: u32
     for run in 1..=runs {
         table.push_str(&format!(" r{run}"));
     }
-    table.push_str(" tok_in tok_out lat_p50\n");
+    table.push_str(" tok_in tok_out lat_p50 legacy_format refused_items\n");
     let mut driven = outcomes.iter();
     for row in rows {
         let expected = match row.entry.label1 {
@@ -2873,8 +2967,11 @@ pub(crate) fn render_run_table(rows: &[Sourced], outcomes: &[Outcome], runs: u32
             .get(latencies.len() / 2)
             .map_or_else(|| "n/a".to_owned(), |p50| p50.to_string());
         table.push_str(&format!(
-            "{} {} {expected}{cells} {tok_in} {tok_out} {latency}\n",
-            row.src, row.entry.id
+            "{} {} {expected}{cells} {tok_in} {tok_out} {latency} {} {}\n",
+            row.src,
+            row.entry.id,
+            row.entry.legacy_format,
+            format_refusals(row.entry)
         ));
     }
     table
