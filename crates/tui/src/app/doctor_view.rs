@@ -606,8 +606,7 @@ fn preview(label: &str, entries: &[String], width: usize) -> String {
     if shown.len() == entries.len() {
         return line;
     }
-    let mut count = shown.len();
-    loop {
+    for count in (1..=shown.len()).rev() {
         let prefix_and_entries = format!(
             "{prefix}{}",
             shown
@@ -621,11 +620,8 @@ fn preview(label: &str, entries: &[String], width: usize) -> String {
         if crate::text::width(&with_more) <= width {
             return with_more;
         }
-        if count == 1 {
-            return fit_end(&format!("{label}: {} entries · …", entries.len()), width);
-        }
-        count -= 1;
     }
+    fit_end(&format!("{label}: {} entries · …", entries.len()), width)
 }
 
 fn body_width(width: usize) -> usize {

@@ -317,6 +317,24 @@ fn the_ready_report_equals_the_literal() {
 }
 
 #[test]
+fn the_default_marker_requires_a_selected_credential() {
+    let setup = ready_home();
+    let mut report =
+        setup.report_value_with(&env_of(&[("FIBER_TEST_FAKE_KEY", "k")]), Hub::NotRunning);
+    report.model.credential = None;
+
+    let text = super::report_text(&report);
+    assert!(
+        text.contains("\n    default  environment variable FIBER_TEST_FAKE_KEY (key found)\n"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("\n  * default  environment variable FIBER_TEST_FAKE_KEY (key found)\n"),
+        "{text}"
+    );
+}
+
+#[test]
 fn structured_report_contains_the_facts_rendered_by_the_cli() {
     use contract::feedback::{DoctorCredentialSource, DoctorReadiness, DoctorVerdict};
 

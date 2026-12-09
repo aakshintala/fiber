@@ -365,3 +365,251 @@ fn path_and_variables_details_open_from_their_action_rows() {
         assert!(matches!(doctor.key(&Key::Esc, 100, 40), Act::Stay));
     }
 }
+
+#[test]
+fn detail_wheel_scrolls_in_both_directions_and_stays_within_bounds() {
+    let mut value = report();
+    value.hub.path = (0..40).map(|index| format!("/tools/{index:02}")).collect();
+    let mut doctor = Doctor::open(value);
+    let path = doctor
+        .frame(80, 12)
+        .rows
+        .iter()
+        .position(|row| row[0].0.starts_with("PATH:"))
+        .expect("PATH action row");
+    assert!(matches!(doctor.click(Spot::Row(path), 80, 12), Act::Stay));
+
+    assert_eq!(doctor.frame(80, 12).list.top(), 0);
+    doctor.wheel(false, 80, 12);
+    let down = doctor.frame(80, 12).list.top();
+    assert_eq!(down, 3);
+    doctor.wheel(true, 80, 12);
+    assert_eq!(doctor.frame(80, 12).list.top(), 0);
+
+    for _ in 0..20 {
+        doctor.wheel(false, 80, 12);
+    }
+    let end =
+        doctor.frame(80, 12).rows.len() - crate::swapped::rows_height(&doctor.frame(80, 12), 12);
+    assert_eq!(doctor.frame(80, 12).list.top(), end);
+    for _ in 0..20 {
+        doctor.wheel(true, 80, 12);
+    }
+    assert_eq!(doctor.frame(80, 12).list.top(), 0);
+
+    doctor.wheel(false, 80, 3);
+    assert_eq!(
+        doctor.frame(80, 3).list.top(),
+        0,
+        "zero visible rows do not scroll"
+    );
+}
+
+#[test]
+fn root_page_keys_move_selection_and_window_in_both_directions() {
+    let mut doctor = Doctor::open(report());
+    let before = doctor.frame(80, 6);
+    assert!(matches!(doctor.key(&Key::PageDown, 80, 6), Act::Stay));
+    let down = doctor.frame(80, 6);
+    assert!(down.list.selected() > before.list.selected());
+    assert!(down.list.top() > before.list.top());
+
+    assert!(matches!(doctor.key(&Key::PageUp, 80, 6), Act::Stay));
+    let up = doctor.frame(80, 6);
+    assert!(up.list.selected() < down.list.selected());
+    assert!(up.list.top() < down.list.top());
+}
+
+#[test]
+fn provider_credential_rows_mark_only_the_matching_default_and_focus_actions() {
+    let mut value = report();
+    value.model.credential = Some(credential("API_KEY", DoctorReadiness::Found));
+    let mut non_default = provider("alpha", false, DoctorReadiness::Found);
+    non_default.credentials[0] = credential("API_KEY", DoctorReadiness::Found);
+    let mut wrong_label = provider("wrong-label", true, DoctorReadiness::Found);
+    wrong_label.credentials[0].label = "OTHER_KEY".to_owned();
+    wrong_label.credentials[0].source = DoctorCredentialSource::Environment {
+        name: "API_KEY".to_owned(),
+    };
+    let mut wrong_source = provider("wrong-source", true, DoctorReadiness::Found);
+    wrong_source.credentials[0].source = DoctorCredentialSource::Stored {
+        path: "credentials/other/API_KEY".to_owned(),
+    };
+    value.providers = vec![
+        provider("zeta", true, DoctorReadiness::Found),
+        non_default,
+        wrong_label,
+        wrong_source,
+    ];
+
+    let mut doctor = Doctor::open(value);
+    let frame = doctor.frame(100, 40);
+    let credential_for = |name: &str| {
+        let provider = frame
+            .rows
+            .iter()
+            .position(|row| row[0].0.starts_with(&format!("{name}:")))
+            .expect("provider row");
+        frame.rows[provider + 1][0].0.as_str()
+    };
+    assert_eq!(
+        credential_for("zeta"),
+        "  * API_KEY  environment variable API_KEY (key found)"
+    );
+    assert_eq!(
+        credential_for("alpha"),
+        "    API_KEY  environment variable API_KEY (key found)"
+    );
+    assert_eq!(
+        credential_for("wrong-label"),
+        "    OTHER_KEY  environment variable API_KEY (key found)"
+    );
+    assert_eq!(
+        credential_for("wrong-source"),
+        "    API_KEY  stored in credentials/other/API_KEY (key found)"
+    );
+    assert!(
+        frame.rows[frame.list.selected()][0].1.is_some(),
+        "the selected root row is actionable"
+    );
+    assert!(matches!(doctor.key(&Key::Down, 100, 40), Act::Stay));
+    assert!(frame.list.selected() < doctor.frame(100, 40).list.selected());
+
+    let path = doctor
+        .frame(100, 40)
+        .rows
+        .iter()
+        .position(|row| row[0].0.starts_with("PATH:"))
+        .expect("PATH action row");
+    assert!(matches!(doctor.click(Spot::Row(path), 100, 40), Act::Stay));
+    let detail = doctor.frame(100, 40);
+    assert_eq!(detail.title, "PATH");
+    assert!(detail.rows.iter().all(|row| row[0].1.is_none()));
+    assert!(matches!(doctor.click(Spot::Row(0), 100, 40), Act::Stay));
+    assert_eq!(
+        doctor.frame(100, 40).title,
+        "PATH",
+        "detail rows have no root actions"
+    );
+}
+
+#[test]
+fn path_preview_cut_keeps_the_exact_path_and_suffix() {
+    let mut value = report();
+    value
+        .logs
+        .newest_crash
+        .as_mut()
+        .expect("crash fixture")
+        .path = PathBuf::from("/alpha/bravo/charlie/delta/echo/crash.txt");
+    let lines = screen(&Doctor::open(value), 44, 40);
+    assert!(
+        lines
+            .iter()
+            .any(|row| row == "  newest crash: …/echo/crash.txt, 3m old"),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn previews_handle_one_less_exactly_full_and_one_over_the_entry_capacity() {
+    let mut value = report();
+    value.hub.path = vec!["aa".to_owned()];
+    let one = Doctor::open(value.clone()).frame(17, 40);
+    assert!(one.rows.iter().any(|row| row[0].0 == "PATH: aa"));
+
+    value.hub.path.push("bb".to_owned());
+    let exactly_full = Doctor::open(value.clone()).frame(17, 40);
+    assert!(
+        exactly_full
+            .rows
+            .iter()
+            .any(|row| row[0].0 == "PATH: aa · bb")
+    );
+
+    value.hub.path.push("cc".to_owned());
+    let one_over = Doctor::open(value).frame(17, 40);
+    assert!(one_over.rows.iter().any(|row| row[0].0 == "PATH: aa · …"));
+}
+
+#[test]
+fn credential_rows_show_found_extension_and_missing_sources_exactly() {
+    let mut value = report();
+    let found = credential("API_KEY", DoctorReadiness::Found);
+    value.model.credential = Some(found);
+    let lines = screen(&Doctor::open(value.clone()), 100, 40);
+    assert!(
+        lines
+            .iter()
+            .any(|row| row == "  credential API_KEY: environment variable API_KEY (key found)")
+    );
+
+    let mut extension = credential("ACCESS", DoctorReadiness::Found);
+    extension.source = DoctorCredentialSource::Extension {
+        description: "AWS profile work".to_owned(),
+    };
+    value.model.credential = Some(extension);
+    let lines = screen(&Doctor::open(value.clone()), 100, 40);
+    assert!(lines.iter().any(|row| row == "  credential ACCESS: read by credential() (not checked): AWS profile work (key found)"));
+
+    let missing = DoctorCredential {
+        label: "default".to_owned(),
+        source: DoctorCredentialSource::Missing,
+        readiness: DoctorReadiness::Missing,
+    };
+    value.model.credential = Some(missing);
+    let lines = screen(&Doctor::open(value), 100, 40);
+    assert!(
+        lines
+            .iter()
+            .any(|row| row == "  credential default: nothing stored or configured (no key)")
+    );
+}
+
+#[test]
+fn root_keys_leave_non_action_rows_unfocused() {
+    let mut value = report();
+    value.hub.source = None;
+    value.logs.newest_error = None;
+    value.logs.newest_crash = None;
+    let mut doctor = Doctor::open(value);
+    let before = doctor.frame(100, 40);
+    assert!(before.rows.iter().all(|row| row[0].1.is_none()));
+    let selected = before.list.selected();
+
+    assert!(matches!(doctor.key(&Key::Up, 100, 40), Act::Stay));
+    assert!(matches!(doctor.key(&Key::Down, 100, 40), Act::Stay));
+    let after = doctor.frame(100, 40);
+    assert_eq!(after.list.selected(), selected);
+    assert!(after.rows.iter().all(|row| row[0].1.is_none()));
+}
+
+#[test]
+fn doctor_keys_move_only_on_supported_root_and_detail_keys() {
+    let mut value = report();
+    value.hub.path = (0..40).map(|index| format!("/tools/{index:02}")).collect();
+    let mut doctor = Doctor::open(value);
+    let selected = doctor.frame(80, 12).list.selected();
+    assert!(matches!(doctor.key(&Key::Char('x'), 80, 12), Act::Stay));
+    assert_eq!(doctor.frame(80, 12).list.selected(), selected);
+    assert!(matches!(doctor.key(&Key::Down, 80, 12), Act::Stay));
+    assert!(doctor.frame(80, 12).list.selected() > selected);
+
+    let path = doctor
+        .frame(80, 12)
+        .rows
+        .iter()
+        .position(|row| row[0].0.starts_with("PATH:"))
+        .expect("PATH action row");
+    assert!(matches!(doctor.click(Spot::Row(path), 80, 12), Act::Stay));
+    assert!(matches!(doctor.key(&Key::Down, 80, 12), Act::Stay));
+    let detail_top = doctor.frame(80, 12).list.top();
+    assert!(detail_top > 0);
+    assert!(matches!(doctor.key(&Key::Char('x'), 80, 12), Act::Stay));
+    assert_eq!(doctor.frame(80, 12).list.top(), detail_top);
+    assert!(matches!(doctor.key(&Key::PageDown, 80, 12), Act::Stay));
+    let page_down = doctor.frame(80, 12).list.top();
+    assert!(page_down > detail_top);
+    assert!(matches!(doctor.key(&Key::PageUp, 80, 12), Act::Stay));
+    assert!(doctor.frame(80, 12).list.top() < page_down);
+}
