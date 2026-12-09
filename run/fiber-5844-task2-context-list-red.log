@@ -1,5 +1,0 @@
-   Compiling tui v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/tui)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 53.25s
-tui context_view::tests::tool_results_draw_in_error
-tui context_view::tests::tool_results_page_shows_every_post_compaction_result_by_size_and_content
-tui context_view::tests::tool_results_paging_content_stays_below_a_third_of_baseline

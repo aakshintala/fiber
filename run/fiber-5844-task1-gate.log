@@ -1,7 +1,0 @@
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.08s
-────────────
- Nextest run ID 3f369e74-5fab-41d7-ba97-052026408613 with nextest profile: default
-    Starting 1 test across 4 binaries (9319 tests skipped)
-        PASS [   0.010s] (1/1) tui context_view::tests::a_completed_compaction_clears_tool_results_and_the_largest_list
-────────────
-     Summary [   0.027s] 1 test run: 1 passed, 9319 skipped

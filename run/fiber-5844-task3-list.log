@@ -1,4 +1,0 @@
-   Compiling tui v0.0.0 (/srv/lanes/fiber-worktrees/fix/5844-paging-rss/crates/tui)
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 05s
-tui context_view::tests::paging_residency_paging_traffic_stays_below_a_third_of_baseline
-tui context_view::tests::paging_residency_slot_history_keeps_content_parts_unchanged
