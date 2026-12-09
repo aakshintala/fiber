@@ -357,7 +357,6 @@ crates/worktree/src/lib_tests.rs:625-626	fiber-5297	plan	2026-12-09T08:15:31Z	ro
 crates/worktree/tests/fixtures/fake-git-hang/git:40-41	fiber-5297	plan	2026-12-09T08:15:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 docs/events.md:364-365	fiber-5297	plan	2026-12-09T08:15:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 docs/invocation.md:779-780	fiber-5297	plan	2026-12-09T08:15:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
-crates/main/tests/support/mod.rs	fiber-3323	grant	2026-12-09T09:30:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
 .config/reviewer-context.md	fiber-5807	grant	2026-12-09T09:34:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	5811
 crates/main/tests/screen_looks/search_look.rs:679-679	fiber-5192	plan	2026-12-09T09:59:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
 crates/main/tests/screen_looks/search_look.rs:683-683	fiber-5192	plan	2026-12-09T09:59:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
@@ -457,20 +456,6 @@ crates/tui/src/usage_view_tests.rs:390-390	fiber-5192	plan	2026-12-09T09:59:35Z	
 crates/tui/src/usage_view_tests.rs:398-408	fiber-5192	plan	2026-12-09T09:59:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
 docs/tui.md:971-979	fiber-5192	plan	2026-12-09T09:59:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
 crates/main/tests/screens/steer_drawn.rs	fiber-5564	grant	2026-12-09T10:25:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5564-steer-drawn	
-crates/main/tests/delegation/delegates.rs:355-359	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
-crates/main/tests/delegation/delegates.rs:362-364	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
-crates/main/tests/delegation/delegates.rs:374-377	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
-crates/main/tests/delegation/delegates.rs:416-417	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
-crates/main/tests/delegation/delegates.rs:478-479	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
-crates/main/tests/delegation/delegates.rs:4108-4116	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
-crates/main/tests/delegation/delegates.rs:4123-4123	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
-crates/main/tests/delegation/delegates.rs:4129-4130	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
-crates/main/tests/delegation/delegates.rs:4130-4131	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
-crates/main/tests/delegation/delegates.rs:4234-4234	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
-crates/main/tests/delegation/delegates.rs:4265-4265	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
-crates/main/tests/delegation/delegates.rs:10593-10594	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
-crates/main/tests/delegation/delegates.rs:10666-10667	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
-crates/main/tests/delegation/delegates.rs:10719-10720	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
 crates/tui/src/app/commands.rs:1416-1416	fiber-5564	plan	2026-12-09T12:10:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5564-steer-drawn	
 crates/tui/src/event_loop.rs:2658-2659	fiber-5564	plan	2026-12-09T12:10:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5564-steer-drawn	
 crates/tui/src/event_loop.rs:2801-2802	fiber-5564	plan	2026-12-09T12:10:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5564-steer-drawn	
