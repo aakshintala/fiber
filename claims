@@ -364,7 +364,6 @@ crates/worktree/src/lib_tests.rs:625-626	fiber-5297	plan	2026-12-09T08:15:31Z	ro
 crates/worktree/tests/fixtures/fake-git-hang/git:40-41	fiber-5297	plan	2026-12-09T08:15:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 docs/events.md:364-365	fiber-5297	plan	2026-12-09T08:15:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 docs/invocation.md:779-780	fiber-5297	plan	2026-12-09T08:15:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
-crates/main/tests/delegation/delegates.rs	fiber-3323	grant	2026-12-09T09:30:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
 crates/main/tests/support/mod.rs	fiber-3323	grant	2026-12-09T09:30:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
 .config/reviewer-context.md	fiber-5807	grant	2026-12-09T09:34:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	5811
 crates/main/tests/screen_looks/search_look.rs:679-679	fiber-5192	plan	2026-12-09T09:59:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
@@ -496,3 +495,17 @@ xtask/src/models_dev_tests.rs:462-465	fiber-5830	plan	2026-12-09T11:16:24Z	round
 xtask/src/models_dev_tests.rs:496-503	fiber-5830	plan	2026-12-09T11:16:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5830-catalog-skip-unknown	
 xtask/src/models_dev_tests.rs:1780-1781	fiber-5830	plan	2026-12-09T11:16:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5830-catalog-skip-unknown	
 xtask/tests/models_dev.rs:498-499	fiber-5830	plan	2026-12-09T11:16:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5830-catalog-skip-unknown	
+crates/main/tests/delegation/delegates.rs:355-359	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/delegation/delegates.rs:362-364	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/delegation/delegates.rs:374-377	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/delegation/delegates.rs:416-417	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/delegation/delegates.rs:478-479	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/delegation/delegates.rs:4108-4116	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/delegation/delegates.rs:4123-4123	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/delegation/delegates.rs:4129-4130	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/delegation/delegates.rs:4130-4131	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/delegation/delegates.rs:4234-4234	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/delegation/delegates.rs:4265-4265	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/delegation/delegates.rs:10593-10594	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/delegation/delegates.rs:10666-10667	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/delegation/delegates.rs:10719-10720	fiber-3323	plan	2026-12-09T11:33:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
