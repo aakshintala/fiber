@@ -60,3 +60,6 @@ crates/doors/src/client_tests.rs:2594-2595	fiber-5852	plan	2026-12-09T22:35:11Z	
 crates/hub/src/connection_tests.rs:6886-6887	fiber-5852	plan	2026-12-09T22:35:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
 crates/hub/src/relay_tests.rs:6955-6956	fiber-5852	plan	2026-12-09T22:35:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
 docs/testing/running.md:76-80	fiber-5852	plan	2026-12-09T22:35:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+crates/jobs/src/registry.rs	fiber-3323	plan	2026-12-09T22:57:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry/runs.rs	fiber-3323	plan	2026-12-09T22:57:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/jobs/src/registry_tests.rs	fiber-3323	plan	2026-12-09T22:57:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
