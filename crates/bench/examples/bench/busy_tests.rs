@@ -413,6 +413,22 @@ fn an_interleaved_background_note_preserves_all_busy_turn_replies() {
         String::from_utf8_lossy(&turn.script.last().unwrap().body).contains(FINAL_TEXT),
         "the final text is still the last reply after all 429 calls"
     );
+
+    let note_reply = super::compaction_note(&turn);
+    let next_turn_reply = turn.script.first().unwrap().clone();
+    let explicit_replies = Mutex::new(VecDeque::from(vec![
+        note_reply.clone(),
+        next_turn_reply.clone(),
+    ]));
+    assert_eq!(
+        crate::home::response_for_request(&note, &explicit_replies),
+        note_reply
+    );
+    assert_eq!(
+        crate::home::response_for_request(&turn_request, &explicit_replies),
+        next_turn_reply
+    );
+    assert!(explicit_replies.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -433,25 +449,4 @@ fn a_background_note_with_focus_instructions_preserves_the_turn_script() {
         crate::home::response_for_request(&request("read each file"), &replies),
         first
     );
-}
-
-#[test]
-fn a_compaction_note_script_reply_stays_in_the_script() {
-    let turn = Turn::new();
-    let note_reply = super::compaction_note(&turn);
-    let next_turn_reply = turn.script.first().unwrap().clone();
-    let replies = Mutex::new(VecDeque::from(vec![
-        note_reply.clone(),
-        next_turn_reply.clone(),
-    ]));
-
-    assert_eq!(
-        crate::home::response_for_request(&request(NOTE_REQUEST), &replies),
-        note_reply
-    );
-    assert_eq!(
-        crate::home::response_for_request(&request("read each file"), &replies),
-        next_turn_reply
-    );
-    assert!(replies.lock().unwrap().is_empty());
 }
