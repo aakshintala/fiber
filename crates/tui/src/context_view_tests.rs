@@ -484,7 +484,7 @@ fn tool_results_page_shows_every_post_compaction_result_by_size_and_content() {
             "first-large",
             vec![text_part("x".repeat(10))],
         ),
-        ("small", "small", vec![text_part("s".repeat(1))]),
+        ("small", "small", vec![text_part("s".to_owned())]),
         ("tie-first", "tie-first", vec![text_part("t".repeat(6))]),
         (
             "second-large",

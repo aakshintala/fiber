@@ -273,9 +273,12 @@ impl App {
                     .pages()
                     .focus_items()
                     .into_iter()
-                    .filter_map(|(_, _, item)| match item {
-                        crate::mouse::TargetId::Line(super::Target::Group(id)) => Some(id),
-                        _ => None,
+                    .filter_map(|(_, _, item)| {
+                        if let crate::mouse::TargetId::Line(super::Target::Group(id)) = item {
+                            Some(id)
+                        } else {
+                            None
+                        }
                     })
                     .collect();
                 for group in groups {
@@ -305,7 +308,9 @@ impl App {
                 .context
                 .definition_at_action(action)
                 .map(context_view::Page::ToolDefinition),
-            _ => None,
+            context_view::Page::SystemPrompt
+            | context_view::Page::ToolResults
+            | context_view::Page::ToolDefinition(_) => None,
         };
         let Some(next) = next else {
             return false;

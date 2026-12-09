@@ -263,11 +263,15 @@ impl ContextFold {
             .into_iter()
             .flat_map(|(_, mut definitions)| {
                 definitions.sort_by_key(|at| {
-                    std::cmp::Reverse(definition_bytes(&self.tool_definitions[*at]))
+                    std::cmp::Reverse(self.tool_definitions.get(*at).map_or(0, definition_bytes))
                 });
                 definitions
             })
-            .filter(|at| self.tool_definitions[*at].get("definition").is_some())
+            .filter(|at| {
+                self.tool_definitions
+                    .get(*at)
+                    .is_some_and(|tool| tool.get("definition").is_some())
+            })
             .nth(action)
     }
 
@@ -484,10 +488,13 @@ fn tool_definitions_frame(fold: &ContextFold, rate: Rate, list: List, width: u16
     for (group, definitions) in definition_groups(fold) {
         rows.push(vec![(group.heading(), None, group.ink())]);
         let mut definitions = definitions;
-        definitions
-            .sort_by_key(|at| std::cmp::Reverse(definition_bytes(&fold.tool_definitions[*at])));
+        definitions.sort_by_key(|at| {
+            std::cmp::Reverse(fold.tool_definitions.get(*at).map_or(0, definition_bytes))
+        });
         for at in definitions {
-            let tool = &fold.tool_definitions[at];
+            let Some(tool) = fold.tool_definitions.get(at) else {
+                continue;
+            };
             let name = tool
                 .get("name")
                 .and_then(serde_json::Value::as_str)
