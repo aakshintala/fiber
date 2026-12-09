@@ -472,3 +472,5 @@ xtask/tests/models-dev.json	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-701
 xtask/tests/models_dev.rs	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
 providers/opencode/providers/opencode-go.json	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
 docs/model-routing.md	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
+crates/main/tests/delegation/delegates.rs	fiber-3323	grant	2026-12-09T09:30:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
+crates/main/tests/support/mod.rs	fiber-3323	grant	2026-12-09T09:30:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
