@@ -11,6 +11,10 @@ turn, event and tool call mean what it says there and nothing else.
 How Fiber is started, the commands a driver may send, and which process runs
 what are `docs/invocation.md`.
 
+Where Fiber sits in a larger agent platform, as the general agent runtime under the apps
+supervision under coordination and apps, is
+[ADR 0012](adr/0012-fiber-becomes-the-general-agent-runtime.md) (proposed).
+
 ## Three kinds of participant
 
 Everything that touches a running session is one of three things.
