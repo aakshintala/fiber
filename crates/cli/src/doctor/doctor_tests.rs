@@ -335,6 +335,41 @@ fn the_default_marker_requires_a_selected_credential() {
 }
 
 #[test]
+fn a_selected_marker_requires_both_label_and_source_to_match() {
+    use contract::feedback::{DoctorCredential, DoctorReadiness};
+
+    let setup = ready_home();
+    let mut report =
+        setup.report_value_with(&env_of(&[("FIBER_TEST_FAKE_KEY", "k")]), Hub::NotRunning);
+    let selected = report
+        .model
+        .credential
+        .as_ref()
+        .expect("the selected credential is present");
+    let source = selected.source.clone();
+    let default = report
+        .providers
+        .iter_mut()
+        .find(|provider| provider.is_default)
+        .expect("the default provider is present");
+    default.credentials.push(DoctorCredential {
+        label: "alternate".to_owned(),
+        source,
+        readiness: DoctorReadiness::Found,
+    });
+
+    let text = super::report_text(&report);
+    assert!(
+        text.contains("\n  * default  environment variable FIBER_TEST_FAKE_KEY (key found)\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n    alternate  environment variable FIBER_TEST_FAKE_KEY (key found)\n"),
+        "the same source with a different label stays unmarked: {text}"
+    );
+}
+
+#[test]
 fn structured_report_contains_the_facts_rendered_by_the_cli() {
     use contract::feedback::{DoctorCredentialSource, DoctorReadiness, DoctorVerdict};
 
