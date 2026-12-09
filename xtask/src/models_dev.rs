@@ -980,7 +980,11 @@ pub(crate) fn run(root: &Path, from: Option<&Path>) -> Result<(), String> {
         serde_json::from_slice(&bytes).map_err(|error| format!("{source}: {error}"))?;
     let trimmed = trim(&catalog)?;
     let existing = read_existing_models(root, &PACKAGES)?;
-    let (outputs, left_out) = generate_with_existing(&trimmed, &PACKAGES, &existing)?;
+    let (outputs, left_out) = if existing.is_empty() {
+        generate(&trimmed, &PACKAGES)?
+    } else {
+        generate_with_existing(&trimmed, &PACKAGES, &existing)?
+    };
     let thinking = databricks_thinking(&PACKAGES)?;
     let snapshot =
         serde_json::to_string_pretty(&trimmed).map_err(|error| format!("{source}: {error}"))?;
