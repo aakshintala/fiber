@@ -467,3 +467,8 @@ docs/tui.md:971-979	fiber-5192	plan	2026-12-09T09:59:35Z	roundhouse-7010-plus-1:
 crates/main/tests/screens/steer_drawn.rs	fiber-5564	grant	2026-12-09T10:25:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5564-steer-drawn	
 crates/tui/src/app/commands.rs	fiber-5564	grant	2026-12-09T10:25:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5564-steer-drawn	
 crates/tui/src/event_loop.rs	fiber-5564	grant	2026-12-09T10:25:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/flake/5564-steer-drawn	
+xtask/src/models_dev.rs	fiber-5830	grant	2026-12-09T10:31:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5830-catalog-skip-unknown	
+xtask/src/models_dev_tests.rs	fiber-5830	grant	2026-12-09T10:31:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5830-catalog-skip-unknown	
+xtask/tests/models_dev.rs	fiber-5830	grant	2026-12-09T10:31:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5830-catalog-skip-unknown	
+docs/model-routing.md	fiber-5830	grant	2026-12-09T10:31:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5830-catalog-skip-unknown	
+.github/workflows/models-catalog.yml	fiber-5830	grant	2026-12-09T10:31:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5830-catalog-skip-unknown	
