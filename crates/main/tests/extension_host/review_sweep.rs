@@ -1195,7 +1195,7 @@ fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
 }
 
 /// Notes are additive system-prefix text in both stages, never conversation
-/// items (docs/permissions.md, "What the person tells it").
+/// items (`docs/permissions.md`, "What the person tells it").
 #[test]
 fn independent_sweep_notes_are_opt_in_and_additive() {
     let entry = synthetic_entry("notes_1", Some(Label::Pass));
@@ -1225,7 +1225,7 @@ fn independent_sweep_notes_are_opt_in_and_additive() {
         };
         let requests = scripted.requests();
         // The scripted check reaches stage two; each stage is requested once
-        // (docs/permissions.md, "How it runs").
+        // (`docs/permissions.md`, "How it runs").
         assert_eq!(requests.len(), 2);
         for request in requests {
             assert_eq!(request.system_prompt, expected);
@@ -1240,7 +1240,7 @@ fn independent_sweep_notes_are_opt_in_and_additive() {
 
 /// A divergent recorded prefix forces the existing sequence reset. Explicit
 /// notes must survive both constructions and remain ahead of either stage's
-/// conversation (docs/permissions.md, "What the person tells it").
+/// conversation (`docs/permissions.md`, "What the person tells it").
 #[test]
 fn sequence_sweep_notes_survive_prefix_resets() {
     let mut first = synthetic_entry("notes_1", Some(Label::Pass));
