@@ -796,14 +796,16 @@ fn check_identity_with_no_recorded_roots_does_not_run_git() {
 fn check_identity_reports_a_stalled_git_as_timed_out() {
     let home = repo("worktree-identity-timeout");
     let roots = root_commits(home.path()).expect("fixture roots");
-    let fake_git = fakes::TempDir::new("worktree-identity-timeout-git");
-    let program = fake_git.path().join("git");
-    fs::write(&program, "#!/bin/sh\nexec sleep 30\n").unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    // The checked-in stall fixture stands in for `git`, so the test never
+    // executes a file it wrote in the same run (`docs/testing.md`, "Waits
+    // and timeouts").
+    let program =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-git-cat-file-stall/git");
+    let program = program.to_str().expect("the fixture path is UTF-8");
 
     let clock = FakeClock::new();
     let error = check_identity_with(
-        program.to_str().unwrap(),
+        program,
         &*clock,
         Duration::from_secs(1),
         home.path(),
@@ -827,19 +829,16 @@ fn check_identity_reports_a_stalled_git_as_timed_out() {
 #[test]
 fn root_commits_skips_a_stalled_git_at_its_injected_deadline() {
     let home = repo("worktree-roots-timeout");
-    let fake_git = fakes::TempDir::new("worktree-roots-timeout-git");
-    let program = fake_git.path().join("git");
-    fs::write(&program, "#!/bin/sh\nexec sleep 30\n").unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    // The checked-in stall fixture stands in for `git`, so the test never
+    // executes a file it wrote in the same run (`docs/testing.md`, "Waits
+    // and timeouts").
+    let program =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-git-rev-list-stall/git");
+    let program = program.to_str().expect("the fixture path is UTF-8");
 
     let clock = FakeClock::new();
     assert_eq!(
-        root_commits_with(
-            program.to_str().unwrap(),
-            &*clock,
-            Duration::from_secs(1),
-            home.path(),
-        ),
+        root_commits_with(program, &*clock, Duration::from_secs(1), home.path(),),
         None,
         "a root read past its bound records no identity"
     );
@@ -848,21 +847,19 @@ fn root_commits_skips_a_stalled_git_at_its_injected_deadline() {
 #[test]
 fn root_commits_rejects_a_failed_rev_list_even_when_it_prints_roots() {
     let home = fakes::TempDir::new("worktree-roots-failed-output");
-    let fake_git = fakes::TempDir::new("worktree-roots-failed-output-git");
-    let program = fake_git.path().join("git");
-    fs::write(
-        &program,
-        "#!/bin/sh\nfor arg in \"$@\"; do if [ \"$arg\" = \"rev-list\" ]; then echo abcdef1234567890abcdef1234567890abcdef12; exit 1; fi; done\necho false\n",
-    )
-    .unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    // The checked-in failure fixture stands in for `git`, so the test never
+    // executes a file it wrote in the same run (`docs/testing.md`, "Waits
+    // and timeouts").
+    let program =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-git-rev-list-failure/git");
+    let program = program.to_str().expect("the fixture path is UTF-8");
 
     // The process clock, as in production: a fake clock advances past the
     // bound while polling a child that exits at once, so the read would
     // time out instead of reporting the failure.
     assert_eq!(
         root_commits_with(
-            program.to_str().unwrap(),
+            program,
             &support::clock::System,
             WORKSPACE_IDENTITY_BOUND,
             home.path(),
@@ -946,28 +943,22 @@ fn process_exited(pid: u32) -> bool {
         .success()
 }
 
-/// A `git` stand-in that answers every command from the real Git except the
-/// roots scan, which records the hung child's pid and stalls: the recorded
-/// pid proves the read reached the scan, and the stall lets the test cancel
-/// it there. When `record_all` holds, every invocation records its pid, so
-/// the test observes even the first spawn.
-fn hanging_roots_git(dir: &fakes::TempDir, pid_file: &Path, record_all: bool) -> PathBuf {
-    let program = dir.path().join("git");
-    let pid = pid_file
-        .to_str()
-        .expect("the pid file path is UTF-8")
-        .replace('\'', "'\\''");
-    let record = format!("printf '%s\\n' \"$$\" > '{pid}'\n");
-    let record_all = if record_all { record.as_str() } else { "" };
-    fs::write(
-        &program,
-        format!(
-            "#!/bin/sh\n{record_all}for arg in \"$@\"; do\n  if [ \"$arg\" = \"rev-list\" ]; then\n    printf '%s\\n' \"$$\" > '{pid}'\n    exec sleep 30\n  fi\ndone\nexec git \"$@\"\n"
-        ),
+/// The checked-in `git` stand-in whose roots scan hangs, and the pid file it
+/// records beside the repository: the recorded pid proves the read reached
+/// the scan, and the stall lets the test cancel it there. The fixture is
+/// committed, so the test never executes a file it wrote in the same run
+/// (`docs/testing.md`, "Waits and timeouts").
+fn hanging_roots_git(home: &Path) -> (String, PathBuf) {
+    let program =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-git-hanging-roots/git");
+    let pid_file = home.join(".fake-roots.pid");
+    (
+        program
+            .to_str()
+            .expect("the fixture path is UTF-8")
+            .to_owned(),
+        pid_file,
     )
-    .unwrap();
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-    program
 }
 
 /// Spins until the roots scan records its hung child: the recorded pid is
@@ -992,9 +983,7 @@ fn await_roots_scan(pid_file: &Path) {
 #[test]
 fn root_commits_cancelled_mid_run_kills_its_git_and_reaps_it() {
     let home = repo("worktree-roots-cancel-mid-run");
-    let scratch = fakes::TempDir::new("worktree-roots-cancel-mid-run-git");
-    let pid_file = scratch.path().join("roots.pid");
-    let program = hanging_roots_git(&scratch, &pid_file, false);
+    let (program, pid_file) = hanging_roots_git(home.path());
     let cancel = std::sync::Arc::new(AtomicBool::new(false));
     let thread_cancel = std::sync::Arc::clone(&cancel);
     let pid_path = pid_file.clone();
@@ -1007,7 +996,7 @@ fn root_commits_cancelled_mid_run_kills_its_git_and_reaps_it() {
     // the process clock keeps the cancel as the only way out.
     let started = std::time::Instant::now();
     let roots = root_commits_with_cancel(
-        program.to_str().expect("the stand-in path is UTF-8"),
+        program.as_str(),
         &support::clock::System,
         WORKSPACE_IDENTITY_BOUND,
         home.path(),
@@ -1034,13 +1023,11 @@ fn root_commits_cancelled_mid_run_kills_its_git_and_reaps_it() {
 #[test]
 fn root_commits_cancelled_before_start_spawns_no_git() {
     let home = repo("worktree-roots-cancel-before-start");
-    let scratch = fakes::TempDir::new("worktree-roots-cancel-before-start-git");
-    let pid_file = scratch.path().join("roots.pid");
-    let program = hanging_roots_git(&scratch, &pid_file, true);
+    let (program, pid_file) = hanging_roots_git(home.path());
     let cancel = AtomicBool::new(true);
     assert_eq!(
         root_commits_with_cancel(
-            program.to_str().expect("the stand-in path is UTF-8"),
+            program.as_str(),
             &support::clock::System,
             WORKSPACE_IDENTITY_BOUND,
             home.path(),
