@@ -48,12 +48,13 @@ pub use host::{ImportedNames, LeftBehindEntry};
 pub use offer::{
     OfferDecision, OfferedItem, OfferedKind, RepositoryCodeOffered, RepositoryCodeResolved,
 };
+pub use session::WorkspaceIdentified;
 pub use session::{
     Clients, ContextAdded, ContextFill, DirectoryAdded, FiberExited, FiberStarted, FinalMessage,
     InputItem, Moved, NamedBy, Parent, QueuedMessage, Rewind, Rewound, SessionNamed,
     SessionStarted, SessionState, SessionStatus, ShellCommand, ShellCommandDelta,
     ShellCommandStarted, SteeringApplied, SteeringQueue, TurnCompleted, TurnOutcome, TurnStarted,
-    Variables, VariablesSource, Waiting, WaitingKind, WorkspaceIdentified,
+    Variables, VariablesSource, Waiting, WaitingKind,
 };
 
 use crate::{CommandId, Envelope, RequestId, SessionId};
