@@ -498,7 +498,7 @@ fn capture_returns_the_printed_report_with_whether_a_session_can_start() {
     let clock = FakeClock::new();
     let report =
         super::super::doctor::capture(&home, &workspace, VERSION, clock.as_ref(), &Remote).unwrap();
-    assert_eq!(report.lines().next(), Some("fiber 0.3.0 (abc123)"));
+    assert_eq!(report.lines().next(), Some("✗ A session can't start."));
     assert!(report.contains("hub: not running"));
 }
 

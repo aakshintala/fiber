@@ -504,6 +504,13 @@ const OPENCODE_GO: Package = Package {
         // accepts low, medium, high, xhigh and max (thinking cannot be
         // disabled); models.dev names the same five for this id.
         ("minimax-m3.1-flash", LOW_MEDIUM_HIGH_XHIGH_MAX, None),
+        // https://models.dev/api.json (fetched 2026-12-09): reasoning
+        // options are minimal, low, medium, high, xhigh and max.
+        (
+            "muse-ember-1.1-free",
+            MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
+            None,
+        ),
         // research/opencode-thinking/raw/go-muse-spark-1.2-contributor.json:
         // the route enumerates minimal through xhigh.
         (
@@ -770,6 +777,13 @@ const OPENCODE_ZEN: Package = Package {
         // through xhigh 200; off and max are rejected with the supported
         // set).
         ("muse-spark-1.2", MINIMAL_LOW_MEDIUM_HIGH_XHIGH, None),
+        // https://models.dev/api.json (fetched 2026-12-09): reasoning
+        // options are minimal, low, medium, high, xhigh and max.
+        (
+            "muse-ember-1.1-free",
+            MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX,
+            None,
+        ),
         // Same levels as the vendor muse package's row for this id.
         ("muse-spark-1.3", MINIMAL_LOW_MEDIUM_HIGH_XHIGH_MAX, None),
         // https://docs.api.nvidia.com/nim/reference/nvidia-nemotron-3_5-super-vl-120b-a12b-infer:

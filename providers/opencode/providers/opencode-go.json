@@ -674,6 +674,36 @@
       },
       "context_window": 1048576,
       "cost": {
+        "cache_read": 0,
+        "input": 0,
+        "output": 0
+      },
+      "id": "muse-ember-1.1-free",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 270000,
+      "name": "Muse Ember 1.1 Free",
+      "protocol": "openai-responses",
+      "subscription": true,
+      "thinking_levels": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ]
+    },
+    {
+      "base_url": "https://opencode.ai/zen/go/v1",
+      "compat": {
+        "cache_key_header": "x-opencode-session",
+        "store": false
+      },
+      "context_window": 1048576,
+      "cost": {
         "cache_read": 0.002,
         "input": 0.1,
         "output": 0.2
@@ -959,6 +989,10 @@
         "subscription"
       ],
       "minimax-m4": [
+        "compat",
+        "subscription"
+      ],
+      "muse-ember-1.1-free": [
         "compat",
         "subscription"
       ],

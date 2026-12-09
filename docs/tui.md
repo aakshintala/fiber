@@ -593,12 +593,13 @@ cut with "…". The cards draw:
   `summary` connection.
 - **Jobs.** "N running" in `attention` while one runs, then a dim "▸".
 - **Quota.** "extension" dim in the title. Each limit is its name dim with
-  the share left right-aligned, and a bar of ▆ under it in `accent`, or in
-  `error` with the share when little is left. A window shows `100 -
-  percent_used`, floored at zero, as a rounded whole percent. A credit with
-  a positive limit shows remaining divided by limit, clamped to 0–100%.
-  The figure and bar use `error` at or past `quota.notice_at` percent used
-  (default 80). A reset window says "reset" with a full `accent` bar.
+  the share left right-aligned, and a bar of ▆ under it: `accent` at 25%
+  left and above, `warning` below 25%, `error` below 10%. A window shows
+  `100 - percent_used`, floored at zero, as a rounded whole percent. A
+  credit with a positive limit shows remaining divided by limit, clamped
+  to 0–100%. The figure uses `error` at or past `quota.notice_at` percent
+  used (default 80); the bar's tiers are by share left, independent of that
+  threshold. A reset window says "reset" with a full `accent` bar.
   A credit without a positive limit shows remaining to two decimals, with
   no bar or `error` colour. The bar fills to the share left, rounded to
   the nearest cell, with at least one cell for any positive share.
@@ -979,16 +980,38 @@ install still running.
   "↑↓/PgUp/PgDn move · Esc close". Esc closes the view,
   and clicking "Esc close" does the same.
 - **The quota view,** `/quota`: one row per entry of the `quota` answer
-  (`docs/events.md`), in its order, with the same name, figure and bar as
-  the panel card. The top row reads "Quota" bold and "  /quota" dim. The
-  footer ends with "Esc close". Each window's reset time follows its
-  bar, dim ("resets in 3h12m"). An unreachable entry shows its last value
-  and "unreachable" in `error`, or "unreachable" alone when it has no
-  last value. With no entries, one dim line reads "No provider reports
-  quota". While the fetch is in flight, the top row shows "fetching" dim.
-  Opening the view sends `quota` with `fetch: true`.
-  The view draws the cached answer at once and redraws on the fetch's
-  answer, which also updates the panel card.
+  (`docs/events.md`), in its order. Each provider is a heading: the
+  provider bold in `accent`, then " · <credential>" dim, with a blank row
+  between providers. Each window is one row: its name dim, padded to the
+  longest name; a bar 24 cells wide; the percentage left bold, then
+  " left"; then "resets in 3h12m" dim; then the pace words. The bar fills
+  from the left with what is left: `accent` at 25% left and above,
+  `warning` below 25%, `error` below 10%, and empty cells `rule`. When the
+  window has `window_ms` and `resets_at`, a bold `text` "┃" sits in the bar
+  at the share of the window still to run, `(resets_at − now) / window_ms`:
+  the bar ending to the right of the mark means the quota is being used
+  more slowly than the window runs. The pace words follow the reset time:
+  " · under pace" in `accent` when the share left is at or above the share
+  of time left, else " · over pace" with ", out in ~<time>" when the
+  estimate lands before the reset. The time is the remaining share divided
+  by the rate so far, `used / (window_ms − (resets_at − now))`, rounded
+  like the reset time; it reads `warning`, or `error` below 10% left. With
+  no `window_ms` or no `resets_at`, there is no mark and no pace words, and
+  the row is otherwise the same. An unreachable entry reads "unreachable"
+  in `error`, then " · <reason>" dim; with a last value, the row is drawn
+  from it and "unreachable · <reason>" takes the pace words' place. A
+  `credit` entry is one row: "credit", then "$12.40 left of $20.00" bold,
+  and a bar like the windows' when it has a limit. Below 80 columns, the pace
+  words move to a second row under the bar, indented. On a narrow row the
+  name cuts first, at its end with "…" at a word boundary, then whole
+  elements drop from the right — the reset time first, then the
+  percentage — while the bar stays; no value is ever drawn partly. The top
+  row reads "Quota" bold and "  /quota" dim, with " · fetching" while the
+  fetch is in flight. Its footer reads "↑↓/PgUp/PgDn scroll · Esc close":
+  ↑↓ scrolls, and the shared frame's Esc closes the view. With no entries,
+  one dim line reads "No provider reports quota". Opening the view sends
+  `quota` with `fetch: true`. The view draws the cached answer at once
+  and redraws on the fetch's answer, which also updates the panel card.
 - **The status view,** `/status`: what the terminal already holds about the
   session on screen, asking nothing. The top row reads "Status" bold and
   "  /status" dim. Its footer reads "↑↓/PgUp/PgDn move · Esc close", with
@@ -1030,42 +1053,92 @@ install still running.
   `session_status`, and "credential" from its latest `preamble_built` or
   `model_changed` (`docs/events.md`). A value not received yet reads "not
   known yet", dim. The view redraws as they change.
-- **The doctor view,** `/doctor`: the report `fiber doctor` prints
-  (`docs/invocation.md`, "Commands and flags"), captured when the view
-  opens and shown one plain row per line, from the same code that prints
-  it, so the two never differ. The top row reads "Doctor" bold and
-  "/doctor" dim, with no Esc label. The footer reads
-  "↑↓/PgUp/PgDn move · Esc close". ↑↓ and PageUp/PageDown scroll; Esc or
-  a click on the footer's "Esc close" closes the view. The report is captured
-  in the terminal's own process, so
-  on a remote terminal it describes the client machine, not the hub.
-  When the capture fails, a notice says so and no view opens.
+- The doctor view, `/doctor`: the CLI and view consume one structured report.
+  Neither reads or parses formatted text. The report starts with its verdict.
+  A blocked verdict is followed directly by each blocking line and its fix.
+  The groups follow in this order: Fiber, Model, Providers, Extensions, Hub,
+  Logs. Extensions appears only when an enabled extension declares a missing
+  or unreadable secret. Its row names `fiber login <name>`.
+
+  Fiber shows the version and commit, permissions, MCP server count and the
+  guide-install command when `docs/` is missing. Model shows the default model,
+  provider, credential label and source. Providers put the default-model
+  provider first. Other providers sort by readiness: key found, not checked,
+  then no key. Names are alphabetical within each readiness class. A
+  credential from an environment variable is present only when the variable
+  is set and non-empty. Doctor never runs a credential command or extension
+  code, and never validates a key over the network.
+
+  The body sits 2 columns inside the frame, with one blank row below the
+  verdict. Group headings are bold in `accent`; one blank row separates groups.
+  Long values never wrap. Names truncate at the end and paths in the middle.
+  Only PATH, variables, the newest error and the newest crash take focus. Enter
+  opens PATH and variables as detail pages. Each page scrolls and shows the
+  whole leading entries that fit; if none fit, it shows the entry count and
+  `…`. Enter on the newest error or crash opens its file. The root footer is
+  exactly `↑↓ move · Enter open · Esc close`. A detail page's footer is exactly
+  `↑↓ scroll · Esc back`. Esc returns from details, then closes the view. A
+  matching click target performs each action. The report describes the
+  terminal's machine, including from a remote hub. If capture fails, a notice
+  says so and no view opens.
 - **The context breakdown:** one bar of context by category against the
   compaction point, with the largest tool results. The categories are the
   system prompt, tool definitions, tool results since the compaction in force,
   and messages, which takes the rest of the session's context total. Each
   of the first three is estimated from its bytes at the session's own
-  tokens-per-byte rate, and the view says the sizes are approximate.
-  Until a request gives a rate, and when the session logged no
-  `preamble_built` of its own, it shows the total alone. After attaching,
-  the terminal uses context totals and windows only from that session's
-  `session_status`, and uses that status's reported window when there is
-  no own preamble; it does not reuse the previous session's context. A
-  `session_started` also clears preamble-derived category estimates, so a
+  tokens-per-byte rate. Until a request gives a rate, or when the session
+  logged no `preamble_built` of its own, it shows the total alone. After
+  attaching, the terminal uses context totals and windows only from that
+  session's `session_status`, and uses that status's reported window when
+  there is no own preamble; it does not reuse the previous session's context.
+  A `session_started` also clears preamble-derived category estimates, so a
   fork cannot reuse its parent's. Largest results stay in bytes until this
   session has its own first-request rate; the view never reuses a prior
-  session's rate. It is drawn indented two columns: "268k tokens" bold,
-  then " · 26% of the 1M window · automatic compaction at 400k" dim; the bar,
+  session's rate. When it shows the categories, it draws a dim note that
+  sizes are approximate.
+
+  The breakdown is indented two columns: "268k tokens" bold, then
+  " · 26% of the 1M window · automatic compaction at 400k" dim; the bar,
   one █ run per category in its colour, ▁ in `rule` for the room left, and │
-  in `attention` at the compaction
-  point, with "compaction 400k" in `attention` right-aligned under the marker;
-  one row per category, "■ " in its colour, the name padded to 20 columns,
-  the size and its share dim; then "Largest tool results" bold, one row
-  each, what it was dim and its size; and the note that sizes are
-  approximate, dim. Each category has its own colour; tool results are
-  `error`. The top row is `Context` bold and `/context` dim, with no Esc
-  label; the footer reads `↑↓/PgUp/PgDn move · Esc close`, and clicking its
-  `Esc close` label closes the view.
+  in `attention` at the compaction point, with "compaction 400k" in
+  `attention` right-aligned under the marker. Each category row shows "■ "
+  in its colour, the name padded to 20 columns, its size and share dim; tool
+  results use `error`. The view then shows "Largest tool results" bold and
+  one dim row per result, with its tool, call summary and size.
+
+  Enter or clicking a category row opens its page. System prompt, tool
+  definitions and tool results take focus; messages have no action and take
+  no focus. The root footer reads "↑↓ move · Enter open · Esc close" when the
+  selected row has an action, and "↑↓ move · Esc close" otherwise. Clicking
+  the footer's "Esc close" label closes the view.
+
+  - **System prompt:** the exact text sent in the latest preamble, wrapped and
+    scrolled with ↑↓ and PgUp/PgDn. Its top row gives the approximate size. An
+    empty prompt shows muted "(empty)". The footer reads
+    "↑↓/PgUp/PgDn scroll · Esc back".
+  - **Tool definitions:** one row per tool, grouped by `registered_by` under
+    bold "Built-in", "MCP · <server>" or "Extension · <name>" headings.
+    Fiber uses `registered_by: "builtin"` for Built-in, and uses an MCP
+    heading only when the tool name starts with
+    `mcp__<registered_by>__`. Other non-empty owners are Extensions; missing
+    or empty owners are grouped under muted "Unknown". Within each group,
+    definitions are largest first, with source order for equal sizes. A
+    deferred tool has a dim "deferred" label. Enter or clicking a tool with
+    a definition opens its pretty-printed JSON, wrapped and scrollable. The
+    list footer adds "Enter open" only when the selected row has a definition;
+    the definition footer reads "↑↓/PgUp/PgDn scroll · Esc back".
+  - **Tool results:** every result since the compaction in force, largest
+    first, with arrival order for equal sizes. Each row names the tool, then
+    its call summary as the ledger does, then the size. A shell summary shows
+    its command, cut with "…" when needed. Enter or clicking a result with an
+    observed originating call closes the view and scrolls the conversation to
+    that call. A result without an observed call has no action. An empty
+    result or empty text part shows muted "(empty)". Each non-text part gets
+    its own muted line such as "[image]", without a size. The footer adds
+    "Enter open" only when the selected result has an originating call;
+    otherwise it reads "↑↓/PgUp/PgDn move · Esc back".
+
+  The top row is `Context` bold and `/context` dim, with no Esc label.
 - **Changed files:** the files Fiber changed, grouped by folder, with the
   chosen file's hunks. The hunks are the workspace's current diff against
   `HEAD`, read when the file is chosen, so they include changes Fiber did
@@ -3668,7 +3741,8 @@ Each built-in swapped view has a `view:<name>` slot. It receives source values a
 
 | Field | What it holds |
 |---|---|
-| `lines` | The captured report, one source line per row |
+| `version` | The report's Fiber version |
+| `ready` | Whether the report says a session can start |
 
 **`view:keys`** draws `/keys`.
 
@@ -3698,9 +3772,12 @@ Each built-in swapped view has a `view:<name>` slot. It receives source values a
 
 | Field | What it holds |
 |---|---|
-| `preamble`, `system`, `tools`, `results` | Folded source byte counts |
-| `largest` | The largest results, each with its tool name and byte count |
-| `names` | Tool names by action id |
+| `preamble`, `system`, `tools`, `results` | Whether a preamble is known and the folded source byte counts |
+| `system_prompt` | The exact prompt sent in the latest preamble, when present |
+| `tool_definitions` | The latest preamble's raw `tools` records, in source order, including `name`, `registered_by`, `deferred` and `definition` |
+| `largest` | The five largest results, ordered by size with arrival order for ties, each with its tool, call summary, optional action id and text-byte count |
+| `results_history` | Every result since the latest completed compaction, in arrival order, with its tool, summary, optional action id, raw content parts and text-byte count |
+| `names`, `summaries` | Pending tool names and call summaries by action id; an absent call leaves its result without an action target |
 | `forked` | Whether the session was forked |
 | `rate` | `input_bytes` and `input_tokens` when known |
 | `sized` | When known, `total`, `window` and `trigger` (`at` with `tokens`, `off` or `unknown`) |

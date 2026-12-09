@@ -1537,6 +1537,7 @@ fn emit_sampled_call(
     };
     let paths = started.declared.paths.clone().unwrap_or_default();
     let is_synthetic = matches!(mode, EmitMode::Synthetic(_));
+    let action = id.0.clone();
     let (id, source, recorded) = match mode {
         EmitMode::Synthetic(counter) => {
             *counter += 1;
@@ -1590,6 +1591,7 @@ fn emit_sampled_call(
         source,
         ctx: emit.ctx,
     });
+    entry.action = Some(action);
     entry.recorded = recorded;
     let line = emit_line(&entry).map_err(|error| {
         format!(

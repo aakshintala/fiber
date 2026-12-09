@@ -51,6 +51,7 @@ pub(crate) struct BackgroundPending {
     call: Option<Arc<dyn ModelCall>>,
     ready: Option<BackgroundOutput>,
     pub(super) usage: BackgroundUsage,
+    action: ActionId,
     usage_recorded: bool,
     invalidated: bool,
 }
@@ -68,6 +69,7 @@ impl BackgroundPending {
             call: None,
             ready: None,
             usage,
+            action: ActionId(crate::mint("a_")),
             usage_recorded: false,
             invalidated: false,
         }
@@ -80,6 +82,7 @@ impl BackgroundPending {
         observe: Option<contract::diag::Observe>,
         usage: BackgroundUsage,
     ) -> Self {
+        let action = ActionId(crate::mint("a_"));
         let call = match observe {
             Some(observe) => observe(&request, std::num::NonZeroU32::MIN),
             None => provider.call(&request),
@@ -97,6 +100,7 @@ impl BackgroundPending {
             call: Some(call),
             ready: None,
             usage,
+            action,
             usage_recorded: false,
             invalidated: false,
         }
@@ -131,6 +135,10 @@ impl BackgroundPending {
 
     pub(super) fn take_ready(&mut self) -> Option<BackgroundOutput> {
         self.ready.take()
+    }
+
+    pub(super) fn action(&self) -> &ActionId {
+        &self.action
     }
 
     // This guard only changes how long an already-accounted cached result is
@@ -481,8 +489,8 @@ impl Loop {
                         drop(request_timer);
                         if use_background {
                             match self.take_background_note()? {
-                                Some((reply, tail)) => {
-                                    self.record_background_note(reply, tail, turn)?
+                                Some((reply, tail, action)) => {
+                                    self.record_background_note(reply, tail, action, turn)?
                                 }
                                 None => {
                                     self.invalidate_background_note();
@@ -631,9 +639,9 @@ impl Loop {
         &mut self,
         reply: Reply,
         tail: BackgroundTail,
+        message: ActionId,
         turn: &TurnId,
     ) -> Result<Noted, Error> {
-        let message = ActionId(crate::mint("a_"));
         self.append(
             &Event::AssistantMessageStarted(contract::events::Empty {}),
             turn,

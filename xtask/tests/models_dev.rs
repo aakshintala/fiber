@@ -341,6 +341,24 @@ fn deepseek_v4_1_flash_ultra_fast_accepts_its_low_high_max_thinking_row() {
 }
 
 #[test]
+fn muse_ember_1_1_free_accepts_its_full_thinking_row() {
+    assert_zen_thinking_levels(
+        "muse-ember-1.1-free",
+        serde_json::json!({
+            "cost": {"cache_read": 0, "input": 0, "output": 0},
+            "limit": {"context": 1048576, "output": 270000},
+            "modalities": {
+                "input": ["text", "image", "video", "pdf"],
+                "output": ["text"]
+            },
+            "name": "Muse Ember 1.1 Free",
+            "tool_call": true
+        }),
+        &["minimal", "low", "medium", "high", "xhigh", "max"],
+    );
+}
+
+#[test]
 fn every_table_entry_matches_a_snapshot_model() {
     let dir = TempDir::new("xtask-models-dev-table-entries");
     let snapshot = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/models-dev.json");
@@ -426,6 +444,14 @@ fn opencode_go_minimax_m4_has_its_sourced_thinking_levels() {
 #[test]
 fn opencode_go_subq_savant_1_4_free_has_its_sourced_thinking_levels() {
     assert_opencode_go_thinking_levels("subq-savant-1.4-free", &["low", "high", "max"]);
+}
+
+#[test]
+fn opencode_go_muse_ember_1_1_free_accepts_its_full_thinking_row() {
+    assert_opencode_go_thinking_levels(
+        "muse-ember-1.1-free",
+        &["minimal", "low", "medium", "high", "xhigh", "max"],
+    );
 }
 
 #[test]

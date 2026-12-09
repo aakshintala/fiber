@@ -1,0 +1,28 @@
+---
+source: crates/tui/src/context_view_tests.rs
+expression: prompt_screen
+---
+ System prompt  /context
+
+  ~0 tokens
+  (empty)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+↑↓/PgUp/PgDn scroll · Esc back
