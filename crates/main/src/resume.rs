@@ -456,7 +456,7 @@ fn resume_session(
         });
     if let Some(workspace) = recorded_workspace.as_ref()
         && matches!(
-            std::fs::symlink_metadata(&workspace),
+            std::fs::symlink_metadata(workspace),
             Err(ref source) if source.kind() == io::ErrorKind::NotFound
         )
         && !recreatable(recorded.as_ref())

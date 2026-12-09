@@ -800,7 +800,9 @@ impl WorkspaceIdentityWrite {
                     && !thread_cancel.load(Ordering::SeqCst)
                 {
                     let event = Event::WorkspaceIdentified(WorkspaceIdentified { root_commits });
-                    let _ = log.append(&event, None, None);
+                    if let Err(error) = log.append(&event, None, None) {
+                        eprintln!("fiber: could not append workspace identity event: {error}");
+                    }
                 }
                 let (finished, changed) = &*thread_done;
                 *support::lock(finished) = true;
@@ -835,7 +837,9 @@ impl WorkspaceIdentityWrite {
         if !completed {
             worker.cancel.store(true, Ordering::SeqCst);
         }
-        let _ = worker.join.join();
+        if worker.join.join().is_err() {
+            eprintln!("fiber: workspace identity writer thread panicked");
+        }
     }
 }
 

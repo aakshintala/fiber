@@ -185,8 +185,10 @@ fn fresh_session_with_workspace_identity(setup: &Setup, server: &ProviderServer)
     thread::spawn(move || {
         let mut reader = std::io::BufReader::new(stderr);
         let mut text = String::new();
-        let _ = std::io::Read::read_to_string(&mut reader, &mut text);
-        let _ = err_tx.send(text);
+        if let Err(error) = std::io::Read::read_to_string(&mut reader, &mut text) {
+            text.push_str(&format!("failed to read child stderr: {error}"));
+        }
+        err_tx.send(text).expect("stderr reader has a receiver");
     });
     let (line_tx, lines) = mpsc::channel();
     thread::spawn(move || {
