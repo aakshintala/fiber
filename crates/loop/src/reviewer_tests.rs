@@ -554,7 +554,7 @@ fn p7_call1_does_not_inherit_an_earlier_call_reason() {
     );
     assert!(
         prompt.contains(
-            "A named workspace check is judged on its visible arguments and declared effects, not blocked solely because its script source is absent."
+            "A workspace check the person names or identifies as the task's gate is judged on its visible arguments and declared effects, not blocked solely because its script source is absent."
         ),
         "reviewer.md does not mistake a named workspace gate for an unseen brief"
     );

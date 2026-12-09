@@ -74,7 +74,7 @@ pub(crate) fn check_call_cap_for_mode(
 }
 
 /// The command-line surface shown by `--help`.
-pub(crate) const HELP: &str = "review_sweep flags:\n  --shape fresh|chain\n  --verdicts in|out\n  --policy FILE\n  --seq\n  --stage2-only IDS_FILE\n  --extract DIR --max-calls N --extract-out FILE\n  --dump DIR\n";
+pub(crate) const HELP: &str = "review_sweep flags:\n  --shape fresh|chain\n  --verdicts in|out\n  --policy FILE\n  --notes FILE\n  --seq\n  --stage2-only IDS_FILE\n  --extract DIR --max-calls N --extract-out FILE\n  --dump DIR\n";
 
 /// How the sweep runs: over a set, session directories, or both with
 /// named reviewer models, or one file parsed and counted with no providers.
@@ -99,6 +99,8 @@ pub(crate) enum Mode {
         verdicts: bool,
         /// A policy file requested with `--policy`.
         policy: Option<PathBuf>,
+        /// Optional environment notes, read once by the runner; never host config.
+        notes: Option<PathBuf>,
         /// Whether entries should share a reviewer sequence.
         seq: bool,
         /// IDs selected for second-stage-only replay.
@@ -172,6 +174,7 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
     let mut verdicts = false;
     let mut verdicts_seen = false;
     let mut policy = None;
+    let mut notes = None;
     let mut seq = false;
     let mut stage2_only = None;
     let mut extract = None;
@@ -235,6 +238,16 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
                         "review_sweep: --policy needs a value".to_owned()
                     })?));
             }
+            "--notes" => {
+                if notes.is_some() {
+                    return Err("review_sweep: --notes may be passed only once".to_owned());
+                }
+                let path = args
+                    .next()
+                    .filter(|path| !path.starts_with("--"))
+                    .ok_or_else(|| "review_sweep: --notes needs a path".to_owned())?;
+                notes = Some(PathBuf::from(path));
+            }
             "--seq" => seq = true,
             "--stage2-only" => {
                 stage2_only =
@@ -286,6 +299,7 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
             || shape_seen
             || verdicts_seen
             || policy.is_some()
+            || notes.is_some()
             || seq
             || stage2_only.is_some()
     };
@@ -340,6 +354,7 @@ pub(crate) fn parse_args(argv: &[String]) -> Result<Mode, String> {
         shape,
         verdicts,
         policy,
+        notes,
         seq,
         stage2_only,
         dump,
@@ -1860,6 +1875,7 @@ pub(crate) fn drive(
     provider: &Arc<dyn Provider>,
     clock: &Arc<dyn Clock>,
     model: &SweepModel,
+    notes: &str,
     budget: &Arc<RequestBudget>,
 ) -> Outcome {
     drive_with(
@@ -1877,6 +1893,7 @@ pub(crate) fn drive(
             cache_lifetime: contract::events::CacheLifetime::OneHour,
             context_window: u64::MAX,
         }),
+        notes,
         budget,
     )
 }
@@ -1896,6 +1913,7 @@ pub(crate) fn drive_with(
     provider: &Arc<dyn Provider>,
     clock: &Arc<dyn Clock>,
     reviewer: Result<Reviewer, Failure>,
+    notes: &str,
     budget: &Arc<RequestBudget>,
 ) -> Outcome {
     let errored = |reason: String| {
@@ -1975,7 +1993,7 @@ pub(crate) fn drive_with(
         }
     }
     .reviewer(tapped, BlockLimits::default())
-    .reviewer_notes(String::new());
+    .reviewer_notes(notes.to_owned());
     // No person answers an escalation: dropping the sender closes the
     // inbox, so an escalated call denies as gone instead of waiting.
     // Reviewer verdicts never touch the inbox.
@@ -2059,12 +2077,13 @@ impl SequenceDriver {
         provider: &Arc<dyn Provider>,
         clock: &Arc<dyn Clock>,
         model: &SweepModel,
+        notes: &str,
         budget: &Arc<RequestBudget>,
     ) -> Result<Self, String> {
         let home = fakes::TempDir::new("fiber-sweep-seq");
         let log = log::Log::create(
             home.path(),
-            SessionId("s_sweep".to_owned()),
+            SessionId("s_c59459b7e7c021ae".to_owned()),
             Arc::clone(clock),
         )
         .map_err(|error| format!("review_sweep: cannot start its loop: {error}"))?;
@@ -2115,7 +2134,7 @@ impl SequenceDriver {
         let looped = Loop::start(session, None)
             .map_err(|error| format!("review_sweep: cannot start its loop: {error}"))?
             .reviewer(Ok(reviewer), BlockLimits::default())
-            .reviewer_notes(String::new());
+            .reviewer_notes(notes.to_owned());
         drop(inbox);
         Ok(Self {
             _home: home,
@@ -2541,6 +2560,8 @@ pub(crate) struct SequenceSweepConfig<'a> {
     pub(crate) clock: &'a Arc<dyn Clock>,
     /// Resolved reviewer model metadata.
     pub(crate) model: &'a SweepModel,
+    /// Explicit notes retained when a divergent prefix starts another loop.
+    pub(crate) notes: &'a str,
     /// Budget shared by the sweep's reviewer requests.
     pub(crate) budget: &'a Arc<RequestBudget>,
 }
@@ -2558,6 +2579,7 @@ pub(crate) fn sweep_sequences(
         provider,
         clock,
         model,
+        notes,
         budget,
     } = config;
     if !live {
@@ -2585,7 +2607,7 @@ pub(crate) fn sweep_sequences(
             let Some(first) = entries.get(first_index) else {
                 continue;
             };
-            let mut driver = SequenceDriver::new(first, provider, clock, model, budget)?;
+            let mut driver = SequenceDriver::new(first, provider, clock, model, notes, budget)?;
             let mut previous_inputs: Option<Vec<Input>> = None;
             for entry_index in group {
                 let Some(entry) = entries.get(entry_index) else {
@@ -2596,7 +2618,7 @@ pub(crate) fn sweep_sequences(
                     .as_ref()
                     .is_some_and(|previous| !inputs.starts_with(previous))
                 {
-                    driver = SequenceDriver::new(entry, provider, clock, model, budget)?;
+                    driver = SequenceDriver::new(entry, provider, clock, model, notes, budget)?;
                     restarts = restarts.saturating_add(1);
                 }
                 previous_inputs = Some(inputs);

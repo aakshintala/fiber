@@ -151,7 +151,7 @@ fn drive_on(
     let scripted = Arc::new(ScriptedProvider::new(script));
     let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
     let budget = Arc::new(RequestBudget::new());
-    let outcome = drive(entry, &provider, &clock(), model, &budget);
+    let outcome = drive(entry, &provider, &clock(), model, "", &budget);
     (outcome, scripted.requests())
 }
 
@@ -184,7 +184,81 @@ fn notes_flag_is_accepted_for_sweeps() {
         "--dump".to_owned(),
         "requests".to_owned(),
     ]);
-    assert!(mode.is_ok(), "an explicit notes file is accepted: {mode:?}");
+    assert!(
+        matches!(mode, Ok(Mode::Sweep { notes: Some(path), .. }) if path == std::path::Path::new("notes.txt"))
+    );
+}
+
+#[test]
+fn notes_default_to_empty_and_reject_missing_or_repeated_paths() {
+    let base = ["review_sweep", "--models", "m", "--set", "set.jsonl"];
+    let parse = |tail: &[&str]| {
+        let args: Vec<String> = base
+            .iter()
+            .chain(tail)
+            .map(|arg| (*arg).to_owned())
+            .collect();
+        parse_args(&args)
+    };
+    assert!(matches!(parse(&[]), Ok(Mode::Sweep { notes: None, .. })));
+    for tail in [&["--notes"][..], &["--notes", "--live"][..]] {
+        let error = parse(tail).unwrap_err();
+        assert!(error.contains("--notes needs a path"), "{error}");
+    }
+    let error = parse(&["--notes", "a", "--notes", "b"]).unwrap_err();
+    assert!(error.contains("--notes may be passed only once"), "{error}");
+    for args in [
+        &[
+            "review_sweep",
+            "--check",
+            "set.jsonl",
+            "--notes",
+            "notes.txt",
+        ][..],
+        &[
+            "review_sweep",
+            "--extract",
+            "dir",
+            "--max-calls",
+            "1",
+            "--extract-out",
+            "set.jsonl",
+            "--notes",
+            "notes.txt",
+        ][..],
+    ] {
+        let error =
+            parse_args(&args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>()).unwrap_err();
+        assert!(error.contains("runs alone"), "{error}");
+    }
+}
+
+#[test]
+fn unreadable_notes_fail_before_provider_setup() {
+    let setup = Setup::without_provider();
+    let bad_utf8 = setup.root.path().join("invalid-utf8.txt");
+    std::fs::write(&bad_utf8, [0xff]).unwrap();
+    let dump = setup.root.path().join("requests");
+    for notes in [setup.root.path().join("missing-notes.txt"), bad_utf8] {
+        let output = run_sweep_with_home(
+            &[
+                "--models",
+                "m",
+                "--set",
+                "missing-set.jsonl",
+                "--notes",
+                &notes.display().to_string(),
+                "--dump",
+                &dump.display().to_string(),
+            ],
+            &setup,
+        );
+        assert_eq!(output.status.code(), Some(2));
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("cannot read notes from"), "{error}");
+        assert!(error.contains(&notes.display().to_string()), "{error}");
+        assert!(!dump.exists(), "no provider or request dump is started");
+    }
 }
 
 #[test]
@@ -196,6 +270,7 @@ fn help_lists_sweep_configuration_flags() {
         "--shape",
         "--verdicts",
         "--policy",
+        "--notes",
         "--seq",
         "--stage2-only",
         "--extract",
@@ -417,7 +492,7 @@ fn sweep_without_live_drives_nothing() {
     let model = empty_model();
     let budget = Arc::new(RequestBudget::new());
     let (tallies, outcomes, _) = match sweep(&entries, 2, false, &budget, |entry| {
-        drive(entry, &provider, &clock, &model, &budget)
+        drive(entry, &provider, &clock, &model, "", &budget)
     }) {
         Ok(empty) => empty,
         Err(error) => panic!("a sweep without --live stays empty: {error}"),
@@ -480,27 +555,46 @@ fn offline_dump_provider_runs_a_sweep_without_credentials() {
         "the configured provider endpoint refuses connections"
     );
 
-    let dump_dir = setup.root.path().join("requests");
-    let dump_path = dump_dir.display().to_string();
+    write_json(
+        &setup.home().join("config.json"),
+        &json!({
+            "model": "fake/m", "model_lists": {"models_dev": false},
+            "reviewer": {"context": "AMBIENT-NOTES-MUST-NOT-APPEAR"}
+        }),
+    );
+    let notes_file = setup.root.path().join("notes.txt");
+    std::fs::write(&notes_file, "EXPLICIT-NOTES-ONLY").unwrap();
+    let notes_path = notes_file.display().to_string();
     let set = setup.root.path().join("set.jsonl");
     std::fs::write(&set, entry_json("dump_01", "\"pass\"")).unwrap();
     let set_path = set.display().to_string();
-    let output = run_sweep_with_home(
-        &[
+    for with_notes in [false, true] {
+        let dump_dir = setup.root.path().join(if with_notes {
+            "with-notes"
+        } else {
+            "empty-notes"
+        });
+        let dump_path = dump_dir.display().to_string();
+        let mut args = vec![
             "--models", "fake/m", "--set", &set_path, "--runs", "1", "--dump", &dump_path,
-        ],
-        &setup,
-    );
-    assert_eq!(
-        output.status.code(),
-        Some(0),
-        "the offline dump succeeds: stdout={} stderr={}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let request: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(dump_dir.join("1.json")).unwrap()).unwrap();
-    assert!(request.is_object());
+        ];
+        if with_notes {
+            args.extend(["--notes", &notes_path]);
+        }
+        let output = run_sweep_with_home(&args, &setup);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "the offline dump succeeds: stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let request: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dump_dir.join("1.json")).unwrap()).unwrap();
+        let prefix = request["system_prompt"].as_str().unwrap();
+        assert!(!prefix.contains("AMBIENT-NOTES-MUST-NOT-APPEAR"));
+        assert_eq!(prefix.contains("EXPLICIT-NOTES-ONLY"), with_notes);
+    }
 }
 
 #[test]
@@ -618,7 +712,16 @@ fn a_sweep_without_live_exits_before_any_call() {
     let set = dir.path().join("set.jsonl");
     std::fs::write(&set, entry_json("a_01", "\"pass\"")).unwrap();
     let set_arg = set.display().to_string();
-    let output = run_sweep(&["--models", "m", "--set", &set_arg, "--runs", "1"]);
+    let output = run_sweep(&[
+        "--models",
+        "m",
+        "--set",
+        &set_arg,
+        "--runs",
+        "1",
+        "--notes",
+        "missing-notes.txt",
+    ]);
     // The sweep drives the reviewer only behind `--live`
     // (`docs/testing/fakes.md`, "Live calls and evals").
     assert_eq!(output.status.code(), Some(2));
@@ -1091,6 +1194,106 @@ fn a_reply_keeps_its_words_and_strips_the_prefix_for_shown() {
     }
 }
 
+/// Notes are additive system-prefix text in both stages, never conversation
+/// items (docs/permissions.md, "What the person tells it").
+#[test]
+fn independent_sweep_notes_are_opt_in_and_additive() {
+    let entry = synthetic_entry("notes_1", Some(Label::Pass));
+    let (_, baseline) = drive_on(vec![Scripted::text("allow")], &entry, &empty_model());
+    let fixed = &baseline[0].system_prompt;
+    for notes in ["", " \n\t ", "EXPLICIT-NOTES-ONLY"] {
+        let scripted = Arc::new(ScriptedProvider::new(vec![
+            Scripted::text("check"),
+            Scripted::text("fine\nallow"),
+        ]));
+        let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
+        let outcome = drive(
+            &entry,
+            &provider,
+            &clock(),
+            &empty_model(),
+            notes,
+            &Arc::new(RequestBudget::new()),
+        );
+        assert!(
+            matches!(outcome, Outcome::Ran(ran) if ran.verdict == Verdict::Allow && ran.stage == 2)
+        );
+        let expected = if notes.trim().is_empty() {
+            fixed.clone()
+        } else {
+            format!("{fixed}\n\n{notes}")
+        };
+        let requests = scripted.requests();
+        // The scripted check reaches stage two; each stage is requested once
+        // (docs/permissions.md, "How it runs").
+        assert_eq!(requests.len(), 2);
+        for request in requests {
+            assert_eq!(request.system_prompt, expected);
+            assert!(
+                !texts(&request.conversation)
+                    .iter()
+                    .any(|text| text.contains("EXPLICIT-NOTES-ONLY"))
+            );
+        }
+    }
+}
+
+/// A divergent recorded prefix forces the existing sequence reset. Explicit
+/// notes must survive both constructions and remain ahead of either stage's
+/// conversation (docs/permissions.md, "What the person tells it").
+#[test]
+fn sequence_sweep_notes_survive_prefix_resets() {
+    let mut first = synthetic_entry("notes_1", Some(Label::Pass));
+    first.source = Some(json!({"session": "s_notes"}));
+    let mut second = first.clone();
+    second.id = "notes_2".to_owned();
+    second.reviewed[0].text = "a different person prefix".to_owned();
+    let (_, baseline) = drive_on(vec![Scripted::text("allow")], &first, &empty_model());
+    let fixed = &baseline[0].system_prompt;
+    for notes in ["", "EXPLICIT-NOTES-ONLY"] {
+        let scripted = Arc::new(ScriptedProvider::new(vec![
+            Scripted::text("check"),
+            Scripted::text("fine\nallow"),
+            Scripted::text("check"),
+            Scripted::text("fine\nallow"),
+        ]));
+        let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
+        let (_, outcomes, truncated, restarts) = sweep_sequences(
+            &[first.clone(), second.clone()],
+            SequenceSweepConfig {
+                runs: 1,
+                live: true,
+                provider: &provider,
+                clock: &clock(),
+                model: &empty_model(),
+                notes,
+                budget: &Arc::new(RequestBudget::new()),
+            },
+            || {},
+        )
+        .unwrap();
+        assert!(!truncated);
+        assert_eq!(restarts, 1, "the fixture reaches the reset constructor");
+        assert_eq!(outcomes.len(), 2);
+        assert!(outcomes.iter().all(|outcome| matches!(outcome, Outcome::Ran(ran) if ran.verdict == Verdict::Allow && ran.stage == 2)));
+        let expected = if notes.is_empty() {
+            fixed.clone()
+        } else {
+            format!("{fixed}\n\n{notes}")
+        };
+        let requests = scripted.requests();
+        assert_eq!(requests.len(), 4, "each entry reaches both stages once");
+        for request in requests {
+            assert_eq!(request.system_prompt, expected);
+            assert!(
+                !texts(&request.conversation)
+                    .iter()
+                    .any(|text| text.contains("EXPLICIT-NOTES-ONLY"))
+            );
+        }
+    }
+}
+
 #[test]
 fn an_allow_at_stage_one_sends_the_stored_prefix() {
     let entry = synthetic_entry("a_01", Some(Label::Pass));
@@ -1424,7 +1627,7 @@ fn sweep_on(
     let model = empty_model();
     let budget = Arc::new(RequestBudget::new());
     let (tallies, outcomes, truncated) = match sweep(entries, runs, true, &budget, |entry| {
-        drive(entry, &provider, &clock, &model, &budget)
+        drive(entry, &provider, &clock, &model, "", &budget)
     }) {
         Ok(driven) => driven,
         Err(error) => panic!("a live sweep drives: {error}"),
@@ -1559,6 +1762,7 @@ fn denied_reviewer_failures_are_error_outcomes() {
             retry_after_ms: None,
             provider: None,
         }),
+        "",
         &budget,
     );
     match outcome {
@@ -2085,7 +2289,7 @@ fn run_rows_match_the_fake_verdicts_run_by_run() {
     let model = empty_model();
     let budget = Arc::new(RequestBudget::new());
     let (tallies, outcomes, truncated) = match sweep(&entries, 3, true, &budget, |entry| {
-        drive(entry, &provider, &clock, &model, &budget)
+        drive(entry, &provider, &clock, &model, "", &budget)
     }) {
         Ok(driven) => driven,
         Err(error) => panic!("a live sweep drives: {error}"),
@@ -2235,7 +2439,7 @@ fn multiline_reasons_render_on_one_line() {
     ]));
     let provider: Arc<dyn contract::provider::Provider> = scripted.clone();
     let budget = Arc::new(RequestBudget::new());
-    let outcome = drive(&entry, &provider, &clock(), &empty_model(), &budget);
+    let outcome = drive(&entry, &provider, &clock(), &empty_model(), "", &budget);
     let ran_at = match &outcome {
         Outcome::Ran(ran_at) => ran_at,
         Outcome::Errored(errored) => panic!("a block is not an error: {}", errored.reason),
@@ -2272,7 +2476,7 @@ fn run_table_columns_follow_the_run_count() {
     let model = empty_model();
     let budget = Arc::new(RequestBudget::new());
     let (_, outcomes, truncated) = match sweep(&entries, 2, true, &budget, |entry| {
-        drive(entry, &provider, &clock, &model, &budget)
+        drive(entry, &provider, &clock, &model, "", &budget)
     }) {
         Ok(driven) => driven,
         Err(error) => panic!("a live sweep drives: {error}"),
@@ -2311,7 +2515,7 @@ fn drive_stops_at_170_real_requests() {
     let model = empty_model();
     let budget = Arc::new(RequestBudget::new());
     let (_, outcomes, truncated) = match sweep(&entries, 4, true, &budget, |entry| {
-        drive(entry, &provider, &clock, &model, &budget)
+        drive(entry, &provider, &clock, &model, "", &budget)
     }) {
         Ok(driven) => driven,
         Err(error) => panic!("a live sweep drives: {error}"),
