@@ -1332,8 +1332,14 @@ fn a_hub_resume_into_a_different_repository_is_refused() {
     let hub = Arc::new(Mutex::new(None));
     let client = connect_hub(&setup, &hub);
     client.send(&prompt("c_prompt", &id, "two"));
+    // Either answer the hub can give this command ends the wait: the
+    // refusal on the guarded path, the acceptance when the identity guard
+    // is gone. A mutant that drops the refusal then fails on the
+    // acceptance instead of hanging until the deadline (RULING-5840-1(b)):
+    // the wait ends on the code's own signal, never at a deadline, with
+    // no wall-clock wait and no `set_var` added.
     let rejected = until_hub(&client, "the different-repository refusal", |line| {
-        line["kind"] == "command_rejected"
+        line["kind"] == "command_rejected" || acknowledges(line, "c_prompt")
     });
     assert_eq!(
         rejected.len(),

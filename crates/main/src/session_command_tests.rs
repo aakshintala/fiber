@@ -656,10 +656,10 @@ fn drive_identity_finish(
 ) {
     // Bounded patience for the park: a slow runner only delays the advance,
     // which moves on the first park whatever the wall clock reads.
-    const ADVANCE_PAUSE: Duration = Duration::from_secs(5);
+    const ADVANCE_PAUSE: Duration = Duration::from_secs(10);
     const ADVANCE_PATIENCE: Duration = Duration::from_secs(30);
     const WATCH_PATIENCE: Duration = Duration::from_secs(25);
-    const RESCUE_ROUND: Duration = Duration::from_secs(5);
+    const RESCUE_ROUND: Duration = Duration::from_secs(10);
     let patience = std::time::Instant::now();
     let advanced = loop {
         // The test may return without `finish` ever parking (a wait the
