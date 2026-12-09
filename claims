@@ -467,11 +467,12 @@ Cargo.lock:2953-2953	fiber-5820	plan	2026-12-09T09:16:51Z	roundhouse-7010-plus-1
 Cargo.lock:2955-2955	fiber-5820	plan	2026-12-09T09:16:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5820-yanked-serde	
 Cargo.lock:2962-2962	fiber-5820	plan	2026-12-09T09:16:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5820-yanked-serde	
 Cargo.lock:2964-2964	fiber-5820	plan	2026-12-09T09:16:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5820-yanked-serde	
-xtask/src/models_dev_table.rs	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
-xtask/tests/models-dev.json	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
-xtask/tests/models_dev.rs	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
-providers/opencode/providers/opencode-go.json	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
-docs/model-routing.md	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
 crates/main/tests/delegation/delegates.rs	fiber-3323	grant	2026-12-09T09:30:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
 crates/main/tests/support/mod.rs	fiber-3323	grant	2026-12-09T09:30:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-delegates-flake	
 .config/reviewer-context.md	fiber-5807	grant	2026-12-09T09:34:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	5811
+docs/model-routing.md:413-416	fiber-5829	plan	2026-12-09T09:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
+providers/opencode/providers/opencode-go.json:668-669	fiber-5829	plan	2026-12-09T09:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
+providers/opencode/providers/opencode-go.json:964-965	fiber-5829	plan	2026-12-09T09:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
+xtask/src/models_dev_table.rs:506-507	fiber-5829	plan	2026-12-09T09:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
+xtask/tests/models-dev.json:14700-14701	fiber-5829	plan	2026-12-09T09:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
+xtask/tests/models_dev.rs:448-449	fiber-5829	plan	2026-12-09T09:38:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
