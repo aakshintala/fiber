@@ -447,6 +447,14 @@ fn opencode_go_subq_savant_1_4_free_has_its_sourced_thinking_levels() {
 }
 
 #[test]
+fn opencode_go_muse_ember_1_1_free_accepts_its_full_thinking_row() {
+    assert_opencode_go_thinking_levels(
+        "muse-ember-1.1-free",
+        &["minimal", "low", "medium", "high", "xhigh", "max"],
+    );
+}
+
+#[test]
 fn a_missing_from_file_is_an_error_writing_nothing() {
     let dir = TempDir::new("xtask-models-dev-missing");
     let missing = dir.path().join("nope.json");
