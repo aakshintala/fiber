@@ -56,7 +56,7 @@ fn report() -> DoctorReport {
                 file: "error-1.jsonl".to_owned(),
                 path: PathBuf::from("/home/user/.fiber/logs/error-1.jsonl"),
                 age: "2m".to_owned(),
-                code: "io_failed".to_owned(),
+                code: contract::ErrorCode::from_name("io_failed"),
                 message: "read failed".to_owned(),
             }),
             newest_crash: Some(DoctorCrash {
@@ -203,6 +203,11 @@ fn ready_report_draws_the_shared_facts_in_group_order() {
             .any(|row| row.contains("user guide not installed"))
     );
     assert!(lines.iter().any(|row| row.contains("fiber login example")));
+    assert!(
+        lines
+            .iter()
+            .any(|row| row.contains("newest error: error-1.jsonl, 2m old, io_failed: read failed"))
+    );
     assert_eq!(
         ["Fiber", "Model", "Providers", "Extensions", "Hub", "Logs"].map(|name| line(&lines, name)),
         ["Fiber", "Model", "Providers", "Extensions", "Hub", "Logs"].map(|name| line(&lines, name))

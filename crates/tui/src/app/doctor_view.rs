@@ -434,7 +434,10 @@ impl Doctor {
                 fit_end(
                     &format!(
                         "newest error: {}, {} old, {}: {}",
-                        error.file, error.age, error.code, error.message
+                        error.file,
+                        error.age,
+                        error.code.name(),
+                        error.message
                     ),
                     body_width(width),
                 ),

@@ -6,6 +6,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::time::SystemTime;
 
+use contract::ErrorCode;
 use contract::feedback::{
     DoctorCrash, DoctorCredentialSource, DoctorFiber, DoctorHub, DoctorHubState, DoctorLogError,
     DoctorLogs, DoctorReadiness, DoctorReport, DoctorVerdict,
@@ -172,7 +173,7 @@ fn logs(inputs: &Inputs<'_>) -> DoctorLogs {
             path: directory.join(&file),
             file,
             age: age(inputs.now, at),
-            code: clean(&code),
+            code: ErrorCode::from_name(&clean(&code)),
             message: clean(&message),
         }
     });
@@ -311,7 +312,10 @@ fn report_lines(report: &DoctorReport) -> Vec<String> {
     if let Some(error) = &report.logs.newest_error {
         lines.push(format!(
             "newest error: {}, {} old, {}: {}",
-            error.file, error.age, error.code, error.message
+            error.file,
+            error.age,
+            error.code.name(),
+            error.message
         ));
     } else {
         lines.push("newest error: none".to_owned());

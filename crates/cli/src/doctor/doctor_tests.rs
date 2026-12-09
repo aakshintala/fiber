@@ -342,7 +342,16 @@ fn structured_report_contains_the_facts_rendered_by_the_cli() {
     );
     assert_eq!(report.providers[0].name, "fake");
     assert!(report.providers[0].is_default);
-    assert!(report.logs.newest_error.is_some());
+    assert_eq!(
+        report
+            .logs
+            .newest_error
+            .as_ref()
+            .expect("the newest error is present")
+            .code
+            .name(),
+        "config_invalid"
+    );
     assert!(report.logs.newest_crash.is_some());
 }
 

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::SessionId;
+use crate::codes::ErrorCode;
 
 /// Writes a feedback report for `description` and the session on screen,
 /// when there is one, with the screen's captured frame shapes, and
@@ -405,7 +406,7 @@ pub struct DoctorLogError {
     /// Its age in the report's injected clock.
     pub age: String,
     /// The diagnostic error code.
-    pub code: String,
+    pub code: ErrorCode,
     /// The diagnostic error message.
     pub message: String,
 }
