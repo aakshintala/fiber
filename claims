@@ -619,9 +619,6 @@ xtask/src/models_dev_table.rs	fiber-5814	grant	2026-12-09T06:50:23Z	roundhouse-7
 xtask/tests/models_dev.rs	fiber-5814	grant	2026-12-09T06:50:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5814-catalog-rows	
 providers/opencode/providers/opencode-zen.json	fiber-5814	grant	2026-12-09T06:50:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5814-catalog-rows	
 xtask/tests/models-dev.json	fiber-5814	grant	2026-12-09T06:50:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5814-catalog-rows	
-research/harness-bench/run_trials.sh	fiber-5795	grant	2026-12-09T07:02:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
-research/harness-bench/test_quota_guard.sh	fiber-5795	grant	2026-12-09T07:02:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
-research/harness-bench/README.md	fiber-5795	grant	2026-12-09T07:02:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
 crates/loop/prompt/reviewer.md	fiber-5807	plan	2026-12-09T07:10:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
 crates/loop/src/reviewer_tests.rs	fiber-5807	plan	2026-12-09T07:10:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
 crates/loop/src/prompt_tests.rs	fiber-5807	plan	2026-12-09T07:10:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
@@ -714,3 +711,16 @@ crates/bench/examples/bench/home_tests.rs	fiber-5822	plan	2026-12-09T07:25:55Z	r
 crates/fakes/src/provider_server.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
 crates/fakes/src/provider_server_tests.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
 docs/performance.md	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
+research/harness-bench/README.md:6-7	fiber-5795	plan	2026-12-09T07:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+research/harness-bench/README.md:13-14	fiber-5795	plan	2026-12-09T07:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+research/harness-bench/README.md:41-42	fiber-5795	plan	2026-12-09T07:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+research/harness-bench/README.md:61-62	fiber-5795	plan	2026-12-09T07:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+research/harness-bench/README.md:79-80	fiber-5795	plan	2026-12-09T07:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+research/harness-bench/run_trials.sh:62-63	fiber-5795	plan	2026-12-09T07:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+research/harness-bench/run_trials.sh:64-64	fiber-5795	plan	2026-12-09T07:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+research/harness-bench/run_trials.sh:66-67	fiber-5795	plan	2026-12-09T07:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+research/harness-bench/run_trials.sh:70-71	fiber-5795	plan	2026-12-09T07:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+research/harness-bench/run_trials.sh:75-76	fiber-5795	plan	2026-12-09T07:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+research/harness-bench/run_trials.sh:77-77	fiber-5795	plan	2026-12-09T07:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+research/harness-bench/run_trials.sh:85-86	fiber-5795	plan	2026-12-09T07:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+research/harness-bench/test_quota_guard.sh	fiber-5795	plan	2026-12-09T07:39:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
