@@ -475,6 +475,69 @@ fn a_completed_background_note_is_used_and_charged_to_spend_once() {
 }
 
 #[test]
+fn background_usage_adds_no_fsync() {
+    use super::note::{BackgroundOutput, BackgroundPending, BackgroundUsage};
+    use contract::provider::InputSize;
+    use contract::{GenerationId, Seq, TurnId};
+
+    let started = crate::test_world::Builder::new(Vec::new()).build();
+    let log = Arc::clone(&started.log);
+    let mut looped = started.looped;
+    looped.ensure_preamble().unwrap();
+    looped.compaction.settings = settings(true, 100, 1.0);
+    looped.compaction.trigger_at = Some(100);
+    looped.conversation = vec![user(&"x".repeat(320))];
+    looped.compaction.measured = Some(super::Measured {
+        tokens: 90,
+        at: looped.conversation.len(),
+    });
+    let coverage = BackgroundCoverage::new(
+        Seq(log.count().saturating_sub(1)),
+        &log.dir().display().to_string(),
+        &looped.model.reference,
+        &looped.cache_key,
+        looped.conversation.clone(),
+    );
+    let (send, receive) = mpsc::channel();
+    let turn = TurnId("t_background_no_fsync".into());
+    let usage = BackgroundUsage {
+        turn: turn.clone(),
+        model: looped.model.reference.clone(),
+        prices: looped.model.cost.clone(),
+        subscription: looped.model.subscription,
+        lookup: looped.provider.cost_lookup(),
+    };
+    looped.compaction.background = Some(BackgroundPending::from_receiver(coverage, receive, usage));
+    let mut reply = fakes::reply("prepared background note");
+    reply.generation_id = Some(GenerationId("g_background_no_fsync".into()));
+    reply.tokens.input = 120;
+    reply.tokens.output = 30;
+    reply.cost = Some(2.5);
+    reply.input_size = InputSize {
+        bytes: 48,
+        media: false,
+    };
+    send.send(BackgroundOutput { reply: Ok(reply) }).unwrap();
+    let fsyncs_before = log.fsyncs();
+    let usage_before = log::read(log.dir())
+        .unwrap()
+        .into_iter()
+        .filter(|line| line.kind() == contract::events::EventKind::UsageRecorded)
+        .count();
+
+    looped.check_context(&turn).unwrap();
+
+    let usage_after = log::read(log.dir())
+        .unwrap()
+        .into_iter()
+        .filter(|line| line.kind() == contract::events::EventKind::UsageRecorded)
+        .count();
+    assert_eq!(usage_after, usage_before + 1);
+    assert_eq!(looped.ledger.spend(), 2.5);
+    assert_eq!(log.fsyncs() - fsyncs_before, 0);
+}
+
+#[test]
 fn manual_compaction_discards_a_ready_background_note_for_the_requested_note() {
     use super::note::{BackgroundOutput, BackgroundPending, BackgroundUsage};
     use contract::Seq;
