@@ -2,7 +2,7 @@
 //! without loading Lua, connecting, or running a credential command.
 //! The order is the session's (`parts_in`): configuration, extensions,
 //! the model choice and its checks, the selected key, then the required
-//! `mcp.servers` entries. Only the first blocker is reported.
+//! `mcp.servers` entries. It records every blocking line in that order.
 
 use std::path::Path;
 
@@ -11,9 +11,14 @@ use config::{
     ScriptRead, Sources, mcp_servers, read_script, read_secret,
 };
 use contract::ErrorCode;
+use contract::feedback::{
+    DoctorCredential, DoctorCredentialSource, DoctorExtensionSecret, DoctorExtensionSecretStatus,
+    DoctorModel, DoctorProvider, DoctorReadiness,
+};
 use contract::shapes::Failure;
 use extensions::{Model, Providers, is_enabled};
 
+use super::credential_source_text;
 use super::files::clean;
 
 #[cfg(test)]
@@ -35,28 +40,58 @@ pub(crate) struct Blocker {
 /// The report's middle: the model, providers, permissions and MCP lines,
 /// the first blocker, and the loaded configuration and providers.
 pub(crate) struct Startup {
-    /// The model, providers, permissions and MCP lines, in order.
+    /// The legacy text projection, retained only for startup unit tests.
+    #[cfg(test)]
     pub lines: Vec<String>,
     /// The first blocker, if any.
     pub blocker: Option<Blocker>,
-    /// The secrets lines, printed after the hub lines.
-    pub secrets: Vec<String>,
+    /// Every startup blocker, in its check order.
+    pub blockers: Vec<String>,
+    /// The selected model and provider credential.
+    pub model: DoctorModel,
+    /// Installed providers and their credential labels.
+    pub providers: Vec<DoctorProvider>,
+    /// Missing or unreadable extension secrets.
+    pub extensions: Vec<DoctorExtensionSecret>,
+    /// The permission mode, when configuration loaded.
+    pub permissions: Option<String>,
+    /// The MCP server count, when configuration loaded.
+    pub mcp_servers: Option<usize>,
     /// The configuration and extension notices for stderr.
     pub notices: Vec<contract::events::Notice>,
 }
 
 impl Startup {
-    /// The first blocker is the whole report: its line, its code, no key.
+    /// A blocker before the checked groups is the sole blocking line.
     fn blocked(line: String, code: ErrorCode) -> Self {
-        Startup {
-            lines: vec![line.clone()],
-            blocker: Some(Blocker {
+        Self::failed(
+            Blocker {
                 code,
-                line,
+                line: line.clone(),
                 key: false,
-            }),
-            secrets: Vec::new(),
-            notices: Vec::new(),
+            },
+            Vec::new(),
+        )
+    }
+
+    /// A failure before the checked groups carries its blocker and notices.
+    fn failed(blocker: Blocker, notices: Vec<contract::events::Notice>) -> Self {
+        let line = blocker.line.clone();
+        Startup {
+            #[cfg(test)]
+            lines: vec![line.clone()],
+            blocker: Some(blocker),
+            blockers: vec![line],
+            model: DoctorModel {
+                name: None,
+                provider: None,
+                credential: None,
+            },
+            providers: Vec::new(),
+            extensions: Vec::new(),
+            permissions: None,
+            mcp_servers: None,
+            notices,
         }
     }
 }
@@ -116,12 +151,7 @@ pub(crate) fn startup(
         }
         Err(error) => {
             let blocker = extension_blocker(&error);
-            return Startup {
-                lines: vec![blocker.line.clone()],
-                blocker: Some(blocker),
-                secrets: Vec::new(),
-                notices,
-            };
+            return Startup::failed(blocker, notices);
         }
     };
     let resolver_base = enabled.clone();
@@ -144,12 +174,7 @@ pub(crate) fn startup(
         Ok(composition) => composition,
         Err(error) => {
             let blocker = extension_blocker(&error);
-            return Startup {
-                lines: vec![blocker.line.clone()],
-                blocker: Some(blocker),
-                secrets: Vec::new(),
-                notices,
-            };
+            return Startup::failed(blocker, notices);
         }
     };
     let extensions::models_dev::Composition {
@@ -185,12 +210,7 @@ pub(crate) fn startup(
         Ok(composition) => composition,
         Err(error) => {
             let blocker = extension_blocker(&error);
-            return Startup {
-                lines: vec![blocker.line.clone()],
-                blocker: Some(blocker),
-                secrets: Vec::new(),
-                notices,
-            };
+            return Startup::failed(blocker, notices);
         }
     };
     let mut providers = resolver.providers;
@@ -204,7 +224,17 @@ pub(crate) fn startup(
     let mut checked = Checked {
         lines: Vec::new(),
         blocker: None,
+        blockers: Vec::new(),
         chosen: None,
+        selected_label: None,
+        model: DoctorModel {
+            name: None,
+            provider: None,
+            credential: None,
+        },
+        providers: Vec::new(),
+        permissions: None,
+        mcp_servers: None,
         workspace,
         config: &config,
         inventory: display,
@@ -227,11 +257,17 @@ pub(crate) fn startup(
                 .map(|line| clean(&line)),
         );
     }
-    let secrets = secrets(home, &config, display);
+    let extensions = secrets(home, &config, display);
     Startup {
+        #[cfg(test)]
         lines: checked.lines,
         blocker: checked.blocker,
-        secrets,
+        blockers: checked.blockers,
+        model: checked.model,
+        providers: checked.providers,
+        extensions,
+        permissions: checked.permissions,
+        mcp_servers: checked.mcp_servers,
         notices,
     }
 }
@@ -266,8 +302,14 @@ fn extension_blocker(error: &extensions::Error) -> Blocker {
 struct Checked<'a> {
     lines: Vec<String>,
     blocker: Option<Blocker>,
+    blockers: Vec<String>,
     /// The chosen model's provider, when the model resolved to one in data.
     chosen: Option<String>,
+    selected_label: Option<String>,
+    model: DoctorModel,
+    providers: Vec<DoctorProvider>,
+    permissions: Option<String>,
+    mcp_servers: Option<usize>,
     workspace: &'a Path,
     config: &'a Config,
     inventory: &'a Providers,
@@ -303,10 +345,12 @@ impl Checked<'_> {
             return;
         };
         let shown = clean(&typed);
+        self.model.name = Some(shown.clone());
         match self.enabled.resolve(&typed) {
             Err(extensions::Error::ProviderMissing { provider })
                 if self.enabled.could_register(&provider) =>
             {
+                self.model.provider = Some(clean(&provider));
                 // An enabled extension could register the provider once a
                 // session runs its code: not checked, not a blocker. The
                 // line prints here: the provider is absent from data, so
@@ -326,6 +370,9 @@ impl Checked<'_> {
             Ok(model) => {
                 let provider = clean(&model.provider.name);
                 self.chosen = Some(model.provider.name.clone());
+                self.selected_label =
+                    Some(self.config.credentials().credential_label(model.provider));
+                self.model.provider = Some(provider.clone());
                 self.lines
                     .push(format!("model: {shown} (provider {provider})"));
                 self.window(&model);
@@ -337,6 +384,7 @@ impl Checked<'_> {
 
     /// The first blocker wins: each later check needs the earlier one.
     fn block(&mut self, line: String, code: ErrorCode, key: bool) {
+        self.blockers.push(line.clone());
         if self.blocker.is_none() {
             self.blocker = Some(Blocker { code, line, key });
         }
@@ -404,22 +452,36 @@ impl Checked<'_> {
     /// Every installed provider's label block, with the selected key's
     /// check on the chosen model's provider alone.
     fn providers(&mut self) {
-        for name in self.inventory.names() {
-            let Some(data) = self.inventory.get(name) else {
+        let names: Vec<String> = self.inventory.names().map(str::to_owned).collect();
+        for name in names {
+            let Some(data) = self.inventory.get(&name) else {
                 continue;
             };
-            self.lines.push(format!("{}:", clean(name)));
+            self.lines.push(format!("{}:", clean(&name)));
             let selected = self.config.credentials().credential_label(data);
+            let chosen = self.chosen.as_deref() == Some(name.as_str());
             if let CredentialFrom::Function(reads) = &data.credential_from {
-                // Its `credential()` reads nothing stored, so no stored file
-                // is its credential, and only that code could check the
-                // label: doctor runs none (`docs/invocation.md`, "Commands
-                // and flags").
+                // This provider reads credentials in extension code, which
+                // doctor does not run.
+                let description = clean(&label_source(reads, &selected));
+                let credential = DoctorCredential {
+                    label: clean(&selected),
+                    source: DoctorCredentialSource::Extension {
+                        description: description.clone(),
+                    },
+                    readiness: DoctorReadiness::NotChecked,
+                };
                 self.lines.push(format!(
                     "  * {}  {}, read by credential() (not checked)",
                     clean(&selected),
-                    clean(&label_source(reads, &selected)),
+                    description,
                 ));
+                self.providers.push(DoctorProvider {
+                    name: clean(&name),
+                    readiness: DoctorReadiness::NotChecked,
+                    credentials: vec![credential],
+                    is_default: chosen,
+                });
                 continue;
             }
             let mut rows: Vec<(String, Row)> = self
@@ -436,15 +498,17 @@ impl Checked<'_> {
             }
             rows.sort_by(|a, b| a.0.cmp(&b.0));
             let width = rows.iter().map(|(label, _)| label.len()).max().unwrap_or(0);
-            let chosen = self.chosen.as_deref() == Some(name);
+            let mut credentials = Vec::new();
             for (label, row) in &rows {
                 let mark = if label == &selected { "*" } else { " " };
-                let (origin, note) = self.label_row(data, &selected, label, row, chosen);
+                let (origin, note, credential) =
+                    self.label_row(data, &selected, label, row, chosen);
                 self.lines.push(format!(
                     "  {mark} {label:<width$}  {origin}{note}",
                     label = clean(label),
                     origin = clean(&origin),
                 ));
+                credentials.push(credential);
             }
             if chosen
                 && let Some(blocker) = self.blocker.as_ref()
@@ -452,11 +516,42 @@ impl Checked<'_> {
             {
                 self.lines.push(blocker.line.clone());
             }
+            let readiness = credentials
+                .iter()
+                .map(|credential| credential.readiness)
+                .min()
+                .unwrap_or(DoctorReadiness::Missing);
+            self.providers.push(DoctorProvider {
+                name: clean(&name),
+                readiness,
+                credentials,
+                is_default: chosen,
+            });
         }
+        if let Some(selected) = self.selected_label.as_deref() {
+            self.model.credential = self
+                .providers
+                .iter()
+                .find(|provider| provider.is_default)
+                .and_then(|provider| {
+                    provider
+                        .credentials
+                        .iter()
+                        .find(|credential| credential.label == selected)
+                })
+                .cloned();
+        }
+        self.providers.sort_by(|left, right| {
+            right
+                .is_default
+                .cmp(&left.is_default)
+                .then_with(|| left.readiness.cmp(&right.readiness))
+                .then_with(|| left.name.cmp(&right.name))
+        });
     }
 
-    /// One label's origin text and, for the chosen model's selected label
-    /// alone, its presence note. No other key is read.
+    /// One label's origin text and presence. Only the selected label of the
+    /// default model's provider uses the same empty-key check as startup.
     fn label_row(
         &mut self,
         data: &ProviderData,
@@ -464,40 +559,32 @@ impl Checked<'_> {
         label: &str,
         row: &Row,
         chosen: bool,
-    ) -> (String, &'static str) {
-        let origin = match row {
-            Row::Listed(Ok(Origin::Stored)) => {
-                let stored = data.credential_name.as_deref().unwrap_or(&data.name);
-                format!("stored in credentials/{stored}/{label}")
-            }
-            Row::Listed(Ok(Origin::Env(variable))) => {
-                format!("environment variable {variable}")
-            }
-            Row::Listed(Ok(Origin::File(file))) => format!("file {}", file.display()),
-            Row::Listed(Ok(Origin::Command(program))) => {
-                format!("command {program} (not run)")
-            }
-            Row::Listed(Err(error)) => format!("cannot be read: {error}"),
-            Row::Missing => "nothing stored or configured".to_owned(),
-        };
+    ) -> (String, &'static str, DoctorCredential) {
+        let mut credential = credential_record(data, label, row, self.env);
+        let origin = credential_source_text(&credential.source);
         if !chosen || label != selected {
-            return (origin, "");
+            return (origin, "", credential);
         }
         match self
             .config
             .credentials()
             .key_presence(data, label, self.env)
         {
-            Ok(Presence::Present) => (origin, ""),
+            Ok(Presence::Present) => {
+                credential.readiness = DoctorReadiness::Found;
+                (origin, "", credential)
+            }
             Ok(Presence::Absent) => {
+                credential.readiness = DoctorReadiness::Missing;
                 self.block(
                     missing_line(&data.name, label),
                     ErrorCode::CredentialMissing,
                     true,
                 );
-                (origin, " (no key)")
+                (origin, " (no key)", credential)
             }
             Ok(Presence::Empty) => {
+                credential.readiness = DoctorReadiness::Missing;
                 // Labels permit newlines and terminal escapes; every
                 // interpolation is cleaned, so one line stays one line.
                 let shown = clean(label);
@@ -510,20 +597,28 @@ impl Checked<'_> {
                     ErrorCode::CredentialFailed,
                     true,
                 );
-                (origin, " (empty)")
+                (origin, " (empty)", credential)
             }
-            Ok(Presence::Unchecked) => (origin, " (not run)"),
+            Ok(Presence::Unchecked) => {
+                credential.readiness = DoctorReadiness::NotChecked;
+                (origin, " (not run)", credential)
+            }
             Err(error) => {
                 let code = error.code();
                 let line = key_error_line(&data.name, label, &error);
+                credential.readiness = DoctorReadiness::Missing;
+                credential.source = DoctorCredentialSource::Unreadable {
+                    reason: clean(&error.to_string()),
+                };
                 self.block(line, code, true);
-                (origin, "")
+                (origin, "", credential)
             }
         }
     }
 
     /// The constant permission line.
     fn permissions(&mut self) {
+        self.permissions = Some("auto".to_owned());
         self.lines.push("permissions: auto".to_owned());
     }
 
@@ -533,6 +628,7 @@ impl Checked<'_> {
             Some((serde_json::Value::Object(servers), _)) => servers.len(),
             _ => 0,
         };
+        self.mcp_servers = Some(count);
         self.lines.push(format!("MCP servers: {count}"));
         if let Err(refusal) = mcp_servers(self.config, self.has_userinfo) {
             let line = clean(&refusal.message());
@@ -542,12 +638,68 @@ impl Checked<'_> {
     }
 }
 
+/// One credential label with source presence, without reading the key value.
+fn credential_record(
+    data: &ProviderData,
+    label: &str,
+    row: &Row,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> DoctorCredential {
+    let (source, readiness) = match row {
+        Row::Listed(Ok(Origin::Stored)) => {
+            let stored = data.credential_name.as_deref().unwrap_or(&data.name);
+            (
+                DoctorCredentialSource::Stored {
+                    path: clean(&format!("credentials/{stored}/{label}")),
+                },
+                DoctorReadiness::Found,
+            )
+        }
+        Row::Listed(Ok(Origin::Env(name))) => (
+            DoctorCredentialSource::Environment { name: clean(name) },
+            if env(name).is_some_and(|value| !value.is_empty()) {
+                DoctorReadiness::Found
+            } else {
+                DoctorReadiness::Missing
+            },
+        ),
+        Row::Listed(Ok(Origin::File(path))) => (
+            DoctorCredentialSource::File {
+                path: clean(&path.display().to_string()),
+            },
+            if std::fs::metadata(path).is_ok_and(|metadata| metadata.is_file()) {
+                DoctorReadiness::Found
+            } else {
+                DoctorReadiness::Missing
+            },
+        ),
+        Row::Listed(Ok(Origin::Command(program))) => (
+            DoctorCredentialSource::Command {
+                program: clean(program),
+            },
+            DoctorReadiness::NotChecked,
+        ),
+        Row::Listed(Err(error)) => (
+            DoctorCredentialSource::Unreadable {
+                reason: clean(&error.to_string()),
+            },
+            DoctorReadiness::Missing,
+        ),
+        Row::Missing => (DoctorCredentialSource::Missing, DoctorReadiness::Missing),
+    };
+    DoctorCredential {
+        label: clean(label),
+        source,
+        readiness,
+    }
+}
+
 /// Each secret an enabled extension declares that is not stored, with
 /// the login that stores it. A missing secret is information, never a
 /// blocker, and neither line changes the exit code. A name that is also
 /// an installed provider's is skipped, as `fiber login` skips it.
-fn secrets(home: &Path, config: &Config, inventory: &Providers) -> Vec<String> {
-    let mut lines = Vec::new();
+fn secrets(home: &Path, config: &Config, inventory: &Providers) -> Vec<DoctorExtensionSecret> {
+    let mut secrets = Vec::new();
     for (extension, name) in inventory.declared_secrets() {
         if !is_enabled(config, extension) {
             continue;
@@ -558,19 +710,25 @@ fn secrets(home: &Path, config: &Config, inventory: &Providers) -> Vec<String> {
         let shown = (clean(extension), clean(name));
         match read_secret(home, name) {
             Ok(Some(_)) => {}
-            Ok(None) => lines.push(format!(
-                "secret {} (from {}) is not stored: run `fiber login {}`",
-                shown.1, shown.0, shown.1
-            )),
-            Err(error) => lines.push(format!(
-                "secret {} (from {}) cannot be read: {}",
-                shown.1,
-                shown.0,
-                clean(&error.to_string())
-            )),
+            Ok(None) => {
+                let login = format!("fiber login {}", shown.1);
+                secrets.push(DoctorExtensionSecret {
+                    extension: shown.0,
+                    name: shown.1,
+                    status: DoctorExtensionSecretStatus::Missing { login },
+                });
+            }
+            Err(error) => {
+                let reason = clean(&error.to_string());
+                secrets.push(DoctorExtensionSecret {
+                    extension: shown.0,
+                    name: shown.1,
+                    status: DoctorExtensionSecretStatus::Unreadable { reason },
+                });
+            }
         }
     }
-    lines
+    secrets
 }
 
 /// What `label` reads for a provider whose `credential()` reads nothing

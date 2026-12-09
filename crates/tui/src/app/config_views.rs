@@ -79,7 +79,7 @@ enum Open {
     /// `/credential`.
     Credential(credential::Picker),
     /// `/doctor`: the scrolled list and the snapshot lines.
-    Doctor(doctor_view::Doctor),
+    Doctor(Box<doctor_view::Doctor>),
 }
 
 impl Open {
@@ -414,7 +414,7 @@ impl App {
                     return Effect::None;
                 }
                 Some(reader) => match reader() {
-                    Ok(report) => Open::Doctor(doctor_view::Doctor::open(&report)),
+                    Ok(report) => Open::Doctor(Box::new(doctor_view::Doctor::open(report))),
                     Err(text) => {
                         self.push_notice(ErrorCode::IoFailed, text);
                         return Effect::None;
@@ -598,6 +598,7 @@ impl App {
             return None;
         }
         let height = self.config_view_height();
+        let width = self.config_view_width();
         if let Some(Open::Credential(picker)) = &mut self.config_views.open {
             let pick = picker.key(key, height);
             return Some(self.credential_pick(pick));
@@ -605,7 +606,7 @@ impl App {
         // `/doctor` shows a local snapshot through no seam: Esc and
         // scrolling never reach the configure seam or a workspace.
         if let Some(Open::Doctor(doctor)) = &mut self.config_views.open {
-            let act = doctor.key(key, height);
+            let act = doctor.key(key, width, height);
             return Some(self.config_act(act));
         }
         let Some(seam) = self.configure_seam() else {
@@ -658,13 +659,14 @@ impl App {
     pub(in crate::app) fn config_view_wheel(&mut self, up: bool) -> Option<Effect> {
         self.config_views.open.as_ref()?;
         let height = self.config_view_height();
+        let width = self.config_view_width();
         if let Some(Open::Credential(picker)) = &mut self.config_views.open {
             let pick = picker.wheel(up, height);
             return Some(self.credential_pick(pick));
         }
         // `/doctor` shows a local snapshot through no seam, as its keys do.
         if let Some(Open::Doctor(doctor)) = &mut self.config_views.open {
-            let act = doctor.wheel(up, height);
+            let act = doctor.wheel(up, width, height);
             return Some(self.config_act(act));
         }
         let Some(seam) = self.configure_seam() else {
@@ -736,21 +738,19 @@ impl App {
     /// A click on the open view's `spot`.
     pub(in crate::app) fn config_view_click(&mut self, spot: Spot) -> Effect {
         let height = self.config_view_height();
+        let width = self.config_view_width();
         if let Some(Open::Credential(picker)) = &mut self.config_views.open {
             let pick = picker.click(spot, height);
             return self.credential_pick(pick);
         }
-        // `/doctor` shows a local snapshot through no seam: a report
-        // row takes no action without reaching the configure seam or a
-        // workspace. The top-row close below stays shared.
-        if matches!(self.config_views.open, Some(Open::Doctor(..)))
-            && matches!(
-                spot,
-                Spot::Row(_) | Spot::Switch { .. } | Spot::Revoke(_) | Spot::Item(_)
-            )
+        // `/doctor` routes only action rows through its local report view.
+        if let Some(Open::Doctor(doctor)) = &mut self.config_views.open
+            && matches!(spot, Spot::Row(_))
         {
-            return self.config_act(Act::Stay);
+            let act = doctor.click(spot, width, height);
+            return self.config_act(act);
         }
+        // `/doctor` uses no configure seam; shared close targets remain below.
         let act = match spot {
             // The picker's `x` cancels like Esc: with the theme choices
             // open the capture is queued first, then the view closes.
@@ -1161,7 +1161,9 @@ impl App {
             }
             Open::Mcp(mcp) => mcp.frame(usage),
             Open::Credential(picker) => picker.frame(),
-            Open::Doctor(doctor) => doctor.frame(),
+            Open::Doctor(doctor) => {
+                doctor.frame(self.config_view_width(), self.config_view_height())
+            }
             Open::Rules(rules) => rules.frame(
                 self.config_view_width(),
                 self.motion().wall_ms(),

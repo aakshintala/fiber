@@ -1051,16 +1051,34 @@ install still running.
   `session_status`, and "credential" from its latest `preamble_built` or
   `model_changed` (`docs/events.md`). A value not received yet reads "not
   known yet", dim. The view redraws as they change.
-- **The doctor view,** `/doctor`: the report `fiber doctor` prints
-  (`docs/invocation.md`, "Commands and flags"), captured when the view
-  opens and shown one plain row per line, from the same code that prints
-  it, so the two never differ. The top row reads "Doctor" bold and
-  "/doctor" dim, with no Esc label. The footer reads
-  "↑↓/PgUp/PgDn move · Esc close". ↑↓ and PageUp/PageDown scroll; Esc or
-  a click on the footer's "Esc close" closes the view. The report is captured
-  in the terminal's own process, so
-  on a remote terminal it describes the client machine, not the hub.
-  When the capture fails, a notice says so and no view opens.
+- The doctor view, `/doctor`: the CLI and view consume one structured report.
+  Neither reads or parses formatted text. The report starts with its verdict.
+  A blocked verdict is followed directly by each blocking line and its fix.
+  The groups follow in this order: Fiber, Model, Providers, Extensions, Hub,
+  Logs. Extensions appears only when an enabled extension declares a missing
+  or unreadable secret. Its row names `fiber login <name>`.
+
+  Fiber shows the version and commit, permissions, MCP server count and the
+  guide-install command when `docs/` is missing. Model shows the default model,
+  provider, credential label and source. Providers put the default-model
+  provider first. Other providers sort by readiness: key found, not checked,
+  then no key. Names are alphabetical within each readiness class. A
+  credential from an environment variable is present only when the variable
+  is set and non-empty. Doctor never runs a credential command or extension
+  code, and never validates a key over the network.
+
+  The body sits 2 columns inside the frame, with one blank row below the
+  verdict. Group headings are bold in `accent`; one blank row separates groups.
+  Long values never wrap. Names truncate at the end and paths in the middle.
+  Only PATH, variables, the newest error and the newest crash take focus. Enter
+  opens PATH and variables as detail pages. Each page scrolls and shows the
+  whole leading entries that fit; if none fit, it shows the entry count and
+  `…`. Enter on the newest error or crash opens its file. The root footer is
+  exactly `↑↓ move · Enter open · Esc close`. A detail page's footer is exactly
+  `↑↓ scroll · Esc back`. Esc returns from details, then closes the view. A
+  matching click target performs each action. The report describes the
+  terminal's machine, including from a remote hub. If capture fails, a notice
+  says so and no view opens.
 - **The context breakdown:** one bar of context by category against the
   compaction point, with the largest tool results. The categories are the
   system prompt, tool definitions, tool results since the compaction in force,
@@ -3715,7 +3733,8 @@ Each built-in swapped view has a `view:<name>` slot. It receives source values a
 
 | Field | What it holds |
 |---|---|
-| `lines` | The captured report, one source line per row |
+| `version` | The report's Fiber version |
+| `ready` | Whether the report says a session can start |
 
 **`view:keys`** draws `/keys`.
 
