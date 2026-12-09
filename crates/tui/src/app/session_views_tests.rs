@@ -1986,10 +1986,14 @@ fn a_non_row_click_in_a_usage_quota_or_context_view_selects_nothing() {
             assert_eq!(frame.rows.len(), 2, "heading then the window row");
             assert!(text_of(&frame.rows[1]).contains("weekly"));
         }
+        let before_click = selected_session_view_row(&app);
         app.on_click(TargetId::View(ViewSpot::Row(1)));
         let selected = selected_session_view_row(&app);
         if view == SessionView::Usage {
-            assert_eq!(selected, usize::MAX);
+            assert_eq!(
+                selected, before_click,
+                "a non-turn Usage row click leaves stored selection unchanged"
+            );
         } else {
             assert_eq!(selected, 1);
         }

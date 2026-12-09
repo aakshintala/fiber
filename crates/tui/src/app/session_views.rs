@@ -606,8 +606,8 @@ impl App {
         }
         if let Spot::Row(at) = spot
             && matches!(self.session_views.open, Some(Open::Usage(_)))
-            && self.open_usage_turn(at)
         {
+            self.open_usage_turn(at);
             return Effect::None;
         }
         let Some((rows, height)) = self.session_view_list_metrics() else {
