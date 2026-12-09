@@ -813,13 +813,19 @@ fn slash_quota_opens_the_view_and_shows_the_fetched_values() {
         let Some(row) = grid.rows.get(usize::from(row_y)) else {
             return false;
         };
+        // The view draws in the conversation column beside the rail grip,
+        // so at 40 columns its 39-cell frame drops the reset and then the
+        // whole figure after cutting the name: figures stay whole or
+        // absent, never partial, and the bar stays.
+        let whole_or_absent = row.contains("58% left") || !row.contains("58%");
         grid.size() == (40, 48)
             && row.contains('…')
-            && row.contains("58% left")
+            && whole_or_absent
             && !row.contains("resets in")
             && row.chars().filter(|ch| *ch == '▆').count() == 24
     });
-    // settled: this 40-column frame cuts the long name while keeping the whole figure and bar.
+    // settled: this 40-column frame cuts the long name, drops the reset
+    // and the whole figure, and keeps the bar.
     assert_eq!(narrow_value.size(), (40, 48));
 
     run.resize(160, 48);

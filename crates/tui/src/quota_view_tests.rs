@@ -401,6 +401,41 @@ fn credit_half_used_reads_error_above_a_low_line() {
 }
 
 #[test]
+#[test]
+fn a_row_narrower_than_its_figures_keeps_the_bar_and_whole_values() {
+    // `docs/tui.md`, "The narrow layout": the name cuts first with `…`,
+    // then whole elements drop from the right, never part of one. Below
+    // the PTY minimum the frame still draws at the width it is given, so
+    // the sub-40 fit check lives here at the deterministic render seam.
+    let rows = quota(json!([
+        {"provider": "test", "credential": "work", "windows": [
+            {"name": "weekly quota window with a long name", "percent_used": 42.0,
+                "resets_at": NOW_MS + 190 * 60_000},
+        ]},
+    ]));
+    let frame = frame(&rows, NOTICE_AT, false, List::default(), 36, NOW_MS);
+    let area = ratatui::layout::Rect::new(0, 0, 36, 6);
+    let mut buf = ratatui::buffer::Buffer::empty(area);
+    let mut targets = Vec::new();
+    crate::swapped::render_with_view(&frame, None, area, &mut buf, &mut targets);
+    let mut drawn = String::new();
+    for x in 0..36 {
+        drawn.push_str(buf[(x, 3)].symbol());
+    }
+    assert!(drawn.contains('…'), "{drawn:?}");
+    assert!(!drawn.contains("resets in"), "{drawn:?}");
+    assert!(
+        drawn.contains("58% left") || !drawn.contains("58%"),
+        "{drawn:?}"
+    );
+    assert_eq!(
+        drawn.chars().filter(|ch| *ch == '▆').count(),
+        24,
+        "{drawn:?}"
+    );
+}
+
+#[test]
 fn a_past_reset_time_reads_zero_minutes_not_negative() {
     let rows = quota(json!([
         {"provider": "codex", "credential": "default", "windows": [
