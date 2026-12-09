@@ -467,3 +467,8 @@ Cargo.lock:2953-2953	fiber-5820	plan	2026-12-09T09:16:51Z	roundhouse-7010-plus-1
 Cargo.lock:2955-2955	fiber-5820	plan	2026-12-09T09:16:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5820-yanked-serde	
 Cargo.lock:2962-2962	fiber-5820	plan	2026-12-09T09:16:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5820-yanked-serde	
 Cargo.lock:2964-2964	fiber-5820	plan	2026-12-09T09:16:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5820-yanked-serde	
+xtask/src/models_dev_table.rs	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
+xtask/tests/models-dev.json	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
+xtask/tests/models_dev.rs	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
+providers/opencode/providers/opencode-go.json	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
+docs/model-routing.md	fiber-5829	grant	2026-12-09T09:19:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5829-go-thinking-row	
