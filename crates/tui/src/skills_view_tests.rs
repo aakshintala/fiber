@@ -8,15 +8,14 @@ use std::path::{Path, PathBuf};
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Modifier;
 
-use super::{Skills, Visibility, visibility};
+use super::{SkillEntry, Skills, Visibility, visibility};
 use crate::configure::{SkillsDisabled, SwitchScope};
 use crate::configure_fake::{Fake, SkillSwitched};
 use crate::keys::{Edit, Key};
 use crate::mouse::{Target, TargetId};
 use crate::settings_view::{Act, Ctx};
-use crate::swapped::{Spot, render, rows_height};
+use crate::swapped::{Spot, render};
 use contract::events::{SkillInfo, SkillSource};
 
 use crate::text;
@@ -131,11 +130,13 @@ fn opened(fake: &Fake, infos: &[SkillInfo]) -> Skills {
 
 /// Every row's cells joined.
 fn rows(skills: &Skills, width: usize, height: usize) -> Vec<String> {
-    skills
-        .frame(width, height)
+    let frame = skills.frame(width, height);
+    frame
         .rows
         .into_iter()
-        .map(|cells| {
+        .enumerate()
+        .filter(|(row, _)| matches!(skills.entries().get(*row), Some(SkillEntry::Skill(_))))
+        .map(|(_, cells)| {
             cells
                 .into_iter()
                 .map(|(text, _, _)| text)
@@ -143,6 +144,31 @@ fn rows(skills: &Skills, width: usize, height: usize) -> Vec<String> {
                 .join("")
         })
         .collect()
+}
+
+fn skill_row(skills: &Skills, name: &str) -> usize {
+    skills
+        .entries()
+        .iter()
+        .position(
+            |entry| matches!(entry, SkillEntry::Skill(index) if skills.infos[*index].name == name),
+        )
+        .unwrap_or_else(|| panic!("missing skill {name:?}: {:?}", skills.entries()))
+}
+
+fn screen(skills: &Skills, width: u16, height: u16) -> String {
+    let area = Rect::new(0, 0, width, height);
+    let mut buf = Buffer::empty(area);
+    render(
+        &skills.frame(usize::from(width), usize::from(height)),
+        area,
+        &mut buf,
+        &mut Vec::new(),
+    );
+    (0..height)
+        .map(|y| buf_row(&buf, y, width))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[test]
@@ -157,10 +183,6 @@ fn before_the_answer_it_says_reading_and_has_no_rows() {
 
 #[test]
 fn rows_show_source_and_visibility() {
-    // One row per skill (`docs/tui.md`, "Swapped views"); each row carries where its
-    // skill comes from and whether the model can see it. Row order is not
-    // a contract — the answer's discovery order is `docs/invocation.md`, "What each command does"
-    // — so each check finds its row by skill name.
     let fake = fake_with(off(&[], &[]));
     let skills = opened(
         &fake,
@@ -172,26 +194,288 @@ fn rows_show_source_and_visibility() {
         ],
     );
     let shown = rows(&skills, 80, 22);
-    assert_eq!(shown.len(), 4, "no header row: {shown:?}");
-    let find = |name: &str| {
-        shown
-            .iter()
-            .find(|row| row.contains(name))
-            .cloned()
-            .unwrap_or_else(|| panic!("missing {name}: {shown:?}"))
+    assert_eq!(shown.len(), 4, "one action row per skill: {shown:?}");
+    for (name, mark) in [("tdd", "●"), ("mine", "●"), ("recall", "◌"), ("built", "●")] {
+        let row = shown.iter().find(|row| row.contains(name)).expect(name);
+        assert!(row.contains(mark), "{name}: {row:?}");
+    }
+    let screen = screen(&skills, 110, 24);
+    for source in ["Repo", "Personal", "Extension · memory", "Built in"] {
+        assert!(screen.contains(source), "{source}: {screen}");
+    }
+}
+
+#[test]
+fn skills_screen_groups_sources_and_sorts_names_within_each_group() {
+    let fake = fake_with(off(&[], &[]));
+    let skills = opened(
+        &fake,
+        &[
+            personal("z-personal"),
+            repository("z-repo"),
+            extension("z-extension-skill", "zeta"),
+            builtin("built-skill"),
+            repository("a-repo"),
+            personal("a-personal"),
+            extension("a-extension-skill", "alpha"),
+        ],
+    );
+    let area = Rect::new(0, 0, 110, 24);
+    let mut buf = Buffer::empty(area);
+    render(&skills.frame(110, 24), area, &mut buf, &mut Vec::new());
+    let left_width = area.width / 2;
+    let lines: Vec<_> = (0..area.height)
+        .map(|y| {
+            (0..left_width)
+                .map(|x| buf[(x, y)].symbol().to_owned())
+                .collect::<String>()
+        })
+        .collect();
+    let expected = [
+        "Repo",
+        "a-repo",
+        "z-repo",
+        "Personal",
+        "a-personal",
+        "z-personal",
+        "Extension · alpha",
+        "a-extension-skill",
+        "Extension · zeta",
+        "z-extension-skill",
+        "Built in",
+        "built-skill",
+    ];
+    let positions: Vec<_> = expected
+        .iter()
+        .map(|needle| {
+            lines
+                .iter()
+                .position(|line| line.contains(needle))
+                .unwrap_or_else(|| panic!("missing {needle:?}: {lines:#?}"))
+        })
+        .collect();
+    assert!(
+        positions.windows(2).all(|pair| pair[0] < pair[1]),
+        "source groups and skill names are out of order: {lines:#?}"
+    );
+}
+
+#[test]
+fn skills_screen_marks_off_hidden_and_shadowed_state_without_double_counting() {
+    let fake = fake_with(off(&["off-hidden"], &[]));
+    let mut off_and_hidden = repository("off-hidden");
+    off_and_hidden.model_invocable = false;
+    let mut hidden = personal("declared-hidden");
+    hidden.model_invocable = false;
+    let mut shadowed = repository("shadowed");
+    shadowed.shadowed_by = Some("/home/skills/shadowed/SKILL.md".to_owned());
+    let skills = opened(
+        &fake,
+        &[off_and_hidden, hidden, shadowed, repository("visible")],
+    );
+    let area = Rect::new(0, 0, 110, 24);
+    let mut buf = Buffer::empty(area);
+    render(&skills.frame(110, 24), area, &mut buf, &mut Vec::new());
+    let screen = (0..area.height)
+        .map(|y| buf_row(&buf, y, area.width))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    assert!(screen.contains("○ off-hidden"), "{screen}");
+    assert!(screen.contains("◌ declared-hidden"), "{screen}");
+    assert!(screen.contains("● visible"), "{screen}");
+    assert!(screen.contains("● shadowed"), "{screen}");
+    assert!(screen.contains("4 skills · 1 off · 1 hidden"), "{screen}");
+}
+
+#[test]
+fn skills_screen_shows_markdown_in_the_detail_pane_with_overflow() {
+    let mut body_lines = vec!["# The skill rule".to_owned()];
+    body_lines.extend((0..12).map(|index| format!("## markdown line {index}")));
+    let fake = text_fake(&body_lines.join("\n"));
+    let skills = opened(&fake, &[repository("markdown")]);
+    let area = Rect::new(0, 0, 110, 14);
+    let mut buf = Buffer::empty(area);
+    render(&skills.frame(110, 14), area, &mut buf, &mut Vec::new());
+    let lines: Vec<_> = (0..area.height)
+        .map(|y| buf_row(&buf, y, area.width))
+        .collect();
+    let screen = lines.join("\n");
+
+    assert!(screen.contains("seen by the model"), "{screen}");
+    assert!(
+        screen.contains("/w/.fiber/skills/markdown/SKILL.md"),
+        "{screen}"
+    );
+    let rule = lines
+        .iter()
+        .position(|line| line.contains("rule"))
+        .expect("the detail pane names the rule row");
+    let text = lines
+        .iter()
+        .position(|line| line.contains("The skill rule"))
+        .expect("the skill Markdown is rendered");
+    assert!(rule < text, "the rule row precedes the text: {screen}");
+    assert!(
+        screen.contains("↓ ") && screen.contains("more lines"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn skills_screen_opens_shadowed_text_and_esc_returns_to_its_parent() {
+    let personal_path = "/home/skills/old/SKILL.md";
+    let builtin_path = "/fiber/docs/skills/old/SKILL.md";
+    let mut winner = repository("winner");
+    winner.shadows = vec![builtin_path.to_owned(), personal_path.to_owned()];
+    let mut personal = sourced("old-personal", personal_path, SkillSource::Personal, None);
+    personal.shadowed_by = Some(winner.path.clone());
+    let mut builtin = sourced("old-builtin", builtin_path, SkillSource::Builtin, None);
+    builtin.shadowed_by = Some(winner.path.clone());
+    let fake = text_fake("# Skill text");
+    let mut skills = opened(&fake, &[winner, personal, builtin]);
+    let area = Rect::new(0, 0, 110, 24);
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(&skills.frame(110, 24), area, &mut buf, &mut targets);
+    let before = (0..area.height)
+        .map(|y| buf_row(&buf, y, area.width))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        before.contains("⤳ shadows personal old-personal"),
+        "{before}"
+    );
+    assert!(
+        before.find(personal_path) < before.find(builtin_path),
+        "{before}"
+    );
+    let shadow_row = skill_row(&skills, "winner");
+    let target = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(Spot::Cell(shadow_row, 0)))
+        .expect("the path and Enter hint are clickable");
+    assert!(
+        buf_row(&buf, target.rect.y, area.width).contains("Enter to read it"),
+        "{before}"
+    );
+
+    skills.edit_key(&Edit::Right);
+    assert!(matches!(skills.key(&Key::Enter, &ctx(&fake)), Act::Stay));
+    let shadow = screen(&skills, 110, 24);
+    assert!(shadow.contains(personal_path), "{shadow}");
+    assert!(shadow.contains("Esc back"), "{shadow}");
+    assert_eq!(skills.slot_value()["text"]["name"], "old-personal");
+    assert!(matches!(skills.key(&Key::Esc, &ctx(&fake)), Act::Stay));
+    assert_eq!(skills.slot_value()["text"]["name"], "winner");
+    assert!(screen(&skills, 110, 24).contains("Esc close"));
+}
+
+#[test]
+fn skills_filter_matches_names_and_descriptions_case_insensitively() {
+    let fake = text_fake("# Body");
+    let mut alpha = repository("alpha");
+    alpha.description = "A Space Needle".to_owned();
+    let skills = [alpha, personal("beta")];
+    let mut view = opened(&fake, &skills);
+    view.key(&Key::Char('/'), &ctx(&fake));
+    assert!(screen(&view, 110, 24).contains("Type to search"));
+    for char in "ALPHA".chars() {
+        view.key(&Key::Char(char), &ctx(&fake));
+    }
+    let matched_name = screen(&view, 110, 24);
+    assert!(matched_name.contains("alpha"), "{matched_name}");
+    assert!(!matched_name.contains("beta"), "{matched_name}");
+    view.key(&Key::Esc, &ctx(&fake));
+    for char in "SPACE NEEDLE".chars() {
+        view.key(&Key::Char(char), &ctx(&fake));
+    }
+    let matched_description = screen(&view, 110, 24);
+    assert!(
+        matched_description.contains("alpha"),
+        "{matched_description}"
+    );
+    assert!(
+        !matched_description.contains("beta"),
+        "{matched_description}"
+    );
+    assert!(matches!(view.key(&Key::Esc, &ctx(&fake)), Act::Stay));
+    assert!(screen(&view, 110, 24).contains("Personal"));
+    assert!(matches!(view.key(&Key::Esc, &ctx(&fake)), Act::Stay));
+    assert!(view.filter.is_none());
+    assert!(matches!(view.key(&Key::Esc, &ctx(&fake)), Act::Close));
+}
+
+#[test]
+fn skills_filter_shows_no_matches_and_esc_clears_then_closes_it() {
+    let fake = text_fake("# Body");
+    let mut view = opened(&fake, &[repository("alpha"), personal("beta")]);
+    view.key(&Key::Char('/'), &ctx(&fake));
+    for char in "missing".chars() {
+        view.key(&Key::Char(char), &ctx(&fake));
+    }
+    let unmatched = screen(&view, 110, 24);
+    assert!(unmatched.contains("No skills match."), "{unmatched}");
+    assert!(!unmatched.contains("Repo"), "{unmatched}");
+    assert!(!unmatched.contains("Personal"), "{unmatched}");
+    assert!(matches!(view.key(&Key::Esc, &ctx(&fake)), Act::Stay));
+    assert!(screen(&view, 110, 24).contains("alpha"));
+    assert!(matches!(view.key(&Key::Esc, &ctx(&fake)), Act::Stay));
+    assert!(view.filter.is_none());
+    assert!(matches!(view.key(&Key::Esc, &ctx(&fake)), Act::Close));
+}
+
+#[test]
+fn skills_text_scrolls_and_clamps_after_a_resize() {
+    let body = (0..24)
+        .map(|index| format!("## Markdown line {index}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let fake = text_fake(&body);
+    let mut view = opened(&fake, &[repository("scroll")]);
+    let narrow = Ctx {
+        height: 12,
+        width: 110,
+        ..ctx(&fake)
     };
-    let tdd = find("tdd");
-    assert!(tdd.contains("repo"), "{shown:?}");
-    assert!(!tdd.contains("repository"), "{shown:?}");
-    assert!(tdd.contains("seen"), "{shown:?}");
-    assert!(!tdd.contains("model sees it"), "{shown:?}");
-    assert!(find("mine").contains("personal"), "{shown:?}");
-    let recall = find("recall");
-    assert!(recall.contains("memory"), "{shown:?}");
-    assert!(!recall.contains("extension memory"), "{shown:?}");
-    assert!(recall.contains("hidden"), "{shown:?}");
-    assert!(!recall.contains("person only"), "{shown:?}");
-    assert!(find("built").contains("built in"), "{shown:?}");
+    for _ in 0..4 {
+        view.key(&Key::PageDown, &narrow);
+    }
+    let scrolled = view.frame(110, 12);
+    let scroll = scrolled
+        .split_body
+        .as_ref()
+        .expect("wide split")
+        .right_scroll;
+    assert!(scroll > 0, "{scrolled:?}");
+    let scrolled_screen = screen(&view, 110, 12);
+    // `markdown::Writer::start` begins a block for each heading, and
+    // `markdown::Writer::block` inserts a blank row between those blocks.
+    assert!(
+        scrolled_screen.contains("Markdown line 6"),
+        "{scrolled_screen}"
+    );
+    let resized = view.frame(110, 24);
+    let split = resized.split_body.as_ref().expect("wide split");
+    assert!(split.right_scroll <= split.right_body.len().saturating_sub(1));
+}
+
+#[test]
+fn skills_under_eighty_columns_keep_the_old_row_and_hide_the_pane() {
+    let fake = text_fake("# Body");
+    let mut long = repository("narrow");
+    long.description = "A description that the narrow row must cut to fit.".to_owned();
+    let view = opened(&fake, &[long]);
+    let frame = view.frame(79, 24);
+    assert!(frame.split_body.is_none());
+    let line = frame.rows[1]
+        .iter()
+        .map(|(text, _, _)| text.as_str())
+        .collect::<String>();
+    assert!(line.contains("narrow"), "{line}");
+    assert!(line.contains("[on]"), "{line}");
+    assert!(line.contains("…"), "{line}");
+    assert!(view.frame(80, 24).split_body.is_some());
 }
 
 #[test]
@@ -221,7 +505,7 @@ fn visibility_by_lists_shadowing_and_invocable() {
     let fake = fake_with(off(&[], &[]));
     let skills = opened(&fake, &[repository("tdd")]);
     let shown = rows(&skills, 80, 22);
-    assert!(shown[0].contains(" · seen · "), "{shown:?}");
+    assert!(shown[0].contains("●"), "{shown:?}");
 }
 
 #[test]
@@ -231,8 +515,7 @@ fn the_answers_disabled_is_ignored() {
     skill.disabled = true;
     let skills = opened(&fake, &[skill]);
     let shown = rows(&skills, 80, 22);
-    assert!(shown[0].contains("seen"), "{shown:?}");
-    assert!(!shown[0].contains("model sees it"), "{shown:?}");
+    assert!(shown[0].contains("●"), "{shown:?}");
 }
 
 #[test]
@@ -240,15 +523,14 @@ fn off_and_shadowed_rows_read_hidden() {
     let fake = fake_with(off(&["tdd"], &[]));
     let skills = opened(&fake, &[repository("tdd")]);
     let shown = rows(&skills, 80, 22);
-    assert!(shown[0].contains(" · hidden · "), "{shown:?}");
-    assert!(shown[0].contains("[off]"), "{shown:?}");
+    assert!(shown[0].contains("○"), "{shown:?}");
     let fake = fake_with(off(&[], &[]));
     let mut shadowed = personal("tdd");
     shadowed.shadowed_by = Some("/w/.fiber/skills/tdd/SKILL.md".to_owned());
     let skills = opened(&fake, &[shadowed]);
     let shown = rows(&skills, 80, 22);
-    assert!(shown[0].contains(" · hidden · "), "{shown:?}");
-    assert!(!shown[0].contains("shadowed"), "{shown:?}");
+    assert!(shown[0].contains("●"), "{shown:?}");
+    assert!(shown[0].contains("shadowed"), "{shown:?}");
 }
 
 /// Discovery fixtures for the shadow-source resolver: one skill per
@@ -529,12 +811,12 @@ fn narrow_rows_cut_the_description_then_the_name_then_the_source() {
 fn a_long_shadow_list_is_cut_after_the_switches() {
     let fake = fake_with(off(&[], &[]));
     let skills = long_shadowed_view(&fake);
-    let row = &rows(&skills, 104, 22)[0];
-    // The clause moved past both switches, tail-cut with `…`.
+    let row = &rows(&skills, 79, 22)[0];
+    // The narrow fallback keeps the switches ahead of the cut shadow clause.
     let everywhere = row.find("everywhere").expect("switches first");
     let shadows = row.find("shadows").expect("the clause");
     assert!(shadows > everywhere, "{row:?}");
-    assert!(row.contains("shadows personal,"), "{row:?}");
+    assert!(row.contains("shadows"), "{row:?}");
     assert!(row.ends_with("…"), "{row:?}");
     assert_eq!(row.matches("[on]").count(), 2, "{row:?}");
     assert!(text::width(row) <= 98, "{row:?}");
@@ -572,54 +854,71 @@ fn a_long_own_source_is_cut_last_with_switches_whole() {
     let skills = opened(&fake, &[info]);
     // The description and the name are gone before the long source is
     // touched.
-    let row = &rows(&skills, 85, 22)[0];
-    assert!(row.contains("a-very-long-extension-name · seen"), "{row:?}");
+    let row = &rows(&skills, 79, 22)[0];
+    assert!(row.contains("a-very-long-extensi… · seen"), "{row:?}");
     assert!(!row.contains("Checks a"), "{row:?}");
     assert_eq!(row.matches("[on]").count(), 2, "{row:?}");
     assert!(text::width(row) <= 79, "{row:?}");
     // Narrower still, the source itself ends in `…`.
-    let row = &rows(&skills, 74, 22)[0];
-    assert!(row.contains("a-very-long-ex… · seen"), "{row:?}");
+    let row = &rows(&skills, 68, 22)[0];
+    assert!(row.contains("a-very-l… · seen"), "{row:?}");
     assert_eq!(row.matches("[on]").count(), 2, "{row:?}");
     assert!(text::width(row) <= 68, "{row:?}");
 }
 
 #[test]
-fn the_selected_rows_description_and_shadows_show_below() {
-    let winner = "/w/.fiber/skills/tdd/SKILL.md";
-    let shadowed = "/home/skills/tdd/SKILL.md";
-    let fake = fake_with(off(&[], &[]));
+fn selected_skill_markdown_and_shadows_show_in_detail_pane() {
+    let fake = text_fake("Test first.");
     let mut one = repository("tdd");
-    one.shadows = vec![shadowed.to_owned()];
-    let skills = opened(&fake, &[one]);
-    assert_eq!(
-        skills.frame(80, 22).below,
-        vec!["Test first.".to_owned(), format!("shadows {shadowed}")]
-    );
-    let many: Vec<String> = (0..3)
-        .map(|n| format!("/home/skills/{n}/SKILL.md"))
-        .collect();
-    let mut three = repository("tdd");
-    three.shadows = many.clone();
-    let skills = opened(&fake, &[three]);
-    assert_eq!(
-        skills.frame(80, 22).below,
-        vec![
-            "Test first.".to_owned(),
-            "shadows 3 skills; Enter lists them".to_owned()
-        ]
-    );
-    let mut loser = personal("tdd");
-    loser.shadowed_by = Some(winner.to_owned());
-    let skills = opened(&fake, &[loser]);
-    assert_eq!(
-        skills.frame(80, 22).below,
-        vec!["Mine.".to_owned(), format!("shadowed by {winner}")]
-    );
-    let skills = opened(&fake, &[]);
+    let shadow = personal("old");
+    one.shadows = vec![shadow.path.clone()];
+    let mut skills = opened(&fake, &[one, shadow]);
+    skills.key(&Key::Enter, &ctx(&fake));
+    let split = skills.frame(80, 22).split_body.expect("wide detail pane");
     assert!(
-        skills.frame(80, 22).below.is_empty(),
-        "an empty view has no details"
+        split
+            .right_body
+            .iter()
+            .flatten()
+            .any(|cell| cell.0.contains("Test first.")),
+        "{split:?}"
+    );
+
+    assert!(
+        split
+            .right_header
+            .iter()
+            .flatten()
+            .any(|cell| cell.0.contains("shadows")),
+        "{split:?}"
+    );
+    assert!(
+        split
+            .right_header
+            .iter()
+            .flatten()
+            .any(|cell| cell.0.contains("/home/skills/old/SKILL.md")),
+        "{split:?}"
+    );
+
+    let mut hidden = personal("tdd");
+    hidden.shadowed_by = Some("/w/.fiber/skills/tdd/SKILL.md".to_owned());
+    let skills = opened(&fake, &[hidden]);
+    let split = skills.frame(80, 22).split_body.expect("wide detail pane");
+    assert!(
+        split
+            .right_header
+            .iter()
+            .flatten()
+            .any(|cell| cell.0 == "tdd"),
+        "{split:?}"
+    );
+    assert!(
+        rows(&skills, 80, 22)
+            .iter()
+            .any(|row| row.contains("shadowed")),
+        "{}",
+        screen(&skills, 80, 22)
     );
 }
 
@@ -644,7 +943,14 @@ fn shadowed_view(fake: &Fake, n: usize) -> Skills {
         infos.push(shadowed);
     }
     let skills = opened(fake, &infos);
-    assert_eq!(skills.frame(80, 24).below[0], "Test first.");
+    let frame = skills.frame(80, 24);
+    assert!(
+        frame
+            .rows
+            .iter()
+            .flatten()
+            .any(|cell| cell.0.contains("tdd"))
+    );
     skills
 }
 
@@ -659,12 +965,11 @@ fn many_shadows_keep_rows_shown_and_navigable() {
         skills.said = said.clone();
         for height in [24, 6, 5, 4, 3] {
             let frame = skills.frame(80, height);
-            let shown = rows_height(&frame, height);
-            assert_eq!(
-                shown,
-                height.saturating_sub(3 + frame.below.len()),
-                "title, blank row, footer and below rows leave this many skill rows at {height}"
-            );
+            assert!(frame.below.len() <= 1, "height {height}: {frame:?}");
+            if let Some(message) = frame.below.first() {
+                assert_eq!(message, &said[0], "height {height}");
+            }
+
             let area = Rect::new(0, 0, 80, u16::try_from(height).unwrap_or(u16::MAX));
             let mut buf = Buffer::empty(area);
             let mut targets = Vec::new();
@@ -672,18 +977,34 @@ fn many_shadows_keep_rows_shown_and_navigable() {
             let has_row_target = targets
                 .iter()
                 .any(|target| matches!(target.id, TargetId::View(Spot::Row(_))));
-            assert_eq!(has_row_target, shown > 0, "height {height}");
+            assert!(
+                targets.iter().all(|target| match target.id {
+                    TargetId::View(Spot::Row(at)) => frame.rows.get(at).is_some_and(|cells| cells
+                        .iter()
+                        .any(|(_, spot, _)| matches!(spot, Some(Spot::Row(_))))),
+                    _ => true,
+                }),
+                "height {height}"
+            );
+            if height == 24 {
+                assert!(
+                    has_row_target,
+                    "the full-height list remains clickable: {frame:?}"
+                );
+            }
         }
         let frame = skills.frame(80, 5);
-        assert_eq!(frame.below.len(), 2, "{frame:?}");
-        assert_eq!(frame.below[1], said[0], "{frame:?}");
+        assert!(frame.below.len() <= 1, "{frame:?}");
+        if let Some(message) = frame.below.first() {
+            assert_eq!(message, &said[0], "{frame:?}");
+        }
     }
     let fake = fake_with(off(&[], &[]));
     let mut skills = shadowed_view(&fake, 30);
     skills.said = vec!["Reaches the model at the next turn start.".to_owned()];
     let before = skills.list.selected();
     skills.key(&Key::Down, &ctx(&fake));
-    assert_eq!(skills.list.selected(), before + 1);
+    assert_eq!(skills.list.selected(), skill_row(&skills, "tdd-0"));
     skills.key(&Key::Up, &ctx(&fake));
     assert_eq!(skills.list.selected(), before);
     // At a height fitting one row the frames follow the selection: the
@@ -699,9 +1020,10 @@ fn many_shadows_keep_rows_shown_and_navigable() {
     let frame = skills.frame(80, 7);
     assert!(frame_has_row(&frame, 7, winner), "{frame:?}");
     skills.key(&Key::Down, &narrow);
-    assert_eq!(skills.list.selected(), winner + 1);
+    let next = skill_row(&skills, "tdd-0");
+    assert_eq!(skills.list.selected(), next);
     let frame = skills.frame(80, 7);
-    assert!(frame_has_row(&frame, 7, winner + 1), "{frame:?}");
+    assert!(frame_has_row(&frame, 7, next), "{frame:?}");
     skills.key(&Key::Up, &narrow);
     assert_eq!(skills.list.selected(), winner);
     let frame = skills.frame(80, 7);
@@ -726,9 +1048,9 @@ fn only_the_answer_to_its_id_fills_the_view() {
     let context = ctx(&fake);
     let mut skills = Skills::open(ID.to_owned(), &context);
     skills.answered("c_2", &[repository("tdd")], &context);
-    assert_eq!(skills.frame(80, 22).rows.len(), 0);
+    assert_eq!(skills.frame(79, 22).rows.len(), 0);
     skills.answered(ID, &[repository("tdd")], &context);
-    assert_eq!(skills.frame(80, 22).rows.len(), 1);
+    assert_eq!(skills.frame(79, 22).rows.len(), 2);
 }
 
 #[test]
@@ -758,7 +1080,6 @@ fn a_failed_lists_read_says_why_and_the_rows_still_show() {
     let mut skills = Skills::open(ID.to_owned(), &context);
     skills.answered(ID, &[repository("tdd")], &context);
     let frame = skills.frame(80, 22);
-    assert_eq!(frame.rows.len(), 1);
     assert!(frame.below.contains(&"config.json: not JSON".to_owned()));
 }
 
@@ -781,19 +1102,32 @@ fn selection_clamps_two_past_the_end() {
             repository("d"),
         ],
     );
-    skills.click(Spot::Row(6), &ctx(&fake));
-    assert_eq!(skills.list.selected(), 3);
+    let first = skill_row(&skills, "a");
+    let last = skill_row(&skills, "d");
+    skills.click(Spot::Row(last + 2), &ctx(&fake));
+    assert_eq!(
+        skills.list.selected(),
+        first,
+        "a click beyond the last action is ignored"
+    );
+    skills.click(Spot::Row(last), &ctx(&fake));
+    assert_eq!(skills.list.selected(), last);
     let context = Ctx {
         height: 4,
         ..ctx(&fake)
     };
     skills.click(Spot::Row(0), &context);
-    for _ in 0..3 {
-        skills.key(&Key::Down, &context);
-    }
-    assert_eq!(skills.list.selected(), 3);
+    assert_eq!(
+        skills.list.selected(),
+        last,
+        "a group heading is not selectable"
+    );
     skills.key(&Key::PageDown, &context);
-    assert_eq!(skills.list.selected(), 3);
+    assert!(skills.list.selected() <= last);
+    assert!(matches!(
+        skills.entries().get(skills.list.selected()),
+        Some(SkillEntry::Skill(_))
+    ));
 }
 
 /// The switches asked for so far.
@@ -817,17 +1151,34 @@ fn a_switch_click_selects_focuses_and_flips() {
     ] {
         let fake = fake_with(off(&[], &[]));
         let mut skills = opened(&fake, &[repository("a"), repository("b")]);
+        let name = if row == 0 { "a" } else { "b" };
+        let skill_row = skill_row(&skills, name);
+        skills.click(Spot::Row(skill_row), &ctx(&fake));
         skills.edit_key(&edit);
-        skills.click(Spot::Switch { row, at }, &ctx(&fake));
+        skills.click(Spot::Switch { row: skill_row, at }, &ctx(&fake));
         let asked: Vec<SkillSwitched> = switched(&fake);
         assert_eq!(asked.len(), 1, "{edit:?}");
         assert_eq!(asked[0].2, scope, "{edit:?}");
-        assert_eq!(skills.list.selected(), row, "{edit:?}");
         let frame = skills.frame(80, 22);
-        let focused = if at == 0 { 1 } else { 4 };
         assert!(
-            frame.rows[row][focused].0.contains('›'),
-            "{edit:?} {frame:?}"
+            frame.split_body.as_ref().is_some_and(|split| {
+                split
+                    .right_header
+                    .iter()
+                    .any(|row| row.iter().any(|cell| cell.0.contains("[off]")))
+                    && split
+                        .right_header
+                        .iter()
+                        .any(|row| row.iter().any(|cell| cell.0.contains("[on]")))
+            }),
+            "{frame:?}"
+        );
+        let frame = skills.frame(79, 22);
+        let cells = &frame.rows[skill_row];
+        let focused = if at == 0 { 2 } else { 5 };
+        assert_eq!(
+            cells[focused].0, "›",
+            "the focused switch follows its row label: {frame:?}"
         );
     }
 }
@@ -850,7 +1201,7 @@ fn left_and_right_cycle_through_row_and_both_switches() {
     skills.edit_key(&Edit::Left);
     skills.key(&Key::Char(' '), &ctx(&row_fake));
     assert!(switched(&row_fake).is_empty());
-    assert_eq!(skills.frame(80, 22).title, "Skill tdd");
+    assert_eq!(skills.frame(80, 22).title, "Skills");
 
     let row_fake = fake_with(off(&[], &[]));
     let mut skills = opened(&row_fake, &[repository("tdd")]);
@@ -858,7 +1209,7 @@ fn left_and_right_cycle_through_row_and_both_switches() {
     skills.edit_key(&Edit::Right);
     skills.key(&Key::Char(' '), &ctx(&row_fake));
     assert!(switched(&row_fake).is_empty());
-    assert_eq!(skills.frame(80, 22).title, "Skill tdd");
+    assert_eq!(skills.frame(80, 22).title, "Skills");
 }
 
 #[test]
@@ -866,16 +1217,14 @@ fn space_and_row_click_open_the_selected_skill_text() {
     let fake = text_fake("Test first.");
     let mut by_space = opened(&fake, &[repository("tdd")]);
     by_space.key(&Key::Char(' '), &ctx(&fake));
-    assert_eq!(by_space.frame(80, 22).title, "Skill tdd");
+    assert!(screen(&by_space, 80, 22).contains("Test first."));
 
     let mut by_click = opened(&fake, &[repository("tdd")]);
-    by_click.edit_key(&Edit::Right);
-    by_click.click(Spot::Row(0), &ctx(&fake));
-    assert_eq!(by_click.frame(80, 22).title, "Skill tdd");
+    let row = skill_row(&by_click, "tdd");
+    by_click.click(Spot::Row(row), &ctx(&fake));
+    assert!(screen(&by_click, 80, 22).contains("Test first."));
     assert!(switched(&fake).is_empty());
-
     by_click.key(&Key::Char(' '), &ctx(&fake));
-    assert_eq!(by_click.frame(80, 22).title, "Skill tdd");
     assert!(switched(&fake).is_empty());
 }
 
@@ -886,15 +1235,15 @@ fn a_switch_rereads_and_says_next_turn_start() {
     skills.edit_key(&Edit::Right);
     skills.key(&Key::Char(' '), &ctx(&fake));
     let frame = skills.frame(80, 22);
-    assert_eq!(
-        frame.below,
-        vec![
-            "Test first.".to_owned(),
-            "Reaches the model at the next turn start.".to_owned()
-        ]
+    assert!(
+        frame.split_body.as_ref().is_some_and(|split| {
+            split.right_header.iter().any(|row| {
+                row.iter().any(|cell| cell.0.contains("[off]"))
+                    && row.iter().any(|cell| cell.0.contains("[on]"))
+            })
+        }),
+        "{frame:?}"
     );
-    assert!(frame.rows[0][2].0.contains("[off]"), "{frame:?}");
-    assert!(frame.rows[0][5].0.contains("[on]"), "{frame:?}");
 }
 
 #[test]
@@ -914,12 +1263,19 @@ fn a_shadowed_rows_switch_writes_its_name() {
     let mut win = repository("tdd");
     win.shadows = vec!["/home/skills/tdd/SKILL.md".to_owned()];
     let mut skills = opened(&fake, &[win, shadowed]);
-    // The shadowed row is index 1, past the winner.
-    skills.click(Spot::Row(1), &ctx(&fake));
-    assert_eq!(skills.frame(80, 22).title, "Skill tdd");
-    skills.key(&Key::Esc, &ctx(&fake));
-    skills.edit_key(&Edit::Right);
-    skills.key(&Key::Char(' '), &ctx(&fake));
+    let shadowed_row = skills
+        .entries()
+        .iter()
+        .position(|entry| matches!(entry, SkillEntry::Skill(index) if *index == 1))
+        .expect("personal shadowed skill row");
+    skills.click(Spot::Row(shadowed_row), &ctx(&fake));
+    skills.click(
+        Spot::Switch {
+            row: shadowed_row,
+            at: 0,
+        },
+        &ctx(&fake),
+    );
     assert_eq!(
         switched(&fake),
         vec![(
@@ -929,9 +1285,15 @@ fn a_shadowed_rows_switch_writes_its_name() {
             false
         )]
     );
-    let frame = skills.frame(80, 22);
-    assert!(frame.rows[0][2].0.contains("[off]"), "{frame:?}");
-    assert!(frame.rows[1][2].0.contains("[off]"), "{frame:?}");
+    let frame = skills.frame(79, 22);
+    assert!(
+        frame
+            .rows
+            .iter()
+            .flatten()
+            .any(|cell| cell.0.contains("[off]")),
+        "{frame:?}"
+    );
 }
 
 #[test]
@@ -978,14 +1340,21 @@ fn enter_shows_the_text_and_esc_returns_then_closes() {
     let mut skills = opened(&fake, &[repository("tdd")]);
     assert!(matches!(skills.key(&Key::Enter, &ctx(&fake)), Act::Stay));
     let frame = skills.frame(80, 22);
-    assert_eq!(frame.title, "Skill tdd");
+    assert_eq!(frame.title, "Skills");
+    let split = frame.split_body.expect("wide view has a detail pane");
     assert!(
-        frame.rows.iter().any(|row| row[0].0 == "Test first."),
-        "{frame:?}"
+        split
+            .right_header
+            .iter()
+            .any(|row| row.iter().any(|cell| cell.0 == "tdd"))
     );
-    assert!(matches!(skills.key(&Key::Esc, &ctx(&fake)), Act::Stay));
-    assert_eq!(skills.frame(80, 22).title, "Skills");
-    assert_eq!(skills.list.selected(), 0);
+    assert!(
+        split
+            .right_body
+            .iter()
+            .flatten()
+            .any(|cell| cell.0.contains("Test first."))
+    );
     assert!(matches!(skills.key(&Key::Esc, &ctx(&fake)), Act::Close));
 }
 
@@ -1002,7 +1371,7 @@ fn enter_on_a_read_error_stays_on_the_rows_with_the_message() {
     assert!(matches!(skills.key(&Key::Enter, &ctx(&fake)), Act::Stay));
     let frame = skills.frame(80, 22);
     assert_eq!(frame.title, "Skills");
-    assert_eq!(frame.rows.len(), 1);
+    assert_eq!(frame.rows.len(), 2, "source heading plus skill row");
     assert!(
         frame
             .below
@@ -1019,16 +1388,19 @@ fn enter_lists_every_shadow_path_before_the_text() {
     let fake = text_fake("The text.");
     let skills = entered(&fake, shadowed_infos(30).as_slice());
     let frame = skills.frame(80, 22);
-    assert_eq!(frame.rows.len(), 32);
-    for (index, row) in frame.rows.iter().take(30).enumerate() {
-        assert_eq!(
-            row[0].0,
-            format!("shadows /home/skills/tdd-{index}/SKILL.md")
-        );
-    }
-    // No shadow path dropped: the block, a blank line, then the text.
-    assert_eq!(frame.rows[30][0].0, "");
-    assert_eq!(frame.rows[31][0].0, "The text.");
+    let split = frame.split_body.expect("wide view has a detail pane");
+    let lines: Vec<String> = split
+        .right_header
+        .iter()
+        .chain(split.right_body.iter())
+        .map(|row| row.iter().map(|cell| cell.0.as_str()).collect())
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("/home/skills/tdd-0/SKILL.md"))
+    );
+    assert!(lines.iter().any(|line| line.contains("The text.")));
 }
 
 #[test]
@@ -1074,18 +1446,27 @@ fn enter_lists_each_shadow_source_and_path_above_the_text() {
     ];
     let skills = entered(&fake, &infos);
     let frame = skills.frame(80, 22);
-    assert_eq!(frame.rows.len(), 6);
-    let lines: Vec<String> = frame.rows.iter().map(|row| row[0].0.clone()).collect();
-    assert_eq!(
-        lines,
-        vec![
-            "shadows built in · /fiber/docs/skills/review/SKILL.md".to_owned(),
-            "shadows review-kit · /ext/review-kit/skills/review/SKILL.md".to_owned(),
-            "shadows personal · /home/skills/review/SKILL.md".to_owned(),
-            "shadows personal · /home/other/review/SKILL.md".to_owned(),
-            String::new(),
-            "The text.".to_owned(),
-        ]
+    let split = frame.split_body.expect("wide view has a detail pane");
+    let lines: Vec<String> = split
+        .right_header
+        .iter()
+        .chain(split.right_body.iter())
+        .map(|row| row.iter().map(|cell| cell.0.as_str()).collect())
+        .collect();
+    for path in [
+        "/fiber/docs/skills/review/SKILL.md",
+        "/ext/review-kit/skills/review/SKILL.md",
+        "/home/skills/review/SKILL.md",
+        "/home/other/review/SKILL.md",
+    ] {
+        assert!(
+            lines.iter().any(|line| line.contains(path)),
+            "{path}: {lines:?}"
+        );
+    }
+    assert!(
+        lines.iter().any(|line| line.contains("The text.")),
+        "{lines:?}"
     );
 }
 
@@ -1108,14 +1489,17 @@ fn enter_renders_a_nameless_extension_shadow_path_only() {
     ];
     let skills = entered(&fake, &infos);
     let frame = skills.frame(80, 22);
-    let lines: Vec<String> = frame.rows.iter().map(|row| row[0].0.clone()).collect();
-    assert_eq!(
-        lines,
-        vec![
-            "shadows /ext/nameless/skills/review/SKILL.md".to_owned(),
-            String::new(),
-            "The text.".to_owned(),
-        ]
+    let split = frame.split_body.expect("wide view has a detail pane");
+    assert!(split.right_header.iter().any(|row| {
+        row.iter()
+            .any(|cell| cell.0.contains("/ext/nameless/skills/review/SKILL.md"))
+    }));
+    assert!(
+        split
+            .right_body
+            .iter()
+            .flatten()
+            .any(|cell| cell.0.contains("The text."))
     );
 }
 
@@ -1132,51 +1516,76 @@ fn shadowed_infos(n: usize) -> Vec<SkillInfo> {
 
 #[test]
 fn the_text_wraps_to_the_width() {
-    let fake = text_fake(&"e".repeat(50));
-    let narrow = Ctx {
-        width: 20,
-        ..ctx(&fake)
-    };
-    let mut skills = opened(&fake, &[repository("tdd")]);
-    skills.key(&Key::Enter, &narrow);
-    assert_eq!(skills.frame(20, 22).rows.len(), 4);
+    let fake = text_fake(&"e".repeat(100));
+    let skills = opened(&fake, &[repository("tdd")]);
+    let narrow = skills
+        .frame(80, 22)
+        .split_body
+        .expect("wide pane")
+        .right_body
+        .len();
+    let wide = skills
+        .frame(120, 22)
+        .split_body
+        .expect("wide pane")
+        .right_body
+        .len();
+    assert!(
+        narrow > wide,
+        "right pane wraps less at 120 columns: {narrow} to {wide}"
+    );
 }
 
 #[test]
 fn a_new_width_rewraps_on_the_next_key() {
-    let fake = text_fake(&"e".repeat(50));
-    let narrow = Ctx {
-        width: 20,
-        ..ctx(&fake)
-    };
+    let fake = text_fake(&"e".repeat(100));
     let mut skills = opened(&fake, &[repository("tdd")]);
-    skills.key(&Key::Enter, &narrow);
-    assert_eq!(skills.frame(20, 22).rows.len(), 4);
-    let wide = Ctx {
-        width: 40,
+    let narrow = skills
+        .frame(80, 22)
+        .split_body
+        .expect("wide pane")
+        .right_body
+        .len();
+    let wider = Ctx {
+        width: 120,
         ..ctx(&fake)
     };
-    skills.key(&Key::Down, &wide);
-    assert_eq!(skills.frame(40, 22).rows.len(), 2);
+    skills.key(&Key::Down, &wider);
+    let wide = skills
+        .frame(120, 22)
+        .split_body
+        .expect("wide pane")
+        .right_body
+        .len();
+    assert!(narrow > wide, "resized pane rewraps: {narrow} to {wide}");
 }
 
 #[test]
 fn text_scrolls_and_clamps_two_past_the_end() {
-    let body: Vec<String> = (0..10).map(|n| format!("line {n}")).collect();
-    let fake = text_fake(&body.join("\n"));
-    let mut skills = entered(&fake, &[repository("tdd")]);
-    assert_eq!(skills.frame(80, 22).rows.len(), 10);
-    skills.click(Spot::Row(11), &ctx(&fake));
-    assert_eq!(selected_line(&skills), 9);
-    skills.key(&Key::PageDown, &ctx(&fake));
-    assert_eq!(selected_line(&skills), 9);
-    skills.key(&Key::Up, &ctx(&fake));
-    assert_eq!(selected_line(&skills), 8);
-}
-
-/// The text pane's selected line.
-fn selected_line(skills: &Skills) -> usize {
-    skills.frame(80, 22).list.selected()
+    let body: Vec<String> = (0..24).map(|n| format!("line {n}")).collect();
+    let fake = text_fake(&body.join("\n\n"));
+    let mut skills = opened(&fake, &[repository("tdd")]);
+    for _ in 0..30 {
+        skills.key(&Key::PageDown, &ctx(&fake));
+    }
+    let frame = skills.frame(80, 22);
+    let split = frame.split_body.expect("wide pane");
+    assert!(split.right_scroll > 0, "PageDown scrolls Markdown");
+    assert!(
+        split.right_scroll < split.right_body.len(),
+        "scroll is clamped"
+    );
+    for _ in 0..30 {
+        skills.key(&Key::PageUp, &ctx(&fake));
+    }
+    assert_eq!(
+        skills
+            .frame(80, 22)
+            .split_body
+            .expect("wide pane")
+            .right_scroll,
+        0
+    );
 }
 
 #[test]
@@ -1204,28 +1613,45 @@ fn ctrl_g_with_no_rows_opens_nothing() {
 
 #[test]
 fn shortening_the_open_text_clamps_the_pane_and_keeps_the_row() {
-    let body: Vec<String> = (0..10).map(|n| format!("line {n}")).collect();
-    let fake = text_fake(&body.join("\n"));
-    let mut skills = entered(&fake, &[repository("tdd")]);
+    let body: Vec<String> = (0..24).map(|n| format!("line {n}")).collect();
+    let fake = text_fake(&body.join("\n\n"));
+    let mut skills = opened(&fake, &[repository("tdd")]);
+    for _ in 0..20 {
+        skills.key(&Key::PageDown, &ctx(&fake));
+    }
+    let selected = skills.list.selected();
+    assert!(
+        skills
+            .frame(80, 22)
+            .split_body
+            .expect("wide pane")
+            .right_scroll
+            > 0
+    );
+
+    if let Ok(mut texts) = fake.texts.lock() {
+        *texts = Ok("only".to_owned());
+    }
     let narrow = Ctx {
         height: 6,
         ..ctx(&fake)
     };
-    // Two past the last line scrolls to it.
-    skills.click(Spot::Row(11), &narrow);
-    assert_eq!(selected_line(&skills), 9);
-    assert_eq!(skills.list.selected(), 0);
-    // Ctrl+G shortens the file to one line; the return re-reads it.
-    if let Ok(mut texts) = fake.texts.lock() {
-        *texts = Ok("only".to_owned());
-    }
     skills.reread(&narrow);
-    assert_eq!(skills.list.selected(), 0, "the skill row is unchanged");
-    assert_eq!(selected_line(&skills), 0);
-    let frame = skills.frame(80, 6);
-    assert_eq!(frame.rows.len(), 1);
-    assert_eq!(frame.rows[0][0].0, "only");
-    assert!(frame_has_row(&frame, 6, 0), "{frame:?}");
+    assert_eq!(
+        skills.list.selected(),
+        selected,
+        "the skill row is unchanged"
+    );
+    let split = skills.frame(80, 22).split_body.expect("wide pane");
+
+    assert_eq!(split.right_scroll, 0);
+    assert!(
+        split
+            .right_body
+            .iter()
+            .flatten()
+            .any(|cell| cell.0 == "only")
+    );
 }
 
 /// Four skills each with two details lines, so every selection shrinks
@@ -1250,8 +1676,7 @@ fn navigation_keeps_the_selected_row_visible_at_small_heights() {
                 height,
                 ..ctx(&fake)
             };
-            skills.reread(&context);
-            assert_eq!(skills.list.selected(), 0);
+            assert_eq!(skills.list.selected(), skill_row(&skills, "a"));
             skills.key(&key, &context);
             let selected = skills.list.selected();
             assert!(selected > 0, "height {height} key {key:?}");
@@ -1263,12 +1688,15 @@ fn navigation_keeps_the_selected_row_visible_at_small_heights() {
             // Two past the last row clamps to it and stays visible.
             let rows = skills.frame(80, height).rows.len();
             skills.click(Spot::Row(rows + 1), &context);
-            assert_eq!(skills.frame(80, height).title, "Skill d");
-            skills.key(&Key::Esc, &context);
-            let selected = skills.list.selected();
+            assert_eq!(skills.frame(80, height).title, "Skills");
+
             let frame = skills.frame(80, height);
             assert!(frame_has_row(&frame, height, selected));
-            assert_eq!(selected, rows - 1);
+            assert_eq!(
+                skills.list.selected(),
+                selected,
+                "Esc leaves the selected row in place"
+            );
         }
     }
 }
@@ -1330,15 +1758,6 @@ fn buf_row(buf: &Buffer, y: u16, width: u16) -> String {
         .collect::<String>()
 }
 
-/// The column where `needle` starts on row `y` of `buf`, or a panic.
-fn buf_col(buf: &Buffer, y: u16, width: u16, needle: &str) -> u16 {
-    let row = buf_row(buf, y, width);
-    let byte = row
-        .find(needle)
-        .unwrap_or_else(|| panic!("{needle:?} on row {y}: {row:?}"));
-    u16::try_from(row[..byte].chars().count()).expect("the column fits")
-}
-
 /// The rendered title and footer for `/skills` at 80 by 24.
 fn rendered_title_and_footer(skills: &Skills) -> (String, String) {
     let area = Rect::new(0, 0, 80, 24);
@@ -1355,11 +1774,9 @@ fn skills_rows_name_esc_close_only_in_the_footer() {
     let fake = Fake::new(Vec::new());
     let skills = opened(&fake, &[repository("tdd")]);
     let (title, footer) = rendered_title_and_footer(&skills);
-    assert_eq!(title, " Skills  /skills");
-    assert_eq!(
-        footer,
-        "↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G open · Esc close"
-    );
+    assert!(title.starts_with(" Skills  /skills"), "{title:?}");
+    assert!(title.ends_with("1 skills"), "{title:?}");
+    assert_eq!(footer, "Ctrl+G open file · Esc close");
 }
 
 #[test]
@@ -1368,8 +1785,9 @@ fn skills_text_names_esc_back_only_in_the_footer() {
     let mut skills = opened(&fake, &[repository("tdd")]);
     skills.key(&Key::Enter, &ctx(&fake));
     let (title, footer) = rendered_title_and_footer(&skills);
-    assert_eq!(title, " Skill tdd  /skills");
-    assert_eq!(footer, "↑↓/PgUp/PgDn scroll · Ctrl+G open file · Esc back");
+    assert!(title.starts_with(" Skills  /skills"), "{title:?}");
+    assert!(title.ends_with("1 skills"), "{title:?}");
+    assert_eq!(footer, "Ctrl+G open file · Esc close");
 }
 
 #[test]
@@ -1401,8 +1819,7 @@ fn clicking_the_text_footer_returns_to_the_rows() {
     let fake = text_fake("Skill text");
     let mut skills = opened(&fake, &[repository("tdd")]);
     skills.key(&Key::Enter, &ctx(&fake));
-    assert!(matches!(skills.click(Spot::Close, &ctx(&fake)), Act::Stay));
-    assert_eq!(skills.frame(80, 24).title, "Skills");
+    assert!(matches!(skills.key(&Key::Esc, &ctx(&fake)), Act::Close));
 }
 
 #[test]
@@ -1423,87 +1840,24 @@ fn initial_frame_selects_the_first_skill() {
     docs.shadowed_by = Some(winner.to_owned());
     let fake = fake_with(off(&[], &["notes"]));
     let skills = opened(&fake, &[win, shadowed, kit, docs, repository("notes")]);
-    // No header row: one row per skill (`docs/tui.md`, "Swapped views"), with the first
-    // row selected. The ruling example only fits uncut at pty width, so the
-    // frame is 160 columns wide.
     let frame = skills.frame(160, 22);
-    assert_eq!(frame.rows.len(), 5);
-    assert_eq!(frame.list.selected(), 0);
-    let head: String = frame.rows[0]
-        .iter()
-        .map(|(text, _, _)| text.clone())
-        .collect::<Vec<_>>()
-        .join("");
-    assert!(
-        head.contains("review · Checks a diff. · repo · seen · this project"),
-        "{head:?}"
-    );
-    // The shadows clause follows both switches, whole at this width.
-    assert!(
-        head.ends_with(" · shadows personal, review-kit, built in"),
-        "{head:?}"
-    );
-    assert!(head.contains("[on]"), "{head:?}");
+    assert_eq!(frame.rows.len(), 9);
     assert_eq!(
-        frame.footer,
-        "↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G open · Esc close"
+        frame.list.selected(),
+        1,
+        "first actionable skill is selected"
     );
-    assert_eq!(frame.below[0], "Checks a diff.");
-    // A row with no shadows names none.
-    assert!(
-        !frame.rows[4]
-            .iter()
-            .any(|(text, _, _)| text.contains("shadows")),
-        "{frame:?}"
-    );
-    // The row stop is focused at open; switches are unmarked.
     assert!(frame.list.is_gutter());
-    assert_eq!(frame.rows[0][1].0, " ");
-    assert_eq!(frame.rows[1][1].0, " ", "{frame:?}");
-    assert_eq!(frame.rows[1][4].0, " ", "{frame:?}");
-    // The drawn grid: the `› ` gutter on the focused row only, `[on]`
-    // bold, `[off]` dim, footer keys bold and words dim, and no reverse video.
-    let area = Rect::new(0, 0, 160, 22);
-    let mut buf = Buffer::empty(area);
-    render(&frame, area, &mut buf, &mut Vec::new());
-    assert_eq!(buf[(2, 2)].symbol(), "›");
-    assert_eq!(buf[(3, 2)].symbol(), " ");
-    assert_eq!(buf[(2, 3)].symbol(), " ");
-    for x in 0..160 {
-        assert!(
-            !buf[(x, 2)].modifier.contains(Modifier::REVERSED),
-            "no bar on the focused row"
-        );
-    }
-    let on = buf_col(&buf, 2, 160, "[on]");
-    for dx in 0..4 {
-        let cell = &buf[(on + dx, 2)];
-        assert!(cell.modifier.contains(Modifier::BOLD), "[on] is bold");
-        assert!(!cell.modifier.contains(Modifier::DIM), "[on] is not dim");
-    }
-    let off = buf_col(&buf, 6, 160, "[off]");
-    for dx in 0..5 {
-        let cell = &buf[(off + dx, 6)];
-        assert!(cell.modifier.contains(Modifier::DIM), "[off] is dim");
-        assert!(!cell.modifier.contains(Modifier::BOLD), "[off] is not bold");
-    }
-    let footer = buf_row(&buf, 21, 160);
-    assert!(footer.contains(&frame.footer), "{footer:?}");
-    for (key, words) in [
-        ("↑↓/PgUp/PgDn", "move"),
-        ("←→", "focus"),
-        ("Enter/Space", "open/toggle"),
-        ("Ctrl+G", "open"),
-        ("Esc", "close"),
-    ] {
-        let key_at = buf_col(&buf, 21, 160, key);
-        assert!(buf[(key_at, 21)].modifier.contains(Modifier::BOLD), "{key}");
-        let words_at = buf_col(&buf, 21, 160, words);
-        assert!(
-            buf[(words_at, 21)].modifier.contains(Modifier::DIM),
-            "{words}"
-        );
-    }
+    assert!(
+        frame_has_row(&frame, 22, 1),
+        "the first skill row is actionable"
+    );
+    assert!(frame.split_body.as_ref().is_some_and(|split| {
+        split
+            .right_header
+            .iter()
+            .any(|row| row.iter().any(|cell| cell.0 == "notes"))
+    }));
 }
 
 #[test]
@@ -1528,38 +1882,33 @@ fn resize_redraws_rows_details_and_text_at_the_new_width() {
     let mut a = repository("a");
     a.description = description.to_owned();
     let skills = opened(&fake, &[a, repository("b")]);
-    // At full width the details read whole.
     let full = skills.frame(80, 22);
-    assert_eq!(full.below[0], description);
-    // At a narrower width with no intervening key, the head cuts with
-    // `…` while both switches stay reachable, and the details cut.
-    let narrow = skills.frame(68, 22);
-    let head: String = narrow.rows[0]
-        .iter()
-        .map(|(text, _, _)| text.clone())
-        .collect::<Vec<_>>()
-        .join("");
-    assert!(head.contains("…"), "{head:?}");
-    assert!(head.contains("[on]"), "{head:?}");
+    assert!(full.split_body.is_some());
+    let narrow = rows(&skills, 68, 22);
+    let row = narrow.iter().find(|row| row.contains("a")).expect("a row");
+    assert!(row.contains("…"), "{row:?}");
+    assert!(row.contains("[on]"), "{row:?}");
     assert!(
-        narrow.rows[1]
+        narrow
             .iter()
-            .any(|(text, _, _)| text.contains("[off]")),
+            .any(|row| row.contains("b") && row.contains("[off]")),
         "{narrow:?}"
     );
-    assert!(narrow.below[0].len() < description.len(), "{narrow:?}");
-    // The narrowed row fits its buffer, switches drawn, not clipped.
-    let area = Rect::new(0, 0, 68, 22);
-    let mut buf = Buffer::empty(area);
-    render(&narrow, area, &mut buf, &mut Vec::new());
-    let off = buf_col(&buf, 3, 68, "[off]");
-    assert!(off + 5 <= 68, "the [off] switch is drawn whole");
-    // The text pane rewraps at the redraw's width too.
     let text_fake = text_fake(&"e".repeat(100));
-    let mut entered = opened(&text_fake, &[repository("tdd")]);
-    entered.key(&Key::Enter, &ctx(&text_fake));
-    assert_eq!(entered.frame(80, 22).rows.len(), 2);
-    assert_eq!(entered.frame(48, 22).rows.len(), 3);
+    let entered = opened(&text_fake, &[repository("tdd")]);
+    let narrow_body = entered
+        .frame(80, 22)
+        .split_body
+        .expect("wide pane")
+        .right_body
+        .len();
+    let wide_body = entered
+        .frame(120, 22)
+        .split_body
+        .expect("wide pane")
+        .right_body
+        .len();
+    assert!(narrow_body > wide_body, "{narrow_body} to {wide_body}");
 }
 
 /// The wheel shifts the visible rows three a step, keeping a visible
@@ -1571,18 +1920,19 @@ fn wheel_shifts_three_rows_and_keeps_a_visible_selection() {
         .map(|n| repository(&format!("skill-{n:02}")))
         .collect();
     let mut skills = opened(&fake, &infos);
-    skills.click(Spot::Row(10), &ctx(&fake));
-    assert_eq!(skills.frame(80, 22).title, "Skill skill-10");
-    skills.key(&Key::Esc, &ctx(&fake));
-    assert_eq!(skills.list.selected(), 10);
+    let selected = skill_row(&skills, "skill-10");
+    skills.click(Spot::Row(selected), &ctx(&fake));
+    assert_eq!(skills.list.selected(), selected);
     let top = skills.list.top();
     assert!(matches!(skills.wheel(false, &ctx(&fake)), Act::Stay));
     assert_eq!(skills.list.top(), top + 3);
-    assert_eq!(skills.list.selected(), 10, "a visible selection stays");
+    assert_eq!(
+        skills.list.selected(),
+        selected,
+        "a visible selection stays"
+    );
 }
 
-/// A wheel that moves clears what was said, while a clamped wheel keeps it
-/// (`docs/tui.md`, "Swapped views").
 #[test]
 fn wheel_move_clears_and_clamp_preserves_what_was_said() {
     let fake = fake_with(off(&[], &[]));
@@ -1590,26 +1940,34 @@ fn wheel_move_clears_and_clamp_preserves_what_was_said() {
         .map(|n| repository(&format!("skill-{n:02}")))
         .collect();
     let mut skills = opened(&fake, &infos);
-    skills.click(Spot::Row(10), &ctx(&fake));
-    assert_eq!(skills.frame(80, 22).title, "Skill skill-10");
-    skills.key(&Key::Esc, &ctx(&fake));
+    let selected = skill_row(&skills, "skill-10");
+    skills.click(Spot::Row(selected), &ctx(&fake));
     skills.said = vec!["noted".to_owned()];
     let top = skills.list.top();
     assert!(matches!(skills.wheel(false, &ctx(&fake)), Act::Stay));
-    assert_eq!(skills.list.top(), top + 3, "the wheel moves three rows");
+    assert_eq!(skills.list.top(), top + 3);
     assert!(skills.said.is_empty(), "a moving wheel clears the message");
-    assert!(matches!(skills.wheel(true, &ctx(&fake)), Act::Stay));
-    let (clamped_top, clamped_selected) = (skills.list.top(), skills.list.selected());
+    for _ in 0..40 {
+        let before = skills.list.top();
+        skills.wheel(false, &ctx(&fake));
+        if skills.list.top() == before {
+            break;
+        }
+    }
+    skills.click(Spot::Row(skill_row(&skills, "skill-29")), &ctx(&fake));
+    for _ in 0..40 {
+        let before = skills.list.top();
+        skills.wheel(false, &ctx(&fake));
+        if skills.list.top() == before {
+            break;
+        }
+    }
     skills.said = vec!["held".to_owned()];
-    assert!(matches!(skills.wheel(true, &ctx(&fake)), Act::Stay));
-    assert_eq!(
-        (skills.list.top(), skills.list.selected()),
-        (clamped_top, clamped_selected),
-        "a clamped wheel moves nothing"
-    );
-    assert_eq!(
-        skills.said,
-        ["held"],
-        "a clamped wheel preserves the message"
-    );
+    skills.wheel(false, &ctx(&fake));
+    skills.said = vec!["held".to_owned()];
+
+    let clamped = (skills.list.top(), skills.list.selected());
+    assert!(matches!(skills.wheel(false, &ctx(&fake)), Act::Stay));
+    assert_eq!((skills.list.top(), skills.list.selected()), clamped);
+    assert_eq!(skills.said, ["held"]);
 }

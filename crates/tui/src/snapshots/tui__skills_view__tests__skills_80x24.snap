@@ -2,18 +2,16 @@
 source: crates/tui/src/skills_view_tests.rs
 expression: "text.join(\"\\n\")"
 ---
- Skills  /skills
+ Skills  /skills                                    4 skills · 1 off · 1 hidden
 
-    tdd · T… · repo · seen · this project [on] · everywhere [on] · shadows …
-  › tdd · Mine. · personal · hidden · this project [on] · everywhere [on]
-    recall · Rememb… · memory · hidden · this project [on] · everywhere [on]
-    built · Built… · built in · hidden · this project [on] · everywhere [off]
-
-
-
-
-
-
+    Repo                                  tdd · personal · seen by the model
+    ● tdd ⤳                               /home/skills/tdd/SKILL.md
+    Personal                              this project   [on] · everywhere   [
+  › ● tdd shadowed                        rule
+    Extension · memory
+    ◌ recall
+    Built in
+    ○ built
 
 
 
@@ -23,6 +21,8 @@ expression: "text.join(\"\\n\")"
 
 
 
-  Mine.
-  shadowed by /w/.fiber/skills/tdd/SKILL.md
-↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G open · Esc close
+
+
+
+↑↓ move · ←→ switch · Enter toggle · PgUp PgDn scroll text · / filter
+Ctrl+G open file · Esc close
