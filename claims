@@ -136,11 +136,6 @@ research/reviewer-prompts/held-out/cases.jsonl	fiber-5807	plan	2026-12-09T19:21:
 research/reviewer-prompts/held-out/README.md	fiber-5807	plan	2026-12-09T19:21:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
 crates/hub/src/relay.rs	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
 crates/hub/src/connection.rs	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
-crates/doors/src/client.rs	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
-crates/hub/src/relay_tests.rs	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
-crates/hub/src/connection_tests.rs	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
-crates/doors/src/client_tests.rs	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
-docs/testing/running.md	fiber-5852	plan	2026-12-09T19:36:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
 crates/main/tests/commands/doctor_command.rs:87-87	fiber-5185	plan	2026-12-09T21:07:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-footer-keys	
 crates/main/tests/screen_looks/search_look.rs:753-753	fiber-5185	plan	2026-12-09T21:07:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-footer-keys	
 crates/main/tests/screen_looks/search_look.rs:801-801	fiber-5185	plan	2026-12-09T21:07:43Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5185-footer-keys	
@@ -235,3 +230,10 @@ docs/tui.md:2148-2148	fiber-5185	plan	2026-12-09T21:07:43Z	roundhouse-7010-plus-
 .github/workflows/release.yml	fiber-5857	grant	2026-12-09T21:11:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
 scripts/release-stamp-version	fiber-5857	grant	2026-12-09T21:11:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
 crates/main/tests/commands/update.rs	fiber-5857	grant	2026-12-09T21:11:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
+crates/doors/src/client.rs:294-294	fiber-5852	plan	2026-12-09T21:42:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+crates/doors/src/client_tests.rs:1158-1158	fiber-5852	plan	2026-12-09T21:42:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+crates/doors/src/client_tests.rs:1168-1168	fiber-5852	plan	2026-12-09T21:42:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+crates/doors/src/client_tests.rs:2594-2595	fiber-5852	plan	2026-12-09T21:42:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+crates/hub/src/connection_tests.rs:6886-6887	fiber-5852	plan	2026-12-09T21:42:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+crates/hub/src/relay_tests.rs:6955-6956	fiber-5852	plan	2026-12-09T21:42:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
+docs/testing/running.md:76-80	fiber-5852	plan	2026-12-09T21:42:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5852-from-session-walk	
