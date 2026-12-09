@@ -401,7 +401,6 @@ fn credit_half_used_reads_error_above_a_low_line() {
 }
 
 #[test]
-#[test]
 fn a_row_narrower_than_its_figures_keeps_the_bar_and_whole_values() {
     // `docs/tui.md`, "The narrow layout": the name cuts first with `…`,
     // then whole elements drop from the right, never part of one. Below
