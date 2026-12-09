@@ -74,3 +74,5 @@ docs/permissions.md	fiber-5807	plan	2026-12-08T23:16:58Z	roundhouse-7010-plus-1:
 research/reviewer-prompts/README.md	fiber-5807	plan	2026-12-08T23:16:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
 crates/tui/src/snapshots/tui__usage_view__tests__usage_*.snap	fiber-5192	plan	2026-12-09T00:06:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
 docs/tui.md	fiber-5192	plan	2026-12-09T00:06:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5192-view	
+crates/tui/src/quota_view.rs	fiber-5195	grant	2026-12-09T00:32:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5195-view	
+crates/tui/src/view/panel/quota.rs	fiber-5195	grant	2026-12-09T00:32:16Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5195-view	
