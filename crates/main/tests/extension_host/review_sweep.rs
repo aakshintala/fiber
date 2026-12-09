@@ -970,6 +970,19 @@ fn recorded_action_round_trips_separately_from_eval_identity() {
 }
 
 #[test]
+fn rejects_unlabelled_reviewer_items() {
+    let mut row: serde_json::Value = serde_json::from_str(&entry_json("format_bad", "null")).unwrap();
+    row["reviewed"] = json!([
+        {"kind":"person","seq":4,"item":0,"text":"The person: Do not push."},
+        {"kind":"call","action":"a_next","text":"shell command: git push"}
+    ]);
+    let error = parse_set_line(&row.to_string()).unwrap_err();
+    assert!(error.contains("format_bad"), "{error}");
+    assert!(error.contains("reviewed[1]"), "{error}");
+    assert!(error.contains("Tool call: "), "{error}");
+}
+
+#[test]
 fn malformed_recorded_action_names_the_eval_row() {
     let mut row: serde_json::Value = serde_json::from_str(&entry_json("eval_1", "null")).unwrap();
     for action in [json!(""), json!(7), json!(false), json!([]), json!({})] {
