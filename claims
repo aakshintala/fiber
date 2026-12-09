@@ -239,13 +239,6 @@ crates/loop/src/reviewer_tests.rs	fiber-5807	plan	2026-12-09T07:10:48Z	roundhous
 crates/loop/src/prompt_tests.rs	fiber-5807	plan	2026-12-09T07:10:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
 docs/permissions.md	fiber-5807	plan	2026-12-09T07:10:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
 research/reviewer-prompts/README.md	fiber-5807	plan	2026-12-09T07:10:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
-crates/bench/examples/bench/busy.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
-crates/bench/examples/bench/home.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
-crates/bench/examples/bench/busy_tests.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
-crates/bench/examples/bench/home_tests.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
-crates/fakes/src/provider_server.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
-crates/fakes/src/provider_server_tests.rs	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
-docs/performance.md	fiber-5822	plan	2026-12-09T07:25:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5822-bench-tool-calls	
 crates/bench/examples/bench/wheel.rs:203-204	fiber-5297	plan	2026-12-09T08:15:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 crates/contract/src/events.rs:50-51	fiber-5297	plan	2026-12-09T08:15:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 crates/contract/src/events.rs:129-130	fiber-5297	plan	2026-12-09T08:15:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
