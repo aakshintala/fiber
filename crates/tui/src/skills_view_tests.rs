@@ -2143,7 +2143,7 @@ fn filter_delete_word_and_paste_keep_the_caret_after_the_changed_text() {
 }
 
 #[test]
-fn filter_refresh_selects_the_first_result_and_editing_drops_stale_text() {
+fn filter_refresh_selects_the_first_result() {
     let fake = text_fake("ALPHA BODY");
     let mut alpha = repository("alpha");
     alpha.description = "first".to_owned();
@@ -2164,19 +2164,42 @@ fn filter_refresh_selects_the_first_result_and_editing_drops_stale_text() {
         Some("alpha")
     );
     assert!(view.slot_value()["text"]["open"] == true);
+}
 
-    view.edit_key(&Edit::DeleteToLineStart);
+#[test]
+fn filter_edit_clears_stale_text_before_the_new_selection_has_an_answer() {
+    let fake = text_fake("STALE ALPHA BODY");
+    let mut alpha = repository("alpha");
+    alpha.description = "first".to_owned();
+    let mut beta = personal("beta");
+    beta.description = "second".to_owned();
+    let mut view = opened(&fake, &[alpha, beta]);
+    view.key(&Key::Char('/'), &ctx(&fake));
+    assert_eq!(
+        view.selected_info().map(|info| info.name.as_str()),
+        Some("alpha")
+    );
+    let stale = screen(&view, 110, 24);
+    assert!(stale.contains("STALE ALPHA BODY"), "{stale}");
+
+    // The beta text is not answered until after this edit. A synchronous
+    // read, if one happened, would return different text.
+    if let Ok(mut texts) = fake.texts.lock() {
+        *texts = Ok("FRESH BETA BODY".to_owned());
+    }
     view.edit_key(&Edit::Paste("beta".to_owned()));
     assert_eq!(
         view.selected_info().map(|info| info.name.as_str()),
         Some("beta")
     );
-    let switched = screen(&view, 110, 24);
-    assert!(switched.contains("beta"), "{switched}");
     assert!(
-        !switched.contains("ALPHA BODY"),
-        "stale text is not shown: {switched}"
+        view.slot_value()["text"]["open"] == false,
+        "selection change clears the pane until the new text answer arrives"
     );
+    let changed = screen(&view, 110, 24);
+    assert!(changed.contains("beta"), "{changed}");
+    assert!(!changed.contains("STALE ALPHA BODY"), "{changed}");
+    assert!(!changed.contains("FRESH BETA BODY"), "{changed}");
 }
 
 #[test]

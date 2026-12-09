@@ -2102,7 +2102,11 @@ fn split_detail_body_distinguishes_exact_fit_from_overflow_and_empty_space() {
     let (fit, _) = rendered_split(&exact, area);
     assert!(text(&fit, 3).contains("first detail"));
     assert!(text(&fit, 4).contains("last detail"));
-    assert!(!text(&fit, 4).contains("more lines"));
+    assert_eq!(
+        text(&fit, 5),
+        "keys · Esc close",
+        "the first row below an exact-fit body stays free of a zero-lines marker"
+    );
 
     let mut short = split_test_frame();
     if let Some(split) = &mut short.split_body {
@@ -2145,9 +2149,14 @@ fn split_chrome_and_notes_stop_at_the_footer_boundary() {
     shown.below = vec!["note one".to_owned(), "note two".to_owned()];
     let (buf, _) = rendered_split(&shown, area);
     assert_eq!(
+        text(&buf, 1),
+        "  note one",
+        "the first note renders above the footer"
+    );
+    assert_eq!(
         text(&buf, 2),
         "keys · Esc close",
-        "fixed rows and notes do not overwrite the footer"
+        "fixed rows and later notes do not overwrite the footer"
     );
 
     let mut fits = split_test_frame();
@@ -2185,6 +2194,13 @@ fn split_inline_fields_draw_on_the_last_shown_row_but_not_at_or_after_the_bounda
             "the footer remains visible: {}",
             text(&buf, 5)
         );
+        if row == rows_height(&shown, usize::from(area.height)) {
+            assert_eq!(
+                text(&buf, 5),
+                "keys · Esc close",
+                "a draft exactly one row past the body is absent and leaves the footer intact"
+            );
+        }
     }
 
     let mut field = split_test_frame();
