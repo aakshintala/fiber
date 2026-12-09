@@ -387,3 +387,6 @@ crates/tui/src/app/doctor_view_tests.rs:436-446	fiber-5200	plan	2026-12-09T02:09
 docs/invocation.md:174-199	fiber-5200	plan	2026-12-09T02:09:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
 docs/tui.md:1031-1040	fiber-5200	plan	2026-12-09T02:09:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
 docs/tui.md:3663-3663	fiber-5200	plan	2026-12-09T02:09:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/loop/tests/support/review.rs	fiber-5807	plan	2026-12-09T02:22:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+crates/loop/tests/support/reviewer_eval.rs	fiber-5807	plan	2026-12-09T02:22:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
+crates/loop/tests/reviewer_eval.rs	fiber-5807	plan	2026-12-09T02:22:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	
