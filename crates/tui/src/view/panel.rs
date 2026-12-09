@@ -1396,7 +1396,7 @@ fn card_text_width(width: u16) -> usize {
 /// columns of padding on the left and one on the right (`docs/tui.md`,
 /// "The panel").
 fn text_width(width: u16) -> usize {
-    usize::from(width).saturating_sub(4)
+    crate::swapped::body_width(usize::from(width))
 }
 
 #[cfg(test)]

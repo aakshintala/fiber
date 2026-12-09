@@ -155,7 +155,11 @@ pub(super) fn draw_typed_picker(
 ) -> Rect {
     // The content wraps at the preferred width first: rows are built
     // once at what fits, and the frame shrinks to what they need.
-    let room = usize::from(55u16.saturating_sub(4)).min(usize::from(area.width.saturating_sub(4)));
+    let room =
+        usize::from(55u16.saturating_sub(crate::swapped::FRAME_INSET as u16)).min(usize::from(
+            area.width
+                .saturating_sub(crate::swapped::FRAME_INSET as u16),
+        ));
     // The typed row holds `› `, the text and the drawn cursor.
     let text = room.saturating_sub(3);
     let bold = Style::new().add_modifier(Modifier::BOLD);
@@ -322,7 +326,11 @@ pub(super) fn draw_picker(
 ) -> Rect {
     // The content wraps at the preferred width first: rows are built
     // once at what fits, and the frame shrinks to what they need.
-    let room = usize::from(55u16.saturating_sub(4)).min(usize::from(area.width.saturating_sub(4)));
+    let room =
+        usize::from(55u16.saturating_sub(crate::swapped::FRAME_INSET as u16)).min(usize::from(
+            area.width
+                .saturating_sub(crate::swapped::FRAME_INSET as u16),
+        ));
     let text = room.saturating_sub(2);
     let bold = Style::new().add_modifier(Modifier::BOLD);
     let dim = Style::new().add_modifier(Modifier::DIM);
@@ -398,7 +406,11 @@ pub(crate) fn visible_rows(app: &App, area: Rect) -> usize {
         )
         .len()
     });
-    let row_width = usize::from(area.width.saturating_sub(4).min(51));
+    let row_width = usize::from(
+        area.width
+            .saturating_sub(crate::swapped::FRAME_INSET as u16)
+            .min(51),
+    );
     let body = (0..body_len)
         .map(|_| overlay::Row {
             spans: vec![Span::raw("x".repeat(row_width))],

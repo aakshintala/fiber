@@ -316,7 +316,11 @@ pub(super) fn draw(
     // once at what fits, and the frame shrinks to what they need. The
     // body holds what fits above the chrome: two edges and two pad
     // rows, with no title and no footer.
-    let room = usize::from(PREFER.saturating_sub(4)).min(usize::from(area.width.saturating_sub(4)));
+    let room =
+        usize::from(PREFER.saturating_sub(crate::swapped::FRAME_INSET as u16)).min(usize::from(
+            area.width
+                .saturating_sub(crate::swapped::FRAME_INSET as u16),
+        ));
     let fit = usize::from(area.height.saturating_sub(4));
     let framed = overlay::Overlay {
         title: None,
