@@ -9,7 +9,9 @@
     reason = "test code"
 )]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use contract::ErrorCode;
@@ -624,4 +626,149 @@ fn report_child(signalled: bool) {
         let code = report(&signals, crate::failed(ErrorCode::IoFailed, "x"));
         std::process::exit(code);
     });
+}
+
+/// Runs a blocking identity-write `finish` on a thread and receives its
+/// return: a wait's deadline is a hang guard, never a timing assertion
+/// (`docs/testing.md`, "Waits and timeouts").
+fn finish_on_thread(write: &Arc<super::WorkspaceIdentityWrite>) -> mpsc::Receiver<()> {
+    let (tx, rx) = mpsc::channel();
+    let thread_write = Arc::clone(write);
+    std::thread::Builder::new()
+        .name("fiber-test-identity-finish".to_owned())
+        .spawn(move || {
+            thread_write.finish();
+            tx.send(()).unwrap();
+        })
+        .unwrap();
+    rx
+}
+
+/// The identity write under test: a log, a workspace nothing reads, and a
+/// frozen clock. The returned guard keeps the directories alive; the worker
+/// is each test's to assemble, past the `finish` seam under test.
+fn identity_write_for_test(
+    name: &str,
+) -> (
+    Arc<super::WorkspaceIdentityWrite>,
+    Arc<fakes::clock::FakeClock>,
+    fakes::TempDir,
+) {
+    use contract::SessionId;
+
+    let home = fakes::TempDir::new(name);
+    let sessions = home.path().join("projects/-p/sessions");
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn contract::clock::Clock> = Arc::clone(&clock) as _;
+    let id = SessionId("s_0123456789abcdef".to_owned());
+    let log = Arc::new(log::Log::create(&sessions, id, Arc::clone(&timed)).unwrap());
+    let workspace = home.path().join("workspace");
+    (
+        Arc::new(super::WorkspaceIdentityWrite::new(log, workspace, timed)),
+        clock,
+        home,
+    )
+}
+
+#[test]
+fn identity_write_finish_waits_for_a_late_worker_instead_of_cancelling_it() {
+    use contract::clock::Clock as _;
+
+    let (write, clock, _home) = identity_write_for_test("main-identity-finish-late");
+
+    // The fake clock is frozen, so this is the same instant `finish`
+    // computes its deadline from below.
+    let until = clock.now() + Duration::from_secs(1);
+    // The worker completes only after `finish` parks its one-second wait,
+    // so the wait path runs on every run: replacing the wait with an
+    // immediate cancel leaves the write unfinished.
+    let worker_clock = Arc::clone(&clock);
+    let done = Arc::new((Mutex::new(false), Condvar::new()));
+    let thread_done = Arc::clone(&done);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker = std::thread::Builder::new()
+        .name("fiber-test-identity-late-worker".to_owned())
+        .spawn(move || {
+            if worker_clock
+                .try_advance_when_parked(
+                    Some(until),
+                    None,
+                    Duration::from_secs(1),
+                    Duration::from_secs(5),
+                )
+                .is_err()
+            {
+                return;
+            }
+            *support::lock(&thread_done.0) = true;
+            thread_done.1.notify_all();
+        })
+        .unwrap();
+    *support::lock(&write.worker) = Some(super::IdentityWorker {
+        cancel: Arc::clone(&cancel),
+        done: Arc::clone(&done),
+        join: worker,
+    });
+
+    let rx = finish_on_thread(&write);
+    Deadline::after(Duration::from_secs(15)).recv_or_fail(&rx, "the identity write to finish");
+    assert!(
+        !cancel.load(Ordering::SeqCst),
+        "a worker that finishes inside the one-second wait is not cancelled"
+    );
+    assert!(
+        support::lock(&write.worker).is_none(),
+        "finish takes the worker"
+    );
+}
+
+#[test]
+fn identity_write_finish_at_the_exact_second_bound_cancels_without_waiting_again() {
+    use contract::clock::Clock as _;
+
+    let (write, clock, _home) = identity_write_for_test("main-identity-finish-bound");
+
+    // The fake clock is frozen, so this is the same instant `finish`
+    // computes its deadline from below.
+    let until = clock.now() + Duration::from_secs(1);
+    // The worker moves the clock to exactly the deadline while `finish`
+    // parks it, then wakes it with the write still unfinished: `<` leaves
+    // at once, while `<=` waits again.
+    let worker_clock = Arc::clone(&clock);
+    let done = Arc::new((Mutex::new(false), Condvar::new()));
+    let thread_done = Arc::clone(&done);
+    let cancel = Arc::new(AtomicBool::new(false));
+    let worker = std::thread::Builder::new()
+        .name("fiber-test-identity-bound-worker".to_owned())
+        .spawn(move || {
+            if worker_clock
+                .try_advance_when_parked(
+                    Some(until),
+                    None,
+                    Duration::from_secs(1),
+                    Duration::from_secs(5),
+                )
+                .is_err()
+            {
+                return;
+            }
+            thread_done.1.notify_all();
+        })
+        .unwrap();
+    *support::lock(&write.worker) = Some(super::IdentityWorker {
+        cancel: Arc::clone(&cancel),
+        done: Arc::clone(&done),
+        join: worker,
+    });
+
+    let rx = finish_on_thread(&write);
+    Deadline::after(Duration::from_secs(15)).recv_or_fail(&rx, "the identity write to finish");
+    assert!(
+        cancel.load(Ordering::SeqCst),
+        "reaching the one-second bound with no write cancels the worker"
+    );
+    assert!(
+        support::lock(&write.worker).is_none(),
+        "finish takes the worker"
+    );
 }

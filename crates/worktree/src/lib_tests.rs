@@ -844,3 +844,52 @@ fn root_commits_skips_a_stalled_git_at_its_injected_deadline() {
         "a root read past its bound records no identity"
     );
 }
+
+#[test]
+fn root_commits_rejects_a_failed_rev_list_even_when_it_prints_roots() {
+    let home = fakes::TempDir::new("worktree-roots-failed-output");
+    let fake_git = fakes::TempDir::new("worktree-roots-failed-output-git");
+    let program = fake_git.path().join("git");
+    fs::write(
+        &program,
+        "#!/bin/sh\nfor arg in \"$@\"; do if [ \"$arg\" = \"rev-list\" ]; then echo abcdef1234567890abcdef1234567890abcdef12; exit 1; fi; done\necho false\n",
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+
+    // The process clock, as in production: a fake clock advances past the
+    // bound while polling a child that exits at once, so the read would
+    // time out instead of reporting the failure.
+    assert_eq!(
+        root_commits_with(
+            program.to_str().unwrap(),
+            &support::clock::System,
+            WORKSPACE_IDENTITY_BOUND,
+            home.path(),
+        ),
+        None,
+        "a failed root read records no identity even when it prints output"
+    );
+}
+
+#[test]
+fn stop_identity_child_kills_and_reaps_a_running_child() {
+    use std::process::Stdio;
+
+    let mut child = Command::new("sleep")
+        .arg("30")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "the sleep child is running before the stop"
+    );
+    stop_identity_child(&mut child);
+    assert!(
+        child.try_wait().unwrap().is_some(),
+        "the stopped child is reaped"
+    );
+}

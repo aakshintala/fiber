@@ -133,6 +133,10 @@ fn main() -> ExitCode {
     clippy::print_stderr,
     reason = "reports failures from the optional workspace identity writer"
 )]
+// Exempt from mutation testing: the stderr line is a diagnostic aid no doc
+// promises and no test observes (no seam reaches stderr text), so replacing
+// it with `()` changes no asserted behaviour (docs/testing/mutants.md).
+#[cfg_attr(false, mutants::skip)]
 fn report_workspace_identity_failure(message: impl std::fmt::Display) {
     eprintln!("fiber: {message}");
 }
