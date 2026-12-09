@@ -73,11 +73,12 @@ export FIBER_OLDER_BIN="$PWD/target/older-build/debug/fiber"
 Run the suite from a shell outside any Fiber session. Inside one, such as
 through a session's shell tool, a test that starts `fiber session` through
 the shared session-spawn test helper is refused before it starts a child,
-with the helper's ancestor diagnostic. A test that starts `fiber` and sends a
-session `prompt` is refused with `from_session`, because the test's client
-and the session it starts both descend from that session's process
-(`docs/permissions.md`, "Sessions on the sockets"). The refusal says nothing
-about the code under test.
+with the helper's ancestor diagnostic. A test that starts `fiber` and sends
+a session `prompt` is refused with `from_session` only when the caller and
+target walks share a session process hosted by that hub
+(`docs/permissions.md`, "Sessions on the sockets"). A nested hub's prompt
+is allowed because the outer session belongs to another hub. The refusal
+says nothing about the code under test.
 
 The completion tests need bash, zsh and fish on PATH, on Linux and macOS: they never skip at runtime for a missing shell, so a machine without one fails them.
 
