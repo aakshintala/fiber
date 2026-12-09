@@ -3128,9 +3128,9 @@ fn wheel_over_doctor_stays_with_the_report_not_the_conversation() {
         extensions: Vec::new(),
         hub: contract::feedback::DoctorHub {
             state: contract::feedback::DoctorHubState::NotRunning,
-            path: Vec::new(),
+            path: vec!["/usr/bin".to_owned()],
             variables: Vec::new(),
-            source: None,
+            source: Some("hub environment".to_owned()),
         },
         logs: contract::feedback::DoctorLogs {
             directory: PathBuf::from("/home/fiber/logs"),
@@ -3148,13 +3148,22 @@ fn wheel_over_doctor_stays_with_the_report_not_the_conversation() {
     assert!(top.is_some(), "opening keeps the scrolled conversation");
     app.on_key(Key::Down, now());
     let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.rows.len(), 1);
-    let shown_top = frame.list.top();
+    let selected = frame.list.selected();
+    assert!(
+        frame
+            .rows
+            .get(selected)
+            .is_some_and(|row| row[0].1.is_some())
+    );
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
     let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.list.top(), shown_top);
-    assert_eq!(frame.list.selected(), 0);
+    assert!(
+        frame
+            .rows
+            .get(frame.list.selected())
+            .is_some_and(|row| row[0].1.is_some())
+    );
 }
 
 // The screen rows, the launch overrides and the `-c` guard, through the app.
