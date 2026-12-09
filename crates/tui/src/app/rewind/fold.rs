@@ -396,6 +396,7 @@ impl Fold {
                 EventKind::FiberStarted
                 | EventKind::FiberExited
                 | EventKind::SessionStarted
+                | EventKind::WorkspaceIdentified
                 | EventKind::Rewound
                 | EventKind::Moved
                 | EventKind::SteeringApplied

@@ -356,6 +356,7 @@ fn live_reviewer() {
             EventKind::FiberStarted
             | EventKind::FiberExited
             | EventKind::SessionStarted
+            | EventKind::WorkspaceIdentified
             | EventKind::Rewound
             | EventKind::Moved
             | EventKind::TurnStarted

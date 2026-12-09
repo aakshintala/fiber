@@ -376,6 +376,7 @@ pub(crate) fn fold(turns: &mut [Turn], fold: &mut Fold, envelope: &Envelope) -> 
             true
         }
         EventKind::SessionStarted
+        | EventKind::WorkspaceIdentified
         | EventKind::Moved
         | EventKind::TurnStarted
         | EventKind::StepStarted

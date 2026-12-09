@@ -775,6 +775,17 @@ repository: "<path> no longer exists". A recorded Fiber worktree whose
 repository still exists is made again, as "Isolation" says. A live session
 is attached as before, without the check.
 
+**A resume refuses a workspace that now holds a different repository.** When
+a session has `workspace_identified` roots, `fiber resume`,
+`fiber ask --resume` and a hub resume compare those roots with the repository
+at the recorded path. If the existing path is no longer a Git repository, or
+its root commits share none with the recorded roots, the resume is refused
+`io_failed` with "<path> now holds a different repository". Fiber checks
+whether the path exists first, so a missing path keeps the "<path> no longer
+exists" refusal. Sessions without recorded roots keep legacy resume behavior.
+Start a new session, or use `change_workspace` ("Change workspace") to
+continue in the other repository.
+
 **A session whose workspace is gone and cannot be made again is still
 readable.** A `full` `subscribe` for it is not refused: the hub replays its
 log instead, as for a finished delegate. `command_accepted` carries

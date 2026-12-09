@@ -8,6 +8,7 @@
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use contract::ErrorCode;
 use contract::SessionId;
@@ -453,9 +454,9 @@ fn resume_session(
                 .and_then(|started| started.workspace)
                 .map(std::path::PathBuf::from)
         });
-    if let Some(workspace) = recorded_workspace
+    if let Some(workspace) = recorded_workspace.as_ref()
         && matches!(
-            std::fs::symlink_metadata(&workspace),
+            std::fs::symlink_metadata(workspace),
             Err(ref source) if source.kind() == io::ErrorKind::NotFound
         )
         && !recreatable(recorded.as_ref())
@@ -509,6 +510,21 @@ fn resume_session(
         }
         held = Held::Made(isolation);
     }
+    let identity_check = match start_identity_check(dir, recorded_workspace.as_deref()) {
+        Ok(check) => check,
+        Err(source) => {
+            drop(log);
+            return finish(
+                move || {
+                    if let Held::Made(isolation) = held {
+                        isolation.end();
+                    }
+                },
+                Err(failed(ErrorCode::IoFailed, source)),
+                |failure| crate::session_command::report(signals, failure),
+            );
+        }
+    };
     // Every resume but a recreation keeps the session lock till the
     // process dies, as a resumed session always did: the hub sequences a
     // rewind's next start on the exiting process releasing it, so freeing
@@ -533,6 +549,7 @@ fn resume_session(
         process,
         Arc::clone(&reads),
         opened,
+        identity_check,
     );
     finish(
         move || {
@@ -543,6 +560,43 @@ fn resume_session(
         result,
         |failure| crate::session_command::report(signals, failure),
     )
+}
+
+fn start_identity_check(
+    dir: &log::SessionDir,
+    workspace: Option<&Path>,
+) -> io::Result<Option<JoinHandle<Result<(), worktree::IdentityError>>>> {
+    let Some(workspace) = workspace else {
+        return Ok(None);
+    };
+    let Some(recorded) = log::workspace_identified(dir.path()) else {
+        return Ok(None);
+    };
+    let workspace = workspace.to_path_buf();
+    std::thread::Builder::new()
+        .name("fiber-resume-identity".to_owned())
+        .spawn(move || worktree::check_identity(&workspace, &recorded))
+        .map(Some)
+}
+
+fn finish_identity_check(
+    identity: Option<JoinHandle<Result<(), worktree::IdentityError>>>,
+) -> Result<(), Failure> {
+    let Some(identity) = identity else {
+        return Ok(());
+    };
+    match identity.join() {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(worktree::IdentityError::DifferentRepository { path })) => Err(failed(
+            ErrorCode::IoFailed,
+            format!("{} now holds a different repository", path.display()),
+        )),
+        Ok(Err(error)) => Err(failed(ErrorCode::IoFailed, error)),
+        Err(_) => Err(failed(
+            ErrorCode::IoFailed,
+            "the workspace identity check panicked",
+        )),
+    }
 }
 
 #[allow(
@@ -564,8 +618,11 @@ fn resumed_session(
     process: &crate::startup::Process,
     reads: Arc<crate::switch::Reads>,
     opened: Option<doors::WorktreeOpener>,
+    identity_check: Option<JoinHandle<Result<(), worktree::IdentityError>>>,
 ) -> Result<i32, Failure> {
-    let folded = match r#loop::resumed(dir.path()) {
+    let folded = r#loop::resumed(dir.path());
+    finish_identity_check(identity_check)?;
+    let folded = match folded {
         Ok(folded) => folded,
         Err(e) => return Err(failed(e.code(), e)),
     };
@@ -796,6 +853,77 @@ mod stdout_exit_tests {
         assert_eq!(
             attach_stdout_exit_code(io::Error::other("writer failed")),
             1
+        );
+    }
+}
+
+/// The identity-check join maps every completed handle into the resume's
+/// answer without waiting on a clock: each arm below fails when it flips,
+/// so replacing the body with `Ok(())` fails fast instead of timing out.
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code joins immediately-returning handles"
+)]
+mod finish_identity_check_tests {
+    use super::finish_identity_check;
+
+    #[test]
+    fn absent_and_matching_checks_pass() {
+        assert!(finish_identity_check(None).is_ok());
+        let handle = std::thread::spawn(|| Ok(()));
+        assert!(finish_identity_check(Some(handle)).is_ok());
+    }
+
+    #[test]
+    fn different_repository_is_an_error() {
+        let handle = std::thread::spawn(|| {
+            Err(worktree::IdentityError::DifferentRepository {
+                path: std::path::PathBuf::from("/wt"),
+            })
+        });
+        let Err(failure) = finish_identity_check(Some(handle)) else {
+            panic!("a moved repository must fail the resume");
+        };
+        assert_eq!(failure.code, contract::ErrorCode::IoFailed);
+        assert!(
+            failure.message.contains("different repository"),
+            "unexpected message: {}",
+            failure.message
+        );
+    }
+
+    #[test]
+    fn failed_check_is_an_error() {
+        let handle = std::thread::spawn(|| {
+            Err(worktree::IdentityError::Failed(worktree::Error::GitMissing))
+        });
+        let Err(failure) = finish_identity_check(Some(handle)) else {
+            panic!("a failed git check must fail the resume");
+        };
+        assert_eq!(failure.code, contract::ErrorCode::IoFailed);
+        assert!(
+            failure.message.contains("git is not installed"),
+            "unexpected message: {}",
+            failure.message
+        );
+    }
+
+    #[test]
+    fn panicking_check_is_an_error() {
+        let handle = std::thread::spawn(|| -> Result<(), worktree::IdentityError> {
+            panic!("identity check exploded")
+        });
+        let Err(failure) = finish_identity_check(Some(handle)) else {
+            panic!("a panicking check must fail the resume");
+        };
+        assert_eq!(failure.code, contract::ErrorCode::IoFailed);
+        assert!(
+            failure.message.contains("panicked"),
+            "unexpected message: {}",
+            failure.message
         );
     }
 }

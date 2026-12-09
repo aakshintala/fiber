@@ -142,6 +142,7 @@ impl ContextFold {
                 self.names.clear();
                 self.summaries.clear();
             }
+            EventKind::WorkspaceIdentified => {}
             EventKind::FiberStarted
             | EventKind::FiberExited
             | EventKind::Rewound

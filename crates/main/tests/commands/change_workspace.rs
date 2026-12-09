@@ -105,6 +105,32 @@ fn session_log_path(setup: &Setup, id: &str) -> PathBuf {
 /// The project key of `dir`: the git common directory when `dir` is in a
 /// repository, else `dir` itself, canonicalized, as `worktree::project`
 /// plus `log::project_key` compute it.
+fn await_workspace_identity(client: &Socket, setup: &Setup, session: &str, roots: &[String]) {
+    let identified = until(client, "the moved session's workspace identity", |line| {
+        line["session_id"] == session && line["kind"] == "workspace_identified"
+    });
+    assert_eq!(
+        identified.last().unwrap()["payload"]["root_commits"],
+        json!(roots)
+    );
+    let log = session_log(setup, session);
+    let identities: Vec<_> = log
+        .iter()
+        .enumerate()
+        .filter(|(_, line)| line["kind"] == "workspace_identified")
+        .collect();
+    assert_eq!(identities.len(), 1, "one identity event: {log:?}");
+    let started = log
+        .iter()
+        .position(|line| line["kind"] == "session_started")
+        .unwrap();
+    assert!(
+        started < identities[0].0,
+        "identity follows session_started"
+    );
+    assert_eq!(identities[0].1["payload"]["root_commits"], json!(roots));
+}
+
 fn project_key_of(dir: &Path) -> String {
     let mut git = Command::new("git");
     git.arg("-C")
@@ -605,6 +631,53 @@ fn moving_between_two_real_projects_records_the_parent_project() {
             .contains(&project_key_of(&layout.repo_b))
     );
     hubbed.close("c_close", &child, None);
+    hubbed.finish();
+}
+
+#[test]
+fn a_moved_session_records_the_target_workspace_identity() {
+    let setup = Setup::new();
+    let layout = Layout::new(&setup);
+    let roots = |repo: &Path, content: &str| {
+        fs::write(repo.join("root.txt"), content).unwrap();
+        fakes::git::git(repo, &["add", "root.txt"]);
+        fakes::git::git(repo, &["commit", "--quiet", "-m", "root"]);
+        fakes::git::git(repo, &["rev-list", "--max-parents=0", "HEAD"])
+            .lines()
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let parent_roots = roots(&layout.repo_a, "parent");
+    let target_roots = roots(&layout.repo_b, "target");
+    assert_ne!(
+        parent_roots, target_roots,
+        "the fixture has different roots"
+    );
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    let hubbed = Hubbed::new(&setup, &[layout.repo_a.clone(), layout.repo_b.clone()]);
+    let (old, _) = hubbed.start_in("c_identity_start", "c_identity_sub", &layout.repo_a, "one");
+    let child = hubbed.move_to("c_identity_move", &old, &layout.repo_b);
+    let started = until_child_started(hubbed.client(), &child);
+    assert_eq!(
+        started["payload"]["workspace"],
+        fs::canonicalize(&layout.repo_b)
+            .unwrap()
+            .to_string_lossy()
+            .as_ref()
+    );
+    await_workspace_identity(hubbed.client(), &setup, &child, &target_roots);
+    let child_log = session_log(&setup, &child);
+    assert_eq!(child_log[0]["payload"]["forked_from"]["session_id"], old);
+    assert_ne!(
+        child_log
+            .iter()
+            .find(|line| line["kind"] == "workspace_identified")
+            .unwrap()["payload"]["root_commits"],
+        json!(parent_roots),
+        "the child did not copy the parent's identity"
+    );
+    hubbed.close("c_identity_close", &child, None);
     hubbed.finish();
 }
 

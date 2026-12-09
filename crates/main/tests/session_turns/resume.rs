@@ -149,6 +149,32 @@ const SESSION_FIRST_DOC: &str =
 const PROCESS_START_DOC: &str = r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#;
 const PROCESS_END_DOC: &str =
     r#"`docs/events.md`, "`fiber_exited`": Durable. The last line a process writes for a session."#;
+const WORKSPACE_IDENTITY_ORDER_DOC: &str = r#"`docs/events.md`, "`workspace_identified`": Durable. A new session writes this event after `session_started` from a background thread."#;
+
+#[track_caller]
+fn without_optional_workspace_identity(lines: &[Value]) -> Vec<Value> {
+    let identities: Vec<_> = lines
+        .iter()
+        .filter(|line| line["kind"] == "workspace_identified")
+        .collect();
+    assert!(
+        identities.len() <= 1,
+        "at most one identity event: {lines:?}"
+    );
+    if !identities.is_empty() {
+        fakes::event_kinds::assert_order(
+            &support::kinds(lines),
+            ("session_started", "workspace_identified"),
+            fakes::event_kinds::Relation::After,
+            WORKSPACE_IDENTITY_ORDER_DOC,
+        );
+    }
+    lines
+        .iter()
+        .filter(|line| line["kind"] != "workspace_identified")
+        .cloned()
+        .collect()
+}
 
 #[track_caller]
 fn assert_session_order(lines: &[Value]) {
@@ -183,7 +209,8 @@ fn assert_session_order(lines: &[Value]) {
 }
 
 fn assert_flat_kinds(lines: &[Value], expected: &[impl KindName]) {
-    support::assert_kinds_multiset(lines, expected, &[], None, support::COUNT_DOC);
+    let without_identity = without_optional_workspace_identity(lines);
+    support::assert_kinds_multiset(&without_identity, expected, &[], None, support::COUNT_DOC);
     assert_session_order(lines);
 }
 
@@ -234,13 +261,35 @@ impl Setup {
     /// dies first.
     #[track_caller]
     fn resume_run_in_workspace(&self, args: &[&str]) -> RawRun {
+        self.resume_run_in_workspace_with_env(args, &[])
+    }
+
+    /// Runs `fiber` with additional environment entries for a process-level fake.
+    #[track_caller]
+    fn resume_run_in_workspace_with_env(
+        &self,
+        args: &[&str],
+        extra_env: &[(&str, &std::ffi::OsStr)],
+    ) -> RawRun {
+        let workspace = self.workspace();
+        self.resume_run_from_with_env(args, &workspace, extra_env)
+    }
+
+    #[track_caller]
+    fn resume_run_from_with_env(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        extra_env: &[(&str, &std::ffi::OsStr)],
+    ) -> RawRun {
         let mut command = Command::new(crate::support::fiber_release_binary());
         command
             .args(args)
-            .current_dir(self.workspace())
+            .current_dir(cwd)
             .env_clear()
             .envs(fakes::child_env())
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .envs(extra_env.iter().copied())
             .env("HOME", self.root.path())
             .env("FIBER_HOME", self.home())
             .env("FIBER_TEST_FAKE_KEY", "sk-test")
@@ -1150,6 +1199,374 @@ fn preamble_label(run: &RawRun) -> Value {
 }
 
 #[test]
+fn a_fresh_session_records_its_workspace_identity_once() {
+    let setup = Setup::new_with_fa_root();
+    let workspace = setup.workspace();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("root.txt"), "root").unwrap();
+    fakes::git::git(&workspace, &["add", "root.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "root"]);
+    let root = fakes::git::git(&workspace, &["rev-list", "--max-parents=0", "HEAD"]);
+    let server = ProviderServer::start([hello()]).unwrap();
+    setup.provider(&server);
+    server.hold();
+
+    let running = start(&setup, &["ask", "one"]);
+    let started = first_line(setup.deadline, &running.stdout, None);
+    assert_eq!(started["kind"], "session_started");
+    let id = started["session_id"].as_str().unwrap().to_owned();
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the held response was requested"
+    );
+
+    let identified = loop {
+        let line = setup
+            .deadline
+            .recv(&running.stdout)
+            .expect("waited for workspace_identified while the session was alive");
+        let line: Value = serde_json::from_str(&line).unwrap();
+        if line["kind"] == "workspace_identified" {
+            break line;
+        }
+    };
+    assert_eq!(identified["payload"]["root_commits"], json!([root]));
+    server.release();
+    finish(running);
+
+    let events = log::sessions_dir(&setup.home(), &worktree::project(&workspace))
+        .join(&id)
+        .join("events.jsonl");
+    let events = fs::read_to_string(events).unwrap();
+    let identified: Vec<Value> = events
+        .lines()
+        .filter_map(|line| {
+            let line: Value = serde_json::from_str(line).unwrap();
+            (line["kind"] == "workspace_identified").then_some(line)
+        })
+        .collect();
+    assert_eq!(identified.len(), 1, "{events}");
+    assert_eq!(identified[0]["payload"]["root_commits"], json!([root]));
+}
+
+#[test]
+fn a_blocked_identity_read_is_cancelled_before_a_clean_worktree_is_removed() {
+    let setup = Setup::new_with_fa_root();
+    let workspace = setup.workspace();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("first.txt"), "first").unwrap();
+    fakes::git::git(&workspace, &["add", "first.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "first root"]);
+
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let real_git = std::env::split_paths(&path)
+        .map(|directory| directory.join("git"))
+        .find(|candidate| candidate.is_file())
+        .and_then(|candidate| candidate.canonicalize().ok())
+        .expect("the test environment has Git");
+    // The checked-in fixture stays on PATH as committed, so the test never
+    // executes a file it wrote in the same run (`docs/testing.md`, "Waits
+    // and timeouts").
+    let fixture_dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../worktree/tests/fixtures/fake-git-hang");
+    let fake_path =
+        std::env::join_paths(std::iter::once(fixture_dir).chain(std::env::split_paths(&path)))
+            .unwrap();
+    let pid_file = setup.root.path().join("identity-git.pid");
+
+    let server = ProviderServer::start([hello()]).unwrap();
+    server.hold();
+    setup.provider(&server);
+    let mut command = Command::new(crate::support::fiber_release_binary());
+    command
+        .args(["ask", "--worktree", "one"])
+        .current_dir(&workspace)
+        .env_clear()
+        .envs(fakes::child_env())
+        .env("PATH", fake_path)
+        .env("HOME", setup.root.path())
+        .env("FIBER_HOME", setup.home())
+        .env("FIBER_TEST_FAKE_KEY", "sk-test")
+        .env("FIBER_FAKE_GIT_REAL", real_git)
+        .env("FIBER_FAKE_GIT_ROOTS_PID_FILE", &pid_file)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let (child, watchdog) = spawn_watched(&mut command);
+    let group = child.id();
+    let guard = KillGroup(group);
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait_with_output()).unwrap());
+
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the one-turn prompt reached the held provider"
+    );
+    let blocked_pid_file = pid_file.clone();
+    fakes::wait_until(
+        "the identity Git process to block",
+        setup.deadline,
+        move || blocked_pid_file.is_file(),
+    );
+    let git_pid = fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse::<u32>()
+        .unwrap();
+    server.release();
+    let output = match setup.deadline.recv(&finished) {
+        Ok(output) => output.unwrap(),
+        Err(_) => support::expired(
+            setup.deadline,
+            group,
+            &finished,
+            "the one-turn session to cancel its blocked identity read",
+        ),
+    };
+    assert!(
+        !fakes::group_alive(group),
+        "the session process group exited"
+    );
+    std::mem::forget(guard);
+    watchdog.stand_down(setup.deadline.cleanup_phase());
+
+    let run = RawRun::from(output);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
+    assert!(
+        fakes::pids_exit(&[git_pid], setup.deadline),
+        "the blocked fake Git process was reaped"
+    );
+    let started = run
+        .lines
+        .iter()
+        .find(|line| line["kind"] == "session_started")
+        .expect("the one-turn session started");
+    let worktree = PathBuf::from(started["payload"]["worktree"]["path"].as_str().unwrap());
+    assert!(!worktree.exists(), "the clean worktree was removed");
+
+    let session = run.session_id();
+    let events = log::sessions_dir(&setup.home(), &worktree::project(&workspace))
+        .join(session)
+        .join("events.jsonl");
+    assert!(
+        fs::read_to_string(events).unwrap().lines().all(|line| {
+            serde_json::from_str::<Value>(line)
+                .is_ok_and(|event| event["kind"] != "workspace_identified")
+        }),
+        "the cancelled identity read wrote no event"
+    );
+}
+
+#[test]
+fn a_resume_with_an_identity_and_missing_workspace_keeps_no_longer_exists() {
+    let setup = Setup::new_with_fa_root();
+    let repository = setup.workspace();
+    fakes::git::git(&repository, &["init", "--quiet"]);
+    fs::write(repository.join("root.txt"), "root").unwrap();
+    fakes::git::git(&repository, &["add", "root.txt"]);
+    fakes::git::git(&repository, &["commit", "--quiet", "-m", "root"]);
+    let workspace = repository.join("nested");
+    fs::create_dir(&workspace).unwrap();
+    let root = fakes::git::git(&repository, &["rev-list", "--max-parents=0", "HEAD"]);
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    server.hold();
+
+    let running = start_in(&setup, &workspace, &["ask", "one"]);
+    let started = first_line(setup.deadline, &running.stdout, None);
+    assert_eq!(started["kind"], "session_started");
+    let id = started["session_id"].as_str().unwrap().to_owned();
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the first prompt reached the held provider"
+    );
+    let identified = loop {
+        let line = setup
+            .deadline
+            .recv(&running.stdout)
+            .expect("waited for workspace_identified while the session was alive");
+        let line: Value = serde_json::from_str(&line).unwrap();
+        if line["kind"] == "workspace_identified" {
+            break line;
+        }
+    };
+    assert_eq!(identified["payload"]["root_commits"], json!([root]));
+    server.release();
+    finish(running);
+
+    let events = log::sessions_dir(&setup.home(), &worktree::project(&workspace))
+        .join(&id)
+        .join("events.jsonl");
+    let before = fs::read(&events).unwrap();
+    fs::remove_dir_all(&workspace).unwrap();
+    let resumed =
+        setup.resume_run_from_with_env(&["ask", "--resume", &id, "two"], &repository, &[]);
+    assert_pre_session(&resumed, 1, "io_failed");
+    assert!(
+        resumed
+            .stderr
+            .contains(&format!("{} no longer exists", workspace.display())),
+        "stderr: {}",
+        resumed.stderr
+    );
+    assert_eq!(server.requests().len(), 1, "the refused prompt never ran");
+    assert_eq!(
+        fs::read(&events).unwrap(),
+        before,
+        "the refusal wrote nothing"
+    );
+}
+
+#[test]
+fn a_resume_with_a_matching_repository_root_is_allowed() {
+    let setup = Setup::new_with_fa_root();
+    let workspace = setup.workspace();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("first.txt"), "first").unwrap();
+    fakes::git::git(&workspace, &["add", "first.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "first root"]);
+    let root = fakes::git::git(&workspace, &["rev-list", "--max-parents=0", "HEAD"]);
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let first = setup.resume_run_in_workspace(&["ask", "one"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    let id = first.session_id().to_owned();
+    let session_dir = log::sessions_dir(&setup.home(), &worktree::project(&workspace)).join(&id);
+    let events = session_dir.join("events.jsonl");
+
+    fs::write(workspace.join("second.txt"), "second").unwrap();
+    fakes::git::git(&workspace, &["add", "second.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "second commit"]);
+
+    let resumed = setup.resume_run_in_workspace(&["ask", "--resume", &id, "two"]);
+    assert_eq!(resumed.code, Some(0), "stderr: {}", resumed.stderr);
+    assert_flat_kinds(&resumed.lines, &ask_kinds(true));
+    assert!(
+        resumed
+            .lines
+            .iter()
+            .all(|line| line["kind"] != "workspace_identified"),
+        "a resume writes no workspace identity event"
+    );
+    let logged: Vec<Value> = fs::read_to_string(events)
+        .unwrap()
+        .lines()
+        .filter_map(|line| {
+            let line: Value = serde_json::from_str(line).unwrap();
+            (line["kind"] == "workspace_identified").then_some(line)
+        })
+        .collect();
+    assert_eq!(logged.len(), 1, "resume did not append a second identity");
+    assert_eq!(logged[0]["payload"]["root_commits"], json!([root]));
+    assert_eq!(
+        server.requests().len(),
+        2,
+        "the resumed prompt reached the provider"
+    );
+}
+
+#[test]
+fn a_resume_without_recorded_identity_keeps_legacy_behavior() {
+    let setup = Setup::new_with_fa_root();
+    let workspace = setup.workspace();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+
+    let first = setup.resume_run_in_workspace(&["ask", "one"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    assert!(
+        first
+            .lines
+            .iter()
+            .all(|line| line["kind"] != "workspace_identified"),
+        "an empty repository has no identity event"
+    );
+    let id = first.session_id().to_owned();
+    let events = log::sessions_dir(&setup.home(), &worktree::project(&workspace))
+        .join(&id)
+        .join("events.jsonl");
+
+    fs::write(workspace.join("root.txt"), "root").unwrap();
+    fakes::git::git(&workspace, &["add", "root.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "root"]);
+
+    let resumed = setup.resume_run_in_workspace(&["ask", "--resume", &id, "two"]);
+    assert_eq!(resumed.code, Some(0), "stderr: {}", resumed.stderr);
+    assert_flat_kinds(&resumed.lines, &ask_kinds(true));
+    assert_eq!(
+        server.requests().len(),
+        2,
+        "the resumed prompt reached the provider"
+    );
+    let after = fs::read_to_string(&events).unwrap();
+    assert!(
+        after.lines().all(|line| {
+            serde_json::from_str::<Value>(line)
+                .is_ok_and(|event| event["kind"] != "workspace_identified")
+        }),
+        "legacy session remains without a workspace identity event"
+    );
+}
+
+#[test]
+fn a_resume_refuses_a_workspace_with_no_recorded_repository_roots() {
+    let setup = Setup::new_with_fa_root();
+    let workspace = setup.workspace();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("old-root.txt"), "old").unwrap();
+    fakes::git::git(&workspace, &["add", "old-root.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "old root"]);
+    let recorded_root = fakes::git::git(&workspace, &["rev-list", "--max-parents=0", "HEAD"]);
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let first = setup.resume_run_in_workspace(&["ask", "one"]);
+    assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
+    let id = first.session_id().to_owned();
+    let session_dir = log::sessions_dir(&setup.home(), &worktree::project(&workspace)).join(&id);
+    let events = session_dir.join("events.jsonl");
+    let before = fs::read(&events).unwrap();
+    let identified: Vec<Value> = first
+        .lines
+        .iter()
+        .filter(|line| line["kind"] == "workspace_identified")
+        .cloned()
+        .collect();
+    assert_eq!(identified.len(), 1, "the fresh session identified once");
+    assert_eq!(
+        identified[0]["payload"]["root_commits"],
+        json!([recorded_root])
+    );
+
+    fs::remove_dir_all(workspace.join(".git")).unwrap();
+    fakes::git::git(&workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("new-root.txt"), "new").unwrap();
+    fakes::git::git(&workspace, &["add", "new-root.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "new root"]);
+
+    let resumed = setup.resume_run_in_workspace(&["ask", "--resume", &id, "two"]);
+    assert_pre_session(&resumed, 1, "io_failed");
+    assert!(
+        resumed.stderr.contains(&format!(
+            "{} now holds a different repository",
+            workspace.display()
+        )),
+        "stderr: {}",
+        resumed.stderr
+    );
+    assert_eq!(
+        server.requests().len(),
+        1,
+        "the refused prompt never reached the provider"
+    );
+    assert_eq!(
+        fs::read(events).unwrap(),
+        before,
+        "the refused resume wrote nothing"
+    );
+}
+
+#[test]
 fn a_new_session_uses_and_records_the_label_the_configuration_names() {
     let setup = Setup::new_with_fa_root();
     let server = ProviderServer::start([hello()]).unwrap();
@@ -1250,10 +1667,16 @@ struct Running {
 /// runs it, but returns before it exits.
 #[track_caller]
 fn start(setup: &Setup, args: &[&str]) -> Running {
+    let workspace = setup.workspace();
+    start_in(setup, &workspace, args)
+}
+
+#[track_caller]
+fn start_in(setup: &Setup, cwd: &Path, args: &[&str]) -> Running {
     let mut command = Command::new(crate::support::fiber_release_binary());
     command
         .args(args)
-        .current_dir(setup.workspace())
+        .current_dir(cwd)
         .env_clear()
         .envs(fakes::child_env())
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())

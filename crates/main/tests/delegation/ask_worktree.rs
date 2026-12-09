@@ -152,7 +152,13 @@ fn ask_worktree_runs_in_a_new_worktree_and_removes_it_clean() {
         .join(id);
     assert_eq!(workspace, expected.to_str().unwrap());
     assert_eq!(branch, format!("fiber/{id}"));
-    support::assert_ask_kinds(&lines, &[support::HELLO_KINDS.as_slice()]);
+    // The fresh session runs in a new worktree, so the background
+    // identity write lands before the exit (`docs/events.md`,
+    // "`workspace_identified`").
+    support::assert_ask_kinds(
+        &lines,
+        &[support::HELLO_KINDS.as_slice(), &["workspace_identified"]],
+    );
     assert_session_order(&lines);
     // The session directory is under the same project key.
     assert!(

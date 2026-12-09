@@ -96,6 +96,7 @@ impl KnownHosts {
             }
             Event::FiberStarted(_) => {}
             Event::FiberExited(_) => {}
+            Event::WorkspaceIdentified(_) => {}
             Event::SessionStarted(_) => {}
             Event::Rewound(_) => {}
             Event::Moved(_) => {}

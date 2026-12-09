@@ -1688,6 +1688,43 @@ fn moved_event() -> Event {
     })
 }
 
+fn rewound_event() -> Event {
+    Event::Rewound(contract::events::Rewound {
+        new_session_id: SessionId::parse("s_3ec3ae9b5eb0e5f0").expect("canonical session ID"),
+        seq: Seq(3),
+        from_session_id: None,
+        summary: None,
+    })
+}
+
+fn workspace_identified_event() -> Event {
+    Event::WorkspaceIdentified(contract::events::WorkspaceIdentified {
+        root_commits: vec!["abc123".to_owned()],
+    })
+}
+
+#[test]
+fn a_workspace_identity_write_is_refused_after_moved_or_rewound() {
+    for (terminal, kind) in [
+        (moved_event(), EventKind::Moved),
+        (rewound_event(), EventKind::Rewound),
+    ] {
+        let (_sessions, log) = offer_log();
+        log.append(&workspace_identified_event(), None, None)
+            .expect("identity write before the terminal event is allowed");
+        log.append(&terminal, None, None)
+            .expect("the terminal event is written");
+        let before = log.count();
+        let error = log
+            .append(&workspace_identified_event(), None, None)
+            .expect_err("the late identity cannot follow a terminal event");
+        assert!(matches!(error, Error::Ended { .. }), "{error:?}");
+        assert_eq!(log.count(), before, "the refusal writes no line");
+        let lines = crate::read(log.dir()).unwrap();
+        assert_eq!(lines.last().unwrap().kind(), kind);
+    }
+}
+
 #[test]
 fn a_failed_pre_write_barrier_writes_no_moved() {
     after_sync(|| None);
