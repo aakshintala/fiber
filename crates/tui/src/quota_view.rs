@@ -5,7 +5,7 @@
 //! supplied `now_ms`. While the fetch is in flight the header's command
 //! reads `/quota · fetching`, over the cached answer.
 
-use crate::view::panel::quota::{credit_figure, window_figure};
+use crate::view::panel::quota::{bar_role, credit_figure, window_figure};
 use contract::events::{QuotaCredit, QuotaInfo, QuotaWindow};
 
 use crate::swapped::{Frame, Ink, List};
@@ -39,18 +39,6 @@ fn resets_in(mins: u64) -> String {
 /// The figure ink preserves the provider's notice threshold.
 fn figure_ink(low: bool) -> Ink {
     Ink::Bold(if low { Role::Error } else { Role::Text })
-}
-
-/// The bar ink follows the remaining-share tiers, not the notice threshold.
-fn bar_ink(share: f64) -> Ink {
-    let share = share.clamp(0.0, 100.0);
-    if share < 10.0 {
-        Ink::Role(Role::Error)
-    } else if share < 25.0 {
-        Ink::Role(Role::Warning)
-    } else {
-        Ink::Role(Role::Accent)
-    }
 }
 
 type Row = Vec<(String, Option<crate::swapped::Spot>, Ink)>;
@@ -135,7 +123,7 @@ fn bar_row(share: f64, mark: Option<f64>, width: usize) -> Row {
         let position = (mark.clamp(0.0, 100.0) / 100.0 * cells as f64).floor() as usize;
         Some(position.min(cells.saturating_sub(1)))
     });
-    let fill_ink = bar_ink(share);
+    let fill_ink = Ink::Role(bar_role(share));
     let mut row: Row = Vec::new();
     for at in 0..cells {
         let (glyph, ink) = if mark_at == Some(at) {

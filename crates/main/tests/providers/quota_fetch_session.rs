@@ -41,11 +41,13 @@ fn install_test_provider_with_name(setup: &Setup, server_url: &str, window_name:
         .as_secs()
         + 3 * 3600
         + 600;
-    install_test_provider_with_reset_and_name(setup, server_url, Some(reset_secs), window_name);
-}
-
-fn install_test_provider_with_reset(setup: &Setup, server_url: &str, reset_secs: Option<u64>) {
-    install_test_provider_with_reset_and_name(setup, server_url, reset_secs, "w");
+    install_test_provider_with_reset_and_name(
+        setup,
+        server_url,
+        Some(reset_secs),
+        window_name,
+        None,
+    );
 }
 
 fn install_test_provider_with_reset_and_name(
@@ -53,9 +55,11 @@ fn install_test_provider_with_reset_and_name(
     server_url: &str,
     reset_secs: Option<u64>,
     window_name: &str,
+    window_ms: Option<u64>,
 ) {
     let source = setup.root.path().join("luasrc");
     let reset = reset_secs.map_or_else(|| "nil".to_owned(), |secs| secs.to_string());
+    let window_ms = window_ms.map_or_else(|| "nil".to_owned(), |ms| ms.to_string());
     write_json(
         &source.join("extension.json"),
         &json!({"name": "test-ext", "version": "0.1.0", "fiber": "0.1.0", "api": 1,
@@ -76,7 +80,7 @@ fn install_test_provider_with_reset_and_name(
                end }},\n\
                quota = {{ timeout = 60000, run = function(q)\n\
                  local r = host.http({{ url = \"{server_url}/lua-quota\" }}); if r.body == \"unreachable\" then error(\"quota fixture unavailable\") end; if r.body == \"credit\" then return {{ credit = {{ remaining = 12.4, limit = 20.0 }} }} end\n\
-                 return {{ windows = {{ {{ name = \"{window_name}\", used_percent = tonumber(r.body) or 1, resets_at = {reset} }} }} }}\n\
+                 return {{ windows = {{ {{ name = \"{window_name}\", used_percent = tonumber(r.body) or 1, resets_at = {reset}, window_ms = {window_ms} }} }} }}\n\
                end }},\n\
                sign = {{ timeout = 60000, run = function(request) return {{}} end }},\n\
              }})\n"
@@ -544,7 +548,7 @@ fn quota_notice_is_a_fiber_card_entry_in_pty() {
         _ => Response::status(500, "unrouted"),
     })
     .unwrap();
-    install_test_provider_with_reset(&setup, &server.url(), None);
+    install_test_provider_with_reset_and_name(&setup, &server.url(), None, "w", None);
     fs::create_dir_all(setup.home().join("credentials/test")).unwrap();
     fs::write(setup.home().join("credentials/test/work"), "test-key").unwrap();
     configure(&setup, "test/m1");
@@ -616,32 +620,22 @@ fn quota_notice_is_a_fiber_card_entry_in_pty() {
     // both rows makes the returned frame satisfy the assert by
     // construction. The count ignores scroll gutters: macos draws the
     // first row wrapped (`⋮ you … ⋮`) while it is still the turn's row.
-    let shown = run.wait_screen("the second turn's Fiber quota notice", |grid| {
+    run.wait_screen("the second turn's Fiber quota notice", |grid| {
         grid.contents.contains("Fiber")
             && grid.contents.contains("used 90%")
             && grid.contents.contains("second")
             && you_rows(&grid.contents) == 2
     });
-    assert!(shown.contents.contains("you"), "{}", shown.contents);
-    assert!(shown.contents.contains("Fiber"), "{}", shown.contents);
     // Only the person's prompt floats above its card: one `you` row per
     // turn (`docs/tui.md`, "Turns"). The count ignores scroll gutters,
     // like the wait above.
-    assert_eq!(
-        you_rows(&shown.contents),
-        2,
-        "one you row per turn: {}",
-        shown.contents
-    );
     quit(run);
 }
 
 /// The `/lua-quota` gate: armed once the drawn value below proves no
-/// fetch is in flight, holding the view's later fetch until the test's
-/// release, counting the fetches held in between.
+/// fetch is in flight, then holds the view's later fetch until release.
 struct QuotaGate {
     armed: bool,
-    gated: usize,
 }
 
 /// Quits the run's terminal and waits for it, as `panel_look.rs` does.
@@ -675,19 +669,15 @@ fn slash_quota_opens_the_view_and_shows_the_fetched_values() {
     // start's fetch, the turn's own read) answer at once, while the
     // view's later fetch waits for the test's release, so the fetching
     // mark stays up until the test has seen it.
-    let quota_gate = Arc::new(Mutex::new(QuotaGate {
-        armed: false,
-        gated: 0,
-    }));
+    let quota_gate = Arc::new(Mutex::new(QuotaGate { armed: false }));
     // The test owns the release sender: dropping it, even by a failure
     // before the release, unblocks the held fetch, so the server can
     // always shut down instead of hanging a responder.
     let (release_tx, release_rx) = mpsc::channel();
     let release_rx = Arc::new(Mutex::new(release_rx));
     let release_at = setup.deadline;
-    // The server signals each fetch it holds: the test releases only
-    // after that signal, so the gated count proves the request was held
-    // before release.
+    // The server signals each fetch it holds: the test releases only after
+    // that signal, and `recv_or_fail` proves the view's request was held.
     let (held, held_rx) = mpsc::channel();
     let quota_response = Arc::new(Mutex::new("42".to_owned()));
     let server = ProviderServer::start_responding({
@@ -697,7 +687,7 @@ fn slash_quota_opens_the_view_and_shows_the_fetched_values() {
         move |request| match request.path.as_str() {
             "/lua-models" | "/lua-token" => Response::status(200, "{}"),
             "/lua-quota" => {
-                let mut guard = quota_gate.lock().unwrap();
+                let guard = quota_gate.lock().unwrap();
                 if guard.armed {
                     // The view's fetch: hold it until the release. The
                     // wait is bounded by the test's deadline, and the
@@ -705,7 +695,6 @@ fn slash_quota_opens_the_view_and_shows_the_fetched_values() {
                     // before it, or an expired deadline the fetch is
                     // answered, so the server always shuts down instead of
                     // hanging a responder.
-                    guard.gated += 1;
                     let _sent = held.send(());
                     drop(guard);
                     let gate = release_rx.lock().unwrap();
@@ -914,6 +903,93 @@ fn slash_quota_opens_the_view_and_shows_the_fetched_values() {
 }
 
 #[test]
+fn quota_view_renders_pace_on_a_narrow_screen() {
+    let setup = Setup::new();
+    let quota_response = Arc::new(Mutex::new("25".to_owned()));
+    let response = Arc::clone(&quota_response);
+    let server = ProviderServer::start_responding(move |request| match request.path.as_str() {
+        "/lua-models" | "/lua-token" => Response::status(200, "{}"),
+        "/lua-quota" => Response::status(200, response.lock().unwrap().clone()),
+        "/v1/responses" => hello(),
+        _ => Response::status(500, "unrouted"),
+    })
+    .unwrap();
+    let reset_secs = SystemClock
+        .wall()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 2 * 3600;
+    install_test_provider_with_reset_and_name(
+        &setup,
+        &server.url(),
+        Some(reset_secs),
+        "weekly",
+        Some(4 * 60 * 60 * 1000),
+    );
+    configure_quota_screen(&setup);
+    let mut run = support::pty::Run::spawn(&setup, 72, 48, &[], &TRUECOLOUR);
+    run.ready();
+    let from = run.output().len();
+    run.write(b"hi\r");
+    run.wait_screen("the answered turn", |grid| grid.contents.contains("Hello."));
+    run.turn_finished(from);
+    run.write(b"/quota\r");
+    run.wait_screen("narrow quota view under pace", |grid| {
+        let Some((_, heading_y)) = grid.text_at("test · work") else {
+            return false;
+        };
+        let Some((pace_x, pace_y)) = grid.text_at("under pace") else {
+            return false;
+        };
+        let window_y = heading_y.saturating_add(1);
+        let (cols, _) = grid.size();
+        let bar_x = (0..cols).find(|x| grid.cell(*x, window_y).symbol == "▆");
+        grid.size() == (72, 48)
+            && pace_y == window_y.saturating_add(1)
+            && bar_x.is_some_and(|x| pace_x == x + 3)
+            && grid.contents.contains("Quota")
+            && grid.contents.contains("Esc close")
+            && grid.contents.contains("↑↓")
+            && grid.contents.contains("under pace")
+            && !grid.contents.contains("over pace")
+            && !grid.contents.contains("out in")
+    });
+
+    run.write(b"\x1b[27u");
+    run.wait_screen("the conversation after the quota view", |grid| {
+        grid.contents.contains("Hello.")
+    });
+    *quota_response.lock().unwrap() = "90".to_owned();
+    run.write(b"/quota\r");
+    run.wait_screen("narrow quota view over pace with an estimate", |grid| {
+        let Some((_, heading_y)) = grid.text_at("test · work") else {
+            return false;
+        };
+        let Some((pace_x, pace_y)) = grid.text_at("over pace") else {
+            return false;
+        };
+        let Some((_, estimate_y)) = grid.text_at("out in") else {
+            return false;
+        };
+        let window_y = heading_y.saturating_add(1);
+        let (cols, _) = grid.size();
+        let bar_x = (0..cols).find(|x| grid.cell(*x, window_y).symbol == "▆");
+        grid.size() == (72, 48)
+            && pace_y == window_y.saturating_add(1)
+            && estimate_y == pace_y
+            && bar_x.is_some_and(|x| pace_x == x + 3)
+            && grid.contents.contains("Quota")
+            && grid.contents.contains("Esc close")
+            && grid.contents.contains("↑↓")
+            && grid.contents.contains("over pace")
+            && grid.contents.contains("out in")
+            && !grid.contents.contains("under pace")
+    });
+    quit(run);
+}
+
+#[test]
 fn quota_view_shows_credit_amount_and_limit() {
     let setup = Setup::new();
     let server = ProviderServer::start_responding(|request| match request.path.as_str() {
@@ -923,7 +999,7 @@ fn quota_view_shows_credit_amount_and_limit() {
         _ => Response::status(500, "unrouted"),
     })
     .unwrap();
-    install_test_provider_with_reset_and_name(&setup, &server.url(), None, "credit");
+    install_test_provider_with_reset_and_name(&setup, &server.url(), None, "credit", None);
     configure_quota_screen(&setup);
     let mut run = support::pty::Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
@@ -968,7 +1044,7 @@ fn quota_view_shows_an_unreachable_reason_without_a_last_value() {
         _ => Response::status(500, "unrouted"),
     })
     .unwrap();
-    install_test_provider_with_reset_and_name(&setup, &server.url(), None, "weekly");
+    install_test_provider_with_reset_and_name(&setup, &server.url(), None, "weekly", None);
     configure_quota_screen(&setup);
     let mut run = support::pty::Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();

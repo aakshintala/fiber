@@ -166,6 +166,42 @@ fn view_bar_colors_use_exact_remaining_share_tiers() {
 }
 
 #[test]
+fn rendered_narrow_pace_labels_use_an_indented_second_row() {
+    for (used, reset_after_ms, pace_label, out_in) in [
+        (25.0, 500_000, "under pace", false),
+        (90.0, 500_000, "over pace", true),
+        (90.0, 50_000, "over pace", false),
+    ] {
+        let frame = timed_frame(used, Some(1_000_000), Some(NOW_MS + reset_after_ms), 72);
+        let area = ratatui::layout::Rect::new(0, 0, 72, 8);
+        let mut buffer = ratatui::buffer::Buffer::empty(area);
+        let mut targets = Vec::new();
+        crate::swapped::render_with_view(&frame, None, area, &mut buffer, &mut targets);
+        let lines = (0..area.height)
+            .map(|y| {
+                (0..area.width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>();
+        let bar_y = lines.iter().position(|line| line.contains('▆')).unwrap() as u16;
+        let pace_y = lines
+            .iter()
+            .position(|line| line.contains(pace_label))
+            .unwrap() as u16;
+        assert_eq!(pace_y, bar_y + 1, "{used}% used: {lines:?}");
+        let bar_x = (0..area.width)
+            .find(|x| buffer[(*x, bar_y)].symbol() == "▆")
+            .unwrap();
+        let pace_x = (0..area.width)
+            .find(|x| buffer[(*x, pace_y)].symbol() == "·")
+            .unwrap();
+        assert_eq!(pace_x, bar_x + 1, "{used}% used: {lines:?}");
+        assert_eq!(lines.join("\n").contains("out in"), out_in, "{used}% used");
+    }
+}
+
+#[test]
 fn pace_mark_is_bold_text_at_half_the_window() {
     let frame = timed_frame(50.0, Some(1_000_000), Some(NOW_MS + 500_000), 160);
     let row = frame_row(&frame, "weekly");
