@@ -817,7 +817,10 @@ fn check_identity_reports_a_stalled_git_as_timed_out() {
             assert_eq!(command, "cat-file --batch-check");
             assert_eq!(stderr, "git command did not finish before its bound");
         }
-        other => panic!("a stalled git is a timed out command, not {other:?}"),
+        IdentityError::DifferentRepository { path } => {
+            panic!("a stalled git is a different repository, not {path:?}");
+        }
+        IdentityError::Failed(error) => panic!("a stalled git failed unexpectedly: {error:?}"),
     }
 }
 
