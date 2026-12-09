@@ -71,7 +71,9 @@ fn pace(window: &QuotaWindow, remaining: f64, now_ms: u64) -> Option<(f64, Strin
 
     let used = 100.0 - remaining;
     let elapsed_ms = window_ms.saturating_sub(remaining_ms);
-    let eta = if elapsed_ms > 0 && used > 0.0 {
+    // Finite over-pace shares have `remaining < time_left <= 100`, so `used` is positive;
+    // a NaN share produces a non-finite ETA, rejected below.
+    let eta = if elapsed_ms > 0 {
         let eta_ms = remaining / used * elapsed_ms as f64;
         if eta_ms.is_finite() && eta_ms < remaining_ms as f64 {
             // `eta_ms` is finite, non-negative, and below the `u64` reset
@@ -235,17 +237,7 @@ fn window_rows(
         )
         .saturating_add(1),
     );
-    if window_line_width(
-        label_width,
-        bar_width,
-        figure,
-        reset.as_deref(),
-        annotation.as_ref(),
-        narrow,
-    ) > body_width
-    {
-        label_width = available_label.max(1).min(label_width);
-    }
+    label_width = available_label.max(1).min(label_width);
     if window_line_width(
         label_width,
         bar_width,
@@ -271,9 +263,7 @@ fn window_rows(
     }
 
     let mut row = vec![cell(window_name(&window.name, label_width), Ink::Muted)];
-    if label_width > 0 {
-        row.push(cell(" ".to_owned(), Ink::Plain));
-    }
+    row.push(cell(" ".to_owned(), Ink::Plain));
     row.extend(bar_row(share, mark, bar_width));
     if show_figure {
         row.push(cell("  ".to_owned(), Ink::Plain));

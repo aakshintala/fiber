@@ -1,10 +1,10 @@
 //! The `/quota` view draws one row per entry of the `quota` answer, in
 //! its order, with the panel card's figures and bars.
 
-use contract::events::QuotaInfo;
+use contract::events::{QuotaInfo, QuotaWindow};
 use serde_json::json;
 
-use super::{frame, resets_in};
+use super::{frame, pace, resets_in};
 use crate::swapped::{Ink, List};
 use crate::theme::Role;
 
@@ -56,7 +56,17 @@ fn timed_frame(
     resets_at: Option<u64>,
     width: u16,
 ) -> crate::swapped::Frame {
-    let mut timed = json!({"name": "weekly", "percent_used": used});
+    named_frame("weekly", used, window_ms, resets_at, width)
+}
+
+fn named_frame(
+    name: &str,
+    used: f64,
+    window_ms: Option<u64>,
+    resets_at: Option<u64>,
+    width: u16,
+) -> crate::swapped::Frame {
+    let mut timed = json!({"name": name, "percent_used": used});
     if let Some(window_ms) = window_ms {
         timed["window_ms"] = json!(window_ms);
     }
@@ -85,6 +95,22 @@ fn frame_row<'a>(
 
 fn joined(row: &[(String, Option<crate::swapped::Spot>, Ink)]) -> String {
     row.iter().map(|(text, _, _)| text.as_str()).collect()
+}
+
+fn styled_chars(row: &[(String, Option<crate::swapped::Spot>, Ink)]) -> Vec<(char, Ink)> {
+    row.iter()
+        .flat_map(|(text, _, ink)| text.chars().map(|character| (character, *ink)))
+        .collect()
+}
+
+fn pace_at(remaining: f64, window_ms: u64, remaining_ms: u64) -> (f64, String, Ink) {
+    let window: QuotaWindow = serde_json::from_value(json!({
+        "name": "weekly",
+        "window_ms": window_ms,
+        "resets_at": NOW_MS + remaining_ms,
+    }))
+    .unwrap();
+    pace(&window, remaining, NOW_MS).unwrap()
 }
 
 #[test]
@@ -487,4 +513,153 @@ fn a_past_reset_time_reads_zero_minutes_not_negative() {
         lines.iter().any(|line| line.contains("resets in 0m")),
         "{lines:?}"
     );
+}
+
+#[test]
+fn pace_eta_is_not_shown_at_or_after_the_reset() {
+    let window_ms = 235_000_129_725_144_937;
+    let remaining_ms = 18_490_041_960_078_797;
+    let time_left = remaining_ms as f64 / window_ms as f64 * 100.0;
+    let remaining = f64::from_bits(time_left.to_bits() - 1);
+    let eta_ms = remaining / (100.0 - remaining) * (window_ms - remaining_ms) as f64;
+    assert!(remaining < time_left);
+    assert_eq!(eta_ms, remaining_ms as f64);
+    let (_, equal_eta, _) = pace_at(remaining, window_ms, remaining_ms);
+    assert!(equal_eta.contains("over pace"), "{equal_eta}");
+    assert!(!equal_eta.contains("out in"), "{equal_eta}");
+
+    let window_ms = 793_089_049_989_726_771;
+    let remaining_ms = 707_689_609_659_131_866;
+    let time_left = remaining_ms as f64 / window_ms as f64 * 100.0;
+    let remaining = f64::from_bits(time_left.to_bits() - 1);
+    let eta_ms = remaining / (100.0 - remaining) * (window_ms - remaining_ms) as f64;
+    assert!(remaining < time_left);
+    assert!(eta_ms > remaining_ms as f64);
+    let (_, late_eta, _) = pace_at(remaining, window_ms, remaining_ms);
+    assert!(late_eta.contains("over pace"), "{late_eta}");
+    assert!(!late_eta.contains("out in"), "{late_eta}");
+}
+
+#[test]
+fn pace_annotation_uses_error_only_below_ten_percent_remaining() {
+    for (used, expected) in [
+        (89.9, Ink::Role(Role::Warning)),
+        (90.0, Ink::Role(Role::Warning)),
+        (90.1, Ink::Role(Role::Error)),
+    ] {
+        let frame = timed_frame(used, Some(1_000_000), Some(NOW_MS + 500_000), 160);
+        let row = frame_row(&frame, "weekly");
+        let annotation = row
+            .iter()
+            .find(|(text, _, _)| text.contains("over pace"))
+            .unwrap();
+        assert_eq!(annotation.2, expected, "{used}% used: {}", joined(row));
+    }
+}
+
+#[test]
+fn bar_cells_separate_filled_cells_from_the_track_at_the_boundary() {
+    let row = super::bar_row(50.0, None, 4);
+    assert_eq!(
+        styled_chars(&row),
+        [
+            ('▆', Ink::Role(Role::Accent)),
+            ('▆', Ink::Role(Role::Accent)),
+            ('▆', Ink::Role(Role::Rule)),
+            ('▆', Ink::Role(Role::Rule)),
+        ]
+    );
+}
+
+#[test]
+fn window_line_width_counts_cells_spaces_and_wide_annotations() {
+    let annotation = vec![
+        super::cell(" · pace".to_owned(), Ink::Plain),
+        super::cell(" · reason".to_owned(), Ink::Muted),
+    ];
+    assert_eq!(super::cells_width(&annotation), 16);
+    assert_eq!(super::window_line_width(0, 0, None, None, None, false), 0);
+    assert_eq!(super::window_line_width(1, 0, None, None, None, false), 2);
+    assert_eq!(
+        super::window_line_width(
+            3,
+            24,
+            Some("50% left"),
+            Some("resets in 1m"),
+            Some(&annotation),
+            false,
+        ),
+        68
+    );
+    assert_eq!(
+        super::window_line_width(
+            3,
+            24,
+            Some("50% left"),
+            Some("resets in 1m"),
+            Some(&annotation),
+            true,
+        ),
+        52
+    );
+}
+
+#[test]
+fn pace_annotations_move_to_a_second_row_below_eighty_columns() {
+    let narrow = timed_frame(50.0, Some(1_000_000), Some(NOW_MS + 500_000), 79);
+    let narrow_window = frame_row(&narrow, "weekly");
+    assert!(!joined(narrow_window).contains("under pace"));
+    assert!(
+        narrow
+            .rows
+            .iter()
+            .any(|row| joined(row).contains("under pace"))
+    );
+    assert_eq!(narrow.rows.len(), 3);
+
+    let wide = timed_frame(50.0, Some(1_000_000), Some(NOW_MS + 500_000), 80);
+    let wide_window = frame_row(&wide, "weekly");
+    assert!(joined(wide_window).contains("under pace"));
+    assert_eq!(wide.rows.len(), 2);
+}
+
+#[test]
+fn a_reset_fits_at_the_exact_line_width_after_name_truncation() {
+    let frame = named_frame(
+        "abcdefghijklmnopqrstu",
+        50.0,
+        None,
+        Some(NOW_MS + 60_000),
+        73,
+    );
+    let row = frame_row(&frame, "abcdef");
+    assert!(joined(row).contains("resets in 1m"), "{}", joined(row));
+}
+
+#[test]
+fn the_figure_fits_when_it_uses_the_last_body_cell() {
+    let frame = named_frame(&"x".repeat(33), 50.0, None, None, 72);
+    let row = frame_row(&frame, "xxx");
+    assert!(joined(row).contains("50% left"), "{}", joined(row));
+}
+
+#[test]
+fn unreachable_reason_omits_empty_text_and_keeps_nonempty_text() {
+    let rows = quota(json!([
+        {"provider": "empty", "credential": "work", "unreachable": true, "reason": ""},
+        {"provider": "failed", "credential": "work", "unreachable": true,
+            "reason": "network failed"},
+    ]));
+    let frame = show(&rows, false);
+    let empty = frame_row(&frame, "unreachable");
+    assert_eq!(joined(empty), "unreachable");
+    assert_eq!(empty[0].2, Ink::Role(Role::Error));
+    let reason = frame
+        .rows
+        .iter()
+        .find(|row| joined(row).contains("network failed"))
+        .unwrap();
+    assert_eq!(joined(reason), "unreachable · network failed");
+    assert_eq!(reason[0].2, Ink::Role(Role::Error));
+    assert_eq!(reason[1].2, Ink::Muted);
 }
