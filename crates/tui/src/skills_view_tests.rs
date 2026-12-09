@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
 
 use super::{SkillEntry, Skills, Visibility, visibility};
 use crate::configure::{SkillsDisabled, SwitchScope};
@@ -19,6 +20,7 @@ use crate::swapped::{Spot, render};
 use contract::events::{SkillInfo, SkillSource};
 
 use crate::text;
+use crate::theme::Role;
 
 const ID: &str = "c_1";
 
@@ -1821,6 +1823,40 @@ fn clicking_the_text_footer_returns_to_the_rows() {
     let mut skills = opened(&fake, &[repository("tdd")]);
     skills.key(&Key::Enter, &ctx(&fake));
     assert!(matches!(skills.key(&Key::Esc, &ctx(&fake)), Act::Close));
+}
+
+#[test]
+fn focused_skill_row_uses_surface_tint_and_accent_gutter() {
+    let fake = fake_with(off(&[], &[]));
+    let skills = opened(&fake, &[repository("focused")]);
+    let frame = skills.frame(110, 24);
+    let selected = skill_row(&skills, "focused");
+    assert_eq!(frame.list.selected(), selected);
+    assert!(frame.list.is_gutter());
+    assert!(frame.list.has_surface_selection());
+
+    let area = Rect::new(0, 0, 110, 24);
+    let mut buf = Buffer::empty(area);
+    render(&frame, area, &mut buf, &mut Vec::new());
+
+    // The title and blank row take two lines; each entry takes one line.
+    let y = u16::try_from(2 + selected - frame.list.top()).expect("a screen row");
+    let mark = &buf[(2, y)];
+    assert_eq!(mark.symbol(), "›");
+    assert_eq!(mark.fg, Role::Accent.color());
+    assert_eq!(mark.bg, Role::Surface.color());
+    assert!(mark.modifier.contains(Modifier::BOLD));
+    for x in 2..53 {
+        assert_eq!(
+            buf[(x, y)].bg,
+            Role::Surface.color(),
+            "selected row is not tinted at column {x}"
+        );
+        assert!(
+            !buf[(x, y)].modifier.contains(Modifier::REVERSED),
+            "selected row is inverted at column {x}"
+        );
+    }
 }
 
 #[test]

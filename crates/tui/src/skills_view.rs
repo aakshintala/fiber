@@ -238,7 +238,7 @@ impl Skills {
             awaiting: Some(id),
             infos: Vec::new(),
             off,
-            list: List::gutter(),
+            list: List::default().gutter_surface(),
             focus: SkillsFocus::Row,
             text: None,
             shadow_stack: Vec::new(),
