@@ -65,17 +65,64 @@ if [[ "$1" == run ]]; then
   shift
   task_path=
   agent=
+  yes=
+  jobs_dir=
+  ak=
+  model=
   while (($#)); do
     case "$1" in
       -p) task_path="$2"; shift 2 ;;
       --agent) agent="$2"; shift 2 ;;
-      *) shift ;;
+      --yes) yes=1; shift ;;
+      --jobs-dir) jobs_dir="$2"; shift 2 ;;
+      --ak) ak="$2"; shift 2 ;;
+      -m) model="$2"; shift 2 ;;
+      *)
+        printf 'unexpected harbor run argument: %s\n' "$1" >&2
+        exit 2
+        ;;
     esac
   done
   [[ -f "$task_path/task.toml" ]]
   grep -Fqx 'network_mode = "allowlist"' "$task_path/task.toml"
   grep -Fqx 'allowed_hosts = ["chatgpt.com"]' "$task_path/task.toml"
-  printf '%s|%s\n' "${task_path##*/}" "$agent" >> "$BENCH_HARBOR_RUNS"
+  expected_jobs_dir="$TMPDIR/fiber-4695-tasks/jobs/${task_path##*/}"
+  [[ "$yes" == 1 ]] || {
+    printf 'Harbor cell %s: missing --yes\n' "${task_path##*/}" >&2
+    exit 1
+  }
+  [[ "$jobs_dir" == "$expected_jobs_dir" ]] || {
+    printf 'Harbor cell %s: wrong --jobs-dir: %s\n' "${task_path##*/}" "$jobs_dir" >&2
+    exit 1
+  }
+  case "$agent" in
+    fiber_agent:FiberAgent)
+      [[ "$ak" == "events_output=$expected_jobs_dir/events.jsonl" ]] || {
+        printf 'Harbor cell %s: wrong Fiber --ak: %s\n' "${task_path##*/}" "$ak" >&2
+        exit 1
+      }
+      [[ -z "$model" ]] || {
+        printf 'Harbor cell %s: unexpected Codex model: %s\n' "${task_path##*/}" "$model" >&2
+        exit 1
+      }
+      ;;
+    codex_agent:CodexBenchIdentity)
+      [[ -z "$ak" ]] || {
+        printf 'Harbor cell %s: unexpected Fiber --ak: %s\n' "${task_path##*/}" "$ak" >&2
+        exit 1
+      }
+      [[ "$model" == openai/gpt-6-luna ]] || {
+        printf 'Harbor cell %s: wrong Codex model: %s\n' "${task_path##*/}" "$model" >&2
+        exit 1
+      }
+      ;;
+    *)
+      printf 'Harbor cell %s: unexpected agent: %s\n' "${task_path##*/}" "$agent" >&2
+      exit 1
+      ;;
+  esac
+  printf '%s|%s|yes=%s|jobs_dir=%s|ak=%s|model=%s\n' \
+    "${task_path##*/}" "$agent" "$yes" "$jobs_dir" "$ak" "$model" >> "$BENCH_HARBOR_RUNS"
   exit 0
 fi
 
@@ -129,7 +176,7 @@ run_case() {
   }
 
   if [[ "$expected_runs" == 1 ]]; then
-    grep -Fqx 'build-cython-ext-fiber-1|fiber_agent:FiberAgent' "$BENCH_HARBOR_RUNS"
+    grep -Fqx "build-cython-ext-fiber-1|fiber_agent:FiberAgent|yes=1|jobs_dir=$TMPDIR/fiber-4695-tasks/jobs/build-cython-ext-fiber-1|ak=events_output=$TMPDIR/fiber-4695-tasks/jobs/build-cython-ext-fiber-1/events.jsonl|model=" "$BENCH_HARBOR_RUNS"
   fi
 }
 
@@ -198,6 +245,10 @@ run_resume_case() {
   first_cell_runs=$(grep -Fc 'build-cython-ext-fiber-1|fiber_agent:FiberAgent' "$BENCH_HARBOR_RUNS" || true)
   [[ "$first_cell_runs" == 1 ]] || {
     printf 'resume completion: first completed cell ran %s times\n' "$first_cell_runs" >&2
+    return 1
+  }
+  grep -Fqx "build-cython-ext-codex-1|codex_agent:CodexBenchIdentity|yes=1|jobs_dir=$TMPDIR/fiber-4695-tasks/jobs/build-cython-ext-codex-1|ak=|model=openai/gpt-6-luna" "$BENCH_HARBOR_RUNS" || {
+    printf 'resume completion: Codex cell did not log its expected flags\n' >&2
     return 1
   }
   duplicate_runs=$(sort "$BENCH_HARBOR_RUNS" | uniq -d)
