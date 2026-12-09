@@ -97,6 +97,34 @@ fn session_log_path(setup: &Setup, id: &str) -> PathBuf {
         .expect("the session's log exists")
 }
 
+const WORKSPACE_IDENTITY_ORDER_DOC: &str = r#"`docs/events.md`, "`workspace_identified`": Durable. A new session writes this event after `session_started` from a background thread."#;
+
+/// Allows the optional identity event while keeping every other kind exact.
+#[track_caller]
+fn kinds_without_optional_workspace_identity(lines: &[Value]) -> Vec<&str> {
+    let identities: Vec<_> = lines
+        .iter()
+        .filter(|line| line["kind"] == "workspace_identified")
+        .collect();
+    assert!(
+        identities.len() <= 1,
+        "at most one identity event: {lines:?}"
+    );
+    if !identities.is_empty() {
+        fakes::event_kinds::assert_order(
+            &support::kinds(lines),
+            ("session_started", "workspace_identified"),
+            fakes::event_kinds::Relation::After,
+            WORKSPACE_IDENTITY_ORDER_DOC,
+        );
+    }
+    lines
+        .iter()
+        .filter(|line| line["kind"] != "workspace_identified")
+        .map(|line| line["kind"].as_str().unwrap())
+        .collect()
+}
+
 /// The `seq` of every `turn_started` in `lines`.
 fn await_workspace_identity(client: &Socket, setup: &Setup, session: &str, roots: &[String]) {
     let identified = until(client, "the session's workspace identity", |line| {
@@ -375,10 +403,7 @@ fn a_rewind_continues_the_session_from_the_latest_turn() {
     });
     // The new log before any prompt is one fresh start continuing the old.
     let new_log = session_log(&setup, &next);
-    let new_kinds: Vec<&str> = new_log
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
+    let new_kinds = kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
         ["session_started", "fiber_started", "extensions_loaded"],
@@ -579,17 +604,15 @@ fn an_at_end_rewind_continues_the_session_from_the_latest_point() {
         line["session_id"] == next && line["kind"] == "extensions_loaded"
     });
     // The new log before any prompt is one fresh start continuing the old
-    // through the admission-time point. The complete ordered kinds are the
-    // three start lines and nothing else.
+    // through the admission-time point. Setting aside the optional
+    // `workspace_identified` event leaves the three start lines and nothing
+    // else.
     // (`docs/extensions.md`: `session_started` is the log's first line,
     // `fiber_started` follows it in a new session, `extensions_loaded` is
     // written before the first model request; `docs/events.md`, "Rewind":
     // "It never starts a turn", so no turn line follows before a prompt.)
     let new_log = session_log(&setup, &next);
-    let new_kinds: Vec<&str> = new_log
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
+    let new_kinds = kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
         ["session_started", "fiber_started", "extensions_loaded"],
@@ -1288,10 +1311,7 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
     // The name rides with the conversation: `session_named` right after
     // `session_started`, unchanged.
     let new_log = session_log(&setup, &next);
-    let new_kinds: Vec<&str> = new_log
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
+    let new_kinds = kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
         [
@@ -1302,10 +1322,11 @@ fn a_rewind_keeps_the_person_name_and_its_pin() {
         ],
         "{new_kinds:?}"
     );
-    assert_eq!(
-        new_log[1]["payload"],
-        json!({"name": "Mine", "by": "person"})
-    );
+    let named = new_log
+        .iter()
+        .find(|line| line["kind"] == "session_named")
+        .expect("the inherited session name is present");
+    assert_eq!(named["payload"], json!({"name": "Mine", "by": "person"}));
     // The listing follows the feed's `run/` scan: wait for the new
     // session's feed entry before listing it, as the feed test does.
     let (watcher, _) = connect_detached_hub(&setup, &hubbed.hub);
@@ -1422,10 +1443,7 @@ fn a_rewind_to_an_ancestor_point_keeps_the_rewound_sessions_person_name() {
     // The rewound session's name rides with the conversation, not the
     // ancestor's: `session_named` right after `session_started`.
     let new_log = session_log(&setup, &next);
-    let new_kinds: Vec<&str> = new_log
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
+    let new_kinds = kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
         [
@@ -1436,10 +1454,11 @@ fn a_rewind_to_an_ancestor_point_keeps_the_rewound_sessions_person_name() {
         ],
         "{new_kinds:?}"
     );
-    assert_eq!(
-        new_log[1]["payload"],
-        json!({"name": "Mine", "by": "person"})
-    );
+    let named = new_log
+        .iter()
+        .find(|line| line["kind"] == "session_named")
+        .expect("the inherited session name is present");
+    assert_eq!(named["payload"], json!({"name": "Mine", "by": "person"}));
 
     // The pin holds in the new session: its model's `name_session` fails
     // `name_pinned` and writes no further name.
@@ -1508,10 +1527,7 @@ fn a_rewind_carries_the_model_name_and_the_new_session_renames_it() {
     });
 
     let new_log = session_log(&setup, &next);
-    let new_kinds: Vec<&str> = new_log
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
+    let new_kinds = kinds_without_optional_workspace_identity(&new_log);
     assert_eq!(
         new_kinds,
         [
@@ -1522,8 +1538,12 @@ fn a_rewind_carries_the_model_name_and_the_new_session_renames_it() {
         ],
         "{new_kinds:?}"
     );
+    let named = new_log
+        .iter()
+        .find(|line| line["kind"] == "session_named")
+        .expect("the inherited session name is present");
     assert_eq!(
-        new_log[1]["payload"],
+        named["payload"],
         json!({"name": "Model name", "by": "model"})
     );
     assert_eq!(
