@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/context_view_tests.rs
+assertion_line: 962
 expression: screen
 ---
  Context  /context
@@ -25,4 +26,4 @@ expression: screen
 
 
   Sizes are approximate: bytes at the session's own tokens-per-byte rate.
-↑↓ move · Esc close
+↑↓/PgUp/PgDn move · Esc close

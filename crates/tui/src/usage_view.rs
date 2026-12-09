@@ -251,7 +251,7 @@ pub(crate) fn frame(fold: &UsageFold, budget: Option<f64>, list: List) -> Frame 
         gutter_mark: ratatui::style::Style::default(),
         below: Vec::new(),
         field: None,
-        footer: "↑↓ move · Enter go to turn · Esc close".to_owned(),
+        footer: "↑↓/PgUp/PgDn move · Enter go to turn · Esc close".to_owned(),
     }
 }
 

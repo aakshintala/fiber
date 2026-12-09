@@ -947,7 +947,7 @@ fn the_context_view_snapshot_is_rendered_through_the_shared_frame() {
     assert_eq!(esc_targets.len(), 1);
     assert_eq!(
         esc_targets.first().map(|target| target.rect),
-        Some(Rect::new(10, 23, 9, 1))
+        Some(Rect::new(20, 23, 9, 1))
     );
     let screen = (0..area.height)
         .map(|y| {
@@ -998,7 +998,7 @@ fn root_breakdown_actions_exclude_messages_and_the_footer_tracks_the_selection()
         list.select(at, initial.rows.len(), initial.rows.len());
         assert_eq!(
             frame(&fold, rate(), sized, list, 80).footer,
-            "↑↓/PgUp/PgDn move · Enter/Space open · Esc close"
+            "↑↓/PgUp/PgDn move · Enter open · Esc close"
         );
     }
     let messages = category_at("messages");

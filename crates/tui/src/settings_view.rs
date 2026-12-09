@@ -2457,7 +2457,7 @@ impl Settings {
             ("→", " open · "),
             ("←", " up · "),
             ("Enter", " pick · "),
-            ("Esc", " cancel"),
+            ("Esc", " back"),
         ]);
         let mut list = browser.list;
         list.select(
@@ -2981,20 +2981,6 @@ fn footer(parts: &[(&str, &str)]) -> (String, Vec<Span>) {
     (plain, spans)
 }
 
-/// The panel-cards checklist's top row, rendered locally: the key's
-/// label with `Esc back` at its right (`docs/tui.md`, "Swapped views",
-/// `/settings`). It is the frame's title, padded to the draw width so
-/// the shared top row draws it whole: with no room left, the shared
-/// row's own `Esc returns` gives way, as it does on a narrow screen.
-/// Every other view keeps the shared row.
-fn cards_top_row(label: &str, width: usize) -> String {
-    const ESC: &str = "Esc back";
-    let room = width.saturating_sub(1);
-    let label = text::cut(label, room.saturating_sub(ESC.len() + 1), "…");
-    let pad = room.saturating_sub(text::width(&label) + ESC.len());
-    format!("{label}{}Esc back", " ".repeat(pad))
-}
-
 impl Settings {
     pub(crate) fn slot_name(&self) -> &'static str {
         self.opener.slot()
@@ -3204,7 +3190,19 @@ impl Settings {
                 ("Tab", " layer · "),
                 ("Delete", " reset · "),
                 ("Ctrl+G", " open file · "),
-                ("Backspace", " erase"),
+                ("Backspace", " erase · "),
+                (
+                    "Esc",
+                    if self
+                        .search
+                        .as_ref()
+                        .is_some_and(|search| !search.query.is_empty())
+                    {
+                        " cancel"
+                    } else {
+                        " close"
+                    },
+                ),
             ])
         } else {
             let horizontal = if self.selected().is_some_and(|row| {
@@ -3489,7 +3487,7 @@ impl Settings {
         } else {
             footer(&[
                 ("↑↓/PgUp/PgDn", " move · "),
-                ("Enter/Space", " edit · "),
+                ("Enter", " edit · "),
                 ("Delete", " remove · "),
                 ("⌥↑⌥↓", " move · "),
                 ("Esc", " back"),
@@ -3571,7 +3569,7 @@ impl Settings {
         Frame {
             footer_action: false,
             joins: Vec::new(),
-            title: cards_top_row(&cards.label, width),
+            title: cards.label.clone(),
             command: "/settings".to_owned(),
             rows,
             list,

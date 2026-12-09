@@ -173,8 +173,8 @@ impl Doctor {
             below: Vec::new(),
             field: None,
             footer: detail.map_or_else(
-                || "↑↓ move · Enter open · Esc close".to_owned(),
-                |_| "↑↓ scroll · Esc back".to_owned(),
+                || "↑↓/PgUp/PgDn move · Enter open · Esc close".to_owned(),
+                |_| "↑↓/PgUp/PgDn scroll · Esc back".to_owned(),
             ),
         };
         if detail.is_some() {

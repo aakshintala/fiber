@@ -871,7 +871,7 @@ fn the_usage_view_snapshot_is_rendered_through_the_shared_frame() {
         .iter()
         .find(|target| target.id == TargetId::View(Spot::Esc))
         .expect("the footer's Esc close text is clickable");
-    assert_eq!(close.rect, Rect::new(29, 23, 9, 1));
+    assert_eq!(close.rect, Rect::new(39, 23, 9, 1));
     assert_eq!(
         targets
             .iter()

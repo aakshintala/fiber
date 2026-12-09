@@ -26,4 +26,4 @@ expression: "drawn(&rules, 80, 24)"
 
 
 
-↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close
+↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc close

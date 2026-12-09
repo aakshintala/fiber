@@ -425,9 +425,9 @@ impl Tools {
         };
         let has_switch = !self.takes().is_empty();
         let footer = if has_switch {
-            "↑↓ move · ←→ switch · Space toggle · Esc close".to_owned()
+            "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close".to_owned()
         } else {
-            "↑↓ move · Esc close".to_owned()
+            "↑↓/PgUp/PgDn move · Esc close".to_owned()
         };
         let advice = if has_switch {
             match cost {
