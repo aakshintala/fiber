@@ -632,3 +632,4 @@ docs/events.md:364-365	fiber-5297	plan	2026-12-09T08:15:31Z	roundhouse-7010-plus
 docs/invocation.md:779-780	fiber-5297	plan	2026-12-09T08:15:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 research/harness-bench/run_trials.sh	fiber-5795	grant	2026-12-09T08:18:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
 research/harness-bench/test_quota_guard.sh	fiber-5795	grant	2026-12-09T08:18:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+Cargo.lock	fiber-5820	grant	2026-12-09T09:10:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5820-yanked-serde	
