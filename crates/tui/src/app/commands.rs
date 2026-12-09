@@ -1413,7 +1413,7 @@ impl App {
                 (Kind::Shell, shell::command(&id, session, command, send))
             }
             (Phase::Attached { session, busy }, None) => {
-                let (kind, command) = if *busy {
+                let (kind, command) = if *busy || self.working_line().is_some() {
                     (Kind::Steer, Command::Steer(args))
                 } else {
                     (Kind::Prompt, Command::Prompt(args))

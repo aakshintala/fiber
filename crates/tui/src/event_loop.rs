@@ -2656,6 +2656,10 @@ mod steer_diagnostic_tests {
     #[test]
     fn enter_records_the_id_of_a_new_pending_steer() {
         let (mut lp, home, session, _peer) = debug_loop(true, true);
+        assert!(
+            lp.app.working_line().is_none(),
+            "this fixture has a busy attached session without a drawn working line"
+        );
         enter(&mut lp, "steer me");
 
         let records = records(home.path());
