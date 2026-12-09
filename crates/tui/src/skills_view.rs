@@ -252,17 +252,8 @@ impl Skills {
     /// The number of rows drawn by the current frame.
     fn shown(&self, ctx: &Ctx<'_>) -> usize {
         let frame = self.frame(ctx.width, ctx.height);
-        let parts: Vec<_> = frame
-            .footer
-            .split(" · ")
-            .enumerate()
-            .flat_map(|(at, part)| {
-                let separator = (at > 0).then(|| (" · ".to_owned(), Style::default()));
-                separator
-                    .into_iter()
-                    .chain(std::iter::once((part.to_owned(), Style::default())))
-            })
-            .collect();
+        // removed: the footer breaker handles separators inside one intact span.
+        let parts = vec![(frame.footer.clone(), Style::default())];
         let footer_extra =
             wrapped_footer_rows(&parts, u16::try_from(ctx.width).unwrap_or(u16::MAX))
                 .len()

@@ -1657,6 +1657,43 @@ fn shortening_the_open_text_clamps_the_pane_and_keeps_the_row() {
     );
 }
 
+#[test]
+fn rereading_the_same_skill_keeps_its_detail_scroll_position() {
+    let body = (0..30)
+        .map(|line| format!("## Markdown line {line}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let fake = text_fake(&body);
+    let mut view = opened(&fake, &[repository("alpha")]);
+    let short = Ctx {
+        height: 12,
+        ..ctx(&fake)
+    };
+    for _ in 0..5 {
+        view.key(&Key::PageDown, &short);
+    }
+    let before = screen(&view, 110, 12);
+    let scroll = view
+        .frame(110, 12)
+        .split_body
+        .expect("wide detail pane")
+        .right_scroll;
+    assert!(scroll > 0, "the detail pane has scrolled: {before}");
+
+    view.reread(&short);
+
+    let after = screen(&view, 110, 12);
+    assert_eq!(
+        view.frame(110, 12)
+            .split_body
+            .expect("wide detail pane")
+            .right_scroll,
+        scroll,
+        "rereading the same skill preserves its detail position"
+    );
+    assert_eq!(after, before, "the rendered view remains at the same line");
+}
+
 /// Four skills each with two details lines, so every selection shrinks
 /// the frame.
 fn detailed_infos() -> Vec<SkillInfo> {
@@ -2007,4 +2044,500 @@ fn wheel_move_clears_and_clamp_preserves_what_was_said() {
     assert!(matches!(skills.wheel(false, &ctx(&fake)), Act::Stay));
     assert_eq!((skills.list.top(), skills.list.selected()), clamped);
     assert_eq!(skills.said, ["held"]);
+}
+
+#[test]
+fn filter_backspace_and_delete_obey_both_caret_edges() {
+    let fake = text_fake("filter body");
+    let mut view = opened(&fake, &[repository("alpha"), personal("beta")]);
+    view.key(&Key::Char('/'), &ctx(&fake));
+    for char in "abcd".chars() {
+        view.key(&Key::Char(char), &ctx(&fake));
+    }
+    view.edit_key(&Edit::LineStart);
+    view.edit_key(&Edit::Right);
+    view.edit_key(&Edit::Right);
+    view.key(&Key::Backspace, &ctx(&fake));
+    view.key(&Key::Char('x'), &ctx(&fake));
+    assert_eq!(
+        view.filter.as_ref().map(|filter| filter.query.as_str()),
+        Some("axcd")
+    );
+    assert!(screen(&view, 110, 24).contains("axcd"));
+
+    view.edit_key(&Edit::LineStart);
+    view.edit_key(&Edit::Right);
+    view.edit_key(&Edit::Right);
+    view.edit_key(&Edit::Delete);
+    assert_eq!(
+        view.filter.as_ref().map(|filter| filter.query.as_str()),
+        Some("axd")
+    );
+    assert!(screen(&view, 110, 24).contains("axd"));
+    view.edit_key(&Edit::LineEnd);
+    view.edit_key(&Edit::Delete);
+    assert_eq!(
+        view.filter.as_ref().map(|filter| filter.query.as_str()),
+        Some("axd")
+    );
+    assert!(screen(&view, 110, 24).contains("axd"));
+}
+
+#[test]
+fn backspace_at_the_start_is_a_noop_that_keeps_the_selected_result() {
+    let fake = text_fake("filter body");
+    let mut view = opened(&fake, &[repository("alpha"), personal("beta")]);
+    view.key(&Key::Char('/'), &ctx(&fake));
+    view.key(&Key::Down, &ctx(&fake));
+    let selected = view.list.selected();
+    view.key(&Key::Backspace, &ctx(&fake));
+    assert_eq!(
+        view.list.selected(),
+        selected,
+        "an empty backspace does not refresh results"
+    );
+    assert_eq!(
+        view.filter.as_ref().map(|filter| filter.query.as_str()),
+        Some("")
+    );
+    let rendered = screen(&view, 110, 24);
+    assert!(rendered.contains("Type to search"), "{rendered}");
+    assert!(
+        rendered.contains("beta"),
+        "the selected result remains visible: {rendered}"
+    );
+}
+
+#[test]
+fn filter_delete_word_and_paste_keep_the_caret_after_the_changed_text() {
+    let fake = text_fake("filter body");
+    let mut word = opened(&fake, &[repository("alpha")]);
+    word.key(&Key::Char('/'), &ctx(&fake));
+    for char in "one two".chars() {
+        word.key(&Key::Char(char), &ctx(&fake));
+    }
+    word.edit_key(&Edit::DeleteWord);
+    word.key(&Key::Char('X'), &ctx(&fake));
+    assert_eq!(
+        word.filter.as_ref().map(|filter| filter.query.as_str()),
+        Some("one X")
+    );
+    assert!(screen(&word, 110, 24).contains("one X"));
+
+    let mut paste = opened(&fake, &[repository("alpha")]);
+    paste.key(&Key::Char('/'), &ctx(&fake));
+    for char in "abcd".chars() {
+        paste.key(&Key::Char(char), &ctx(&fake));
+    }
+    paste.edit_key(&Edit::LineStart);
+    paste.edit_key(&Edit::Right);
+    paste.edit_key(&Edit::Right);
+    paste.edit_key(&Edit::Paste("X\n\tYZ".to_owned()));
+    paste.key(&Key::Char('!'), &ctx(&fake));
+    assert_eq!(
+        paste.filter.as_ref().map(|filter| filter.query.as_str()),
+        Some("abXYZ!cd")
+    );
+    let rendered = screen(&paste, 110, 24);
+    assert!(rendered.contains("abXYZ!cd"), "{rendered}");
+}
+
+#[test]
+fn filter_refresh_selects_the_first_result_and_editing_drops_stale_text() {
+    let fake = text_fake("ALPHA BODY");
+    let mut alpha = repository("alpha");
+    alpha.description = "first".to_owned();
+    let mut beta = personal("beta");
+    beta.description = "second".to_owned();
+    let mut view = opened(&fake, &[alpha, beta]);
+    let beta_row = skill_row(&view, "beta");
+    view.click(Spot::Row(beta_row), &ctx(&fake));
+    view.key(&Key::Char('/'), &ctx(&fake));
+    for char in "alpha".chars() {
+        view.key(&Key::Char(char), &ctx(&fake));
+    }
+    let filtered = screen(&view, 110, 24);
+    assert!(filtered.contains("alpha"), "{filtered}");
+    assert!(!filtered.contains("beta · Personal"), "{filtered}");
+    assert_eq!(
+        view.selected_info().map(|info| info.name.as_str()),
+        Some("alpha")
+    );
+    assert!(view.slot_value()["text"]["open"] == true);
+
+    view.edit_key(&Edit::DeleteToLineStart);
+    view.edit_key(&Edit::Paste("beta".to_owned()));
+    assert_eq!(
+        view.selected_info().map(|info| info.name.as_str()),
+        Some("beta")
+    );
+    let switched = screen(&view, 110, 24);
+    assert!(switched.contains("beta"), "{switched}");
+    assert!(
+        !switched.contains("ALPHA BODY"),
+        "stale text is not shown: {switched}"
+    );
+}
+
+#[test]
+fn shadow_focus_wraps_in_both_directions_and_cell_clicks_require_the_selected_row() {
+    let personal_a_path = "/home/skills/old-personal-a/SKILL.md";
+    let personal_b_path = "/home/skills/old-personal-b/SKILL.md";
+    let builtin_path = "/fiber/docs/skills/old-builtin/SKILL.md";
+    let mut winner = repository("winner");
+    winner.shadows = vec![
+        personal_a_path.to_owned(),
+        personal_b_path.to_owned(),
+        builtin_path.to_owned(),
+    ];
+    let mut personal_a = sourced(
+        "old-personal-a",
+        personal_a_path,
+        SkillSource::Personal,
+        None,
+    );
+    personal_a.shadowed_by = Some(winner.path.clone());
+    let mut personal_b = sourced(
+        "old-personal-b",
+        personal_b_path,
+        SkillSource::Personal,
+        None,
+    );
+    personal_b.shadowed_by = Some(winner.path.clone());
+    let mut builtin = sourced("old-builtin", builtin_path, SkillSource::Builtin, None);
+    builtin.shadowed_by = Some(winner.path.clone());
+    let fake = text_fake("shadow body");
+    let mut view = opened(&fake, &[winner, personal_a, personal_b, builtin]);
+    let winner_row = skill_row(&view, "winner");
+
+    assert!(matches!(
+        view.click(Spot::Cell(winner_row + 1, 0), &ctx(&fake)),
+        Act::Stay
+    ));
+    assert_eq!(
+        view.slot_value()["text"]["name"],
+        "winner",
+        "a cell on another row is inert"
+    );
+    assert!(screen(&view, 110, 24).contains("Esc close"));
+    assert!(matches!(
+        view.click(Spot::Cell(winner_row, 0), &ctx(&fake)),
+        Act::Stay
+    ));
+    assert_eq!(view.slot_value()["text"]["name"], "old-personal-a");
+
+    view.key(&Key::Esc, &ctx(&fake));
+    view.edit_key(&Edit::Right);
+    view.key(&Key::Down, &ctx(&fake));
+    let second = screen(&view, 110, 24);
+    assert!(
+        second
+            .lines()
+            .any(|line| line.contains("› ⤳ shadows") && line.contains("old-personal-b")),
+        "{second}"
+    );
+    view.key(&Key::Down, &ctx(&fake));
+    let third = screen(&view, 110, 24);
+    assert!(
+        third
+            .lines()
+            .any(|line| line.contains("› ⤳ shadows") && line.contains("old-builtin")),
+        "{third}"
+    );
+    view.key(&Key::Down, &ctx(&fake));
+    let wrapped_down = screen(&view, 110, 24);
+    assert!(
+        wrapped_down
+            .lines()
+            .any(|line| line.contains("› ⤳ shadows") && line.contains("old-personal-a")),
+        "{wrapped_down}"
+    );
+    view.key(&Key::Up, &ctx(&fake));
+    let wrapped_up = screen(&view, 110, 24);
+    assert!(
+        wrapped_up
+            .lines()
+            .any(|line| line.contains("› ⤳ shadows") && line.contains("old-builtin")),
+        "{wrapped_up}"
+    );
+    view.key(&Key::Enter, &ctx(&fake));
+    assert_eq!(view.slot_value()["text"]["name"], "old-builtin");
+}
+
+#[test]
+fn rereading_shadow_text_keeps_the_child_open_and_switch_focus_blurs_the_row() {
+    let shadow_path = "/home/skills/old/SKILL.md";
+    let mut winner = repository("winner");
+    winner.shadows = vec![shadow_path.to_owned()];
+    let mut shadow = sourced("old", shadow_path, SkillSource::Personal, None);
+    shadow.shadowed_by = Some(winner.path.clone());
+    let fake = text_fake("detail body");
+    let mut view = opened(&fake, &[winner, shadow]);
+    view.key(&Key::Enter, &ctx(&fake));
+    view.edit_key(&Edit::Right);
+    view.key(&Key::Enter, &ctx(&fake));
+    assert_eq!(view.slot_value()["text"]["name"], "old");
+    view.reread(&ctx(&fake));
+    assert_eq!(
+        view.slot_value()["text"]["name"],
+        "old",
+        "clamping must not replace open shadow text"
+    );
+    let after_reread = screen(&view, 110, 24);
+    assert!(after_reread.contains("Esc back"), "{after_reread}");
+    assert!(
+        view.frame(110, 24)
+            .split_body
+            .as_ref()
+            .is_some_and(|split| {
+                split
+                    .right_header
+                    .iter()
+                    .any(|line| line.iter().any(|cell| cell.0 == "old"))
+            })
+    );
+
+    view.key(&Key::Esc, &ctx(&fake));
+    view.edit_key(&Edit::Right);
+    let focused = screen(&view, 110, 24);
+    let left = focused
+        .lines()
+        .map(|line| line.chars().take(50).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !left.contains("›"),
+        "a switch-focused row is blurred: {left}"
+    );
+    view.edit_key(&Edit::Left);
+    let selected = screen(&view, 110, 24);
+    let left = selected
+        .lines()
+        .map(|line| line.chars().take(50).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        left.contains("› ● winner"),
+        "row focus restores the visible marker: {left}"
+    );
+}
+
+#[test]
+fn scrolling_the_list_does_not_reread_matching_detail_text() {
+    let fake = text_fake("detail body");
+    let infos: Vec<_> = (0..16)
+        .map(|index| repository(&format!("x{index:02}")))
+        .collect();
+    let context = Ctx {
+        width: 110,
+        height: 10,
+        ..ctx(&fake)
+    };
+    let mut view = opened(&fake, &infos);
+    let selected = skill_row(&view, "x04");
+    assert!(view.list.selected() < selected);
+    view.click(Spot::Row(selected), &context);
+    assert_eq!(view.list.top(), 0);
+    assert_eq!(view.slot_value()["text"]["open"], true);
+    let before = screen(&view, 110, 10);
+    assert!(before.contains("detail body"), "{before}");
+
+    if let Ok(mut texts) = fake.texts.lock() {
+        *texts = Err(crate::configure::ConfigureError {
+            code: contract::ErrorCode::IoFailed,
+            message: "unexpected detail reread".to_owned(),
+        });
+    }
+    view.wheel(false, &context);
+
+    assert_eq!(view.list.selected(), selected);
+    assert_eq!(
+        view.list.top(),
+        3,
+        "the list window moved without selection"
+    );
+    assert_eq!(view.slot_value()["text"]["open"], true);
+    let after = screen(&view, 110, 10);
+    assert!(after.contains("detail body"), "{after}");
+    assert!(!after.contains("unexpected detail reread"), "{after}");
+}
+
+#[test]
+fn changing_the_selected_skill_starts_its_detail_text_at_the_top() {
+    let body = (0..30)
+        .map(|line| format!("## Markdown line {line}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let fake = text_fake(&body);
+    let mut view = opened(&fake, &[repository("alpha"), personal("beta")]);
+    let short = Ctx {
+        height: 12,
+        ..ctx(&fake)
+    };
+    for _ in 0..5 {
+        view.key(&Key::PageDown, &short);
+    }
+    let before = screen(&view, 110, 12);
+    assert!(
+        !before.contains("Markdown line 0"),
+        "the first detail line has scrolled out: {before}"
+    );
+    let beta_row = skill_row(&view, "beta");
+    view.click(Spot::Row(beta_row), &short);
+    let split = view.frame(110, 12).split_body.expect("wide detail pane");
+    assert_eq!(split.right_scroll, 0, "a different skill starts at the top");
+    let after = screen(&view, 110, 12);
+    assert!(after.contains("Markdown line 0"), "{after}");
+}
+
+#[test]
+fn hidden_and_shadowed_names_are_muted_in_the_rendered_skill_rows() {
+    let fake = text_fake("detail body");
+    let mut hidden = repository("hidden-skill");
+    hidden.model_invocable = false;
+    let mut shadowed = repository("shadowed-skill");
+    shadowed.shadowed_by = Some("/home/skills/shadowed-skill/SKILL.md".to_owned());
+    let view = opened(&fake, &[repository("visible-skill"), hidden, shadowed]);
+    let area = Rect::new(0, 0, 110, 24);
+    let mut buf = Buffer::empty(area);
+    render(&view.frame(110, 24), area, &mut buf, &mut Vec::new());
+    for (name, should_dim) in [
+        ("visible-skill", false),
+        ("hidden-skill", true),
+        ("shadowed-skill", true),
+    ] {
+        let found = (0..area.height).find_map(|y| {
+            (0..(area.width / 2).saturating_sub(u16::try_from(name.len()).unwrap_or(u16::MAX)))
+                .find(|x| {
+                    name.chars().enumerate().all(|(offset, char)| {
+                        buf[(*x + u16::try_from(offset).unwrap_or(u16::MAX), y)].symbol()
+                            == char.to_string()
+                    })
+                })
+                .map(|x| (x, y))
+        });
+        let (x, y) =
+            found.unwrap_or_else(|| panic!("{name} is not rendered:\n{}", screen(&view, 110, 24)));
+        assert_eq!(
+            buf[(x, y)].modifier.contains(Modifier::DIM),
+            should_dim,
+            "dim state of {name} at ({x}, {y}): {}",
+            screen(&view, 110, 24)
+        );
+    }
+}
+
+#[test]
+fn a_switch_click_on_another_row_uses_that_rows_skill() {
+    let fake = fake_with(off(&[], &[]));
+    let mut alpha = repository("alpha");
+    alpha.description = "alpha description".to_owned();
+    let mut beta = personal("beta");
+    beta.description = "beta description".to_owned();
+    let mut view = opened(&fake, &[alpha, beta]);
+    let beta_row = skill_row(&view, "beta");
+    assert_ne!(view.list.selected(), beta_row);
+
+    view.click(
+        Spot::Switch {
+            row: beta_row,
+            at: 0,
+        },
+        &ctx(&fake),
+    );
+
+    assert_eq!(
+        switched(&fake).last().map(|change| change.1.as_str()),
+        Some("beta"),
+        "the click switches the row it selected"
+    );
+    let rendered = screen(&view, 110, 24);
+    assert!(rendered.contains("beta · personal"), "{rendered}");
+}
+
+#[test]
+fn a_switch_click_retries_missing_text_before_leaving_a_shadow() {
+    let fake = text_fake("detail body");
+    let shadow_path = "/home/skills/old/SKILL.md";
+    let mut winner = repository("winner");
+    winner.shadows = vec![shadow_path.to_owned()];
+    let mut shadow = sourced("old", shadow_path, SkillSource::Personal, None);
+    shadow.shadowed_by = Some(winner.path.clone());
+    let mut view = opened(&fake, &[winner, shadow]);
+    view.edit_key(&Edit::Right);
+    view.key(&Key::Enter, &ctx(&fake));
+    if let Ok(mut texts) = fake.texts.lock() {
+        *texts = Err(crate::configure::ConfigureError {
+            code: contract::ErrorCode::IoFailed,
+            message: "skill text is unavailable".to_owned(),
+        });
+    }
+    view.reread(&ctx(&fake));
+    assert!(screen(&view, 110, 24).contains("Esc back"));
+    let selected = view.list.selected();
+
+    view.click(
+        Spot::Switch {
+            row: selected,
+            at: 0,
+        },
+        &ctx(&fake),
+    );
+
+    assert_eq!(
+        switched(&fake).last().map(|change| change.1.as_str()),
+        Some("winner")
+    );
+    let rendered = screen(&view, 110, 24);
+    assert!(
+        rendered.contains("Esc close"),
+        "the valid switch click leaves shadow text: {rendered}"
+    );
+    assert!(
+        !rendered.contains("Esc back"),
+        "the parent is no longer a shadow stack entry: {rendered}"
+    );
+}
+
+#[test]
+fn list_navigation_uses_the_footer_rows_the_screen_actually_draws() {
+    let fake = fake_with(off(&[], &[]));
+    let infos: Vec<_> = (0..60)
+        .map(|index| repository(&format!("x{index:02}")))
+        .collect();
+    for width in [100usize, 140] {
+        let height = 24usize;
+        let context = Ctx {
+            width,
+            height,
+            ..ctx(&fake)
+        };
+        let mut view = opened(&fake, &infos);
+        let frame = view.frame(width, height);
+        let footer_rows = crate::swapped::wrapped_footer_rows(
+            &[(frame.footer.clone(), ratatui::style::Style::default())],
+            u16::try_from(width).unwrap_or(u16::MAX),
+        )
+        .len();
+        let drawn = crate::swapped::rows_height(&frame, height)
+            .saturating_sub(footer_rows.saturating_sub(1));
+        assert!(drawn > 1, "width {width}: {footer_rows} footer rows");
+        assert_eq!(view.shown(&context), drawn, "width {width}");
+        for _ in 0..drawn.saturating_sub(1) {
+            view.key(&Key::Down, &context);
+        }
+        let rendered = screen(
+            &view,
+            u16::try_from(width).unwrap_or(u16::MAX),
+            u16::try_from(height).unwrap_or(u16::MAX),
+        );
+        assert!(
+            rendered.contains("x00"),
+            "the first skill stays in the visible window at width {width}: {rendered}"
+        );
+        assert!(
+            rendered.contains("Esc close"),
+            "the wrapped footer remains visible: {rendered}"
+        );
+    }
 }

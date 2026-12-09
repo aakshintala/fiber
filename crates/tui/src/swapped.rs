@@ -1532,16 +1532,16 @@ fn render_split_body(
         let row = body_top
             .saturating_add(crate::text::to_u16(header_rows))
             .saturating_add(crate::text::to_u16(drawn));
-        if row < footer {
-            let marker = format!("↓ {more} more lines");
-            let _ = buf.set_stringn(
-                right_x,
-                row,
-                marker,
-                usize::from(right_width),
-                Ink::Muted.style(),
-            );
-        }
+        // removed: the body-row budget puts an eligible overflow marker
+        // strictly above the footer.
+        let marker = format!("↓ {more} more lines");
+        let _ = buf.set_stringn(
+            right_x,
+            row,
+            marker,
+            usize::from(right_width),
+            Ink::Muted.style(),
+        );
     }
 
     if let Some(inline) = frame

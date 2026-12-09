@@ -1966,3 +1966,242 @@ fn swapped_footer_wraps_up_and_targets_only_the_drawn_esc_cells() {
     assert_eq!(text(&cut, 2), "Esc close");
     assert_eq!(cut_targets[0].rect, Rect::new(0, 2, 9, 1));
 }
+
+/// A split view frame with simple detail rows and no content below the list.
+fn split_test_frame() -> Frame {
+    let mut shown = frame(0);
+    shown.below.clear();
+    shown.split_body = Some(SplitBody {
+        minimum_width: 80,
+        right_header: Vec::new(),
+        right_body: Vec::new(),
+        right_scroll: 0,
+    });
+    shown
+}
+
+/// Render a split-view frame and return the consumer-visible buffer and targets.
+fn rendered_split(shown: &Frame, area: Rect) -> (Buffer, Vec<crate::mouse::Target>) {
+    let mut buf = Buffer::empty(area);
+    let mut targets = Vec::new();
+    render(shown, area, &mut buf, &mut targets);
+    (buf, targets)
+}
+
+#[test]
+fn split_cells_target_only_visible_text_and_esc_is_not_a_row_action() {
+    let area = Rect::new(0, 0, 100, 8);
+    let mut shown = split_test_frame();
+    shown.list = List::default().gutter_surface();
+    shown.rows = vec![
+        vec![("Esc-only".to_owned(), Some(Spot::Esc), Ink::Plain)],
+        vec![
+            (String::new(), Some(Spot::Item(7)), Ink::Plain),
+            ("action".to_owned(), Some(Spot::Row(1)), Ink::Plain),
+        ],
+    ];
+    shown.split_body = Some(SplitBody {
+        minimum_width: 80,
+        right_header: vec![vec![
+            (String::new(), Some(Spot::Cell(0, 0)), Style::default()),
+            (
+                "visible".to_owned(),
+                Some(Spot::Switch { row: 0, at: 0 }),
+                Style::default(),
+            ),
+        ]],
+        right_body: Vec::new(),
+        right_scroll: 0,
+    });
+    let (buf, targets) = rendered_split(&shown, area);
+    assert!(
+        text(&buf, 2).starts_with("    Esc-only"),
+        "Esc does not make a selectable row: {}",
+        text(&buf, 2)
+    );
+    assert!(!buf[(2, 2)].modifier.contains(Modifier::BOLD));
+    assert_ne!(buf[(2, 2)].bg, Role::Surface.color());
+    assert!(
+        !targets
+            .iter()
+            .any(|target| target.id == TargetId::View(Spot::Item(7)))
+    );
+    assert!(
+        targets
+            .iter()
+            .any(|target| target.id == TargetId::View(Spot::Row(1)))
+    );
+    assert!(
+        targets
+            .iter()
+            .any(|target| { target.id == TargetId::View(Spot::Switch { row: 0, at: 0 }) })
+    );
+    assert!(
+        !targets
+            .iter()
+            .any(|target| target.id == TargetId::View(Spot::Cell(0, 0)))
+    );
+
+    shown.list.select(
+        1,
+        shown.rows.len(),
+        rows_height(&shown, usize::from(area.height)),
+    );
+    let (selected, _) = rendered_split(&shown, area);
+    assert!(text(&selected, 3).starts_with("  › action"));
+}
+
+#[test]
+fn split_rows_reserve_one_control_gap_and_keep_action_targets_on_the_drawn_lines() {
+    let area = Rect::new(0, 0, 100, 10);
+    let mut shown = split_test_frame();
+    shown.list = List::default().gutter_surface();
+    shown.rows = vec![
+        vec![("row zero".to_owned(), Some(Spot::Row(0)), Ink::Plain)],
+        vec![("shadow one".to_owned(), Some(Spot::Cell(0, 0)), Ink::Plain)],
+        vec![("shadow two".to_owned(), Some(Spot::Cell(0, 1)), Ink::Plain)],
+    ];
+    let (buf, targets) = rendered_split(&shown, area);
+    assert!(text(&buf, 2).contains("row zero"));
+    assert_eq!(
+        text(&buf, 3),
+        "",
+        "the detail controls have a blank spacer before them"
+    );
+    assert!(text(&buf, 4).contains("shadow one"));
+    assert!(text(&buf, 5).contains("shadow two"));
+    for (spot, y) in [
+        (Spot::Row(0), 2),
+        (Spot::Cell(0, 0), 4),
+        (Spot::Cell(0, 1), 5),
+    ] {
+        let target = targets
+            .iter()
+            .find(|target| target.id == TargetId::View(spot))
+            .unwrap();
+        assert_eq!(
+            target.rect.y, y,
+            "target follows the rendered cell {spot:?}"
+        );
+    }
+}
+
+#[test]
+fn split_detail_body_distinguishes_exact_fit_from_overflow_and_empty_space() {
+    let area = Rect::new(0, 0, 100, 6);
+    let mut exact = split_test_frame();
+    exact.split_body = Some(SplitBody {
+        minimum_width: 80,
+        right_header: vec![vec![("Details".to_owned(), None, Style::default())]],
+        right_body: ["first detail", "last detail"]
+            .into_iter()
+            .map(|line| vec![(line.to_owned(), None, Style::default())])
+            .collect(),
+        right_scroll: 0,
+    });
+    let (fit, _) = rendered_split(&exact, area);
+    assert!(text(&fit, 3).contains("first detail"));
+    assert!(text(&fit, 4).contains("last detail"));
+    assert!(!text(&fit, 4).contains("more lines"));
+
+    let mut short = split_test_frame();
+    if let Some(split) = &mut short.split_body {
+        split.right_header = vec![vec![("Details".to_owned(), None, Style::default())]];
+        split.right_body = vec![vec![("first detail".to_owned(), None, Style::default())]];
+    }
+    let (spare, _) = rendered_split(&short, area);
+    assert!(text(&spare, 3).contains("first detail"));
+    assert!(
+        !text(&spare, 4).contains("0 more lines"),
+        "unused body space has no overflow label"
+    );
+
+    let mut overflow = split_test_frame();
+    if let Some(split) = &mut overflow.split_body {
+        split.right_header = vec![vec![("Details".to_owned(), None, Style::default())]];
+        split.right_body = ["first detail", "last detail", "extra detail"]
+            .into_iter()
+            .map(|line| vec![(line.to_owned(), None, Style::default())])
+            .collect();
+    }
+    let (scrolled, _) = rendered_split(&overflow, area);
+    assert!(text(&scrolled, 3).contains("first detail"));
+    assert!(text(&scrolled, 4).contains("2 more lines"));
+    assert!(
+        !text(&scrolled, 5).contains("more lines"),
+        "the marker never covers the footer"
+    );
+}
+
+#[test]
+fn split_chrome_and_notes_stop_at_the_footer_boundary() {
+    let area = Rect::new(0, 0, 100, 3);
+    let mut shown = split_test_frame();
+    shown.chrome = Some(Chrome {
+        top: vec![vec![("too low".to_owned(), Style::default())]],
+        draft: None,
+        footer: Vec::new(),
+    });
+    shown.below = vec!["note one".to_owned(), "note two".to_owned()];
+    let (buf, _) = rendered_split(&shown, area);
+    assert_eq!(
+        text(&buf, 2),
+        "keys · Esc close",
+        "fixed rows and notes do not overwrite the footer"
+    );
+
+    let mut fits = split_test_frame();
+    fits.chrome = Some(Chrome {
+        top: vec![vec![("top row".to_owned(), Style::default())]],
+        draft: None,
+        footer: Vec::new(),
+    });
+    fits.below.clear();
+    let (buf, _) = rendered_split(&fits, Rect::new(0, 0, 100, 4));
+    assert_eq!(text(&buf, 2), "top row");
+    assert_eq!(text(&buf, 3), "keys · Esc close");
+}
+
+#[test]
+fn split_inline_fields_draw_on_the_last_shown_row_but_not_at_or_after_the_boundary() {
+    let area = Rect::new(0, 0, 100, 6);
+    for (row, visible) in [(2, true), (3, false), (4, false)] {
+        let mut shown = split_test_frame();
+        shown.chrome = Some(Chrome {
+            top: Vec::new(),
+            draft: Some(Inline {
+                row,
+                column: 6,
+                text: "draft-marker".to_owned(),
+                caret: 4,
+            }),
+            footer: Vec::new(),
+        });
+        let (buf, _) = rendered_split(&shown, area);
+        let draft_drawn = (0..area.height).any(|y| text(&buf, y).contains("draft-marker"));
+        assert_eq!(draft_drawn, visible, "inline row {row}");
+        assert!(
+            text(&buf, 5).contains("keys"),
+            "the footer remains visible: {}",
+            text(&buf, 5)
+        );
+    }
+
+    let mut field = split_test_frame();
+    field.field = Some(("visible field".to_owned(), 5));
+    let (visible, _) = rendered_split(&field, Rect::new(0, 0, 100, 3));
+    assert!(text(&visible, 1).contains("visible field"));
+    let (hidden, _) = rendered_split(&field, Rect::new(0, 0, 100, 2));
+    assert_eq!(
+        text(&hidden, 1),
+        "keys · Esc close",
+        "a field at the footer boundary is not drawn"
+    );
+
+    let (title_only, _) = rendered_split(&split_test_frame(), Rect::new(0, 0, 100, 1));
+    assert!(text(&title_only, 0).starts_with(" Settings"));
+    assert!(
+        !text(&title_only, 0).contains("keys"),
+        "a footer with no row cannot cover the title"
+    );
+}
