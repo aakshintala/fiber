@@ -448,6 +448,8 @@ impl Tools {
         Frame {
             footer_action: true,
             joins: Vec::new(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
             title: "Tools".to_owned(),
             command: "/tools".to_owned(),

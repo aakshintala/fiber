@@ -460,23 +460,15 @@ pub(crate) fn expect(notes: &mut Vec<String>, what: &str, got: usize, want: usiz
     }
 }
 
-/// Model requests belonging to the turn, as the assistant-message events in
-/// its log. Background compaction-note requests are served separately and do
-/// not consume a turn reply.
-fn turn_model_requests(lines: &[(usize, Value)]) -> usize {
-    count(lines, "assistant_message_started", "", "")
-}
-
 /// The self-checks of a turn that ran `calls` tool calls, one model
-/// request more than that, and no compaction. The background-note request is
-/// not part of the turn's reply count.
-fn check_turn(notes: &mut Vec<String>, lines: &[(usize, Value)], calls: usize) {
-    expect(
-        notes,
-        "model requests",
-        turn_model_requests(lines),
-        calls + 1,
-    );
+/// request more than that, and no compaction.
+fn check_turn(
+    notes: &mut Vec<String>,
+    server: &ProviderServer,
+    lines: &[(usize, Value)],
+    calls: usize,
+) {
+    expect(notes, "model requests", server.requests().len(), calls + 1);
     expect(
         notes,
         "completed tool calls",
@@ -551,7 +543,7 @@ fn busy_turn(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> 
         let (rss, retained) = measured?;
         stopped?;
         let lines = read_log(home, &id)?;
-        check_turn(notes, &lines, TOOL_CALLS);
+        check_turn(notes, home.server(), &lines, TOOL_CALLS);
         busy_turn_samples(rss, retained, &lines, turn.content)
     })
 }
@@ -601,10 +593,9 @@ fn ten_turns(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> 
     let turn = Turn::new();
     let script = ten_turn_script(&turn);
     let home = ctx.home.child(script)?;
-    // The pass counts turn model requests from the session log, where
-    // background-note HTTP requests are not turn replies. The provider
-    // still receives each large request body, so drop them before the pass
-    // holds ten turns of conversation (see #2188).
+    // The pass asserts only the request count, while each request carries
+    // the session's whole conversation so far: retaining every body would
+    // hold tens of gigabytes in the harness (see #2188).
     home.server().drop_bodies();
     in_home(home, |home| {
         for (name, body) in &turn.files {
@@ -678,7 +669,7 @@ fn ten_turns(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> 
         expect(
             notes,
             "model requests",
-            turn_model_requests(&lines),
+            home.server().requests().len(),
             TEN_TURNS * (TOOL_CALLS + 2),
         );
         expect(
@@ -755,7 +746,7 @@ fn fsyncs(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> {
         let strace =
             fs::read_to_string(&out).map_err(|err| format!("reading {}: {err}", out.display()))?;
         let lines = read_log(home, &id)?;
-        check_turn(notes, &lines, TOOL_CALLS);
+        check_turn(notes, home.server(), &lines, TOOL_CALLS);
         Ok(vec![(
             "fsyncs",
             json!({
@@ -804,7 +795,7 @@ fn web_fetch(ctx: &Ctx<'_>, notes: &mut Vec<String>) -> Result<Samples, String> 
         let rss = measured?;
         stopped?;
         expect(notes, "page requests", site.requests().len(), 1);
-        check_turn(notes, &read_log(home, &id)?, 1);
+        check_turn(notes, home.server(), &read_log(home, &id)?, 1);
         Ok(vec![("web_fetch_rss_kib", json!(rss))])
     })
 }

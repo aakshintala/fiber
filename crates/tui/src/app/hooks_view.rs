@@ -19,6 +19,8 @@ pub(crate) fn frame(rows: &[HookInfo], list: List, width: u16) -> Frame {
     Frame {
         footer_action: false,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: "Hooks".to_owned(),
         command: "/hooks".to_owned(),

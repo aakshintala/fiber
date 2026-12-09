@@ -70,6 +70,14 @@ fn turn_started(turn: &str) -> Line {
     )
 }
 
+fn sequenced_turn_started(turn: &str, sequence: u64) -> Line {
+    let mut line = turn_started(turn);
+    if let Line::Session(envelope) = &mut line {
+        envelope.seq = Some(contract::Seq(sequence));
+    }
+    line
+}
+
 fn screen(app: &App, width: u16, height: u16) -> (String, Vec<Target>) {
     let area = Rect::new(0, 0, width, height);
     let mut buffer = Buffer::empty(area);
@@ -123,6 +131,75 @@ fn slash_usage_without_a_session_shows_a_notice_and_opens_nothing() {
     assert!(!app.session_view_open());
     assert!(screen(&app, 80, 24).0.contains("No session on screen."));
     assert_eq!(app.notices.newest(), Some("No session on screen."));
+}
+
+#[test]
+fn enter_on_turn_three_closes_usage_with_its_turn_start_at_the_top() {
+    let mut app = attached(80, 24);
+    for (number, sequence) in (1..=50).zip(0..50) {
+        app.on_line(sequenced_turn_started(&format!("t{number}"), sequence));
+    }
+    let start = app
+        .pages()
+        .seq_row(&SessionId(SESSION.to_owned()), contract::Seq(2), 0)
+        .expect("the third turn start has a conversation row");
+    open_usage(&mut app);
+    let frame = app.session_view_screen(0).expect("the usage frame");
+    let turn_three = frame
+        .rows
+        .iter()
+        .position(|row| row.first().is_some_and(|cell| cell.0.trim() == "turn 3"))
+        .expect("the third turn row");
+    for _ in 0..3 {
+        app.on_key(Key::Down, now());
+    }
+    assert_eq!(
+        app.session_view_screen(0).unwrap().list.selected(),
+        turn_three
+    );
+
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+    assert!(!app.session_view_open());
+    assert_eq!(app.top(), Some(start));
+}
+
+#[test]
+fn enter_on_a_non_turn_usage_row_keeps_the_view_open() {
+    let mut app = attached(80, 24);
+    open_usage(&mut app);
+
+    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
+    assert!(app.session_view_open());
+}
+
+#[test]
+fn clicking_a_usage_turn_row_closes_and_jumps_to_its_turn_start() {
+    let mut app = attached(80, 24);
+    for (number, sequence) in (1..=50).zip(0..50) {
+        app.on_line(sequenced_turn_started(&format!("t{number}"), sequence));
+    }
+    let start = app
+        .pages()
+        .seq_row(&SessionId(SESSION.to_owned()), contract::Seq(2), 0)
+        .expect("the third turn start has a conversation row");
+    open_usage(&mut app);
+    for _ in 0..3 {
+        app.on_key(Key::Down, now());
+    }
+    let turn_three = app
+        .session_view_screen(0)
+        .expect("the usage frame")
+        .list
+        .selected();
+    let (_, targets) = screen(&app, 80, 24);
+    let click_target = targets
+        .iter()
+        .find(|target| target.id == TargetId::View(ViewSpot::Row(turn_three)))
+        .expect("the selected turn row has a rendered click target");
+
+    assert_eq!(app.on_click(click_target.id), Effect::None);
+    assert!(!app.session_view_open());
+    assert_eq!(app.top(), Some(start));
 }
 
 #[test]
@@ -182,7 +259,8 @@ fn escape_in_the_quit_question_does_not_close_the_view() {
 #[test]
 fn down_and_pages_move_the_list_and_page_down_stops_at_the_last_row() {
     let mut app = attached(80, 24);
-    for at in 0..30 {
+    for at in 0..30u64 {
+        app.on_line(sequenced_turn_started(&format!("t{at}"), at));
         app.on_line(usage_line(
             SESSION,
             &format!("g{at}"),
@@ -191,29 +269,92 @@ fn down_and_pages_move_the_list_and_page_down_stops_at_the_last_row() {
         ));
     }
     open_usage(&mut app);
-    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), 0);
+    let frame = app.session_view_screen(0).unwrap();
+    let turn_rows = frame
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(at, row)| {
+            row.first()
+                .is_some_and(|cell| cell.0.trim().starts_with("turn "))
+                .then_some(at)
+        })
+        .collect::<Vec<_>>();
+    let first = *turn_rows.first().expect("turn rows");
+    let last = *turn_rows.last().expect("turn rows");
     app.on_key(Key::Down, now());
-    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), 1);
+    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), first);
     app.on_key(Key::PageDown, now());
-    assert!(app.session_view_screen(0).unwrap().list.selected() > 1);
+    let selected = app.session_view_screen(0).unwrap().list.selected();
+    assert!(selected > first && turn_rows.contains(&selected));
     let before = app.session_view_screen(0).unwrap();
     let page = crate::swapped::rows_height(&before, app.conversation_height())
         .saturating_sub(1)
         .max(1);
-    let remaining = before
-        .rows
-        .len()
-        .saturating_sub(1)
-        .saturating_sub(before.list.selected());
+    let remaining = last.saturating_sub(before.list.selected());
     let pages_past_end = remaining.div_ceil(page).saturating_add(2);
     for _ in 0..pages_past_end {
         app.on_key(Key::PageDown, now());
     }
     let frame = app.session_view_screen(0).unwrap();
-    let last = frame.rows.len().saturating_sub(1);
     assert_eq!(frame.list.selected(), last);
     app.on_key(Key::PageDown, now());
     assert_eq!(app.session_view_screen(0).unwrap().list.selected(), last);
+    assert!(screen(&app, 80, 24).0.contains("Usage"));
+}
+
+#[test]
+fn page_keys_keep_usage_selection_on_turn_rows() {
+    let mut app = attached(80, 24);
+    for at in 0..30u64 {
+        app.on_line(sequenced_turn_started(&format!("t{at}"), at));
+        app.on_line(usage_line(
+            SESSION,
+            &format!("g{at}"),
+            &format!("model/{at:02}"),
+            None,
+        ));
+    }
+    open_usage(&mut app);
+
+    let frame = app.session_view_screen(0).expect("the usage frame");
+    let turn_rows = frame
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(at, row)| {
+            row.first()
+                .is_some_and(|cell| cell.0.trim().starts_with("turn "))
+                .then_some(at)
+        })
+        .collect::<Vec<_>>();
+    let last = *turn_rows.last().expect("turn rows");
+    let page = crate::swapped::rows_height(&frame, app.conversation_height())
+        .saturating_sub(1)
+        .max(1);
+    let plain_page_up = frame.list.selected().saturating_sub(page);
+    assert!(!turn_rows.contains(&plain_page_up));
+
+    app.on_key(Key::PageUp, now());
+    assert!(
+        turn_rows.contains(&app.session_view_screen(0).unwrap().list.selected()),
+        "PageUp settles on a turn row"
+    );
+
+    for _ in 1..turn_rows.len() {
+        app.on_key(Key::Down, now());
+    }
+    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), last);
+    let plain_page_down = last
+        .saturating_add(page)
+        .min(frame.rows.len().saturating_sub(1));
+    assert!(!turn_rows.contains(&plain_page_down));
+
+    app.on_key(Key::PageDown, now());
+    assert!(
+        turn_rows.contains(&app.session_view_screen(0).unwrap().list.selected()),
+        "PageDown settles on a turn row"
+    );
     assert!(screen(&app, 80, 24).0.contains("Usage"));
 }
 
@@ -234,7 +375,7 @@ fn a_footer_esc_click_closes_the_view() {
 }
 
 #[test]
-fn clicking_a_row_selects_it() {
+fn clicking_a_non_turn_usage_row_does_not_focus_it() {
     let mut app = attached(80, 24);
     app.on_line(usage_line(SESSION, "g1", "model/m", None));
     open_usage(&mut app);
@@ -245,7 +386,11 @@ fn clicking_a_row_selects_it() {
             .any(|target| { target.id == TargetId::View(ViewSpot::Row(1)) })
     );
     app.on_click(TargetId::View(ViewSpot::Row(1)));
-    assert_eq!(app.session_view_screen(80).unwrap().list.selected(), 1);
+    assert_eq!(
+        app.session_view_screen(80).unwrap().list.selected(),
+        usize::MAX
+    );
+    assert!(app.session_view_open());
     assert!(screen(&app, 80, 24).0.contains("model/m"));
 }
 
@@ -363,6 +508,7 @@ fn a_session_card_spend_click_opens_usage_and_keeps_the_draft() {
 fn a_panel_click_closes_the_keymap_and_routes_the_next_key_to_usage() {
     let mut app = home_attached(160, 40);
     app.on_line(usage_line(SESSION, "g1", "model/m", None));
+    app.on_line(turn_started("t1"));
     app.on_line(session_line(
         SESSION,
         "session_status",
@@ -386,8 +532,10 @@ fn a_panel_click_closes_the_keymap_and_routes_the_next_key_to_usage() {
     app.on_click(TargetId::Panel(PanelSpot::Usage));
     assert_eq!(app.keymap_top(), None);
     assert!(screen(&app, 160, 40).0.contains("Usage"));
-    app.on_key(Key::Down, now());
-    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), 1);
+    for _ in 0..3 {
+        app.on_key(Key::Down, now());
+    }
+    assert_eq!(app.session_view_screen(0).unwrap().list.selected(), 3);
     assert!(screen(&app, 160, 40).0.contains("Usage"));
 }
 
@@ -473,7 +621,12 @@ fn a_job_started_line_labels_its_delegate_with_the_job_description() {
     app.on_line(delegated_usage_line(DELEGATE, "g1", "model/d"));
     open_usage(&mut app);
     let shown = screen(&app, 100, 40).0;
-    assert!(shown.contains("◆ review the diff · model/d"), "{shown}");
+    assert!(
+        shown
+            .lines()
+            .any(|line| line.contains("◆ review the diff") && line.contains('…')),
+        "{shown}"
+    );
     assert!(!shown.contains("◆ j_1"), "{shown}");
 }
 
@@ -2167,15 +2320,24 @@ fn a_non_row_click_in_a_usage_quota_or_context_view_selects_nothing() {
             assert_eq!(frame.rows.len(), 2, "heading then the window row");
             assert!(text_of(&frame.rows[1]).contains("weekly"));
         }
+        let before_click = selected_session_view_row(&app);
         app.on_click(TargetId::View(ViewSpot::Row(1)));
-        assert_eq!(selected_session_view_row(&app), 1);
+        let selected = selected_session_view_row(&app);
+        if view == SessionView::Usage {
+            assert_eq!(
+                selected, before_click,
+                "a non-turn Usage row click leaves stored selection unchanged"
+            );
+        } else {
+            assert_eq!(selected, 1);
+        }
         // A click that names no row selects nothing: only a row click moves.
         assert_eq!(
             app.on_click(TargetId::View(ViewSpot::Item(7))),
             Effect::None
         );
         assert!(app.session_view_open());
-        assert_eq!(selected_session_view_row(&app), 1);
+        assert_eq!(selected_session_view_row(&app), selected);
     }
     let mut app = attached(80, 24);
     app.on_line(context_preamble());
@@ -2721,6 +2883,7 @@ fn wheel_over_usage_scrolls_the_list_not_the_conversation() {
     let mut app = attached(80, 24);
     long_turns(&mut app, &mut 0, 24);
     for at in 0..30 {
+        app.on_line(turn_started(&format!("t{at}")));
         app.on_line(usage_line(
             SESSION,
             &format!("g{at}"),
@@ -2737,8 +2900,18 @@ fn wheel_over_usage_scrolls_the_list_not_the_conversation() {
         app.on_key(Key::Down, now());
     }
     let frame = app.session_view_screen(0).expect("usage frame");
+    let turn_rows = frame
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(at, row)| {
+            row.first()
+                .is_some_and(|cell| cell.0.trim().starts_with("turn "))
+                .then_some(at)
+        })
+        .collect::<Vec<_>>();
     assert!(frame.rows.len() >= 4, "the list fits three steps");
-    assert_eq!(frame.list.selected(), 3);
+    assert_eq!(frame.list.selected(), turn_rows[2]);
     let shown_top = frame.list.top();
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
@@ -2750,7 +2923,7 @@ fn wheel_over_usage_scrolls_the_list_not_the_conversation() {
     );
     assert_eq!(
         frame.list.selected(),
-        3,
+        turn_rows[2],
         "a selection still on screen stays where it was"
     );
 }

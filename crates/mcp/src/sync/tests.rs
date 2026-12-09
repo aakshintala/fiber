@@ -46,14 +46,9 @@ impl Setup {
     /// Stages one classification of `specs` against `servers`, on a
     /// thread: the wedge tests advance the fake clock past each bound
     /// while the stage parks. Sends the staged sync back with the servers
-    /// it borrowed, so the test stops what the stage left behind.
-    ///
-    /// The receive on the returned channel is a hang guard on a thread
-    /// that launches real child processes, so it takes the `fakes::WAIT`
-    /// bound. A signal cannot replace the bound: a signal after the
-    /// launch would need a hook in `stage_sync`, production code this
-    /// ticket leaves untouched, and the only existing signal, the spawn
-    /// guard, fires before the spawn.
+    /// it borrowed. Tests that need to prove child startup wait for the
+    /// fixture's request signal first; the result receive then guards the
+    /// rest of the stage.
     fn stage_on_thread(
         rows: Vec<SyncRow>,
         servers: crate::start::Servers,
@@ -645,6 +640,7 @@ fn stage_sync_starts_shadows_in_parallel() {
     entered_names.sort();
     assert_eq!(entered_names, vec!["aa".to_owned(), "bb".to_owned()]);
     gate.wait();
+    setup.await_requests(r#""method":"tools/list""#, 2);
     let (outcome, servers) = Deadline::start().recv_or_fail(&result, "the stage to end");
     let staged = outcome.expect("fresh starts stage");
     let owned = setup.owned_inputs(&images);

@@ -872,17 +872,24 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     // The click leaves the pointer on row 0, where it would hover the
     // next view's top row off its tint: move it to a body row first.
     run.write(b"\x1b[<35;1;21M");
-    // `/usage`: the top row, the three bold group headings, and the
+    // `/usage`: the top row, the two required bold group headings,
+    // no delegate heading when this session ran no delegate, and the
     // dim budget row with `budget.usd` set.
     let grid = open_view(&mut run, "usage");
     assert_top_row(&grid, "Usage", "/usage");
-    for heading in ["By turn", "By model", "By delegate"] {
+    let body = &grid.contents;
+    for heading in ["By turn", "By model"] {
         let row = row_with(&grid, heading);
         let at = col_at(&grid, row, heading);
         for (dx, _cell) in heading.chars().enumerate() {
             assert!(grid.cell(at + dx as u16, row).bold, "{heading} is bold");
         }
     }
+    assert!(
+        !body.contains("By delegate"),
+        "By delegate is absent when no delegate ran\n{}",
+        body
+    );
     let budget = row_with(&grid, "budget left $20.00 of $20.00");
     let at = col_at(&grid, budget, "budget left $20.00 of $20.00");
     for dx in 0.."budget left $20.00 of $20.00".chars().count() as u16 {

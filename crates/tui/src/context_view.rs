@@ -593,6 +593,8 @@ fn tool_definitions_frame(fold: &ContextFold, rate: Rate, list: List, width: u16
         command: "/context".to_owned(),
         rows,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         list: if selected_has_action {
             list
         } else {
@@ -764,6 +766,8 @@ fn tool_results_frame(fold: &ContextFold, rate: Rate, list: List, width: u16) ->
         command: "/context".to_owned(),
         rows,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         list: if selected_has_action {
             list
         } else {
@@ -803,6 +807,8 @@ fn tool_definition_frame(fold: &ContextFold, at: usize, list: List, width: u16) 
         command: "/context".to_owned(),
         rows,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         list: list.blur(),
         gutter_mark: ratatui::style::Style::default(),
         below: Vec::new(),
@@ -834,6 +840,8 @@ fn system_prompt_frame(fold: &ContextFold, rate: Rate, list: List, width: u16) -
         command: "/context".to_owned(),
         rows,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         list: list.blur(),
         gutter_mark: ratatui::style::Style::default(),
         below: Vec::new(),
@@ -1029,6 +1037,8 @@ pub(crate) fn frame(
     Frame {
         footer_action: true,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: "Context".to_owned(),
         command: "/context".to_owned(),

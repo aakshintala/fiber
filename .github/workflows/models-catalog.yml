@@ -185,7 +185,7 @@ jobs:
           branch=models-catalog
           title="Update generated model lists"
           body=$(printf 'Generated model lists from models.dev.\n\nRun: %s' "$RUN_URL")
-          pr=$(gh pr list --state open --head "$GITHUB_REPOSITORY_OWNER:$branch" --json number --jq '.[0].number // empty')
+          pr=$(gh pr list --state open --head "$branch" --json number --jq '.[0].number // empty')
           if [ -n "$pr" ]; then
             gh pr edit "$pr" --title "$title" --body "$body"
           else
@@ -206,7 +206,7 @@ jobs:
           trap 'rc=$?; printf "%s\n" "$step_name" > "$logs/failed"; exit "$rc"' ERR
           set -euo pipefail
           branch=models-catalog
-          pr=$(gh pr list --state open --head "$GITHUB_REPOSITORY_OWNER:$branch" --json number --jq '.[0].number // empty')
+          pr=$(gh pr list --state open --head "$branch" --json number --jq '.[0].number // empty')
           if [ -z "$pr" ]; then
             echo "No stale model-list pull request"
             exit 0

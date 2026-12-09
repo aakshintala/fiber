@@ -420,6 +420,8 @@ pub(super) fn render(
         below,
         field: None,
         footer: "↑↓ move · Enter open/send · Space follows Enter · Esc close".to_owned(),
+        split_body: None,
+        title_accessory: None,
         chrome: Some(Chrome {
             top: vec![Vec::new()],
             draft: None,

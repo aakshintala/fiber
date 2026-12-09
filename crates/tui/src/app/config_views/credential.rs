@@ -219,6 +219,8 @@ impl Picker {
         Frame {
             footer_action: false,
             joins: Vec::new(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
             title: "Credentials".to_owned(),
             command: "/credential".to_owned(),
