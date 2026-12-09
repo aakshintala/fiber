@@ -1,0 +1,31 @@
+   Compiling tui v0.0.0 (/tmp/fiber-5844-task3.atiu9pAU/repo/crates/tui)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 56.26s
+────────────
+ Nextest run ID 7454a62f-de91-4727-bd93-fe9d8b208234 with nextest profile: default
+    Starting 1 test across 4 binaries (9320 tests skipped)
+        FAIL [   0.838s] (1/1) tui context_view::tests::paging_residency_paging_traffic_stays_below_a_third_of_baseline
+  stdout ───
+
+    running 1 test
+    test context_view::tests::paging_residency_paging_traffic_stays_below_a_third_of_baseline ... FAILED
+
+    failures:
+
+    failures:
+        context_view::tests::paging_residency_paging_traffic_stays_below_a_third_of_baseline
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9306 filtered out; finished in 0.83s
+
+  stderr ───
+
+    thread 'context_view::tests::paging_residency_paging_traffic_stays_below_a_third_of_baseline' (3027303) panicked at crates/tui/src/context_view_tests.rs:534:5:
+    assertion `left == right` failed: largest entries keep only their metadata
+      left: 104
+     right: 80
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  Cancelling due to test failure
+────────────
+     Summary [   0.866s] 1 test run: 0 passed, 1 failed, 9320 skipped
+        FAIL [   0.838s] (1/1) tui context_view::tests::paging_residency_paging_traffic_stays_below_a_third_of_baseline
+error: test run failed

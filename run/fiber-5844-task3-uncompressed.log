@@ -1,0 +1,218 @@
+   Compiling libc v0.2.189
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling cfg-if v1.0.5
+   Compiling unicode-ident v1.0.26
+   Compiling bitflags v2.13.2
+   Compiling rustix v1.1.6
+   Compiling linux-raw-sys v0.12.1
+   Compiling memchr v2.8.3
+   Compiling thiserror v2.0.21
+   Compiling itoa v1.0.18
+   Compiling unicode-segmentation v1.13.3
+   Compiling foldhash v0.2.0
+   Compiling equivalent v1.0.2
+   Compiling rustversion v1.0.23
+   Compiling allocator-api2 v0.2.21
+   Compiling strsim v0.11.1
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.14
+   Compiling ident_case v1.0.1
+   Compiling signal-hook v0.3.18
+   Compiling unicode-width v0.2.2
+   Compiling either v1.18.0
+   Compiling heck v0.5.0
+   Compiling log v0.4.34
+   Compiling serde_core v1.0.230
+   Compiling static_assertions v1.1.0
+   Compiling ryu v1.0.23
+   Compiling cc v1.5.1
+   Compiling hashbrown v0.17.1
+   Compiling hashbrown v0.16.1
+   Compiling itertools v0.14.0
+   Compiling zmij v1.0.23
+   Compiling getrandom v0.3.4
+   Compiling parking_lot_core v0.9.12
+   Compiling convert_case v0.10.0
+   Compiling critical-section v1.2.0
+   Compiling getrandom v0.4.3
+   Compiling crossbeam-utils v0.8.23
+   Compiling scopeguard v1.2.0
+   Compiling indoc v2.0.7
+   Compiling untrusted v0.9.0
+   Compiling serde_json v1.0.157
+   Compiling smallvec v1.16.2
+   Compiling lock_api v0.4.14
+   Compiling num_threads v0.1.7
+   Compiling num-conv v0.2.2
+   Compiling deranged v0.5.8
+   Compiling crc32fast v1.5.2
+   Compiling regex-syntax v0.8.11
+   Compiling crossbeam-epoch v0.9.21
+   Compiling zerocopy v0.8.59
+   Compiling serde v1.0.230
+   Compiling litrs v1.0.0
+   Compiling time-core v0.1.9
+   Compiling powerfmt v0.2.1
+   Compiling line-clipping v0.3.8
+   Compiling autocfg v1.5.1
+   Compiling aho-corasick v1.1.5
+   Compiling once_cell v1.21.4
+   Compiling simd-adler32 v0.3.10
+   Compiling adler2 v2.0.1
+   Compiling crossbeam-deque v0.8.8
+   Compiling fastrand v2.5.0
+   Compiling bstr v1.13.1
+   Compiling same-file v1.0.6
+   Compiling castaway v0.2.4
+   Compiling miniz_oxide v0.9.1
+   Compiling pulldown-cmark v0.13.6
+   Compiling walkdir v2.5.0
+   Compiling jiff-core v0.1.1
+   Compiling similar v2.7.0
+   Compiling compact_str v0.9.1
+   Compiling lru v0.18.5
+   Compiling quick-error v1.2.3
+   Compiling fnv v1.0.7
+   Compiling bit-vec v0.8.0
+   Compiling unicase v2.9.0
+   Compiling arrayvec v0.7.8
+   Compiling base64 v0.23.1
+   Compiling num-traits v0.2.19
+   Compiling document-features v0.2.12
+   Compiling bit-set v0.8.0
+   Compiling vte v0.15.0
+   Compiling unarray v0.1.4
+   Compiling flate2 v1.1.10
+   Compiling syn v3.0.6
+   Compiling syn v2.0.119
+   Compiling errno v0.3.14
+   Compiling getrandom v0.2.17
+   Compiling mio v1.2.4
+   Compiling time v0.3.55
+   Compiling signal-hook-registry v1.4.8
+   Compiling rand_core v0.9.5
+   Compiling wait-timeout v0.2.1
+   Compiling console v0.16.6
+   Compiling vt100 v0.16.2
+   Compiling parking_lot v0.12.5
+   Compiling ring v0.17.14
+   Compiling rand_xorshift v0.4.0
+   Compiling rand v0.9.5
+   Compiling unicode-truncate v2.0.1
+   Compiling signal-hook-mio v0.2.5
+   Compiling jiff v0.2.38
+   Compiling regex-automata v0.4.18
+   Compiling strum_macros v0.28.0
+   Compiling derive_more-impl v2.1.1
+   Compiling derive_more v2.1.1
+   Compiling darling_core v0.24.1
+   Compiling strum v0.28.0
+   Compiling globset v0.4.20
+   Compiling ppv-lite86 v0.2.21
+   Compiling thiserror-impl v2.0.21
+   Compiling serde_derive v1.0.230
+   Compiling ignore v0.4.33
+   Compiling rand_chacha v0.9.0
+   Compiling kasuari v0.4.12
+   Compiling ratatui-core v0.1.2
+   Compiling crossterm v0.29.0
+   Compiling tempfile v3.27.0
+   Compiling darling_macro v0.24.1
+   Compiling rusty-fork v0.3.1
+   Compiling insta v1.49.0
+   Compiling support v0.0.0 (/tmp/fiber-5844-task3.atiu9pAU/repo/crates/support)
+   Compiling darling v0.24.1
+   Compiling proptest v1.11.0
+   Compiling instability v0.3.14
+   Compiling ratatui-widgets v0.3.2
+   Compiling ratatui-crossterm v0.1.2
+   Compiling fakes v0.0.0 (/tmp/fiber-5844-task3.atiu9pAU/repo/crates/fakes)
+   Compiling contract v0.0.0 (/tmp/fiber-5844-task3.atiu9pAU/repo/crates/contract)
+   Compiling ratatui-macros v0.7.2
+   Compiling ratatui v0.30.2
+   Compiling diag v0.0.0 (/tmp/fiber-5844-task3.atiu9pAU/repo/crates/diag)
+   Compiling tui v0.0.0 (/tmp/fiber-5844-task3.atiu9pAU/repo/crates/tui)
+warning: unused import: `flate2::Compression`
+ --> crates/tui/src/context_view.rs:5:5
+  |
+5 | use flate2::Compression;
+  |     ^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `flate2::write::ZlibEncoder`
+ --> crates/tui/src/context_view.rs:7:5
+  |
+7 | use flate2::write::ZlibEncoder;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: unused import: `Write as _`
+ --> crates/tui/src/context_view.rs:9:26
+  |
+9 | use std::io::{Read as _, Write as _};
+  |                          ^^^^^^^^^^
+
+warning: variants `Compressed` and `Empty` are never constructed
+   --> crates/tui/src/context_view.rs:350:5
+    |
+349 | enum StoredContent {
+    |      ------------- variants in this enum
+350 |     Compressed(Box<[u8]>),
+    |     ^^^^^^^^^^
+351 |     Empty,
+    |     ^^^^^
+    |
+    = note: `StoredContent` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `tui` (lib) generated 4 warnings (run `cargo fix --lib -p tui` to apply 3 suggestions)
+warning: `tui` (lib test) generated 4 warnings (4 duplicates)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 17s
+────────────
+ Nextest run ID 88b6d0f8-2c0c-48da-ab99-509edbb3d0e3 with nextest profile: default
+    Starting 2 tests across 4 binaries (9319 tests skipped)
+        FAIL [   0.011s] (1/2) tui context_view::tests::paging_residency_slot_history_keeps_content_parts_unchanged
+  stdout ───
+
+    running 1 test
+    test context_view::tests::paging_residency_slot_history_keeps_content_parts_unchanged ... FAILED
+
+    failures:
+
+    failures:
+        context_view::tests::paging_residency_slot_history_keeps_content_parts_unchanged
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9306 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'context_view::tests::paging_residency_slot_history_keeps_content_parts_unchanged' (2991299) panicked at crates/tui/src/context_view_tests.rs:567:5:
+    nonempty result content is stored compressed
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  Cancelling due to test failure: 1 test still running
+        FAIL [   0.567s] (2/2) tui context_view::tests::paging_residency_paging_traffic_stays_below_a_third_of_baseline
+  stdout ───
+
+    running 1 test
+    test context_view::tests::paging_residency_paging_traffic_stays_below_a_third_of_baseline ... FAILED
+
+    failures:
+
+    failures:
+        context_view::tests::paging_residency_paging_traffic_stays_below_a_third_of_baseline
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9306 filtered out; finished in 0.55s
+
+  stderr ───
+
+    thread 'context_view::tests::paging_residency_paging_traffic_stays_below_a_third_of_baseline' (2991301) panicked at crates/tui/src/context_view_tests.rs:545:10:
+    nonempty result content is stored compressed
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+────────────
+     Summary [   0.597s] 2 tests run: 0 passed, 2 failed, 9319 skipped
+        FAIL [   0.011s] (1/2) tui context_view::tests::paging_residency_slot_history_keeps_content_parts_unchanged
+        FAIL [   0.567s] (2/2) tui context_view::tests::paging_residency_paging_traffic_stays_below_a_third_of_baseline
+error: test run failed

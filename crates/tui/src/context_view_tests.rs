@@ -524,7 +524,7 @@ fn tool_results_page_shows_every_post_compaction_result_by_size_and_content() {
 }
 
 #[test]
-fn tool_results_paging_content_stays_below_a_third_of_baseline() {
+fn paging_residency_paging_traffic_stays_below_a_third_of_baseline() {
     let mut fold = ContextFold::default();
     for line in crate::paging_session(1).lines() {
         let event: Envelope = serde_json::from_str(line).expect("paging event parses");
@@ -551,7 +551,7 @@ fn tool_results_paging_content_stays_below_a_third_of_baseline() {
 }
 
 #[test]
-fn tool_results_slot_history_keeps_content_parts_unchanged() {
+fn paging_residency_slot_history_keeps_content_parts_unchanged() {
     let mut fold = ContextFold::default();
     fold.fold(&requested("a1", "read"));
     fold.fold(&completed(
@@ -561,6 +561,18 @@ fn tool_results_slot_history_keeps_content_parts_unchanged() {
             json!({"type": "image", "path": "image.png"}),
         ],
     ));
+    fold.fold(&requested("a2", "empty"));
+    fold.fold(&completed(Some("a2"), Vec::new()));
+
+    assert!(
+        fold.results_history[0].content.resident_bytes().is_some(),
+        "nonempty result content is stored compressed"
+    );
+    assert_eq!(
+        fold.results_history[1].content.resident_bytes(),
+        Some(0),
+        "empty result content needs no resident bytes"
+    );
 
     let actual = serde_json::to_vec(&fold.slot_value()).expect("slot value encodes");
     let expected = serde_json::to_vec(&json!({
@@ -579,12 +591,23 @@ fn tool_results_slot_history_keeps_content_parts_unchanged() {
                 {"type": "image", "path": "image.png"}
             ],
             "bytes": 5
+        }, {
+            "tool": "empty",
+            "summary": "",
+            "action": "a2",
+            "content": [],
+            "bytes": 0
         }],
         "largest": [{
             "tool": "read",
             "summary": "",
             "action": "a1",
             "bytes": 5
+        }, {
+            "tool": "empty",
+            "summary": "",
+            "action": "a2",
+            "bytes": 0
         }],
         "names": {},
         "summaries": {},
@@ -592,6 +615,16 @@ fn tool_results_slot_history_keeps_content_parts_unchanged() {
     }))
     .expect("expected slot value encodes");
     assert_eq!(actual, expected);
+
+    fold.results_history[0].content = super::StoredContent::Plain(vec![
+        text_part("alpha".to_owned()),
+        json!({"type": "image", "path": "image.png"}),
+    ]);
+    assert_eq!(
+        serde_json::to_vec(&fold.slot_value()).expect("plain slot value encodes"),
+        expected,
+        "plain fallback content keeps the slot bytes unchanged"
+    );
 }
 
 #[test]

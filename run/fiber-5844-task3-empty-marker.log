@@ -1,0 +1,45 @@
+   Compiling tui v0.0.0 (/tmp/fiber-5844-task3.atiu9pAU/repo/crates/tui)
+warning: variant `Empty` is never constructed
+   --> crates/tui/src/context_view.rs:351:5
+    |
+349 | enum StoredContent {
+    |      ------------- variant in this enum
+350 |     Compressed(Box<[u8]>),
+351 |     Empty,
+    |     ^^^^^
+    |
+    = note: `StoredContent` has a derived impl for the trait `Debug`, but this is intentionally ignored during dead code analysis
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `tui` (lib) generated 1 warning
+warning: `tui` (lib test) generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 58.73s
+────────────
+ Nextest run ID d56ddcbb-eace-41a9-b306-1ddd3d91c4c8 with nextest profile: default
+    Starting 1 test across 4 binaries (9320 tests skipped)
+        FAIL [   0.014s] (1/1) tui context_view::tests::paging_residency_slot_history_keeps_content_parts_unchanged
+  stdout ───
+
+    running 1 test
+    test context_view::tests::paging_residency_slot_history_keeps_content_parts_unchanged ... FAILED
+
+    failures:
+
+    failures:
+        context_view::tests::paging_residency_slot_history_keeps_content_parts_unchanged
+
+    test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9306 filtered out; finished in 0.00s
+
+  stderr ───
+
+    thread 'context_view::tests::paging_residency_slot_history_keeps_content_parts_unchanged' (3059526) panicked at crates/tui/src/context_view_tests.rs:571:5:
+    assertion `left == right` failed: empty result content needs no resident bytes
+      left: Some(10)
+     right: Some(0)
+    note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+  Cancelling due to test failure
+────────────
+     Summary [   0.041s] 1 test run: 0 passed, 1 failed, 9320 skipped
+        FAIL [   0.014s] (1/1) tui context_view::tests::paging_residency_slot_history_keeps_content_parts_unchanged
+error: test run failed

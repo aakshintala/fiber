@@ -1,0 +1,8 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.22s
+────────────
+ Nextest run ID b44bc511-bedb-4818-b599-6bf3a45dde30 with nextest profile: default
+    Starting 2 tests across 4 binaries (9319 tests skipped)
+        PASS [   0.019s] (1/2) tui context_view::tests::paging_residency_slot_history_keeps_content_parts_unchanged
+        PASS [   1.228s] (2/2) tui context_view::tests::paging_residency_paging_traffic_stays_below_a_third_of_baseline
+────────────
+     Summary [   1.272s] 2 tests run: 2 passed, 9319 skipped
