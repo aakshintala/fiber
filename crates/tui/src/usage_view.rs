@@ -382,42 +382,36 @@ impl Widths {
 
     fn line_width(&self, columns: &Columns) -> usize {
         self.label
-            .saturating_add(
-                columns
-                    .input
-                    .then_some(self.input.saturating_add(1))
-                    .unwrap_or(0),
-            )
-            .saturating_add(
-                columns
-                    .output
-                    .then_some(self.output.saturating_add(1))
-                    .unwrap_or(0),
-            )
-            .saturating_add(
-                columns
-                    .cache_read
-                    .then_some(self.cache_read.saturating_add(1))
-                    .unwrap_or(0),
-            )
-            .saturating_add(
-                columns
-                    .cache_write
-                    .then_some(self.cache_write.saturating_add(1))
-                    .unwrap_or(0),
-            )
-            .saturating_add(
-                columns
-                    .billed
-                    .then_some(self.billed.saturating_add(1))
-                    .unwrap_or(0),
-            )
-            .saturating_add(
-                columns
-                    .subscription
-                    .then_some(self.subscription.saturating_add(1))
-                    .unwrap_or(0),
-            )
+            .saturating_add(if columns.input {
+                self.input.saturating_add(1)
+            } else {
+                0
+            })
+            .saturating_add(if columns.output {
+                self.output.saturating_add(1)
+            } else {
+                0
+            })
+            .saturating_add(if columns.cache_read {
+                self.cache_read.saturating_add(1)
+            } else {
+                0
+            })
+            .saturating_add(if columns.cache_write {
+                self.cache_write.saturating_add(1)
+            } else {
+                0
+            })
+            .saturating_add(if columns.billed {
+                self.billed.saturating_add(1)
+            } else {
+                0
+            })
+            .saturating_add(if columns.subscription {
+                self.subscription.saturating_add(1)
+            } else {
+                0
+            })
     }
 }
 
