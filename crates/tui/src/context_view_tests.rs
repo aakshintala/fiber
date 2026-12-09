@@ -524,6 +524,109 @@ fn tool_results_page_shows_every_post_compaction_result_by_size_and_content() {
 }
 
 #[test]
+fn paging_residency_paging_traffic_stays_below_a_third_of_baseline() {
+    let mut fold = ContextFold::default();
+    for line in crate::paging_session(1).lines() {
+        let event: Envelope = serde_json::from_str(line).expect("paging event parses");
+        fold.fold(&event);
+    }
+
+    assert_eq!(
+        std::mem::size_of::<super::Largest>(),
+        std::mem::size_of::<(String, String, Option<String>, u64)>(),
+        "largest entries keep only their metadata"
+    );
+    let resident_bytes = fold
+        .results_history
+        .iter()
+        .try_fold(0usize, |total, result| {
+            total.checked_add(result.content.resident_bytes()?)
+        })
+        .expect("nonempty result content is stored compressed");
+    assert!(
+        resident_bytes <= 3_235_447 / 3,
+        "resident content uses {resident_bytes} bytes"
+    );
+}
+
+#[test]
+fn paging_residency_slot_history_keeps_content_parts_unchanged() {
+    let mut fold = ContextFold::default();
+    fold.fold(&requested("a1", "read"));
+    fold.fold(&completed(
+        Some("a1"),
+        vec![
+            text_part("alpha".to_owned()),
+            json!({"type": "image", "path": "image.png"}),
+        ],
+    ));
+    fold.fold(&requested("a2", "empty"));
+    fold.fold(&completed(Some("a2"), Vec::new()));
+
+    assert!(
+        fold.results_history[0].content.resident_bytes().is_some(),
+        "nonempty result content is stored compressed"
+    );
+    assert_eq!(
+        fold.results_history[1].content.resident_bytes(),
+        Some(0),
+        "empty result content needs no resident bytes"
+    );
+
+    let actual = serde_json::to_vec(&fold.slot_value()).expect("slot value encodes");
+    let expected = serde_json::to_vec(&json!({
+        "preamble": false,
+        "system_prompt": null,
+        "tool_definitions": [],
+        "system": 0,
+        "tools": 0,
+        "results": 5,
+        "results_history": [{
+            "tool": "read",
+            "summary": "",
+            "action": "a1",
+            "content": [
+                {"type": "text", "text": "alpha"},
+                {"type": "image", "path": "image.png"}
+            ],
+            "bytes": 5
+        }, {
+            "tool": "empty",
+            "summary": "",
+            "action": "a2",
+            "content": [],
+            "bytes": 0
+        }],
+        "largest": [{
+            "tool": "read",
+            "summary": "",
+            "action": "a1",
+            "bytes": 5
+        }, {
+            "tool": "empty",
+            "summary": "",
+            "action": "a2",
+            "bytes": 0
+        }],
+        "names": {},
+        "summaries": {},
+        "forked": false
+    }))
+    .expect("expected slot value encodes");
+    assert_eq!(actual, expected);
+
+    fold.results_history[0].content = super::StoredContent::Plain(vec![
+        text_part("alpha".to_owned()),
+        json!({"type": "image", "path": "image.png"}),
+    ]);
+    assert_eq!(
+        serde_json::to_vec(&fold.slot_value()).expect("plain slot value encodes"),
+        expected,
+        "plain fallback content keeps the slot bytes unchanged"
+    );
+}
+
+#[test]
 fn deferred_tool_definition_marker_uses_muted_ink() {
     let mut fold = ContextFold::default();
     fold.fold(&preamble(
