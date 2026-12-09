@@ -751,6 +751,7 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     }
     // settled: the "view" wait shows the completed context frame.
     assert!(
+        // settled: the "view" wait shows the completed context frame.
         grid.contents
             .contains("↑↓/PgUp/PgDn move · Enter/Space open · Esc close")
     );

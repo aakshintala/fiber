@@ -392,7 +392,7 @@ fn the_tools_view_matches_the_doc() {
         ) else {
             return false;
         };
-        let Some(footer) = find_row(grid, "↑↓ move · Esc close") else {
+        let Some(footer) = find_row(grid, "↑↓/PgUp/PgDn move · Esc close") else {
             return false;
         };
         let Some(heading) = find_row(grid, "Built-in") else {
@@ -404,7 +404,7 @@ fn the_tools_view_matches_the_doc() {
             && grid
                 .rows
                 .get(usize::from(footer))
-                .is_some_and(|row| row.trim() == "↑↓ move · Esc close")
+                .is_some_and(|row| row.trim() == "↑↓/PgUp/PgDn move · Esc close")
             && is_bold(grid, heading, "Built-in")
             && is_dim(
                 grid,
