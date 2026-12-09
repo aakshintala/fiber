@@ -501,3 +501,6 @@ crates/worktree/src/lib_tests.rs:625-626	fiber-5297	plan	2026-12-09T03:11:45Z	ro
 crates/worktree/tests/fixtures/fake-git-hang/git:40-41	fiber-5297	plan	2026-12-09T03:11:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 docs/events.md:364-365	fiber-5297	plan	2026-12-09T03:11:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 docs/invocation.md:779-780	fiber-5297	plan	2026-12-09T03:11:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
+crates/cli/src/feedback_tests.rs	fiber-5200	grant	2026-12-09T03:43:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/main/tests/commands/doctor.rs	fiber-5200	grant	2026-12-09T03:43:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
+crates/main/tests/commands/doctor_command.rs	fiber-5200	grant	2026-12-09T03:43:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5200-view	
