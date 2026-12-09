@@ -113,7 +113,7 @@ At trial time Harbor's built-in Codex agent copies ~/.codex/auth.json into each 
 
 ### Full run for #5795
 
-After the required local logins and a live quota check, switchyard runs `bash research/harness-bench/run_trials.sh`. Set `BENCH_QUOTA_BIN` to the quota script before starting. The runner creates `expected-cells.tsv` for the 126 expected cells and checks quota before every Harbor cell. At 39% or lower it stops cleanly with the manifest retained. A missing or unparsable Weekly line, or a failed quota command, stops nonzero with the manifest retained. Run both arms with the sandbox off. Do not publish a cross-arm comparison until all 126 cells have terminal records.
+After the required local logins and a live quota check, switchyard runs `bash research/harness-bench/run_trials.sh`. Set `BENCH_QUOTA_BIN` to the quota script before starting. The runner creates `expected-cells.tsv` for the 126 expected cells and checks quota before every pending Harbor cell. A successful cell is removed from the manifest, so a rerun skips completed cells. At 39% or lower it exits 75 (`EX_TEMPFAIL`) with the remaining manifest retained. A missing or unparsable Weekly line, or a failed quota command, exits nonzero with the remaining manifest retained. Run both arms with the sandbox off. Do not publish a cross-arm comparison until all 126 cells have terminal records.
 
 Note for switchyard's Codex steps: Harbor's built-in codex arm uploads `auth.json` only when `CODEX_FORCE_AUTH_JSON=1` or `CODEX_AUTH_JSON_PATH` is set (`harbor/agents/installed/codex.py:2158-2159`), so set one of them when running the Codex steps in `run_trials.sh`.
 

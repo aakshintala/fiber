@@ -21,6 +21,7 @@ case "$BENCH_QUOTA_CASE:$count" in
   equal:2) percent=39 ;;
   above:1) percent=41 ;;
   above:2) percent=39 ;;
+  resume:2) percent=39 ;;
   missing:1|unparsable:1|failed:1) percent=100 ;;
   missing:2)
     printf 'quota status unavailable\n'
@@ -132,11 +133,90 @@ run_case() {
   fi
 }
 
-run_case below 0 0 1
-run_case equal 0 1 2
-run_case above 0 1 2
+run_resume_case() {
+  local case_root="$test_root/resume"
+  local manifest
+  local actual_status actual_runs actual_quota_calls duplicate_runs first_cell_runs
+
+  mkdir -p "$case_root/home/.local/bin" "$case_root/tmp"
+  cp "$test_root/harbor" "$case_root/home/.local/bin/harbor"
+  : > "$case_root/harbor-runs.log"
+  export HOME="$case_root/home"
+  export TMPDIR="$case_root/tmp"
+  export BENCH_QUOTA_BIN="$test_root/quota"
+  export BENCH_QUOTA_CASE=resume
+  export BENCH_QUOTA_COUNT="$case_root/quota-count"
+  export BENCH_HARBOR_RUNS="$case_root/harbor-runs.log"
+  manifest="$TMPDIR/fiber-4695-tasks/expected-cells.tsv"
+
+  if bash "$repo_root/research/harness-bench/run_trials.sh"; then
+    actual_status=0
+  else
+    actual_status=$?
+  fi
+  [[ "$actual_status" == 75 ]] || {
+    printf 'resume stop: expected exit 75, got %s\n' "$actual_status" >&2
+    return 1
+  }
+  [[ "$(wc -l < "$BENCH_HARBOR_RUNS" | tr -d ' ')" == 1 ]] || {
+    printf 'resume stop: expected one completed Harbor cell\n' >&2
+    return 1
+  }
+  [[ "$(wc -l < "$manifest" | tr -d ' ')" == 125 ]] || {
+    printf 'resume stop: expected 125 pending cells in the manifest\n' >&2
+    return 1
+  }
+  ! grep -Fqx $'terminal-bench/build-cython-ext\tfiber\t1' "$manifest" || {
+    printf 'resume stop: completed cell remained in the manifest\n' >&2
+    return 1
+  }
+  grep -Fqx $'terminal-bench/build-cython-ext\tcodex\t1' "$manifest" || {
+    printf 'resume stop: next unfinished cell was missing from the manifest\n' >&2
+    return 1
+  }
+
+  if bash "$repo_root/research/harness-bench/run_trials.sh"; then
+    actual_status=0
+  else
+    actual_status=$?
+  fi
+  [[ "$actual_status" == 0 ]] || {
+    printf 'resume completion: expected exit 0, got %s\n' "$actual_status" >&2
+    return 1
+  }
+
+  actual_runs=$(wc -l < "$BENCH_HARBOR_RUNS" | tr -d ' ')
+  [[ "$actual_runs" == 126 ]] || {
+    printf 'resume completion: expected 126 total Harbor cells, got %s\n' "$actual_runs" >&2
+    return 1
+  }
+  actual_quota_calls=$(<"$BENCH_QUOTA_COUNT")
+  [[ "$actual_quota_calls" == 127 ]] || {
+    printf 'resume completion: expected 127 quota checks, got %s\n' "$actual_quota_calls" >&2
+    return 1
+  }
+  first_cell_runs=$(grep -Fc 'build-cython-ext-fiber-1|fiber_agent:FiberAgent' "$BENCH_HARBOR_RUNS" || true)
+  [[ "$first_cell_runs" == 1 ]] || {
+    printf 'resume completion: first completed cell ran %s times\n' "$first_cell_runs" >&2
+    return 1
+  }
+  duplicate_runs=$(sort "$BENCH_HARBOR_RUNS" | uniq -d)
+  [[ -z "$duplicate_runs" ]] || {
+    printf 'resume completion: duplicate Harbor cells ran:\n%s\n' "$duplicate_runs" >&2
+    return 1
+  }
+  [[ ! -s "$manifest" ]] || {
+    printf 'resume completion: manifest still contains pending cells\n' >&2
+    return 1
+  }
+}
+
+run_case below 75 0 1
+run_case equal 75 1 2
+run_case above 75 1 2
 run_case missing 1 1 2
 run_case unparsable 1 1 2
 run_case failed 1 1 2
+run_resume_case
 
-printf 'quota guard: 6 fake-quota cases passed (39/40/41%%, missing, unparsable, failed)\n'
+printf 'quota guard: 7 fake-quota cases passed (39/40/41%%, missing, unparsable, failed, stop/resume)\n'

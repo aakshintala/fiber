@@ -83,17 +83,18 @@ tasks=(
   "terminal-bench/vulnerable-secret"
 )
 
-# The manifest is created before any cell starts, so a quota stop leaves the
-# expected work visible for a later resume.
 samples=(1 2 3)
+# The manifest contains cells that have not completed. Successful cells are
+# removed, so a later invocation resumes without repeating their model calls.
 manifest="$base/expected-cells.tsv"
-: > "$manifest"
-for task in "${tasks[@]}"; do
-  for sample in "${samples[@]}"; do
-    printf '%s\tfiber\t%s\n' "$task" "$sample" >> "$manifest"
-    printf '%s\tcodex\t%s\n' "$task" "$sample" >> "$manifest"
+if [[ ! -f "$manifest" ]]; then
+  for task in "${tasks[@]}"; do
+    for sample in "${samples[@]}"; do
+      printf '%s\tfiber\t%s\n' "$task" "$sample" >> "$manifest"
+      printf '%s\tcodex\t%s\n' "$task" "$sample" >> "$manifest"
+    done
   done
-done
+fi
 for task in "${tasks[@]}"; do
   "$harbor" task download "$task" -o "$registry" --overwrite
 done
@@ -129,6 +130,19 @@ quota_guard() {
   fi
 }
 
+remove_completed_cell() {
+  local task="$1"
+  local arm="$2"
+  local sample="$3"
+  local next_manifest
+
+  next_manifest=$(mktemp "$base/expected-cells.XXXXXX")
+  awk -F '\t' -v completed_task="$task" -v completed_arm="$arm" -v completed_sample="$sample" \
+    '!($1 == completed_task && $2 == completed_arm && $3 == completed_sample)' \
+    "$manifest" > "$next_manifest"
+  mv -- "$next_manifest" "$manifest"
+}
+
 run_pair() {
   local task="$1"
   local agent="$2"
@@ -138,6 +152,11 @@ run_pair() {
   local short="${task##*/}"
   local copy="$base/$short-$arm-$sample"
   local quota_status
+  local cell="$task"$'\t'"$arm"$'\t'"$sample"
+
+  if ! grep -Fqx -- "$cell" "$manifest"; then
+    return 0
+  fi
 
   if quota_guard; then
     :
@@ -145,7 +164,7 @@ run_pair() {
     quota_status=$?
     if [[ "$quota_status" == 2 ]]; then
       printf 'quota guard: expected-cell manifest retained at %s\n' "$manifest" >&2
-      exit 0
+      exit 75
     fi
     printf 'quota guard: refusing cell; expected-cell manifest retained at %s\n' "$manifest" >&2
     exit "$quota_status"
@@ -155,6 +174,7 @@ run_pair() {
   cp -r "$registry/$short" "$copy"
   add_agent_allowlist "$copy/task.toml" "$host"
   "$harbor" run -p "$copy" --agent "$agent"
+  remove_completed_cell "$task" "$arm" "$sample"
 }
 
 for task in "${tasks[@]}"; do
