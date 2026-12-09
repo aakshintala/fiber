@@ -636,3 +636,8 @@ docs/events.md:364-365	fiber-5297	plan	2026-12-09T08:15:31Z	roundhouse-7010-plus
 docs/invocation.md:779-780	fiber-5297	plan	2026-12-09T08:15:31Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5297-resume-refusal-redo	
 research/harness-bench/run_trials.sh	fiber-5795	grant	2026-12-09T08:18:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
 research/harness-bench/test_quota_guard.sh	fiber-5795	grant	2026-12-09T08:18:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5795-harbor-full	
+crates/main/tests/session_turns/reload.rs	fiber-3093	grant	2026-12-09T08:33:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3093-reload-flake	
+crates/main/tests/support/mod.rs	fiber-3093	grant	2026-12-09T08:33:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3093-reload-flake	
+crates/main/src/reload.rs	fiber-3093	grant	2026-12-09T08:33:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3093-reload-flake	
+crates/main/src/session_extensions.rs	fiber-3093	grant	2026-12-09T08:33:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3093-reload-flake	
+crates/mcp/src/slot/mod.rs	fiber-3093	grant	2026-12-09T08:33:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3093-reload-flake	
