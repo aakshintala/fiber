@@ -6,6 +6,7 @@
 //! "What a budget covers").
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
@@ -13,10 +14,11 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use fakes::{ProviderServer, Response, TempDir, Watchdog};
+use fakes::{ProviderServer, Request, Response, TempDir, Watchdog};
 use serde_json::{Value, json};
 
 use crate::run::{STOP, System};
@@ -178,9 +180,60 @@ pub(crate) struct Home {
     diagnostic_logs: Option<DiagnosticLogs>,
 }
 
+const COMPACTION_NOTE_REQUEST: &str =
+    "Fiber is about to restart your context. Write a compaction note.";
+
+/// Whether the request's final user input asks Fiber to write a compaction note.
+fn is_compaction_note_request(request: &Request) -> bool {
+    if request.path.split('?').next() != Some("/v1/responses") {
+        return false;
+    }
+    let Ok(body) = serde_json::from_slice::<Value>(&request.body) else {
+        return false;
+    };
+    let Some(input) = body.get("input").and_then(Value::as_array) else {
+        return false;
+    };
+    let Some(last) = input.last() else {
+        return false;
+    };
+    last.get("role").and_then(Value::as_str) == Some("user")
+        && last
+            .get("content")
+            .and_then(Value::as_str)
+            .is_some_and(|text| text.starts_with(COMPACTION_NOTE_REQUEST))
+}
+
+/// Whether the next scripted response is a foreground compaction's note.
+fn is_compaction_note_reply(response: &Response) -> bool {
+    let marker = crate::busy::COMPACTION_NOTE.as_bytes();
+    response
+        .body
+        .windows(marker.len())
+        .any(|part| part == marker)
+}
+
+/// Answers a background note without advancing the turn's ordered reply script.
+pub(crate) fn response_for_request(
+    request: &Request,
+    replies: &Mutex<VecDeque<Response>>,
+) -> Response {
+    let mut replies = replies.lock().unwrap_or_else(PoisonError::into_inner);
+    if is_compaction_note_request(request) && !replies.front().is_some_and(is_compaction_note_reply)
+    {
+        return crate::busy::text_reply(crate::busy::COMPACTION_NOTE, 0);
+    }
+    replies.pop_front().unwrap_or_else(|| {
+        Response::status(
+            500,
+            r#"{"error":"fakes: no scripted response left for this request"}"#,
+        )
+    })
+}
+
 impl Home {
     /// Copies `fiber` into a new root and installs the provider and the
-    /// configuration. The provider answers no request.
+    /// configuration with no turn replies scripted.
     pub(crate) fn new(fiber: &Path) -> Result<Self, String> {
         Self::start(fiber, [], None, None, false)
     }
@@ -193,9 +246,10 @@ impl Home {
         Ok((home, logs))
     }
 
-    /// A new home from this home's copy of `fiber`, its provider answering
-    /// each request with the next response of `script`. It shares this
-    /// home's sink, so it is debug when this home is.
+    /// A new home from this home's copy of `fiber`. Background compaction-note
+    /// requests are answered separately; every other request consumes the next
+    /// response of `script`. It shares this home's sink, so it is debug when
+    /// this home is.
     pub(crate) fn child(&self, script: impl IntoIterator<Item = Response>) -> Result<Self, String> {
         self.child_with_paced(script, false)
     }
@@ -250,8 +304,11 @@ impl Home {
         keep_exited: Option<usize>,
         paced: bool,
     ) -> Result<Self, String> {
-        let server = ProviderServer::start(script)
-            .map_err(|err| format!("starting the fake provider: {err}"))?;
+        let replies = Mutex::new(script.into_iter().collect::<VecDeque<_>>());
+        let server = ProviderServer::start_responding(move |request| {
+            response_for_request(request, &replies)
+        })
+        .map_err(|err| format!("starting the fake provider: {err}"))?;
         let relay = if paced {
             Some(
                 spawn_relay(&server.url())
