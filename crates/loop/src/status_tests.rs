@@ -245,6 +245,36 @@ fn person_git_uses_origin_and_local_default_fallbacks_and_omits_unknowns() {
 }
 
 #[test]
+fn person_git_uses_origin_fallback_when_other_remotes_exist() {
+    let root = fakes::TempDir::new("status-person-git-origin-fallback");
+    let workspace = root.path().join("workspace");
+    person_git_repo(&workspace, "topic");
+    git_setup(
+        &workspace,
+        &[
+            "remote",
+            "add",
+            "upstream",
+            "https://example.invalid/upstream",
+        ],
+    );
+    git_setup(
+        &workspace,
+        &["remote", "add", "origin", "https://example.invalid/repo"],
+    );
+    // A direct origin/HEAD has no symbolic target and must not become a default.
+    git_setup(
+        &workspace,
+        &["update-ref", "refs/remotes/origin/HEAD", "HEAD"],
+    );
+
+    let clock = support::clock::System;
+    let git = super::person_git(&workspace, &clock).expect("branch metadata is available");
+    assert_eq!(git.upstream.as_deref(), Some("origin"));
+    assert!(git.default.is_empty());
+}
+
+#[test]
 fn driver_git_captures_facts_only_for_driver_messages() {
     let root = fakes::TempDir::new("status-driver-git-origin");
     let workspace = root.path().join("workspace");
