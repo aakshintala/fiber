@@ -52,3 +52,6 @@ crates/main/tests/screens/journeys.rs:1150-1150	fiber-5857	plan	2026-12-10T00:44
 crates/main/tests/screens/snapshots/screens__journeys__image_paste_pasted.snap:3-3	fiber-5857	plan	2026-12-10T00:44:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
 crates/main/tests/screens/snapshots/screens__journeys__image_paste_pasted.snap:6-6	fiber-5857	plan	2026-12-10T00:44:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
 scripts/release-stamp-version	fiber-5857	plan	2026-12-10T00:44:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5857-nightly-version	
+crates/main/tests/providers/quota_fetch_session.rs	fiber-3639	grant	2026-12-10T01:19:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota.rs	fiber-3639	grant	2026-12-10T01:19:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota_tests.rs	fiber-3639	grant	2026-12-10T01:19:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
