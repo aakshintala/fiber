@@ -2464,6 +2464,7 @@ fn compaction_configuration_reaches_a_resumed_session() {
     ])
     .unwrap();
     setup.provider_with_defaults(&server);
+    compaction_trigger(&setup);
     let request_mark = server.mark();
     let first = setup.tools_run(&["ask", "one"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
@@ -3330,6 +3331,7 @@ fn a_first_stage_allow_that_takes_several_tokens_runs_the_reviewed_call() {
 
     let request_mark = server.mark();
     let run = setup.tools_run(&["ask", "save the snippet"]);
+    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let expected = [
         &SESSION_START[..],
         &REVIEW_ALLOW_CALL[..],
