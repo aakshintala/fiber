@@ -122,3 +122,4 @@ crates/loop/tests/invariants.rs	fiber-5889	plan	2026-12-10T13:51:18Z	roundhouse-
 crates/loop/src/prompt_tests.rs	fiber-5889	plan	2026-12-10T13:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 reviewer.md	fiber-5889	plan	2026-12-10T13:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 crates/main/tests/support/review_sweep.rs	fiber-5889	plan	2026-12-10T13:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
+crates/main/tests/extension_host/extension_diagnostics.rs	fiber-5899	grant	2026-12-10T14:49:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5899-diagnostics-wait-order	
