@@ -421,6 +421,10 @@ fn require_confined_marker(
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the test wrapper preserves the existing injected execution boundary"
+)]
 pub(super) fn execute_inner_with_session(
     program: &Path,
     command: &str,
