@@ -3353,15 +3353,12 @@ fn lived_home_twenty_five_shadowed_notices_show_once_per_run() {
             // the overlay close, removes the stacked notice, so the
             // second session's absence is observable without waiting for
             // the fade.
-            focus_notice(&mut run, "skills are shadowed");
-            let grid = run.screen();
-            assert!(
+            let notice_mark = focus_notice(&mut run, "skills are shadowed");
+            run.wait_screen(notice_mark, "the notice focused", |grid| {
                 grid.rows
                     .iter()
-                    .any(|row| row.contains("25 skills are shadowed")),
-                "the notice remains focused: {}",
-                grid.contents
-            );
+                    .any(|row| row.contains("25 skills are shadowed"))
+            });
             let mut cross_mark = run.write(b"\x1b[B");
             // The cross's own look, or the row already gone: the ✕ cell
             // alone reversed (the box look reverses the whole row, so a

@@ -362,6 +362,8 @@ fn a_finished_title_mark_pairs_with_its_complete_frame() {
     let finished = run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
     assert_eq!(finished.byte(), b"before".len() + output.len());
     assert_eq!(finished.frame(), from.frame() + 1);
+    // settled: the frame and title were submitted together, and the
+    // finished Mark preserves their same-chunk pairing.
     assert!(run.screen().contents.contains("completed"));
     assert_eq!(run.turn_finished(from), finished);
 }

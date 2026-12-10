@@ -531,10 +531,11 @@ pub(crate) fn notice_step(row: &[bool]) -> Option<&'static [u8]> {
 /// waiting for the focus look to move each time. Returns only when the
 /// row carrying `code` has its second cell reversed, so the box spans
 /// the row past the grip and Enter opens it; never writes Enter, so it
-/// never dismisses. Every wait goes through `wait_screen` under the
-/// run's one deadline.
+/// never dismisses. Returns the Mark for the last focus input so callers
+/// can wait on its resulting screen. Every wait goes through
+/// `wait_screen` under the run's one deadline.
 #[track_caller]
-pub(crate) fn focus_notice(run: &mut Run, code: &str) {
+pub(crate) fn focus_notice(run: &mut Run, code: &str) -> Mark {
     assert!(
         !code.is_empty(),
         "focus_notice needs a non-empty notice code"
@@ -543,7 +544,7 @@ pub(crate) fn focus_notice(run: &mut Run, code: &str) {
     let before = reversed_cells(&grid);
     // The input cursor is reversed too; wait for Tab to move the focus,
     // not for that existing cursor to satisfy the focus predicate.
-    let mark = run.write(b"\x1b[Z");
+    let mut mark = run.write(b"\x1b[Z");
     grid = run.wait_screen(mark, "a focused row", |next| reversed_cells(next) != before);
     let (_, rows) = grid.size();
     for _ in 0..=rows {
@@ -558,9 +559,9 @@ pub(crate) fn focus_notice(run: &mut Run, code: &str) {
         let (cols, _) = grid.size();
         let row: Vec<bool> = (0..cols).map(|x| grid.cell(x, y).inverse).collect();
         let Some(key) = notice_step(&row) else {
-            return;
+            return mark;
         };
-        let mark = run.write(key);
+        mark = run.write(key);
         let before = reversed_cells(&grid);
         grid = run.wait_screen(mark, "the focus moved", |next| {
             reversed_cells(next) != before
