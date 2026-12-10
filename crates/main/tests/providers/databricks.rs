@@ -1671,18 +1671,22 @@ fn gateway_only_picker_shows_the_stable_id() {
     });
     assert!(
         picker
+            // settled: the grid the wait above returned
             .rows
             .iter()
             .any(|row| row.contains("databricks-claude-fable-5-2")),
         "the picker names the stable id: {:?}",
+        // settled: the grid the wait above returned
         picker.rows
     );
     assert!(
         picker
+            // settled: the grid the wait above returned
             .rows
             .iter()
             .all(|row| !row.contains("system.ai.claude-fable-5-2")),
         "the picker does not show the wire name: {:?}",
+        // settled: the grid the wait above returned
         picker.rows
     );
     tui.write(b"\x03\x03\r");
