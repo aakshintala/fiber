@@ -693,8 +693,9 @@ fn report_child(signalled: bool) {
 /// the suite. The driver advances the clock to exactly `until` once `finish`
 /// parks (settling the write first when `settle` holds), then resends the
 /// post-advance wake until `finish` returns. Clock park registration precedes
-/// entry into the condvar wait, so that first wake can be lost. Any divergence
-/// — no park, a wrong park, a bound the advance overshoots, or a `finish` that
+/// entry into the condvar wait, leaving a registration-to-wait window where
+/// the wake can be lost; the resend closes that window. Any divergence — no
+/// park, a wrong park, a bound the advance overshoots, or a `finish` that
 /// never returns — marks `rescued` and releases `finish` through the shared flag,
 /// and the test fails on `rescued`.
 ///
@@ -719,7 +720,6 @@ fn drive_identity_finish(
     // which moves on the first park whatever the wall clock reads.
     const ADVANCE_PAUSE: Duration = Duration::from_secs(10);
     const ADVANCE_PATIENCE: Duration = Duration::from_secs(30);
-    const WATCH_PATIENCE: Duration = Duration::from_secs(25);
     const WATCH_RESEND: Duration = Duration::from_millis(10);
     const RESCUE_ROUND: Duration = Duration::from_secs(10);
     let patience = std::time::Instant::now();
@@ -747,7 +747,7 @@ fn drive_identity_finish(
         if settle {
             *support::lock(&done.0) = true;
         }
-        let watch = fakes::Deadline::after(WATCH_PATIENCE);
+        let watch = fakes::Deadline::after(Duration::from_secs(25));
         loop {
             done.1.notify_all();
             match watch.within(WATCH_RESEND).recv(&returned) {
