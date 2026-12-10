@@ -8,6 +8,54 @@ use crate::{CommandId, ErrorCode, SessionId, TurnId};
 const DOC: &str = include_str!("../../../docs/events.md");
 
 #[test]
+fn person_git_snapshots_round_trip_on_messages_steers_and_interaction_answers() {
+    for (kind, payload) in [
+        (
+            "turn_started",
+            json!({"input":[{"type":"message","source":"driver","content":[],"git":{"branch":"topic","upstream":"origin","default":["main"]}}]}),
+        ),
+        (
+            "steering_applied",
+            json!({"content":[],"source":"driver","git":{"branch":"topic","upstream":"origin","default":["main"]}}),
+        ),
+        (
+            "interaction_resolved",
+            json!({"request_id":"r_1","by":"person","text":"yes","git":{"branch":"topic","upstream":"origin","default":["main"]}}),
+        ),
+    ] {
+        let event = Event::from_envelope(&line(kind, payload.clone()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(event.payload().unwrap()).unwrap(),
+            payload,
+            "{kind} preserves the message-time Git snapshot"
+        );
+    }
+
+    for (kind, payload) in [
+        (
+            "turn_started",
+            json!({"input":[{"type":"message","source":"driver","content":[]}]}),
+        ),
+        ("steering_applied", json!({"content":[],"source":"driver"})),
+        (
+            "interaction_resolved",
+            json!({"request_id":"r_1","by":"person","text":"yes"}),
+        ),
+    ] {
+        let event = Event::from_envelope(&line(kind, payload.clone()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(event.payload().unwrap()).unwrap(),
+            payload,
+            "older {kind} events omit the optional snapshot"
+        );
+    }
+}
+
+#[test]
 fn quota_window_length_and_unreachable_reason_round_trip_and_omit_when_absent() {
     let quota: QuotaInfo = serde_json::from_value(json!({
         "provider": "codex",
@@ -662,6 +710,11 @@ fn samples() -> Vec<(&'static str, Value)> {
             "from_session_id": "s0", "command_id": "c"}),
         ),
         (
+            "steering_applied",
+            json!({"content": content, "source": "driver", "command_id": "c",
+            "git": {"branch": "main", "upstream": "origin", "default": ["main"]}}),
+        ),
+        (
             "steering_queue",
             json!({"messages": [{"content": content, "source": "driver",
             "command_id": "c"}]}),
@@ -988,6 +1041,11 @@ fn samples() -> Vec<(&'static str, Value)> {
             "interaction_resolved",
             json!({"request_id": "r", "by": "person", "note": "n",
             "answers": [{"skipped": true}, {"labels": ["a"], "text": "t"}, {"labels": []}]}),
+        ),
+        (
+            "interaction_resolved",
+            json!({"request_id": "r", "by": "person", "text": "t",
+            "git": {"branch": "main", "upstream": "origin", "default": ["main"]}}),
         ),
         (
             "repository_code_offered",

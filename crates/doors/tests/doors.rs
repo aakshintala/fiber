@@ -258,6 +258,7 @@ fn ask_runs_the_prompt_alone_and_stdout_is_the_log() {
                     content: message.content,
                     sender: message.sender,
                     changed_by: None,
+                    git: None,
                 }],
             }),
             Some(TurnId("t_1".into())),

@@ -1388,6 +1388,94 @@ fn branch(workspace: &PathBuf, git_child: &GitChild, clock: &dyn Clock) -> Optio
     })
 }
 
+/// Captures reviewer-consent Git facts only for messages from the driver.
+pub(crate) fn driver_git(
+    sender: &contract::shapes::Sender,
+    workspace: &std::path::Path,
+    clock: &dyn Clock,
+) -> Option<contract::events::PersonGit> {
+    if sender.origin == Origin::Driver {
+        person_git(workspace, clock)
+    } else {
+        None
+    }
+}
+
+/// Captures the reviewer-consent Git facts for a person message. Every probe
+/// is bounded; failures omit the unavailable fact and never invent a branch.
+pub(crate) fn person_git(
+    workspace: &std::path::Path,
+    clock: &dyn Clock,
+) -> Option<contract::events::PersonGit> {
+    if !workspace
+        .ancestors()
+        .any(|ancestor| ancestor.join(".git").exists())
+    {
+        return None;
+    }
+    let child = GitChild::default();
+    let read = |args: &[&str]| -> Option<String> {
+        let mut command = support::git::command("git");
+        command.arg("-C").arg(workspace).args(args);
+        let out = child.output(&mut command, GIT_BRANCH_BOUND, clock)?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    let refs = read(&[
+        "for-each-ref",
+        "--format=%(HEAD)|%(refname)|%(upstream:remotename)|%(symref)",
+        "refs/heads",
+        "refs/remotes/origin",
+    ])?;
+    let mut branch = None;
+    let mut upstream = None;
+    let mut origin_head = None;
+    let mut local_defaults = Vec::new();
+    for line in refs.lines() {
+        let mut fields = line.split('|');
+        let head = fields.next().unwrap_or_default();
+        let reference = fields.next().unwrap_or_default();
+        let remote = fields.next().unwrap_or_default();
+        let symref = fields.next().unwrap_or_default();
+        if head == "*" {
+            branch = reference.strip_prefix("refs/heads/").map(str::to_owned);
+            upstream = (!remote.is_empty()).then(|| remote.to_owned());
+        }
+        if reference == "refs/remotes/origin/HEAD" {
+            origin_head = Some(symref.to_owned());
+        }
+        if let Some(name) = reference.strip_prefix("refs/heads/")
+            && matches!(name, "main" | "master")
+        {
+            local_defaults.push(name.to_owned());
+        }
+    }
+    let branch = branch?;
+    if upstream.is_none() {
+        let remotes = read(&["remote"])?;
+        if remotes.lines().any(|remote| remote == "origin") {
+            upstream = Some("origin".to_owned());
+        }
+    }
+    let origin_head = origin_head.filter(|target| {
+        refs.lines()
+            .any(|line| line.split('|').nth(1) == Some(target.as_str()))
+    });
+    Some(contract::events::PersonGit {
+        branch: Some(branch),
+        upstream,
+        default: origin_head.map_or(local_defaults, |target| {
+            vec![
+                target
+                    .strip_prefix("refs/remotes/origin/")
+                    .unwrap_or(&target)
+                    .to_owned(),
+            ]
+        }),
+    })
+}
+
 #[cfg(test)]
 #[path = "status_tests.rs"]
 mod tests;

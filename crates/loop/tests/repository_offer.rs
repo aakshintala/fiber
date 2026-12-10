@@ -1116,6 +1116,7 @@ impl support::History {
                         origin: Origin::Driver,
                         command_id: Some(CommandId("c_one".into())),
                     },
+                    git: None,
                     changed_by: None,
                 }],
             }),

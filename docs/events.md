@@ -419,7 +419,7 @@ Each item has a `type`, an open set; a consumer skips an item it does not know.
 
 | `type` | Keys | Meaning |
 |---|---|---|
-| `message` | `content` (content parts), the keys of "Where a message came from", `changed_by` | a message from a driver, an extension, another session or Fiber |
+| `message` | `content` (content parts), the keys of "Where a message came from", `changed_by`, `git` | a message from a driver, an extension, another session or Fiber; `git` is an optional Fiber-captured snapshot on a person message, with `branch`, `upstream` (remote name only), and `default` (default branch names), captured when it arrives. Older events omit it |
 | `shell_command` | `seq` (integer) | a `shell_command` line since the last turn, named by its `seq` |
 | `jobs` | `job_ids` (array of strings) | jobs whose news started the turn; their `job_completed` and `job_line` lines follow at the first step boundary |
 | `compaction` | `command_id` (string) | a `compact` command sent between turns, which is a turn of its own (`docs/invocation.md`) |
@@ -452,6 +452,7 @@ Durable. A steering message a running turn received at a step boundary.
 | `from_session_id` | string | no | as in "Where a message came from" |
 | `command_id` | string | no | as in "Where a message came from" |
 | `changed_by` | `changed_by` | no | when a hook rewrote the message |
+| `git` | `git` | no | the checked-out branch, upstream remote name and default branch names captured by Fiber when a person steer arrived; absent on other messages and older events |
 
 #### `steering_queue`
 
@@ -905,6 +906,7 @@ request that was never raised.
 |---|---|---|---|
 | `request_id` | string | yes | the request it answers |
 | `by` | string | yes | `person`, a client's `reply`, or `fiber`, which declines when no answer is possible or the turn was cancelled; a closed set |
+| `git` | `git` | no | the checked-out branch, upstream remote name and default branch names captured by Fiber when the person answered; absent for Fiber resolutions and older events |
 | `declined` | boolean | no | `true` when declined |
 | `confirmed` | boolean | no | the answer to `confirm` |
 | `labels` | array of strings | no | the chosen options' labels, on `select` (one) and `multi_select` |

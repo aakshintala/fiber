@@ -164,6 +164,7 @@ fn message_turn(text: &str) -> Event {
                 origin: Origin::Driver,
                 command_id: None,
             },
+            git: None,
             changed_by: None,
         }],
     })
@@ -207,6 +208,7 @@ fn image_turn(path: &str) -> Event {
                 origin: Origin::Driver,
                 command_id: None,
             },
+            git: None,
             changed_by: None,
         }],
     })
@@ -548,6 +550,7 @@ fn answered(id: &str) -> Event {
     Event::InteractionResolved(contract::events::InteractionResolved {
         request_id: contract::RequestId(id.to_owned()),
         by: contract::events::ResolvedBy::Person,
+        git: None,
         answer: contract::events::Answer::Confirmed { confirmed: true },
     })
 }
@@ -1056,6 +1059,7 @@ fn the_window_reader_makes_a_parents_steering_and_tool_result_images_absolute() 
             origin: Origin::Driver,
             command_id: None,
         },
+        git: None,
         changed_by: None,
     });
     let result = Event::ToolCallCompleted(ToolCallCompleted {
@@ -1405,6 +1409,7 @@ fn known_hosts_history_and_fork_fold_each_parent_only_to_its_point() {
                     origin: Origin::Driver,
                     command_id: None,
                 },
+                git: None,
                 changed_by: None,
             }],
         })
@@ -2256,6 +2261,7 @@ fn a_summary_turn_message_never_reaches_the_seed() {
                     origin: Origin::Driver,
                     command_id: None,
                 },
+                git: None,
                 changed_by: None,
             },
         ],
@@ -3055,6 +3061,7 @@ fn person_resolved(id: &str, answer: Answer) -> Event {
     Event::InteractionResolved(InteractionResolved {
         request_id: RequestId(id.into()),
         by: ResolvedBy::Person,
+        git: None,
         answer,
     })
 }
@@ -3272,6 +3279,7 @@ fn person_input_command_ask_clears_prior_reply() {
         &Event::InteractionResolved(InteractionResolved {
             request_id: RequestId("r_command".into()),
             by: ResolvedBy::Person,
+            git: None,
             answer: Answer::Text {
                 text: "fig-harvest".into(),
             },
