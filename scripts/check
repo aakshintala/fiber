@@ -46,6 +46,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ "$rules" = 1 ] && [ "$scope" != all ]; then sed -n '5,15p' "$0" >&2; exit 2; fi
+if awk '!/^#/ && /(^|[[:space:]])filter=lfs([[:space:]]|$)/ { found=1 } END { exit !found }' .gitattributes; then
+  echo "scripts/check: .gitattributes grants filter=lfs (see #5890)." >&2
+  exit 1
+fi
 
 # A compile or link step, wrapped: the pipeline status is the step's (tee
 # exits 0, and pipefail keeps cargo's), so a pass truncates the shared log

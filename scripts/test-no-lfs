@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+top=$PWD
+fail() { echo "test-no-lfs: $1" >&2; exit 1; }
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/tmp" "$work/fixture/scripts"
+export TMPDIR="$work/tmp"
+cp "$top/scripts/check" "$work/fixture/scripts/check"
+git -C "$work/fixture" init -q -b main
+
+# A scratch repository with an LFS attribute must fail at the guard itself.
+printf '%s\n' 'fixture.zip filter=lfs' >"$work/fixture/.gitattributes"
+if (cd "$work/fixture" && /bin/bash scripts/check --rules-by-path) >"$work/guard.out" 2>&1; then
+  fail "scripts/check accepted filter=lfs"
+fi
+grep -Fq 'scripts/check: .gitattributes grants filter=lfs (see #5890).' "$work/guard.out" || {
+  cat "$work/guard.out" >&2
+  fail "scripts/check did not report the filter=lfs guard failure"
+}
+
+# A comment is not an attribute grant.
+printf '%s\n' '# filter=lfs is only mentioned here' >"$work/fixture/.gitattributes"
+if (cd "$work/fixture" && /bin/bash scripts/check --rules-by-path) >"$work/comment.out" 2>&1; then
+  :
+fi
+if grep -Fq 'scripts/check: .gitattributes grants filter=lfs (see #5890).' "$work/comment.out"; then
+  fail "scripts/check treated a comment as an attribute grant"
+fi
+
+# The real repository must not grant any path filter=lfs.
+if awk '!/^#/ && /(^|[[:space:]])filter=lfs([[:space:]]|$)/ { found=1 } END { exit !found }' .gitattributes; then
+  fail "repository .gitattributes grants filter=lfs (see #5890)"
+fi
