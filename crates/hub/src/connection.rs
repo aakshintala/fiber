@@ -2094,10 +2094,15 @@ fn start_args(args: &Map<String, Value>) -> Result<StartArgs<'_>, Refused> {
                         "Each environment entry must name a variable.",
                     ));
                 }
-                if name.contains('\0') || value.contains('\0') {
+                if name.contains('\0') {
                     return Err(invalid_start_arguments(
-                        "Environment entries cannot contain NUL.",
+                        "Environment variable names cannot contain NUL.",
                     ));
+                }
+                if value.contains('\0') {
+                    return Err(invalid_start_arguments(format!(
+                        "The value for environment variable {name:?} cannot contain NUL."
+                    )));
                 }
                 if !names.insert(name) {
                     return Err(invalid_start_arguments(format!(
