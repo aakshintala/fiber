@@ -4152,8 +4152,7 @@ fn first_run_local_without_credential_opens_login_on_home() {
     let server = ProviderServer::start([hello()]).unwrap();
     provider(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "")]);
-    let __pty_mark_213 = run.ready();
-    let grid = run.wait_screen(__pty_mark_213, "home with the first-run login", |grid| {
+    let grid = run.wait_screen_any("home with the first-run login", |grid| {
         grid.contents.contains("Log in")
     });
     // settled: `grid` is the grid the login wait above returned.
@@ -4311,12 +4310,9 @@ fn pty_launch_uses_default_test_credential_before_caller_env() {
     quit_live(run);
 
     let mut run = support::pty::Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "")]);
-    let __pty_mark_230 = run.ready();
-    run.wait_screen(
-        __pty_mark_230,
-        "the caller-overridden keyless login",
-        |grid| grid.contents.contains("Log in"),
-    );
+    run.wait_screen_any("the caller-overridden keyless login", |grid| {
+        grid.contents.contains("Log in")
+    });
     let __pty_mark_231 = run.write(b"\x1b[27u");
     let grid = run.wait_screen(__pty_mark_231, "home with the keyless blocker", |grid| {
         grid.contents.contains("Enter starts a session")

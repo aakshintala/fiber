@@ -114,12 +114,10 @@ fn every_frame_is_wrapped_in_synchronized_output() {
     let server = ProviderServer::start([hello()]).unwrap();
     provider(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
-    let __pty_mark_1 = run.ready();
-    // The footer's first words prove the last row drew before the resize.
-    run.wait_screen(__pty_mark_1, "the footer", |grid| {
-        grid.contents.contains("Enter open")
+    run.wait_screen_any("the first frame and footer", |grid| {
+        grid.contents.contains("›") && grid.contents.contains("Enter open")
     });
+    let __pty_mark_1 = run.ready();
     let pre_resize = run.output().len();
     run.resize(40, 10);
     // The redrawn home at 40 by 10: the box moves to the bottom, with
