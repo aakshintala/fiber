@@ -70,8 +70,8 @@ fn wheel_until(
         }
         let prev = grid.rows.clone();
         let __pty_mark_1 = run.write(event);
-        let __pty_mark_2 = run.wait_bytes(__pty_mark_1, FRAME_END, "the scroll frame");
-        grid = run.wait_screen(__pty_mark_2, "the scroll step", |next| {
+        run.wait_bytes(__pty_mark_1, FRAME_END, "the scroll frame");
+        grid = run.wait_screen(__pty_mark_1, "the scroll step", |next| {
             next.rows != prev || done(next)
         });
     }

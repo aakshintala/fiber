@@ -306,10 +306,10 @@ fn the_working_line_glimmers_and_the_queue_selects() {
     let mut hold = held_tool(&setup);
     config(&setup, false);
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
-    let ready_mark = run.ready();
+    run.ready();
 
     // Home with an empty draft: the box fills edge to edge.
-    let mut grid = run.wait_screen(ready_mark, "home with its box", |grid| {
+    let mut grid = run.wait_screen_any("home with its box", |grid| {
         boxed_row(grid, "? for shortcuts").is_some()
     });
     let (home_row, home_x) = boxed_row(&grid, "? for shortcuts").expect("the placeholder row");
