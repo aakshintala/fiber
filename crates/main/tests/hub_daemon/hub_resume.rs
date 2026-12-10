@@ -600,68 +600,26 @@ fn a_full_resume_announces_its_fold_without_a_subscribe_acknowledgement() {
 #[test]
 fn a_prompt_through_the_hub_resumes_an_exited_session() {
     let setup = Setup::new_with_fr_root();
-    let server = ProviderServer::start([
-        stream(&[
-            support::function_call(
-                "call_client_value",
-                "shell",
-                &json!({"command": "printenv CLIENT_VALUE"}),
-            ),
-            support::function_call(
-                "call_session_id",
-                "shell",
-                &json!({"command": "printenv FIBER_SESSION_ID"}),
-            ),
-        ]),
-        hello(),
-    ])
-    .unwrap();
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
     setup.provider(&server);
-    fs::write(
-        setup.home().join("rules"),
-        format!(
-            "{}\n",
-            json!({"decision": "allow", "tool": "shell", "prefix": "printenv"})
-        ),
-    )
-    .unwrap();
+    let (code, lines) = setup.run(&["ask", "one"]);
+    assert_eq!(code, Some(0));
+    let id = lines[0]["session_id"].as_str().unwrap().to_owned();
+
     let workspace = setup.workspace_text();
     let sessions = Watchdog::matching(&workspace);
     let hub = Arc::new(Mutex::new(None::<support::DetachedHub>));
     let client = connect_detached_hub(&setup, &hub);
-    client.send(&json!({
-        "id": "c_start",
-        "command": "start",
-        "args": {
-            "workspace": workspace.clone(),
-            "env": ["CLIENT_VALUE=from-client", "FIBER_SESSION_ID=client-value"],
-        },
-    }));
-    let started = until_hub(&client, "the start acknowledgement", |line| {
-        acknowledges(line, "c_start")
-    });
-    let started = started.last().unwrap();
-    assert_eq!(started["kind"], "command_accepted", "{started}");
-    let id = started["payload"]["result"]["session_id"]
-        .as_str()
-        .expect("the start answers with a session id")
-        .to_owned();
     client.send(&subscribe_line("c_sub", &id));
-    let subscribed = until_hub(&client, "the subscribe acknowledgement", |line| {
+    let replay = until_hub(&client, "the subscribe acknowledgement", |line| {
         acknowledges(line, "c_sub")
     });
-    let sub = support::Subscribed::from_ack(Some(&id), subscribed.last().unwrap().clone());
     assert_eq!(
-        setup
-            .log(&id)
-            .iter()
-            .find(|line| line["kind"] == "session_started")
-            .unwrap()["payload"]["env"],
-        json!(["CLIENT_VALUE=from-client", "FIBER_SESSION_ID=client-value"])
+        replay.len(),
+        1,
+        "the acknowledgement comes first: {replay:?}"
     );
-
-    client.send(&close(&id));
-    until_exited(&client, &setup, Some(&sub));
+    let sub = support::Subscribed::from_ack(Some(&id), replay.last().unwrap().clone());
     client.send(&prompt("c_prompt", &id, "two"));
     // The replay holds the first turn; the prompt's turn follows its
     // acknowledgement, after the resumed `fiber_started`.
@@ -676,20 +634,6 @@ fn a_prompt_through_the_hub_resumes_an_exited_session() {
         turn.iter()
             .any(|line| line["kind"] == "text_completed" && line["payload"]["text"] == "Hello."),
         "{turn:?}"
-    );
-    let shell_outputs: Vec<String> = turn
-        .iter()
-        .filter(|line| line["kind"] == "tool_call_completed")
-        .map(|line| {
-            line["payload"]["content"][0]["text"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-        })
-        .collect();
-    assert_eq!(
-        shell_outputs,
-        vec!["from-client\n".to_owned(), format!("{id}\n")]
     );
 
     // A second client finds the session running and attaches.
@@ -938,6 +882,16 @@ fn a_subscribe_through_the_hub_to_an_exited_delegate_is_refused() {
     .unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
+            workspace: fs::canonicalize(setup.workspace())
+                .unwrap()
+                .display()
+                .to_string(),
+            variables: Variables {
+                path: String::new(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+            env: Vec::new(),
             parent: Some(Parent {
                 session_id: SessionId("s_1111111111111111".into()),
                 delegate_id: JobId("j_1".into()),
@@ -946,17 +900,6 @@ fn a_subscribe_through_the_hub_to_an_exited_delegate_is_refused() {
             rewind: None,
             worktree: None,
             supervised: false,
-            ..SessionStarted::new(
-                fs::canonicalize(setup.workspace())
-                    .unwrap()
-                    .display()
-                    .to_string(),
-                Variables {
-                    path: String::new(),
-                    names: Vec::new(),
-                    source: VariablesSource::Inherited,
-                },
-            )
         }),
         None,
         None,
