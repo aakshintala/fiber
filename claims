@@ -23,7 +23,6 @@ crates/main/tests/screens/pty_sync_output.rs	fiber-5875	grant	2026-12-10T10:50:2
 docs/testing/screens.md	fiber-5875	grant	2026-12-10T10:50:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/fakes-contract/src/scripted_provider.rs	fiber-5875	grant	2026-12-10T10:50:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/fakes-contract/src/scripted_provider_tests.rs	fiber-5875	grant	2026-12-10T10:50:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
-crates/loop/tests/compaction.rs	fiber-5875	plan	2026-12-10T11:18:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/loop/src/reviewer_tests.rs	fiber-5875	plan	2026-12-10T11:18:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/loop/src/wire_tests.rs	fiber-5875	plan	2026-12-10T11:18:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/main/tests/commands/	fiber-5875	plan	2026-12-10T11:18:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
