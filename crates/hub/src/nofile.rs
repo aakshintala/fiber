@@ -62,11 +62,13 @@ pub(crate) fn raise(diag: &log::diag::Diag) {
 }
 
 #[cfg(target_os = "macos")]
+// Mutants run on Linux, where this macOS-only function is not compiled.
+#[cfg_attr(false, mutants::skip)]
 #[allow(
     unsafe_code,
     reason = "the macOS sysctl calls and sysconf fallback read the system open-file limit"
 )]
-fn macos_cap() -> Option<u64> {
+pub(crate) fn macos_cap() -> Option<u64> {
     let name = b"kern.maxfilesperproc\0";
     let sysctl = || {
         let mut size = 0;

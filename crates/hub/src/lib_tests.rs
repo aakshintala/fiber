@@ -247,7 +247,13 @@ fn an_on_demand_hub_never_binds_the_port() {
 #[test]
 fn hub_start_raises_nofile_limit() {
     let temp = Temp::new();
-    let before = rustix::process::getrlimit(rustix::process::Resource::Nofile).current;
+    let before_limits = rustix::process::getrlimit(rustix::process::Resource::Nofile);
+    let before = before_limits.current;
+    #[cfg(target_os = "macos")]
+    let cap = crate::nofile::macos_cap();
+    #[cfg(not(target_os = "macos"))]
+    let cap = None;
+    let expected = crate::nofile::pick_new_soft(before_limits.maximum, cap, before).map(Some);
     // Zero is already expired on the manual clock, so this test needs no clock driver.
     let result = serve_in_with(
         &temp.dir,
@@ -269,6 +275,11 @@ fn hub_start_raises_nofile_limit() {
             (Some(before), Some(after)) => after >= before,
         },
         "the hub lowered its open-file soft limit: before={before:?}, after={after:?}"
+    );
+    assert_eq!(
+        after,
+        expected.unwrap_or(before),
+        "the hub did not set its expected open-file soft limit"
     );
 }
 
