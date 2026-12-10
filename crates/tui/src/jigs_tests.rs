@@ -13,7 +13,7 @@ const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 /// One session line of `kind`, serialized as the jig reads it.
 fn event(kind: &str) -> String {
     let envelope = {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -21,8 +21,7 @@ fn event(kind: &str) -> String {
             None,
             None,
             serde_json::Map::new(),
-        );
-        test_value
+        )
     };
     serde_json::to_string(&envelope).unwrap_or_default()
 }
@@ -254,7 +253,7 @@ fn measure_open_reports_no_stages_for_an_empty_log_but_still_draws() {
 /// A session line with `seq`, serialized as the jig reads it.
 fn numbered(seq: u64, kind: &str) -> String {
     let envelope = {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -262,8 +261,7 @@ fn numbered(seq: u64, kind: &str) -> String {
             None,
             Some(contract::Seq(seq)),
             serde_json::Map::new(),
-        );
-        test_value
+        )
     };
     serde_json::to_string(&envelope).unwrap_or_default()
 }
@@ -493,7 +491,7 @@ fn a_frame_names_the_range_the_log_does_not_hold() {
         .map(|(at, (kind, action, payload))| {
             let seq = u64::try_from(at).unwrap_or(0).saturating_add(1);
             let envelope = {
-                let test_value = crate::app::testkit::envelope_with_metadata(
+                crate::app::testkit::envelope_with_metadata(
                     EventKind::from_name(kind),
                     contract::SessionId(SESSION.to_owned()),
                     0,
@@ -501,8 +499,7 @@ fn a_frame_names_the_range_the_log_does_not_hold() {
                     action.map(|id| contract::ActionId(id.to_owned())),
                     Some(contract::Seq(seq)),
                     payload.as_object().cloned().unwrap_or_default(),
-                );
-                test_value
+                )
             };
             (
                 contract::Seq(seq),
@@ -764,7 +761,7 @@ fn folding_the_fixture_counts_each_borrowed_decode_once() {
     .iter()
     .map(|(kind, payload)| {
         serde_json::to_string(&{
-            let test_value = crate::app::testkit::envelope_with_metadata(
+            crate::app::testkit::envelope_with_metadata(
                 EventKind::from_name(kind),
                 contract::SessionId(SESSION.to_owned()),
                 0,
@@ -772,8 +769,7 @@ fn folding_the_fixture_counts_each_borrowed_decode_once() {
                 None,
                 None,
                 payload.as_object().cloned().unwrap_or_default(),
-            );
-            test_value
+            )
         })
         .unwrap_or_default()
     })

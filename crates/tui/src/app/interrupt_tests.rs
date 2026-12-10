@@ -30,7 +30,7 @@ use crate::theme::Role;
 /// One envelope of `session`.
 fn line_of(session: &str, kind: &str, payload: Value) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             SessionId(session.to_owned()),
             0,
@@ -38,8 +38,7 @@ fn line_of(session: &str, kind: &str, payload: Value) -> Line {
             Some(contract::ActionId("a_1".to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

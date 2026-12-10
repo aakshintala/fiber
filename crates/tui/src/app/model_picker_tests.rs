@@ -870,7 +870,7 @@ const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
 /// One envelope of `session`.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> crate::link::Line {
     crate::link::Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(session.to_owned()),
             0,
@@ -878,8 +878,7 @@ fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> crate:
             Some(contract::ActionId("a_1".to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -1341,7 +1340,7 @@ fn sent(effect: Effect) -> serde_json::Value {
 /// A `command_accepted` for `id` on `session`.
 fn accepted(session: &str, id: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             contract::SessionId(session.to_owned()),
             0,
@@ -1349,15 +1348,14 @@ fn accepted(session: &str, id: &str) -> Line {
             None,
             None,
             [("command_id".to_owned(), json!(id))].into_iter().collect(),
-        );
-        test_value
+        )
     })
 }
 
 /// A `command_rejected` for `id` on `session`, with `code` and `message`.
 fn refused(session: &str, id: &str, code: &str, message: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandRejected,
             contract::SessionId(session.to_owned()),
             0,
@@ -1371,8 +1369,7 @@ fn refused(session: &str, id: &str, code: &str, message: &str) -> Line {
             ]
             .into_iter()
             .collect(),
-        );
-        test_value
+        )
     })
 }
 
@@ -3791,7 +3788,7 @@ fn a_lost_model_steer_shell_line_settles_its_tag() {
         panic!("choosing sends");
     };
     let queue = crate::link::Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name("steering_queue"),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -3804,8 +3801,7 @@ fn a_lost_model_steer_shell_line_settles_its_tag() {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     });
     assert!(app.on_line(queue).is_empty());
     app.select_steering(0);
@@ -5193,7 +5189,7 @@ fn count_code(app: &App, code: ErrorCode) -> usize {
 /// path alone clears.
 fn turn_started() -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::TurnStarted,
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -5207,8 +5203,7 @@ fn turn_started() -> Line {
             )]
             .into_iter()
             .collect(),
-        );
-        test_value
+        )
     })
 }
 
@@ -5216,7 +5211,7 @@ fn turn_started() -> Line {
 /// turn ends, so the turn-end fold clears the applied shares.
 fn turn_completed() -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::TurnCompleted,
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -5226,8 +5221,7 @@ fn turn_completed() -> Line {
             [("outcome".to_owned(), json!("completed"))]
                 .into_iter()
                 .collect(),
-        );
-        test_value
+        )
     })
 }
 

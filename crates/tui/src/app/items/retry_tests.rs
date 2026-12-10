@@ -58,7 +58,7 @@ fn hello() -> Line {
 /// One envelope of the attached session.
 fn session_line(kind: &str, payload: Value) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             SessionId(SESSION.to_owned()),
             0,
@@ -66,8 +66,7 @@ fn session_line(kind: &str, payload: Value) -> Line {
             Some(contract::ActionId("a_1".to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -150,7 +149,7 @@ fn live(session: &str, state: Value) -> Line {
         payload[key] = value;
     }
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             SessionId(session.to_owned()),
             0,
@@ -158,8 +157,7 @@ fn live(session: &str, state: Value) -> Line {
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -168,7 +166,7 @@ fn session_accepted(session: &str, id: &str) -> Line {
     let mut payload = serde_json::Map::new();
     payload.insert("command_id".to_owned(), Value::String(id.to_owned()));
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             SessionId(session.to_owned()),
             0,
@@ -176,15 +174,14 @@ fn session_accepted(session: &str, id: &str) -> Line {
             None,
             None,
             payload,
-        );
-        test_value
+        )
     })
 }
 
 /// A session `command_rejected` for `id` from `session` with `code`.
 fn session_refused(session: &str, id: &str, code: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandRejected,
             SessionId(session.to_owned()),
             0,
@@ -201,8 +198,7 @@ fn session_refused(session: &str, id: &str, code: &str) -> Line {
             ]
             .into_iter()
             .collect(),
-        );
-        test_value
+        )
     })
 }
 

@@ -2223,7 +2223,7 @@ fn answered_ask_call(id: usize) -> Call {
     ] {
         assert!(
             super::super::answers::fold(&mut turns, &{
-                let test_value = crate::app::testkit::envelope_with_metadata(
+                crate::app::testkit::envelope_with_metadata(
                     EventKind::from_name(kind),
                     contract::SessionId("s".to_owned()),
                     0,
@@ -2231,8 +2231,7 @@ fn answered_ask_call(id: usize) -> Call {
                     None,
                     None,
                     payload.as_object().cloned().unwrap_or_default(),
-                );
-                test_value
+                )
             },),
             "the {kind} line folds"
         );

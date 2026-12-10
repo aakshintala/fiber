@@ -54,7 +54,7 @@ pub(crate) fn hello() -> Line {
 /// One envelope of the attached session.
 pub(crate) fn session_line(kind: &str, payload: Value) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             SessionId(SESSION.to_owned()),
             0,
@@ -62,8 +62,7 @@ pub(crate) fn session_line(kind: &str, payload: Value) -> Line {
             Some(contract::ActionId("a_1".to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -147,7 +146,7 @@ pub(crate) fn live(session: &str, state: Value) -> Line {
         payload[key] = value;
     }
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             SessionId(session.to_owned()),
             0,
@@ -155,8 +154,7 @@ pub(crate) fn live(session: &str, state: Value) -> Line {
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -165,7 +163,7 @@ pub(crate) fn session_accepted(session: &str, id: &str) -> Line {
     let mut payload = serde_json::Map::new();
     payload.insert("command_id".to_owned(), Value::String(id.to_owned()));
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             SessionId(session.to_owned()),
             0,
@@ -173,8 +171,7 @@ pub(crate) fn session_accepted(session: &str, id: &str) -> Line {
             None,
             None,
             payload,
-        );
-        test_value
+        )
     })
 }
 
@@ -244,7 +241,7 @@ pub(crate) fn start_job(app: &mut App, job: &str) {
 /// One `job_started` at `ts` from tool call `action`.
 pub(crate) fn job_started(app: &mut App, job: &str, description: &str, ts: u64, action: &str) {
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::JobStarted,
             SessionId(SESSION.to_owned()),
             ts,
@@ -256,8 +253,7 @@ pub(crate) fn job_started(app: &mut App, job: &str, description: &str, ts: u64, 
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
 }
 

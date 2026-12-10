@@ -93,7 +93,7 @@ fn status(session: &str, fields: Value) -> Line {
         payload[key] = value;
     }
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::SessionStatus,
             SessionId(session.to_owned()),
             0,
@@ -101,8 +101,7 @@ fn status(session: &str, fields: Value) -> Line {
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

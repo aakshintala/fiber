@@ -58,7 +58,7 @@ fn hello() -> Line {
 /// A live `session_status` for `session` with `clients`.
 fn live(session: &str, clients: u32) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             contract::SessionId(session.to_owned()),
             0,
@@ -82,8 +82,7 @@ fn live(session: &str, clients: u32) -> Line {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

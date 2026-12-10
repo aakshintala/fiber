@@ -96,7 +96,7 @@ fn accepted(id: &str, session: &str) -> Line {
 /// An idle `session_status` for `session`, so `/clear` sends its start.
 fn status(session: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::SessionStatus,
             contract::SessionId(session.to_owned()),
             0,
@@ -114,8 +114,7 @@ fn status(session: &str) -> Line {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -153,7 +152,7 @@ fn session_line_for(
     payload: Value,
 ) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::from_name(kind),
             contract::SessionId(session.to_owned()),
             seq,
@@ -161,8 +160,7 @@ fn session_line_for(
             action.map(|action| contract::ActionId(action.to_owned())),
             Some(contract::Seq(seq)),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

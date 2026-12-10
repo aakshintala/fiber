@@ -465,7 +465,7 @@ fn first_page_fetch_times_log_read_and_successful_load_times_transcript() {
     let log = Arc::new(session_log(40));
     for value in log.iter() {
         lp.app.on_line(crate::link::Line::Session({
-            let test_value = crate::app::testkit::envelope_with_metadata(
+            crate::app::testkit::envelope_with_metadata(
                 EventKind::from_name(value["kind"].as_str().unwrap_or("")),
                 contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
                 0,
@@ -473,8 +473,7 @@ fn first_page_fetch_times_log_read_and_successful_load_times_transcript() {
                 None,
                 value["seq"].as_u64().map(contract::Seq),
                 value["payload"].as_object().cloned().unwrap_or_default(),
-            );
-            test_value
+            )
         }));
     }
     lp.app.jump(0);
@@ -504,7 +503,7 @@ fn first_page_fetch_times_log_read_and_successful_load_times_transcript() {
                 let lines: Vec<contract::Envelope> = window(&worker_log, from, to)
                     .into_iter()
                     .map(|v| {
-                        let test_value = crate::app::testkit::envelope_with_metadata(
+                        crate::app::testkit::envelope_with_metadata(
                             EventKind::from_name(v["kind"].as_str().unwrap_or("")),
                             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
                             0,
@@ -512,13 +511,12 @@ fn first_page_fetch_times_log_read_and_successful_load_times_transcript() {
                             None,
                             v["seq"].as_u64().map(contract::Seq),
                             v["payload"].as_object().cloned().unwrap_or_default(),
-                        );
-                        test_value
+                        )
                     })
                     .collect();
                 let payload = json!({"command_id": id, "result": {"lines": lines}});
                 let envelope = {
-                    let test_value = crate::app::testkit::envelope_with_metadata(
+                    crate::app::testkit::envelope_with_metadata(
                         EventKind::CommandAccepted,
                         contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
                         0,
@@ -526,8 +524,7 @@ fn first_page_fetch_times_log_read_and_successful_load_times_transcript() {
                         None,
                         None,
                         payload.as_object().cloned().unwrap_or_default(),
-                    );
-                    test_value
+                    )
                 };
                 if tx
                     .send(crate::Input::Hub(crate::link::Line::Session(envelope)))
@@ -595,7 +592,7 @@ fn failed_first_fetch_times_log_read_but_leaves_transcript_unset() {
     let failed_log = session_log(40);
     for value in failed_log.iter() {
         lp.app.on_line(crate::link::Line::Session({
-            let test_value = crate::app::testkit::envelope_with_metadata(
+            crate::app::testkit::envelope_with_metadata(
                 EventKind::from_name(value["kind"].as_str().unwrap_or("")),
                 contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
                 0,
@@ -603,8 +600,7 @@ fn failed_first_fetch_times_log_read_but_leaves_transcript_unset() {
                 None,
                 value["seq"].as_u64().map(contract::Seq),
                 value["payload"].as_object().cloned().unwrap_or_default(),
-            );
-            test_value
+            )
         }));
     }
     lp.app.jump(0);
@@ -636,7 +632,7 @@ fn failed_first_fetch_times_log_read_but_leaves_transcript_unset() {
                 let id = command["id"].clone();
                 let payload = json!({"command_id": id, "message": "injected failure"});
                 let envelope = {
-                    let test_value = crate::app::testkit::envelope_with_metadata(
+                    crate::app::testkit::envelope_with_metadata(
                         EventKind::CommandRejected,
                         contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
                         0,
@@ -644,8 +640,7 @@ fn failed_first_fetch_times_log_read_but_leaves_transcript_unset() {
                         None,
                         None,
                         payload.as_object().cloned().unwrap_or_default(),
-                    );
-                    test_value
+                    )
                 };
                 if tx
                     .send(crate::Input::Hub(crate::link::Line::Session(envelope)))
@@ -700,7 +695,7 @@ fn failed_first_fetch_times_log_read_but_leaves_transcript_unset() {
         window(&failed_log, failed_range.start().0, failed_range.end().0)
             .into_iter()
             .map(|value| {
-                let test_value = crate::app::testkit::envelope_with_metadata(
+                crate::app::testkit::envelope_with_metadata(
                     EventKind::from_name(value["kind"].as_str().unwrap_or("")),
                     contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
                     0,
@@ -708,8 +703,7 @@ fn failed_first_fetch_times_log_read_but_leaves_transcript_unset() {
                     None,
                     value["seq"].as_u64().map(contract::Seq),
                     value["payload"].as_object().cloned().unwrap_or_default(),
-                );
-                test_value
+                )
             })
             .collect();
     assert!(
@@ -788,7 +782,7 @@ fn assert_terminal_wires(lines: &[serde_json::Value], op: &str) {
 /// commands-due stage.
 fn accept_summary(lp: &mut super::Loop<TestBackend>, id: &str) {
     let _ = lp.app.on_line(crate::link::Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -796,8 +790,7 @@ fn accept_summary(lp: &mut super::Loop<TestBackend>, id: &str) {
             None,
             None,
             [("command_id".to_owned(), json!(id))].into_iter().collect(),
-        );
-        test_value
+        )
     }));
 }
 
@@ -892,7 +885,7 @@ fn attached_frame_waits_for_the_tail_install_and_draw() {
                 let id = command["id"].clone();
                 let payload = json!({"command_id": id, "result": {"lines": []}});
                 let envelope = {
-                    let test_value = crate::app::testkit::envelope_with_metadata(
+                    crate::app::testkit::envelope_with_metadata(
                         EventKind::CommandAccepted,
                         contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
                         0,
@@ -900,8 +893,7 @@ fn attached_frame_waits_for_the_tail_install_and_draw() {
                         None,
                         None,
                         payload.as_object().cloned().unwrap_or_default(),
-                    );
-                    test_value
+                    )
                 };
                 if tx
                     .send(crate::Input::Hub(crate::link::Line::Session(envelope)))

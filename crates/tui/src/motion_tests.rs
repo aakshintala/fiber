@@ -210,7 +210,7 @@ fn waiting_row(since_ms: u64) -> crate::home::Row {
         "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
     });
     crate::home::from_status(&{
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             contract::SessionId("s_x".to_owned()),
             0,
@@ -218,8 +218,7 @@ fn waiting_row(since_ms: u64) -> crate::home::Row {
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

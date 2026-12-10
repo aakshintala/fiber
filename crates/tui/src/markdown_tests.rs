@@ -1214,7 +1214,7 @@ fn conversation(text: &str) -> ratatui::buffer::Buffer {
                 action: Option<&str>,
                 payload: serde_json::Value| {
         app.on_line(LinkLine::Session({
-            let test_value = crate::app::testkit::envelope_with_metadata(
+            crate::app::testkit::envelope_with_metadata(
                 EventKind::from_name(kind),
                 contract::SessionId(SESSION.to_owned()),
                 0,
@@ -1222,8 +1222,7 @@ fn conversation(text: &str) -> ratatui::buffer::Buffer {
                 action.map(|id| contract::ActionId(id.to_owned())),
                 None,
                 payload.as_object().cloned().unwrap_or_default(),
-            );
-            test_value
+            )
         }));
     };
     feed(

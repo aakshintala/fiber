@@ -63,7 +63,7 @@ fn live(session: &str, name: &str) -> Line {
 /// A live `session_status` at an explicit watermark.
 fn live_since(session: &str, name: &str, since: u64) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             SessionId(session.to_owned()),
             0,
@@ -84,8 +84,7 @@ fn live_since(session: &str, name: &str, since: u64) -> Line {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

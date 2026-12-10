@@ -319,7 +319,7 @@ fn the_reason_names_the_hubs_build_after_a_differing_hello() {
 
 fn status(id: &str, payload: Value) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             contract::SessionId(id.to_owned()),
             0,
@@ -327,8 +327,7 @@ fn status(id: &str, payload: Value) -> Line {
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

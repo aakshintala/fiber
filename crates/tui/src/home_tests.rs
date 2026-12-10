@@ -65,7 +65,7 @@ fn payload(state: Value) -> Value {
 /// A `session_status` envelope for `session` in `state`.
 fn envelope(session: &str, state: Value) -> Envelope {
     {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             SessionId(session.to_owned()),
             0,
@@ -73,8 +73,7 @@ fn envelope(session: &str, state: Value) -> Envelope {
             None,
             None,
             payload(state).as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     }
 }
 

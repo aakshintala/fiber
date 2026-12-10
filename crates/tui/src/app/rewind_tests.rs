@@ -29,7 +29,7 @@ fn history_line(
     payload: Value,
 ) -> Envelope {
     {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             SessionId(session.to_owned()),
             0,
@@ -37,8 +37,7 @@ fn history_line(
             action.map(|id| ActionId(id.to_owned())),
             Some(contract::Seq(seq)),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     }
 }
 

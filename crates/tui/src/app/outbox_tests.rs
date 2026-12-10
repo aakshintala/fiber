@@ -597,7 +597,7 @@ fn a_second_wait_replaces_the_first_across_variants() {
 /// One session envelope from [`SESSION`], with no action id.
 fn session_envelope(kind: &str, payload: serde_json::Value) -> crate::link::Line {
     crate::link::Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -605,8 +605,7 @@ fn session_envelope(kind: &str, payload: serde_json::Value) -> crate::link::Line
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -709,7 +708,7 @@ fn find_numbered(
     commands: bool,
 ) {
     let line = crate::link::Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -717,8 +716,7 @@ fn find_numbered(
             None,
             Some(contract::Seq(*seq)),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     });
     let mut rest = Vec::new();
     let mut asked = Vec::new();
@@ -734,7 +732,7 @@ fn find_numbered(
     if commands {
         assert_eq!(asked.len(), 1, "{asked:?}");
         let answer = crate::link::Line::Session({
-            let test_value = crate::app::testkit::envelope_with_metadata(
+            crate::app::testkit::envelope_with_metadata(
                 contract::events::EventKind::from_name("command_accepted"),
                 contract::SessionId(SESSION.to_owned()),
                 0,
@@ -745,8 +743,7 @@ fn find_numbered(
                     .as_object()
                     .cloned()
                     .unwrap_or_default(),
-            );
-            test_value
+            )
         });
         assert!(app.on_line(answer).is_empty());
     } else {

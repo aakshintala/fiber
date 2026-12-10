@@ -45,7 +45,7 @@ fn attached(width: u16, height: u16) -> App {
 /// One session envelope on [`SESSION`] in [`TURN`] for `action`.
 fn envelope(kind: &str, payload: Value, action: Option<&str>) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             SessionId(SESSION.to_owned()),
             0,
@@ -53,8 +53,7 @@ fn envelope(kind: &str, payload: Value, action: Option<&str>) -> Line {
             action.map(|id| contract::ActionId(id.to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -2324,7 +2323,7 @@ fn refresh_ignores_a_completion_for_another_session() {
         "content": [{"type": "text", "text": "other"}],
         "details": {"command": COMMAND, "exit_code": 0}});
     let line = Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::ToolCallCompleted,
             contract::SessionId("s_other".to_owned()),
             0,
@@ -2332,8 +2331,7 @@ fn refresh_ignores_a_completion_for_another_session() {
             Some(contract::ActionId(ACTION.to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     });
     assert!(app.on_line(line).is_empty());
     let view = app.call_view().expect("the view stays open");

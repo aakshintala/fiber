@@ -372,7 +372,7 @@ fn rule_row(screen: &str) -> usize {
 /// One session envelope for the box's keyboard tests.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> crate::link::Line {
     crate::link::Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::from_name(kind),
             contract::SessionId(session.to_owned()),
             0,
@@ -380,8 +380,7 @@ fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> crate:
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -1257,7 +1256,7 @@ fn item_opened(app: &mut App) {
         serde_json::Value::String(id.clone()),
     );
     app.on_line(crate::link::Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::CommandAccepted,
             SessionId(ITEM_SESSION.to_owned()),
             0,
@@ -1265,8 +1264,7 @@ fn item_opened(app: &mut App) {
             None,
             None,
             payload.clone(),
-        );
-        test_value
+        )
     }));
     let line = app.take_raise().unwrap_or_else(|| panic!("a raise"));
     let raise: serde_json::Value =
@@ -1277,7 +1275,7 @@ fn item_opened(app: &mut App) {
         .to_owned();
     payload.insert("command_id".to_owned(), serde_json::Value::String(raise_id));
     app.on_line(crate::link::Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::CommandAccepted,
             SessionId(ITEM_SESSION.to_owned()),
             0,
@@ -1285,8 +1283,7 @@ fn item_opened(app: &mut App) {
             None,
             None,
             payload,
-        );
-        test_value
+        )
     }));
 }
 

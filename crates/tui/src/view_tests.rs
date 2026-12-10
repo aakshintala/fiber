@@ -70,7 +70,7 @@ fn session_line(
     action: Option<&str>,
 ) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(session.to_owned()),
             0,
@@ -78,8 +78,7 @@ fn session_line(
             action.map(|id| contract::ActionId(id.to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -1281,7 +1280,7 @@ fn the_cursor_hides_while_the_panel_is_open() {
 /// One session envelope at `ts` milliseconds.
 fn at(kind: &str, action: Option<&str>, ts: u64, payload: serde_json::Value) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             ts,
@@ -1289,8 +1288,7 @@ fn at(kind: &str, action: Option<&str>, ts: u64, payload: serde_json::Value) -> 
             action.map(|id| contract::ActionId(id.to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

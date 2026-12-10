@@ -205,7 +205,7 @@ fn attached() -> App {
 /// A `notice` line for `session`.
 fn notice(session: &str, message: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::Notice,
             contract::SessionId(session.to_owned()),
             0,
@@ -216,8 +216,7 @@ fn notice(session: &str, message: &str) -> Line {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -257,7 +256,7 @@ fn hub_refused(id: &str, code: Option<&str>, message: &str) -> Line {
 /// A session `command_rejected` for `id` on `session` with `code`.
 fn session_refused(session: &str, id: &str, code: &str, message: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandRejected,
             contract::SessionId(session.to_owned()),
             0,
@@ -271,8 +270,7 @@ fn session_refused(session: &str, id: &str, code: &str, message: &str) -> Line {
             ]
             .into_iter()
             .collect(),
-        );
-        test_value
+        )
     })
 }
 

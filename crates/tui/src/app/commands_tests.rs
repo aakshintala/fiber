@@ -807,7 +807,7 @@ fn report_keys_keep_the_held_conversation_position() {
     app.set_size(80, 24);
     // One durable row for the held anchor to name.
     let held = Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::TurnStarted,
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -819,8 +819,7 @@ fn report_keys_keep_the_held_conversation_position() {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     });
     // The replayed start asks `commands` again; answering with no rows
     // leaves the held row to the anchor below.

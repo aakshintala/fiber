@@ -129,7 +129,7 @@ fn live(session: &str, state: serde_json::Value) -> Line {
         payload[key] = value;
     }
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             contract::SessionId(session.to_owned()),
             0,
@@ -137,8 +137,7 @@ fn live(session: &str, state: serde_json::Value) -> Line {
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

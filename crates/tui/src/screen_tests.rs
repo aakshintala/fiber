@@ -244,7 +244,7 @@ fn frame_backend_flush_drains_buffered_bytes() {
 /// One session line of `kind`, numbered `seq`.
 fn envelope(kind: &str, action: Option<&str>, payload: serde_json::Value, seq: u64) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -252,8 +252,7 @@ fn envelope(kind: &str, action: Option<&str>, payload: serde_json::Value, seq: u
             action.map(|id| contract::ActionId(id.to_owned())),
             Some(contract::Seq(seq)),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -1864,7 +1863,7 @@ impl Stream {
         self.ts += 700;
         self.seq += 1;
         self.lines.push({
-            let test_value = crate::app::testkit::envelope_with_metadata(
+            crate::app::testkit::envelope_with_metadata(
                 EventKind::from_name(kind),
                 contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
                 self.ts,
@@ -1872,8 +1871,7 @@ impl Stream {
                 action.map(|id| contract::ActionId(id.to_owned())),
                 Some(contract::Seq(self.seq - 1)),
                 payload.as_object().cloned().unwrap_or_default(),
-            );
-            test_value
+            )
         });
     }
 

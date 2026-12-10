@@ -461,7 +461,7 @@ fn elapsed_holds_across_a_page_cut_in_a_long_running_turn() {
 /// One session envelope with its durable sequence number.
 fn seq_line(kind: &str, action: Option<&str>, payload: Value, ts: u64, seq: contract::Seq) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             ts,
@@ -469,8 +469,7 @@ fn seq_line(kind: &str, action: Option<&str>, payload: Value, ts: u64, seq: cont
             action.map(|id| contract::ActionId(id.to_owned())),
             Some(seq),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

@@ -125,7 +125,7 @@ fn two_turns_show_each_matchs_own_turn_label() {
         ),
     ] {
         app.on_line(crate::link::Line::Session({
-            let test_value = crate::app::testkit::envelope_with_metadata(
+            crate::app::testkit::envelope_with_metadata(
                 EventKind::from_name(kind),
                 contract::SessionId(crate::results_support::SESSION.to_owned()),
                 0,
@@ -133,8 +133,7 @@ fn two_turns_show_each_matchs_own_turn_label() {
                 None,
                 None,
                 payload.as_object().unwrap().clone(),
-            );
-            test_value
+            )
         }));
     }
     reply(&mut app, "a_two", "needle two");

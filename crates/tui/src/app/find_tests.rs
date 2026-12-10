@@ -26,7 +26,7 @@ pub(super) fn now() -> Instant {
 /// A line of the session.
 fn line(kind: &str, payload: Value, action: Option<&str>) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -34,8 +34,7 @@ fn line(kind: &str, payload: Value, action: Option<&str>) -> Line {
             action.map(|id| contract::ActionId(id.to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -77,7 +76,7 @@ fn started(app: &mut App, line: Line) -> Vec<String> {
     // `docs/tui.md`, "Slash commands": one `commands` request per `turn_started` (`docs/testing.md`, "Event streams").
     assert_eq!(asked.len(), 1, "{asked:?}");
     let answer = Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -88,8 +87,7 @@ fn started(app: &mut App, line: Line) -> Vec<String> {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     });
     assert!(app.on_line(answer).is_empty());
     rest
@@ -201,7 +199,7 @@ pub(super) fn numbered(
 ) -> Line {
     *seq += 1;
     let envelope = {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -209,8 +207,7 @@ pub(super) fn numbered(
             action.map(|id| contract::ActionId(id.to_owned())),
             Some(contract::Seq(*seq)),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     };
     log.push(envelope.clone());
     Line::Session(envelope)
@@ -261,7 +258,7 @@ fn hub_answer(id: &str, log: &[contract::Envelope], from: u64, to: u64) -> Line 
         .cloned()
         .collect();
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -272,8 +269,7 @@ fn hub_answer(id: &str, log: &[contract::Envelope], from: u64, to: u64) -> Line 
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -999,7 +995,7 @@ fn a_rejected_answer_marks_the_search_incomplete_with_a_notice() {
     let (mut app, _, fetch) = dropped_fetch();
     let (id, _, _) = command(&fetch);
     let rejected = Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandRejected,
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -1010,8 +1006,7 @@ fn a_rejected_answer_marks_the_search_incomplete_with_a_notice() {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     });
     let outgoing = app.on_line(rejected);
     assert!(outgoing.is_empty(), "a rejected page is not fetched again");
@@ -1027,7 +1022,7 @@ fn an_unreadable_answer_marks_it_incomplete() {
     let (mut app, _, fetch) = dropped_fetch();
     let (id, _, _) = command(&fetch);
     let unreadable = Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -1038,8 +1033,7 @@ fn an_unreadable_answer_marks_it_incomplete() {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     });
     assert!(app.on_line(unreadable).is_empty());
     assert!(count(&app).ends_with(" · incomplete"));
@@ -1610,7 +1604,7 @@ fn the_count_shows_scanning_and_incomplete() {
     // Its answer rejected: incomplete, while the next page still scans.
     let (id, _, _) = command(&outgoing[0]);
     let rejected = Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandRejected,
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -1621,8 +1615,7 @@ fn the_count_shows_scanning_and_incomplete() {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     });
     let outgoing = app.on_line(rejected);
     assert_eq!(outgoing.len(), 1, "the next page still scans");
@@ -2904,7 +2897,7 @@ fn a_moved_revision_on_a_dropped_page_counts_the_rescan_once() {
     search_all(&mut app, &_log, "durable");
     let revision = app.pages().index().revision(0);
     let correction = {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::UsageRecorded,
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -2917,8 +2910,7 @@ fn a_moved_revision_on_a_dropped_page_counts_the_rescan_once() {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     };
     crate::work::take();
     let outgoing = app.on_line(crate::link::Line::Session(correction));
@@ -2957,7 +2949,7 @@ fn segment(
 ) -> contract::Envelope {
     *seq += 1;
     {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(session.to_owned()),
             1_000 + *seq,
@@ -2965,8 +2957,7 @@ fn segment(
             action.map(|id| contract::ActionId(id.to_owned())),
             Some(contract::Seq(*seq - 1)),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     }
 }
 

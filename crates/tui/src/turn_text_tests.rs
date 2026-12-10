@@ -78,7 +78,7 @@ fn envelope(
     payload: serde_json::Value,
 ) -> contract::Envelope {
     {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             seq.saturating_mul(1_000),
@@ -86,8 +86,7 @@ fn envelope(
             action.map(|id| contract::ActionId(id.to_owned())),
             Some(contract::Seq(seq)),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     }
 }
 

@@ -142,7 +142,7 @@ fn hello() -> Line {
 /// about.
 fn working() -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             SessionId(SESSION.to_owned()),
             0,
@@ -159,8 +159,7 @@ fn working() -> Line {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -232,7 +231,7 @@ pub(in crate::app) fn long_names() -> ImportedNames {
 /// A session line of `kind` from the attached session.
 fn session_line(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             SessionId(SESSION.to_owned()),
             0,
@@ -240,8 +239,7 @@ fn session_line(kind: &str, payload: serde_json::Value, action: Option<&str>) ->
             action.map(|id| contract::ActionId(id.to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

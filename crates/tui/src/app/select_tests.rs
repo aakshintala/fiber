@@ -20,7 +20,7 @@ use contract::events::EventKind;
 /// A line of the session, numbered `seq` when it has one.
 fn line(kind: &str, payload: Value, action: Option<&str>, seq: Option<u64>) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             seq.unwrap_or(0).saturating_mul(1_000),
@@ -28,8 +28,7 @@ fn line(kind: &str, payload: Value, action: Option<&str>, seq: Option<u64>) -> L
             action.map(|id| contract::ActionId(id.to_owned())),
             seq.map(contract::Seq),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -497,7 +496,7 @@ fn launch() -> Launch {
 /// A feed `session_status` for `session`, idle.
 fn status(session: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             contract::SessionId(session.to_owned()),
             0,
@@ -514,8 +513,7 @@ fn status(session: &str) -> Line {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

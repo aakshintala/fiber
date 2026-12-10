@@ -9,7 +9,7 @@ use crate::swapped::{Ink, List, Spot, render};
 use crate::theme::Role;
 use contract::Envelope;
 use contract::events::EventKind;
-use contract::{ActionId, SCHEMA_VERSION, SessionId};
+use contract::{ActionId, SessionId};
 use diag::{Rate, RateFold};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 fn envelope(kind: &str, action: Option<&str>, payload: Value) -> Envelope {
     {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             SessionId("s_1".to_owned()),
             0,
@@ -25,8 +25,7 @@ fn envelope(kind: &str, action: Option<&str>, payload: Value) -> Envelope {
             action.map(|id| ActionId(id.to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     }
 }
 

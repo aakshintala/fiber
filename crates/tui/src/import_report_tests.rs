@@ -253,7 +253,7 @@ fn home_app() -> App {
 /// One live `session_status` line naming `name`.
 fn status_line(session: &str, name: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             contract::SessionId(session.to_owned()),
             0,
@@ -270,8 +270,7 @@ fn status_line(session: &str, name: &str) -> Line {
                     .as_object()
                     .cloned()
                     .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

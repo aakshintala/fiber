@@ -13,7 +13,7 @@ use contract::events::EventKind;
 /// One hub line named `hub-{seq}`.
 fn hub(seq: u64) -> Input {
     Input::Hub(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::Unknown(format!("hub-{seq}")),
             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -21,8 +21,7 @@ fn hub(seq: u64) -> Input {
             None,
             Some(contract::Seq(seq)),
             serde_json::Map::new(),
-        );
-        test_value
+        )
     }))
 }
 

@@ -453,7 +453,7 @@ fn sent(effect: Effect) -> Vec<Value> {
 /// A session `command_accepted` for `id` from `session`.
 fn accepted(session: &str, id: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::CommandAccepted,
             contract::SessionId(session.to_owned()),
             0,
@@ -464,8 +464,7 @@ fn accepted(session: &str, id: &str) -> Line {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -640,7 +639,7 @@ fn a_click_on_the_session_on_screen_does_nothing() {
 /// A `permission_requested` from `session` for `request`.
 fn permission(session: &str, request: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::PermissionRequested,
             contract::SessionId(session.to_owned()),
             0,
@@ -652,8 +651,7 @@ fn permission(session: &str, request: &str) -> Line {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -1106,7 +1104,7 @@ fn put_aside(app: &mut App) {
 /// An `interaction_requested` form from `session` for `request`.
 fn question(session: &str, request: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::InteractionRequested,
             contract::SessionId(session.to_owned()),
             0,
@@ -1118,8 +1116,7 @@ fn question(session: &str, request: &str) -> Line {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -1144,7 +1141,7 @@ fn alt_a_reopens_a_put_aside_offer_first() {
     let items = [json!({"kind": "mcp_server", "name": "a", "hash": "h",
         "required": false, "summary": "MCP server: a"})];
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::RepositoryCodeOffered,
             contract::SessionId(A.to_owned()),
             0,
@@ -1155,8 +1152,7 @@ fn alt_a_reopens_a_put_aside_offer_first() {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
     assert!(app.offer_open());
     press(&mut app, Key::Esc);
@@ -2186,7 +2182,7 @@ fn two_projects() -> App {
 /// A session envelope of `kind` for `session` with a JSON `payload`.
 fn turn(session: &str, kind: &str, payload: Value) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::from_name(kind),
             contract::SessionId(session.to_owned()),
             0,
@@ -2194,8 +2190,7 @@ fn turn(session: &str, kind: &str, payload: Value) -> Line {
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

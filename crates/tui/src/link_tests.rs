@@ -247,7 +247,7 @@ fn an_unknown_kind_is_not_a_command_answer() {
 #[test]
 fn answers_matches_only_its_command() {
     let line = |kind: &str, id: &str| {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId("s_x".to_owned()),
             0,
@@ -258,8 +258,7 @@ fn answers_matches_only_its_command() {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     };
     assert!(answers(&line("command_accepted", "c_1"), "c_1"));
     assert!(answers(&line("command_rejected", "c_1"), "c_1"));
@@ -271,7 +270,7 @@ fn answers_matches_only_its_command() {
 fn history_answer_reads_lines_and_rejections() {
     use super::history_answer;
     let line = |kind: &str, payload: serde_json::Value| {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId("s_x".to_owned()),
             0,
@@ -279,8 +278,7 @@ fn history_answer_reads_lines_and_rejections() {
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     };
     // Accepted with lines reads them.
     let lines = vec![
@@ -598,7 +596,7 @@ fn takes_past_the_cap_wait_for_a_receive() {
 /// One parsed hub line: released when received.
 fn hub_line(seq: u64) -> Input {
     Input::Hub(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::Unknown(format!("line-{seq}")),
             contract::SessionId("s_x".to_owned()),
             0,
@@ -606,8 +604,7 @@ fn hub_line(seq: u64) -> Input {
             None,
             None,
             serde_json::Map::new(),
-        );
-        test_value
+        )
     }))
 }
 

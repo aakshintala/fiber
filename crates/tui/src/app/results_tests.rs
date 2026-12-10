@@ -19,7 +19,7 @@ use crate::results_support::{SESSION, attached, now, reply};
 /// A line of the session.
 fn line(kind: &str, payload: Value, action: Option<&str>) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -27,8 +27,7 @@ fn line(kind: &str, payload: Value, action: Option<&str>) -> Line {
             action.map(|id| contract::ActionId(id.to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -584,7 +583,7 @@ fn numbered(
 ) -> Line {
     *seq += 1;
     let envelope = {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -592,8 +591,7 @@ fn numbered(
             action.map(|id| contract::ActionId(id.to_owned())),
             Some(contract::Seq(*seq)),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     };
     log.push(envelope.clone());
     Line::Session(envelope)
@@ -636,7 +634,7 @@ fn hub_answer(id: &str, log: &[contract::Envelope], from: u64, to: u64) -> Line 
         .cloned()
         .collect();
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -647,8 +645,7 @@ fn hub_answer(id: &str, log: &[contract::Envelope], from: u64, to: u64) -> Line 
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

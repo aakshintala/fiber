@@ -277,7 +277,7 @@ fn answer_of_a_non_answer_kind_is_none() {
 /// the given sequence number.
 fn envelope(kind: &str, payload: Value, seq: Option<u64>, action: Option<&str>) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -285,8 +285,7 @@ fn envelope(kind: &str, payload: Value, seq: Option<u64>, action: Option<&str>) 
             action.map(|id| contract::ActionId(id.to_owned())),
             seq.map(contract::Seq),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -321,7 +320,7 @@ fn numbered(
 ) {
     *seq += 1;
     let envelope = {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -329,8 +328,7 @@ fn numbered(
             action.map(|id| contract::ActionId(id.to_owned())),
             Some(contract::Seq(*seq)),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     };
     log.push(envelope.clone());
     fold(app, Line::Session(envelope));
@@ -734,7 +732,7 @@ fn opening() -> (App, SessionId) {
 /// The gated opening's answer, carrying the `commands` result rows.
 fn gated_answer(session: &SessionId, id: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             session.clone(),
             0,
@@ -748,8 +746,7 @@ fn gated_answer(session: &SessionId, id: &str) -> Line {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

@@ -42,7 +42,7 @@ fn attached(width: u16, height: u16) -> App {
 /// Sets the attached session's current model.
 fn current_model(app: &mut App, reference: &str) {
     app.on_line(crate::link::Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::PreambleBuilt,
             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -57,8 +57,7 @@ fn current_model(app: &mut App, reference: &str) {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
 }
 
@@ -270,7 +269,7 @@ fn priced_session(usage: Option<u64>) -> App {
 fn priced_session_with(usage: Option<u64>, catalogue: Catalogue) -> App {
     let mut app = attached(160, 48);
     let mut event = {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::PreambleBuilt,
             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -285,8 +284,7 @@ fn priced_session_with(usage: Option<u64>, catalogue: Catalogue) -> App {
             .as_object()
             .unwrap()
             .clone(),
-        );
-        test_value
+        )
     };
     app.on_line(crate::link::Line::Session(event.clone()));
     if let Some(input) = usage {
@@ -459,7 +457,7 @@ fn narrow_list() {
 fn levels_current_and_saved() {
     let mut app = attached(160, 48);
     app.on_line(crate::link::Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::PreambleBuilt,
             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -475,11 +473,10 @@ fn levels_current_and_saved() {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
     app.on_line(crate::link::Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::UsageRecorded,
             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -495,8 +492,7 @@ fn levels_current_and_saved() {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
     app.on_models(Ok(catalogue()));
     open(&mut app);
@@ -770,7 +766,7 @@ fn choose_session_only(app: &mut App) {
     let line: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
     let id = line["id"].as_str().expect("a command id").to_owned();
     app.on_line(crate::link::Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -780,8 +776,7 @@ fn choose_session_only(app: &mut App) {
             [("command_id".to_owned(), serde_json::json!(id))]
                 .into_iter()
                 .collect(),
-        );
-        test_value
+        )
     }));
     open(app);
 }

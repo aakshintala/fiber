@@ -61,7 +61,7 @@ fn hello() -> Line {
 /// One envelope of the attached session at `ts`.
 fn session_line(kind: &str, ts: u64, payload: Value) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             SessionId(SESSION.to_owned()),
             ts,
@@ -69,15 +69,14 @@ fn session_line(kind: &str, ts: u64, payload: Value) -> Line {
             Some(contract::ActionId("a_1".to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
 /// One envelope of the delegate at `ts`.
 fn delegate_line(kind: &str, ts: u64, payload: Value) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             SessionId(DELEGATE.to_owned()),
             ts,
@@ -85,8 +84,7 @@ fn delegate_line(kind: &str, ts: u64, payload: Value) -> Line {
             Some(contract::ActionId("a_1".to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -104,7 +102,7 @@ fn live(session: &str, state: Value) -> Line {
         payload[key] = value;
     }
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             SessionId(session.to_owned()),
             0,
@@ -112,8 +110,7 @@ fn live(session: &str, state: Value) -> Line {
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -132,7 +129,7 @@ fn delegate_status(state: Value) -> Line {
         payload[key] = value;
     }
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             SessionId(DELEGATE.to_owned()),
             0,
@@ -140,8 +137,7 @@ fn delegate_status(state: Value) -> Line {
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -201,7 +197,7 @@ fn opened(app: &mut App) {
     let mut payload = serde_json::Map::new();
     payload.insert("command_id".to_owned(), Value::String(id));
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             SessionId(SESSION.to_owned()),
             0,
@@ -209,13 +205,12 @@ fn opened(app: &mut App) {
             None,
             None,
             payload,
-        );
-        test_value
+        )
     }));
     let mut payload = serde_json::Map::new();
     payload.insert("command_id".to_owned(), Value::String(raise_id(app)));
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             SessionId(SESSION.to_owned()),
             0,
@@ -223,8 +218,7 @@ fn opened(app: &mut App) {
             None,
             None,
             payload,
-        );
-        test_value
+        )
     }));
 }
 
@@ -325,7 +319,7 @@ fn open_item(app: &mut App) {
                     let mut payload = serde_json::Map::new();
                     payload.insert("command_id".to_owned(), Value::String(id.to_owned()));
                     app.on_line(Line::Session({
-                        let test_value = crate::app::testkit::envelope_with_metadata(
+                        crate::app::testkit::envelope_with_metadata(
                             EventKind::CommandAccepted,
                             SessionId(session.to_owned()),
                             0,
@@ -333,8 +327,7 @@ fn open_item(app: &mut App) {
                             None,
                             None,
                             payload,
-                        );
-                        test_value
+                        )
                     }));
                 }
             }
@@ -1868,7 +1861,7 @@ fn refuse(app: &mut App, id: String) {
         Value::String("already full".to_owned()),
     );
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandRejected,
             SessionId(DELEGATE.to_owned()),
             0,
@@ -1876,8 +1869,7 @@ fn refuse(app: &mut App, id: String) {
             None,
             None,
             payload,
-        );
-        test_value
+        )
     }));
 }
 

@@ -27,7 +27,7 @@ const DELEGATE_B: &str = "s_eeeeeeeeeeeeeeee";
 /// One envelope of another session.
 fn other_line(session: &str, kind: &str, payload: Value) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             SessionId(session.to_owned()),
             0,
@@ -35,15 +35,14 @@ fn other_line(session: &str, kind: &str, payload: Value) -> Line {
             Some(contract::ActionId("a_1".to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
 /// A session `command_rejected` for `id` from `session` with `code`.
 fn session_refused(session: &str, id: &str, code: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandRejected,
             SessionId(session.to_owned()),
             0,
@@ -60,8 +59,7 @@ fn session_refused(session: &str, id: &str, code: &str) -> Line {
             ]
             .into_iter()
             .collect(),
-        );
-        test_value
+        )
     })
 }
 
@@ -1157,7 +1155,7 @@ fn completed_job_keeps_its_output_and_loses_its_stop() {
     assert!(app.item_open());
     let started = wall_ms(&clock).saturating_sub(11_000);
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::JobCompleted,
             SessionId(SESSION.to_owned()),
             started.saturating_add(5_000),
@@ -1168,8 +1166,7 @@ fn completed_job_keeps_its_output_and_loses_its_stop() {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
     let (rows, targets) = rendered(&app, 80, 24);
     assert!(rows.iter().any(|row| row.contains("completed")));

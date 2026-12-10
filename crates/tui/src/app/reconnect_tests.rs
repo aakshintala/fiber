@@ -279,7 +279,7 @@ fn hub(kind: &str, payload: Value) -> Line {
 /// A line from `session` of `kind` with `payload` at `seq`.
 fn from(session: &str, kind: &str, seq: Option<u64>, payload: Value) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(session.to_owned()),
             0,
@@ -287,8 +287,7 @@ fn from(session: &str, kind: &str, seq: Option<u64>, payload: Value) -> Line {
             seq.map(|_| contract::ActionId("a_m".to_owned())),
             seq.map(contract::Seq),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

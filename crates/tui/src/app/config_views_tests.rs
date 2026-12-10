@@ -144,7 +144,7 @@ fn screen(app: &App) -> Vec<String> {
 /// A session line of `kind` on [`SESSION`].
 fn session_line(kind: &str, payload: serde_json::Value) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -152,8 +152,7 @@ fn session_line(kind: &str, payload: serde_json::Value) -> Line {
             Some(contract::ActionId("a_1".to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -1291,7 +1290,7 @@ fn the_tools_last_row_counts_only_the_session_on_screen() {
     let lines = sent(slash_tools(&mut app));
     let id = lines[0]["id"].as_str().unwrap_or_default().to_owned();
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             contract::SessionId("s_bbbbbbbbbbbbbbbb".to_owned()),
             0,
@@ -1302,8 +1301,7 @@ fn the_tools_last_row_counts_only_the_session_on_screen() {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
     let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(

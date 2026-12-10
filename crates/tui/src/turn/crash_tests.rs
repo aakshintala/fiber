@@ -35,7 +35,7 @@ fn feed_with_seq(
     payload: Value,
 ) {
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             ts,
@@ -43,8 +43,7 @@ fn feed_with_seq(
             action.map(|id| contract::ActionId(id.to_owned())),
             seq,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     }));
 }
 

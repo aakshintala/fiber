@@ -142,7 +142,7 @@ fn started_with_image(app: &mut App, path: &str) {
 /// Folds a turn on `session` whose prompt carried an image at `path`.
 fn started_with_image_in(app: &mut App, session: &str, path: &str) {
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::TurnStarted,
             contract::SessionId(session.to_owned()),
             0,
@@ -161,8 +161,7 @@ fn started_with_image_in(app: &mut App, session: &str, path: &str) {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
 }
 
@@ -526,7 +525,7 @@ fn a_fetch_blocks_only_its_own_session_and_path() {
 /// pages, as paged history would.
 fn ancestor_image(app: &mut App, path: &str) {
     let envelope = {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::TurnStarted,
             contract::SessionId(OTHER.to_owned()),
             0,
@@ -545,8 +544,7 @@ fn ancestor_image(app: &mut App, path: &str) {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     };
     app.attached_screen_mut().pages_mut().apply(&envelope);
 }
@@ -1091,7 +1089,7 @@ fn start_fiber_delegate(app: &mut App, job: &str, delegate: &str) {
         ),
     ] {
         app.on_line(Line::Session({
-            let test_value = crate::app::testkit::envelope_with_metadata(
+            crate::app::testkit::envelope_with_metadata(
                 contract::events::EventKind::from_name(kind),
                 contract::SessionId(SESSION.to_owned()),
                 0,
@@ -1099,8 +1097,7 @@ fn start_fiber_delegate(app: &mut App, job: &str, delegate: &str) {
                 None,
                 None,
                 payload.as_object().cloned().unwrap_or_default(),
-            );
-            test_value
+            )
         }));
     }
 }
@@ -1357,7 +1354,7 @@ fn a_redraw_after_a_dropped_transmit_reasks_with_one_tag() {
 fn a_non_png_draw_asks_for_no_bytes() {
     let mut app = inline_app();
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::TurnStarted,
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -1375,8 +1372,7 @@ fn a_non_png_draw_asks_for_no_bytes() {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
     app.images_drawn(&drawn(1));
     assert!(app.take_image_out().display.is_empty());
@@ -1418,7 +1414,7 @@ fn converting_app() -> App {
 /// Folds a turn on `session` whose prompt carried a JPEG image at `path`.
 fn started_with_jpeg_in(app: &mut App, session: &str, path: &str) {
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::TurnStarted,
             contract::SessionId(session.to_owned()),
             0,
@@ -1437,8 +1433,7 @@ fn started_with_jpeg_in(app: &mut App, session: &str, path: &str) {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
 }
 

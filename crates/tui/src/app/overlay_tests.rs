@@ -78,7 +78,7 @@ fn home_at(open_at: crate::OpenAt) -> App {
 /// One durable session line numbered `seq`.
 fn line(kind: &str, seq: u64, action: Option<&str>, payload: Value) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             id(SESSION),
             seq,
@@ -86,8 +86,7 @@ fn line(kind: &str, seq: u64, action: Option<&str>, payload: Value) -> Line {
             action.map(|action| ActionId(action.to_owned())),
             Some(contract::Seq(seq)),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -148,7 +147,7 @@ fn call_turn(seq: &mut u64, message: &str, call: &str) -> Vec<Line> {
 /// A session `command_accepted` for `id`, without a result.
 fn session_accepted(session: &str, command: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             id(session),
             0,
@@ -158,15 +157,14 @@ fn session_accepted(session: &str, command: &str) -> Line {
             [("command_id".to_owned(), Value::String(command.to_owned()))]
                 .into_iter()
                 .collect(),
-        );
-        test_value
+        )
     })
 }
 
 /// The raise's acceptance for `id`: the pass ends at `last`.
 fn raise_accepted(session: &str, command: &str, last: u64) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             id(session),
             0,
@@ -179,8 +177,7 @@ fn raise_accepted(session: &str, command: &str, last: u64) -> Line {
             ]
             .into_iter()
             .collect(),
-        );
-        test_value
+        )
     })
 }
 
@@ -1605,7 +1602,7 @@ fn replayed_shell_lines_fold_into_the_second_pages() {
         .pending
         .insert(shell_id.to_owned(), (Kind::Shell, draft));
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             id(SESSION),
             11,
@@ -1621,8 +1618,7 @@ fn replayed_shell_lines_fold_into_the_second_pages() {
             ]
             .into_iter()
             .collect(),
-        );
-        test_value
+        )
     }));
     assert_eq!(total_of(&app), held, "the screen's Pages sit out the pass");
     app.on_line(line(
@@ -1732,7 +1728,7 @@ fn no_thumb_while_the_screen_is_frozen() {
 /// A turn whose prompt carried an image at `path`.
 fn started_with_image(app: &mut App, path: &str) {
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::TurnStarted,
             id(SESSION),
             0,
@@ -1750,8 +1746,7 @@ fn started_with_image(app: &mut App, path: &str) {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
 }
 
@@ -1822,7 +1817,7 @@ fn a_refusal_recorded_at_one_id_holds_after_the_swap() {
 /// Folds a prompt carrying an image at `path` into `pages`.
 fn fold_image(pages: &mut crate::window::Pages, path: &str) {
     pages.apply(&{
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::TurnStarted,
             id(SESSION),
             0,
@@ -1840,8 +1835,7 @@ fn fold_image(pages: &mut crate::window::Pages, path: &str) {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     });
 }
 
@@ -3768,7 +3762,7 @@ fn segment_lines_in(
         started = json!({"forked_from": forked});
     }
     lines.push({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStarted,
             id(session),
             0,
@@ -3776,8 +3770,7 @@ fn segment_lines_in(
             None,
             Some(contract::Seq(0)),
             started.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     });
     for seq in 1..count {
         let seq = u64::try_from(seq).expect("a session line");
@@ -4106,7 +4099,7 @@ fn chain_segment(
         started = json!({"forked_from": {"session_id": parent_session, "seq": point}});
     }
     lines.push({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStarted,
             id(session),
             0,
@@ -4114,8 +4107,7 @@ fn chain_segment(
             None,
             Some(contract::Seq(0)),
             started.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     });
     let mut seq = 1u64;
     for turn_at in 0..turns {

@@ -100,7 +100,7 @@ fn app_with_files() -> App {
         payload: serde_json::Map::new(),
     }));
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::ToolCallCompleted,
             SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -117,8 +117,7 @@ fn app_with_files() -> App {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
     let Effect::Send(lines) = app.open_session_view(SessionView::ChangedFiles) else {
         panic!("opening the list sends its queries");
@@ -158,7 +157,7 @@ fn app_with_diff() -> App {
     let request: serde_json::Value = serde_json::from_str(&lines[0])
         .unwrap_or_else(|error| panic!("shell request JSON: {error}"));
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -173,8 +172,7 @@ fn app_with_diff() -> App {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
     app
 }

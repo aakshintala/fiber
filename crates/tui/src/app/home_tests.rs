@@ -421,7 +421,7 @@ fn an_unnamed_home_row_with_a_display_name_still_labels_by_sender_id() {
 /// the driver's.
 fn turn_with_sender_message(session: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::TurnStarted,
             contract::SessionId(session.to_owned()),
             0,
@@ -436,8 +436,7 @@ fn turn_with_sender_message(session: &str) -> Line {
                     .as_object()
                     .cloned()
                     .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -522,7 +521,7 @@ fn closing(session: &str) -> Line {
 /// A `turn_started` for `session` with one message.
 fn turn_started(session: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::TurnStarted,
             contract::SessionId(session.to_owned()),
             0,
@@ -535,8 +534,7 @@ fn turn_started(session: &str) -> Line {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -552,7 +550,7 @@ fn turn_started_answered(app: &mut App, session: &str) {
         .as_str()
         .unwrap_or_else(|| panic!("commands id"));
     let answer = Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             contract::SessionId(session.to_owned()),
             0,
@@ -563,8 +561,7 @@ fn turn_started_answered(app: &mut App, session: &str) {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     });
     assert!(app.on_line(answer).is_empty());
 }
@@ -1035,7 +1032,7 @@ fn live(session: &str, name: &str, workspace: &str, project: &str, state: Value)
         payload[key] = value;
     }
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             contract::SessionId(session.to_owned()),
             0,
@@ -1043,15 +1040,14 @@ fn live(session: &str, name: &str, workspace: &str, project: &str, state: Value)
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
 /// A session `command_accepted` for `id` from `session`.
 fn session_accepted(session: &str, id: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             contract::SessionId(session.to_owned()),
             0,
@@ -1061,8 +1057,7 @@ fn session_accepted(session: &str, id: &str) -> Line {
             [("command_id".to_owned(), Value::String(id.to_owned()))]
                 .into_iter()
                 .collect(),
-        );
-        test_value
+        )
     })
 }
 
@@ -1070,7 +1065,7 @@ fn session_accepted(session: &str, id: &str) -> Line {
 /// `message`.
 fn session_refused(session: &str, id: &str, code: &str, message: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandRejected,
             contract::SessionId(session.to_owned()),
             0,
@@ -1084,8 +1079,7 @@ fn session_refused(session: &str, id: &str, code: &str, message: &str) -> Line {
             ]
             .into_iter()
             .collect(),
-        );
-        test_value
+        )
     })
 }
 
@@ -5925,7 +5919,7 @@ fn the_back_hint_bolds_the_key_and_dims_the_rest() {
 /// A steering queue with one row for `session`.
 fn steering_queue(session: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SteeringQueue,
             contract::SessionId(session.to_owned()),
             0,
@@ -5940,8 +5934,7 @@ fn steering_queue(session: &str) -> Line {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -7184,7 +7177,7 @@ fn an_accept_arriving_while_its_session_reopens_falls_through_the_gate() {
     // The import's accept arrives while gated: it still opens the
     // report, with no notices, closing the pending entry.
     let accepted = Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -7195,8 +7188,7 @@ fn an_accept_arriving_while_its_session_reopens_falls_through_the_gate() {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     });
     assert!(app.on_line(accepted).is_empty());
     let report = app
@@ -8082,7 +8074,7 @@ fn a_gated_opening_session_still_hands_an_import_answer_to_its_handler() {
     // while gated: the ask consumes it, opening no report here, and
     // the gate still holds for the subscribe's own answer.
     let answer = Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::CommandAccepted,
             session.clone(),
             0,
@@ -8093,8 +8085,7 @@ fn a_gated_opening_session_still_hands_an_import_answer_to_its_handler() {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     });
     app.on_line(answer);
     assert_eq!(app.outbox.waiting(&id), None);

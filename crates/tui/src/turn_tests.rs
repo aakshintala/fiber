@@ -35,7 +35,7 @@ fn app() -> App {
 /// Folds one line of `kind` at `ts` milliseconds.
 fn feed(app: &mut App, kind: &str, action: Option<&str>, ts: u64, payload: Value) {
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             ts,
@@ -43,8 +43,7 @@ fn feed(app: &mut App, kind: &str, action: Option<&str>, ts: u64, payload: Value
             action.map(|id| contract::ActionId(id.to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     }));
 }
 
@@ -2636,7 +2635,7 @@ fn hook_rewrite_line(
     payload: Value,
 ) -> bool {
     let envelope = {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             5,
@@ -2644,8 +2643,7 @@ fn hook_rewrite_line(
             Some(contract::ActionId(action.to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     };
     super::fold_action(
         turns,
