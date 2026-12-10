@@ -760,6 +760,22 @@ fn debug_ask_records_a_hook_http_call_as_extension() {
             )
             .unwrap_or_else(|| panic!("waited for {method} {path}"));
     }
+    let mut paths: Vec<String> = server
+        .requests_since(&requests_before)
+        .iter()
+        .map(|request| format!("{} {}", request.method, request.path))
+        .collect();
+    paths.sort();
+    assert_eq!(
+        paths,
+        [
+            "GET /lua-models",
+            "GET /lua-quota",
+            "GET /lua-quota",
+            "POST /lua-token",
+            "POST /v1/responses",
+        ]
+    );
     let id = run.session_id().to_owned();
     let lines = diagnostic_file(&setup, &format!("ask-{id}.log"));
     let hooks: Vec<&Value> = lines
