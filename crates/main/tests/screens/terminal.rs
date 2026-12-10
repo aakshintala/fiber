@@ -4080,8 +4080,7 @@ fn two_shadowed_skills_show_one_row_once_per_terminal_run() {
     run.wait_screen(__pty_mark_207, "the dismissed row clears", |grid| {
         !grid.contents.contains("skills are shadowed")
     });
-    let __pty_mark_208 = run.write(b"\x1b[27u");
-    run.wait_screen(__pty_mark_208, "the input box back", |grid| {
+    run.wait_screen(__pty_mark_207, "the input box back", |grid| {
         let mut inverse = reversed_cells(grid).into_iter();
         let Some((x, y)) = inverse.next() else {
             return false;

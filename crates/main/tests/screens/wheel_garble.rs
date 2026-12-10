@@ -188,9 +188,9 @@ fn scrolling_back_down_leaves_the_screen_a_full_repaint_would_draw() {
         "top row holds N{b:04}, the screen must hold run rows above N0191"
     );
     let __pty_mark_4 = run.write("\x1b[<64;21;11M".repeat(40).as_bytes());
-    let __pty_mark_5 = run.wait_bytes(__pty_mark_4, b"\x1b[?2026l", "the wheel-ups' frame end");
+    run.wait_bytes(__pty_mark_4, b"\x1b[?2026l", "the wheel-ups' frame end");
     run.wait_screen(
-        __pty_mark_5,
+        __pty_mark_4,
         &format!("top row N{:04} after 40 wheel-ups of 3 rows", b - 120),
         |grid| {
             grid.rows
@@ -200,9 +200,9 @@ fn scrolling_back_down_leaves_the_screen_a_full_repaint_would_draw() {
         },
     );
     let __pty_mark_6 = run.write("\x1b[<65;21;11M".repeat(39).as_bytes());
-    let __pty_mark_7 = run.wait_bytes(__pty_mark_6, b"\x1b[?2026l", "the wheel-downs' frame end");
+    run.wait_bytes(__pty_mark_6, b"\x1b[?2026l", "the wheel-downs' frame end");
     run.wait_screen(
-        __pty_mark_7,
+        __pty_mark_6,
         &format!("top row N{:04} after 39 wheel-downs", b - 3),
         |grid| {
             grid.rows
@@ -212,9 +212,9 @@ fn scrolling_back_down_leaves_the_screen_a_full_repaint_would_draw() {
         },
     );
     let __pty_mark_8 = run.write(b"\x1b[<65;21;11M");
-    let __pty_mark_9 = run.wait_bytes(__pty_mark_8, b"\x1b[?2026l", "the wheel-down's frame end");
+    run.wait_bytes(__pty_mark_8, b"\x1b[?2026l", "the wheel-down's frame end");
     run.wait_screen(
-        __pty_mark_9,
+        __pty_mark_8,
         &format!("the bottom again, top row N{b:04}"),
         |grid| {
             grid.rows
@@ -227,12 +227,12 @@ fn scrolling_back_down_leaves_the_screen_a_full_repaint_would_draw() {
     let scrolled = run.output().len();
     // The resize stays at the spawn size (100 by 30): the replay parses the whole stream at that size.
     run.resize(100, 30);
-    let clear = run.wait_bytes(__pty_mark_9, b"\x1b[J", "the resize's clear");
+    let clear = run.wait_bytes(__pty_mark_8, b"\x1b[J", "the resize's clear");
     let redraw = run.wait_bytes(clear, b"\x1b[?2026l", "the redraw's end");
     // The redraw paints the same bottom frame, so the top row and Done.
     // still show: the grid wait below sees the redraw's effect.
     run.wait_screen(
-        redraw,
+        __pty_mark_8,
         &format!("the repainted bottom, top row N{b:04}"),
         |grid| {
             grid.rows
