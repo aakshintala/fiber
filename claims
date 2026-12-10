@@ -119,11 +119,6 @@ providers/databricks/tests/models-endpointless-service-on-gateway-route.json	fib
 providers/databricks/tests/models-gemini4-on-responses.json	fiber-5871	plan	2026-12-10T07:32:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5871-databricks-wire-model	
 providers/databricks/tests/models-endpointless-claude-on-gateway-route.json	fiber-5871	plan	2026-12-10T07:32:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5871-databricks-wire-model	
 providers/databricks/tests/models-endpointless-responses-reroutes-to-chat.json	fiber-5871	plan	2026-12-10T07:32:09Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5871-databricks-wire-model	
-crates/tools/src/shell/background.rs:716-717	fiber-5804	plan	2026-12-10T07:34:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5804-members-listing-flake	
-crates/tools/src/shell/background.rs:718-724	fiber-5804	plan	2026-12-10T07:34:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5804-members-listing-flake	
-crates/tools/src/shell/background_tests.rs:4-5	fiber-5804	plan	2026-12-10T07:34:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5804-members-listing-flake	
-crates/tools/src/shell/background_tests.rs:29-30	fiber-5804	plan	2026-12-10T07:34:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5804-members-listing-flake	
-crates/tools/src/shell/background_tests.rs:1278-1279	fiber-5804	plan	2026-12-10T07:34:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5804-members-listing-flake	
 crates/fakes/src/provider_server.rs	fiber-5879	plan	2026-12-10T08:20:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
 crates/fakes/src/provider_server_tests.rs	fiber-5879	plan	2026-12-10T08:20:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
 crates/fakes/src/oauth_server.rs	fiber-5879	plan	2026-12-10T08:20:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
