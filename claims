@@ -200,3 +200,4 @@ crates/loop/tests/support/review.rs	fiber-5889	plan	2026-12-10T10:01:11Z	roundho
 crates/loop/tests/fixtures/reviewer_consent/	fiber-5889	plan	2026-12-10T10:01:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 docs/events.md	fiber-5889	plan	2026-12-10T10:01:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 docs/testing/fakes.md	fiber-5889	plan	2026-12-10T10:01:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
+crates/main/tests/hub_daemon/support_helpers.rs	fiber-5825	plan	2026-12-10T10:02:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
