@@ -329,3 +329,7 @@ crates/tui/src/view/steering_queue_tests.rs	fiber-5867	plan	2026-12-10T04:52:36Z
 crates/tui/src/view/working_line_tests.rs	fiber-5867	plan	2026-12-10T04:52:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5867-tui-test-support	
 crates/tui/src/view_tests.rs	fiber-5867	plan	2026-12-10T04:52:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5867-tui-test-support	
 crates/tui/src/window/usage_tests.rs	fiber-5867	plan	2026-12-10T04:52:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5867-tui-test-support	
+crates/main/tests/providers/model_switch.rs	fiber-5583	grant	2026-12-10T05:00:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
+crates/main/tests/support/mod.rs	fiber-5583	grant	2026-12-10T05:00:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
+crates/main/src/switch/read.rs	fiber-5583	grant	2026-12-10T05:00:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
+crates/main/src/switch/read_tests.rs	fiber-5583	grant	2026-12-10T05:00:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
