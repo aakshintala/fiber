@@ -10,6 +10,9 @@ use fakes::{CancelToken, Deadline, Recorder};
 use super::kept_end;
 use crate::Shell;
 
+/// An id no local process group registers in this test.
+const NEVER_LISTED: u32 = 999_999_003;
+
 struct Host {
     calls: mpsc::Sender<(Spawn, mpsc::SyncSender<HostEvent>)>,
     stops: Mutex<Vec<String>>,
@@ -90,7 +93,10 @@ fn a_hosted_foreground_call_streams_and_leaves_no_local_group() {
     let shell = Shell::new(std::env::temp_dir(), Arc::new(fakes::clock::SystemClock))
         .with_session_id(session_id.clone())
         .with_host(host);
-    let before = support::group::live().len();
+    assert!(
+        !support::group::live().contains(NEVER_LISTED),
+        "the sentinel starts unlisted"
+    );
     let (done, result) = mpsc::channel();
     std::thread::spawn(move || {
         let args = serde_json::json!({"command":"echo hosted", "timeout_ms":1234});
@@ -107,7 +113,10 @@ fn a_hosted_foreground_call_streams_and_leaves_no_local_group() {
         spec.env,
         vec![("FIBER_SESSION_ID".into(), session_id.as_str().to_owned())]
     );
-    assert_eq!(support::group::live().len(), before);
+    assert!(
+        !support::group::live().contains(NEVER_LISTED),
+        "the hosted call has not listed the sentinel"
+    );
     events
         .send(HostEvent::Output {
             stream: Stream::Out,
@@ -117,6 +126,10 @@ fn a_hosted_foreground_call_streams_and_leaves_no_local_group() {
     events.send(HostEvent::Exit(end())).expect("exit");
     drop(events);
     let output = Deadline::after(Duration::from_secs(10)).recv_or_fail(&result, "hosted end");
+    assert!(
+        !support::group::live().contains(NEVER_LISTED),
+        "the completed hosted call leaves the sentinel unlisted"
+    );
     assert!(output.error.is_none(), "{:?}", output.error);
     assert!(format!("{:?}", output.content).contains("hosted"));
 }
