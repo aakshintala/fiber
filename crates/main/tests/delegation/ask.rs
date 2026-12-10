@@ -3236,17 +3236,29 @@ fn a_cached_list_serves_the_model_while_the_refresh_runs_in_the_background() {
         .unwrap()
         .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1))
         .unwrap();
+    let requests_before = server.mark();
+    let mut after = server.mark();
     let run = setup.run_with_stdin(&["ask", "hi"], None);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let exited = &run.last()["payload"];
     assert_eq!(exited["exit_code"], 0);
     assert_eq!(exited["text"], "Hello.");
-    assert!(
-        server.await_requests(3, setup.deadline),
-        "waited for the refresh, the token and the model request"
-    );
+    for (method, path) in [
+        ("GET", "/v1/models"),
+        ("POST", "/token"),
+        ("POST", "/v1/responses"),
+    ] {
+        let (_, cursor) = server
+            .await_request(
+                &after,
+                |request| request.method == method && request.path == path,
+                setup.deadline,
+            )
+            .unwrap_or_else(|| panic!("waited for {method} {path}"));
+        after = cursor;
+    }
     let mut paths: Vec<String> = server
-        .requests()
+        .requests_since(&requests_before)
         .iter()
         .map(|request| format!("{} {}", request.method, request.path))
         .collect();

@@ -440,12 +440,23 @@ fn login_stores_the_token_ask_sends_it_and_logout_deletes_it() {
         .unwrap();
     assert_eq!(verifier.len(), 43);
     // Before the logout, an ask sends the token on its requests.
+    let first_ask = mcp.mark();
     let run = setup.run(&["ask", "echo"], &empty);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert_eq!(run.kinds(), reviewed_kinds(&[&[]]));
     assert_eq!(
         run.first("tool_call_completed")["payload"]["status"],
         "completed"
+    );
+    mcp.await_request(
+        &first_ask,
+        |request| request.method == "DELETE" && request.path == "/mcp",
+        setup.deadline,
+    )
+    .expect("the first ask's MCP goodbye DELETE was recorded");
+    assert!(
+        mcp.await_idle(setup.deadline),
+        "the first ask's MCP replies finished"
     );
     assert!(
         mcp.requests()
@@ -457,11 +468,21 @@ fn login_stores_the_token_ask_sends_it_and_logout_deletes_it() {
     let logout = setup.run(&["mcp", "logout", "x"], &empty);
     assert_eq!(logout.code, Some(0), "{logout:?}");
     assert!(!file.exists());
-    let seen = mcp.requests().len();
+    let second_ask = mcp.mark();
     let run = setup.run(&["ask", "echo"], &empty);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
+    mcp.await_request(
+        &second_ask,
+        |request| request.method == "DELETE" && request.path == "/mcp",
+        setup.deadline,
+    )
+    .expect("the second ask's MCP goodbye DELETE was recorded");
     assert!(
-        mcp.requests()[seen..]
+        mcp.await_idle(setup.deadline),
+        "the second ask's MCP replies finished"
+    );
+    assert!(
+        mcp.requests_since(&second_ask)
             .iter()
             .filter(|request| !request_method(request).is_empty())
             .all(|request| request.header("authorization").is_none()),

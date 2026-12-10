@@ -17,7 +17,7 @@ use std::fs;
 use std::sync::mpsc;
 use std::thread;
 
-use fakes::ProviderServer;
+use fakes::{ProviderServer, RequestMark};
 use serde_json::{Value, json};
 use support::{
     KillGroup, Setup, expired, function_call, hello, is_status, run_to_exit, spawn_watched, stream,
@@ -164,10 +164,11 @@ fn diagnose(
     marker: &std::path::Path,
     held_requests: usize,
     model: &ProviderServer,
+    model_mark: &RequestMark,
 ) -> String {
     format!(
         "held requests: {held_requests}, model requests: {}, marker {}: {}, {}",
-        model.requests().len(),
+        model.requests_since(model_mark).len(),
         marker.display(),
         marker_state(marker),
         events_tail(setup)
@@ -229,6 +230,7 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
     );
     let mut command = setup.fiber(&["ask", "hi"]);
     command.current_dir(setup.workspace());
+    let model_mark = model.mark();
     let (child, watchdog) = spawn_watched(&mut command);
     let group = child.id();
     let guard = KillGroup(group);
@@ -245,7 +247,7 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
     if !held.await_requests(1, park_wait) {
         panic!(
             "waited for the watcher to park mid-session; {}",
-            diagnose(&setup, &marker, held.requests().len(), &model)
+            diagnose(&setup, &marker, held.requests().len(), &model, &model_mark)
         );
     }
     // `docs/extensions.md`, "When a session ends" ("When a session ends"): the drain replays
@@ -256,14 +258,14 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
         Ok(text) => text,
         Err(error) => panic!(
             "the parked run's marker line was unreadable ({error}); {}",
-            diagnose(&setup, &marker, held.requests().len(), &model)
+            diagnose(&setup, &marker, held.requests().len(), &model, &model_mark)
         ),
     };
     assert_eq!(
         parked,
         "run\n",
         "the watcher parked exactly once; {}",
-        diagnose(&setup, &marker, held.requests().len(), &model)
+        diagnose(&setup, &marker, held.requests().len(), &model, &model_mark)
     );
     // Free exactly one held model response while the hold stays on, so the
     // third request stays held. Only the second request can be waiting: the
@@ -276,7 +278,7 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
     if !model.await_requests(3, model_wait) {
         panic!(
             "waited for the third model request after the model permit, proving stream 2 was consumed and call_2 ran while the ask stays alive; {}",
-            diagnose(&setup, &marker, held.requests().len(), &model)
+            diagnose(&setup, &marker, held.requests().len(), &model, &model_mark)
         );
     }
     // Free every held callback: if the first run is still parked it ends
@@ -292,7 +294,7 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
     if !held.await_requests(2, held_wait) {
         panic!(
             "waited for the mid-session run's held request while the third model response stays held; {}",
-            diagnose(&setup, &marker, held.requests().len(), &model)
+            diagnose(&setup, &marker, held.requests().len(), &model, &model_mark)
         );
     }
     // Freeing the last held model response lets the turn end: the queued
@@ -312,12 +314,24 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
             &done_rx,
             &format!(
                 "`fiber ask` to exit; {}",
-                diagnose(&setup, &marker, held_requests_at_release, &model)
+                diagnose(
+                    &setup,
+                    &marker,
+                    held_requests_at_release,
+                    &model,
+                    &model_mark
+                )
             ),
         ),
         Err(mpsc::RecvTimeoutError::Disconnected) => panic!(
             "the sender for `fiber ask` to exit hung up before sending; {}",
-            diagnose(&setup, &marker, held_requests_at_release, &model)
+            diagnose(
+                &setup,
+                &marker,
+                held_requests_at_release,
+                &model,
+                &model_mark
+            )
         ),
     };
     assert!(
@@ -342,14 +356,26 @@ fn a_parked_mid_session_offer_prints_nothing_and_drains_nothing() {
         Ok(text) => text,
         Err(error) => panic!(
             "the final marker was unreadable ({error}); {}",
-            diagnose(&setup, &marker, held_requests_at_release, &model)
+            diagnose(
+                &setup,
+                &marker,
+                held_requests_at_release,
+                &model,
+                &model_mark
+            )
         ),
     };
     assert_eq!(
         drained,
         "run\nrun\nrun\n",
         "every live run executed and the drain replayed none; {}",
-        diagnose(&setup, &marker, held_requests_at_release, &model)
+        diagnose(
+            &setup,
+            &marker,
+            held_requests_at_release,
+            &model,
+            &model_mark
+        )
     );
 }
 

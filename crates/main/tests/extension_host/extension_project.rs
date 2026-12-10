@@ -264,15 +264,16 @@ fn scoped_provider_data_is_available_in_b_despite_the_packages_global_switch() {
                 "{}",
                 String::from_utf8_lossy(&global_key.stderr)
             );
+            let requests_before_a = provider.mark();
             let run_a = ask(&setup, &a, "opencode-go/muse-spark-1.3-contributor");
             assert_eq!(run_a.code, Some(0), "{}", run_a.stderr);
             assert_eq!(run_a.kinds(), HELLO_KINDS);
-            let request_count = provider.requests().len();
-            assert!(request_count > 0);
+            assert!(!provider.requests_since(&requests_before_a).is_empty());
+            let requests_before_b = provider.mark();
             let run_b = ask(&setup, &b, "opencode-go/muse-spark-1.3-contributor");
             assert_eq!(run_b.code, Some(0), "{}", run_b.stderr);
             assert_eq!(run_b.kinds(), HELLO_KINDS);
-            assert!(provider.requests().len() > request_count);
+            assert!(!provider.requests_since(&requests_before_b).is_empty());
             let zen = ask(&setup, &b, "opencode-zen/claude-haiku-4-5");
             assert_eq!(zen.code, Some(1));
             assert_eq!(zen.kinds(), ["fiber_exited"]);

@@ -633,11 +633,27 @@ fn a_delegate_child_uses_its_own_process_and_id() {
         ),
     )
     .unwrap();
+    let parent_mark = parent.mark();
+    let child_mark = child.mark();
     let run = ask_with(&setup, &["ask", "scan the tree"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert!(
-        parent.await_requests(1, setup.deadline) && child.await_requests(1, setup.deadline),
-        "both sides asked"
+        parent
+            .await_request(
+                &parent_mark,
+                |request| request.path == "/v1/responses"
+                    && String::from_utf8_lossy(&request.body).contains("delegate_spawn"),
+                setup.deadline,
+            )
+            .is_some()
+            && child
+                .await_request(
+                    &child_mark,
+                    |request| request.method == "POST" && request.path == "/v1/responses",
+                    setup.deadline,
+                )
+                .is_some(),
+        "the parent delegate request and child model request were recorded"
     );
     let parent_id = run.session_id().to_owned();
     let started = run
