@@ -857,7 +857,7 @@ jobs:
   nightly-publish:
     name: Nightly publish
     needs: [nightly-preflight, nightly-build, nightly-assets, nightly-gate, macos-sign]
-    if: needs.nightly-preflight.outputs.nightly-needed == 'publish'
+    if: always() && needs.nightly-preflight.outputs.nightly-needed == 'publish' && needs.nightly-preflight.result == 'success' && needs.nightly-build.result == 'success' && needs.nightly-assets.result == 'success' && needs.nightly-gate.result == 'success' && needs.macos-sign.result == 'success'
     runs-on: ubuntu-24.04
     # A generous bound for the draft, the asset uploads and the publish (docs/ci.md, "Job time limits").
     timeout-minutes: 15
