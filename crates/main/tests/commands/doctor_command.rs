@@ -120,10 +120,11 @@ fn doctor_view_matches_headless_doctor_output() {
         .lines()
         .map(str::to_owned)
         .collect();
+    let version = format!("fiber {}", env!("CARGO_PKG_VERSION"));
     let facts = [
         "✓ A session can start.",
         "No key is checked against its server.",
-        "fiber 0.0.0",
+        version.as_str(),
         "permissions: auto",
         "MCP servers: 0",
         "model: fake/m (provider fake)",

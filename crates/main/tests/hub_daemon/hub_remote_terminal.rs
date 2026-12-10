@@ -899,7 +899,7 @@ fn a_hub_that_never_gets_a_port_fails_naming_the_port_and_the_log() {
     for needle in [
         format!("127.0.0.1:{taken}"),
         "exited".to_owned(),
-        "Address already in use".to_owned(),
+        "hub.log tail".to_owned(),
         format!("attempt {PORT_ATTEMPTS} of {PORT_ATTEMPTS}"),
     ] {
         assert!(message.contains(&needle), "{needle:?} missing: {message}");
