@@ -47,9 +47,9 @@ fn the_offer_imports_the_pressed_source_and_its_receipt_closes_it() {
         &json!({"model": "fake/m", "hub": {"idle_exit_ms": 1000}}),
     );
     let mut run = Run::spawn_unseeded(&setup, 160, 48, &[], &TRUECOLOUR);
-    let __pty_mark_1 = run.ready();
-    run.wait_screen(__pty_mark_1, "the first-run import offer", |grid| {
-        grid.rows.iter().any(|row| row.contains("Import settings"))
+    run.ready();
+    run.wait_screen_any("the first-run import offer on home", |grid| {
+        grid.contents.contains("›") && grid.rows.iter().any(|row| row.contains("Import settings"))
     });
     // The key goes out with no session, once: the offer closes only
     // when the hub's import answer folds, so the close waits under
