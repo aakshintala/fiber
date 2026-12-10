@@ -766,6 +766,7 @@ fn ask(
             SessionId::parse(&support::mint("s_"))
                 .expect("support::mint creates a valid session id"),
             overrides,
+            Vec::new(),
             Some(prompt),
             true,
             worktree,

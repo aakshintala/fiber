@@ -220,6 +220,7 @@ pub(crate) fn session_forked(
     match super::session_command::run_new(
         new,
         Vec::new(),
+        Vec::new(),
         task,
         parent.is_some(),
         adopted.or_else(|| worktree.clone()),
@@ -401,6 +402,7 @@ pub(crate) fn session_rewound(
     match super::session_command::run_new(
         new,
         Vec::new(),
+        Vec::new(),
         None,
         false,
         worktree.clone(),
@@ -507,6 +509,7 @@ fn session_moved(
     let name = r#loop::latest_name(old_dir.path());
     match super::session_command::run_new(
         new,
+        Vec::new(),
         Vec::new(),
         None,
         false,

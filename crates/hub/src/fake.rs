@@ -462,6 +462,7 @@ impl Starter for FakeStarter {
         _workspace: &Path,
         _model: Option<&str>,
         _overrides: &[&str],
+        _env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,

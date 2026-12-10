@@ -890,6 +890,7 @@ fn a_subscribe_to_an_exited_session_is_refused_while_a_sessions_stop_runs() {
         Path::new("/w"),
         None,
         &[],
+        &[],
         false,
         None,
         false,
@@ -1554,6 +1555,7 @@ impl Starter for GateStarter {
         workspace: &Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,
@@ -1563,7 +1565,7 @@ impl Starter for GateStarter {
             release.recv().unwrap_or(());
         }
         self.inner.start(
-            id, workspace, model, overrides, worktree, continues, supervised,
+            id, workspace, model, overrides, env, worktree, continues, supervised,
         )
     }
 
@@ -2749,11 +2751,12 @@ fn start_with_continues_accepts_after_the_old_session_exited() {
     );
 }
 
-/// A starter that records each `start`'s overrides and binds through
-/// [`FakeStarter`].
+/// A starter that records each `start`'s overrides and environment
+/// pairs, then binds through [`FakeStarter`].
 struct Recording {
     inner: FakeStarter,
     seen: Arc<Mutex<Vec<Vec<String>>>>,
+    seen_env: Arc<Mutex<Vec<Vec<String>>>>,
 }
 
 impl Recording {
@@ -2761,6 +2764,7 @@ impl Recording {
         Self {
             inner: FakeStarter::bind_and_hold(home),
             seen: Arc::default(),
+            seen_env: Arc::default(),
         }
     }
 }
@@ -2772,13 +2776,23 @@ impl Starter for Recording {
         workspace: &Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,
     ) -> std::io::Result<Box<dyn Started>> {
         lock(&self.seen).push(overrides.iter().map(|text| text.to_string()).collect());
-        self.inner
-            .start(id, workspace, model, &[], worktree, continues, supervised)
+        lock(&self.seen_env).push(env.iter().map(|text| text.to_string()).collect());
+        self.inner.start(
+            id,
+            workspace,
+            model,
+            &[],
+            env,
+            worktree,
+            continues,
+            supervised,
+        )
     }
 
     fn resume(
@@ -2801,10 +2815,11 @@ impl Starter for Recording {
 }
 
 #[test]
-fn start_with_overrides_reaches_the_starter_in_order() {
+fn start_with_overrides_and_env_reaches_the_starter_in_order() {
     let temp = Temp::new();
     let starter = Recording::new(&temp.dir);
     let seen = starter.seen.clone();
+    let seen_env = starter.seen_env.clone();
     let hub = temp.hub(starter);
     let mut client = Client::connect(&hub);
     client.hello();
@@ -2812,7 +2827,8 @@ fn start_with_overrides_reaches_the_starter_in_order() {
     client.send(&command(
         "c_1",
         "start",
-        json!({"workspace": workspace, "overrides": ["retry.attempts=2", "model=fake/m2"]}),
+        json!({"workspace": workspace, "overrides": ["retry.attempts=2", "model=fake/m2"],
+            "env": ["FIBER_TEST_FIRST=one", "FIBER_TEST_SECOND=two=tail"]}),
     ));
     let (id, result) = accepted(&client.next("the acknowledgement"));
     assert_eq!(id, "c_1");
@@ -2822,6 +2838,13 @@ fn start_with_overrides_reaches_the_starter_in_order() {
         [vec![
             "retry.attempts=2".to_owned(),
             "model=fake/m2".to_owned()
+        ]]
+    );
+    assert_eq!(
+        lock(&seen_env).clone(),
+        [vec![
+            "FIBER_TEST_FIRST=one".to_owned(),
+            "FIBER_TEST_SECOND=two=tail".to_owned()
         ]]
     );
 }
@@ -6929,5 +6952,78 @@ mod session_refusal_tests {
                 ..
             } if session_process_pids.is_empty()
         ));
+    }
+}
+
+mod env_validation_tests {
+    use super::*;
+
+    fn args_with_env(env: Option<Vec<&str>>) -> Map<String, Value> {
+        let mut args = Map::from_iter([("workspace".to_owned(), json!("/w"))]);
+        if let Some(env) = env {
+            args.insert("env".to_owned(), json!(env));
+        }
+        args
+    }
+
+    fn refusal(env: Vec<&str>) -> Refused {
+        start_args(&args_with_env(Some(env)))
+            .err()
+            .expect("invalid environment entries are refused")
+    }
+
+    #[test]
+    fn absent_and_empty_environment_lists_are_empty() {
+        for args in [args_with_env(None), args_with_env(Some(Vec::new()))] {
+            let parsed = start_args(&args).unwrap_or_else(|error| panic!("{error:?}"));
+            assert!(parsed.env.is_empty());
+        }
+    }
+
+    #[test]
+    fn first_equals_splits_the_name_and_preserves_list_order() {
+        let args = args_with_env(Some(vec!["FIRST=one=tail", "SECOND=", "HAS SPACE=value"]));
+        let parsed = start_args(&args).unwrap_or_else(|error| panic!("{error:?}"));
+
+        assert_eq!(parsed.env, ["FIRST=one=tail", "SECOND=", "HAS SPACE=value"]);
+    }
+
+    #[test]
+    fn duplicate_names_refuse_with_the_name_but_no_values() {
+        let refused = refusal(vec!["TOKEN=first-secret", "TOKEN=second-secret"]);
+
+        assert_eq!(refused.code, ErrorCode::InvalidArguments);
+        assert!(refused.message.contains("TOKEN"), "{}", refused.message);
+        assert!(
+            !refused.message.contains("first-secret"),
+            "{}",
+            refused.message
+        );
+        assert!(
+            !refused.message.contains("second-secret"),
+            "{}",
+            refused.message
+        );
+        assert!(
+            !refused.message.contains("TOKEN=first-secret"),
+            "{}",
+            refused.message
+        );
+    }
+
+    #[test]
+    fn malformed_entries_refuse_without_echoing_the_entry_or_value() {
+        for (entry, secret) in [
+            ("missing-equals-secret", "missing-equals-secret"),
+            ("=empty-name-secret", "empty-name-secret"),
+            ("\0nul-name=value-secret", "value-secret"),
+            ("nul-value=value\0-secret", "value\0-secret"),
+        ] {
+            let refused = refusal(vec![entry]);
+
+            assert_eq!(refused.code, ErrorCode::InvalidArguments, "{entry:?}");
+            assert!(!refused.message.contains(entry), "{}", refused.message);
+            assert!(!refused.message.contains(secret), "{}", refused.message);
+        }
     }
 }

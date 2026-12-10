@@ -12,7 +12,7 @@
 //! the hub. Every connection
 //! opens with `hub_hello`, before any acknowledgement.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
@@ -1509,15 +1509,12 @@ fn on_start(
     writer: &Arc<Mutex<UnixStream>>,
     relays: &Arc<Mutex<Relays>>,
 ) {
-    let Some(args) = start_args(args) else {
-        reject(
-            writer,
-            hub,
-            Some(id),
-            &ErrorCode::InvalidArguments,
-            "The arguments do not fit this command.",
-        );
-        return;
+    let args = match start_args(args) {
+        Ok(args) => args,
+        Err(refused) => {
+            reject(writer, hub, Some(id), &refused.code, &refused.message);
+            return;
+        }
     };
     let continues = args.continues;
     let forwarder = Arc::new(PreSessionForwarder {
@@ -1535,6 +1532,7 @@ fn on_start(
         args.workspace,
         args.model,
         &args.overrides,
+        &args.env,
         args.worktree,
         args.content,
         continues.as_ref(),
@@ -2012,31 +2010,42 @@ fn placeholder_names(args: &Map<String, Value>) -> Option<Vec<String>> {
         .collect()
 }
 
-/// `start`'s `args`: `workspace` (required string), `model` (optional
-/// string), `overrides` (optional array of strings, each one a
+/// `start`'s `args`: `workspace` (required string), `env` (optional array
+/// of `NAME=value` pairs, validated before starting a session), `model`
+/// (optional string), `overrides` (optional array of strings, each one a
 /// `key=value` the session takes as `-c`), `worktree` (optional boolean,
 /// absent is false), `continues` (optional string, the id of the session
 /// whose worktree the new session runs in), `supervised` (optional
 /// boolean, absent is false: the session is driven by a program),
 /// `content` (optional, passed through as JSON once it fits `prompt`'s
-/// `content`). A wrong, missing or extra key, or an
-/// explicit `null`, is `None`.
+/// `content`). A wrong, missing or extra key, or an explicit `null`, is
+/// `InvalidArguments`.
 struct StartArgs<'a> {
     workspace: &'a str,
     model: Option<&'a str>,
     overrides: Vec<&'a str>,
+    env: Vec<&'a str>,
     worktree: bool,
     continues: Option<SessionId>,
     supervised: bool,
     content: Option<&'a Value>,
 }
 
-fn start_args(args: &Map<String, Value>) -> Option<StartArgs<'_>> {
+fn invalid_start_arguments(message: impl Into<String>) -> Refused {
+    Refused {
+        code: ErrorCode::InvalidArguments,
+        message: message.into(),
+    }
+}
+
+fn start_args(args: &Map<String, Value>) -> Result<StartArgs<'_>, Refused> {
+    let invalid = || invalid_start_arguments("The arguments do not fit this command.");
     if contains_null(&Value::Object(args.clone())) {
-        return None;
+        return Err(invalid());
     }
     if args.keys().any(|key| {
         key != "workspace"
+            && key != "env"
             && key != "model"
             && key != "overrides"
             && key != "worktree"
@@ -2044,50 +2053,89 @@ fn start_args(args: &Map<String, Value>) -> Option<StartArgs<'_>> {
             && key != "supervised"
             && key != "content"
     }) {
-        return None;
+        return Err(invalid());
     }
-    let workspace = args.get("workspace")?.as_str()?;
+    let workspace = args
+        .get("workspace")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
     let model = match args.get("model") {
         None => None,
         Some(Value::String(model)) => Some(model.as_str()),
-        Some(_) => return None,
+        Some(_) => return Err(invalid()),
     };
     let overrides = match args.get("overrides") {
         None => Vec::new(),
         Some(Value::Array(items)) => {
             let mut overrides = Vec::with_capacity(items.len());
             for item in items {
-                overrides.push(item.as_str()?);
+                overrides.push(item.as_str().ok_or_else(invalid)?);
             }
             overrides
         }
-        Some(_) => return None,
+        Some(_) => return Err(invalid()),
+    };
+    let env = match args.get("env") {
+        None => Vec::new(),
+        Some(Value::Array(items)) => {
+            let mut env = Vec::with_capacity(items.len());
+            let mut names = HashSet::with_capacity(items.len());
+            for item in items {
+                let Some(pair) = item.as_str() else {
+                    return Err(invalid());
+                };
+                let Some((name, value)) = pair.split_once('=') else {
+                    return Err(invalid_start_arguments(
+                        "Each environment entry must have the form NAME=value.",
+                    ));
+                };
+                if name.is_empty() {
+                    return Err(invalid_start_arguments(
+                        "Each environment entry must name a variable.",
+                    ));
+                }
+                if name.contains('\0') || value.contains('\0') {
+                    return Err(invalid_start_arguments(
+                        "Environment entries cannot contain NUL.",
+                    ));
+                }
+                if !names.insert(name) {
+                    return Err(invalid_start_arguments(format!(
+                        "The environment variable {name:?} is duplicated."
+                    )));
+                }
+                env.push(pair);
+            }
+            env
+        }
+        Some(_) => return Err(invalid()),
     };
     let worktree = match args.get("worktree") {
         None => false,
         Some(Value::Bool(worktree)) => *worktree,
-        Some(_) => return None,
+        Some(_) => return Err(invalid()),
     };
     let continues = match args.get("continues") {
         None => None,
-        Some(Value::String(continues)) => Some(SessionId::parse(continues).ok()?),
-        Some(_) => return None,
+        Some(Value::String(continues)) => Some(SessionId::parse(continues).map_err(|_| invalid())?),
+        Some(_) => return Err(invalid()),
     };
     let supervised = match args.get("supervised") {
         None => false,
         Some(Value::Bool(supervised)) => *supervised,
-        Some(_) => return None,
+        Some(_) => return Err(invalid()),
     };
     let content = args.get("content");
     if let Some(content) = content
         && serde_json::from_value::<Vec<SentPart>>(content.clone()).is_err()
     {
-        return None;
+        return Err(invalid());
     }
-    Some(StartArgs {
+    Ok(StartArgs {
         workspace,
         model,
         overrides,
+        env,
         worktree,
         continues,
         supervised,

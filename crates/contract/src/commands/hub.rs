@@ -181,6 +181,9 @@ pub struct SessionsArgs {
 pub struct Start {
     /// The workspace, any absolute path.
     pub workspace: String,
+    /// Ordered environment pairs for this session's tool commands.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
     /// A model reference as a person types one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
@@ -208,6 +211,7 @@ impl Start {
     pub fn new(workspace: String) -> Self {
         Self {
             workspace,
+            env: Vec::new(),
             model: None,
             overrides: None,
             worktree: None,

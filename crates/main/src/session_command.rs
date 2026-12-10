@@ -359,6 +359,7 @@ pub(crate) fn run(args: cli::SessionArgs, process: &crate::startup::Process) -> 
             SessionId(args.id),
             SessionId(old),
             crate::per_run(args.model, args.overrides),
+            args.env,
             &home,
             &args.workspace,
             clock,
@@ -430,6 +431,7 @@ pub(crate) fn run(args: cli::SessionArgs, process: &crate::startup::Process) -> 
     new_session(
         SessionId(args.id),
         crate::per_run(args.model, args.overrides),
+        args.env,
         args.prompt,
         parent.is_some(),
         args.worktree,
@@ -459,6 +461,7 @@ pub(crate) fn run(args: cli::SessionArgs, process: &crate::startup::Process) -> 
 pub(crate) fn new_session(
     id: SessionId,
     overrides: Vec<String>,
+    env: Vec<String>,
     prompt: Option<String>,
     one_turn: bool,
     worktree: bool,
@@ -486,6 +489,7 @@ pub(crate) fn new_session(
         return match run_new(
             id,
             overrides,
+            env,
             prompt,
             one_turn,
             adopted,
@@ -530,6 +534,7 @@ pub(crate) fn new_session(
     let result = run_new_with(
         id,
         overrides,
+        env,
         prompt,
         one_turn,
         Some(worktree),
@@ -560,6 +565,7 @@ pub(crate) fn new_session(
 pub(crate) fn run_new(
     id: SessionId,
     overrides: Vec<String>,
+    _env: Vec<String>,
     prompt: Option<String>,
     one_turn: bool,
     worktree: Option<Worktree>,
@@ -2085,6 +2091,7 @@ pub(crate) fn assemble_session(
 pub(crate) fn run_new_with(
     id: SessionId,
     overrides: Vec<String>,
+    env: Vec<String>,
     prompt: Option<String>,
     one_turn: bool,
     worktree: Option<Worktree>,
@@ -2103,6 +2110,7 @@ pub(crate) fn run_new_with(
     run_new(
         id,
         overrides,
+        env,
         prompt,
         one_turn,
         worktree,

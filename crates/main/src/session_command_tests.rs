@@ -37,6 +37,7 @@ fn session_args(flags: &[&str]) -> crate::cli::SessionArgs {
         delegate_id: delegate.then(|| "j_bbbbbbbbbbbbbbbb".to_owned()),
         depth: delegate.then_some(1),
         added: Vec::new(),
+        env: Vec::new(),
         login_shell: false,
         supervised: false,
     }
@@ -414,6 +415,7 @@ fn an_isolated_fork_adopts_before_reading_its_point() {
             delegate_id: Some("j_bbbbbbbbbbbbbbbb".into()),
             depth: Some(1),
             added: Vec::new(),
+            env: Vec::new(),
             login_shell: false,
             supervised: false,
         };
