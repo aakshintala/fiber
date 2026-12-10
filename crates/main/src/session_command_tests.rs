@@ -691,10 +691,11 @@ fn report_child(signalled: bool) {
 /// Drives the fake clock for a `finish` under test and rescues it when the
 /// code under test diverges, so a mutant fails the test instead of hanging
 /// the suite. The driver advances the clock to exactly `until` once `finish`
-/// parks (settling the write first when `settle` holds), wakes it, then
-/// watches for the test's return on `returned`. Any divergence — no park, a
-/// wrong park, a bound the advance overshoots, or a `finish` that never
-/// returns — marks `rescued` and releases `finish` through the shared flag,
+/// parks (settling the write first when `settle` holds), then resends the
+/// post-advance wake until `finish` returns. Clock park registration precedes
+/// entry into the condvar wait, so that first wake can be lost. Any divergence
+/// — no park, a wrong park, a bound the advance overshoots, or a `finish` that
+/// never returns — marks `rescued` and releases `finish` through the shared flag,
 /// and the test fails on `rescued`.
 ///
 /// No wall-clock bound decides a pass: the advance moves on `finish`'s park
@@ -719,6 +720,7 @@ fn drive_identity_finish(
     const ADVANCE_PAUSE: Duration = Duration::from_secs(10);
     const ADVANCE_PATIENCE: Duration = Duration::from_secs(30);
     const WATCH_PATIENCE: Duration = Duration::from_secs(25);
+    const WATCH_RESEND: Duration = Duration::from_millis(10);
     const RESCUE_ROUND: Duration = Duration::from_secs(10);
     let patience = std::time::Instant::now();
     let advanced = loop {
@@ -745,9 +747,15 @@ fn drive_identity_finish(
         if settle {
             *support::lock(&done.0) = true;
         }
-        done.1.notify_all();
-        if returned.recv_timeout(WATCH_PATIENCE).is_ok() {
-            return;
+        let watch = fakes::Deadline::after(WATCH_PATIENCE);
+        loop {
+            done.1.notify_all();
+            match watch.within(WATCH_RESEND).recv(&returned) {
+                Ok(()) => return,
+                Err(mpsc::RecvTimeoutError::Timeout) if watch.left().is_zero() => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
         }
     }
     // Releases a diverged `finish` whatever sense its wait uses: most waits
