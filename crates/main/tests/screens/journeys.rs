@@ -1014,6 +1014,21 @@ fn journey_question_form_answered_then_declined() {
     assert_eq!(finished.status.code(), Some(0));
 }
 
+/// The home logo's build version folded to one stable placeholder.
+fn fold_home_banner_version(text: &str, version: &str) -> String {
+    text.replace(version, "[version]")
+}
+
+#[test]
+fn fold_home_banner_version_canon_is_build_version_stable() {
+    for version in ["0.0.0", "0.0.1-nightly.20990101"] {
+        assert_eq!(
+            fold_home_banner_version(&format!("▀▄ █▄▄▄▀   {version}"), version),
+            "▀▄ █▄▄▄▀   [version]"
+        );
+    }
+}
+
 /// Whether the grid's text holds the answer to the pasted image, drawn
 /// with its image line.
 fn pixel_answered(screen: &Grid) -> bool {
@@ -1147,7 +1162,10 @@ fn journey_image_paste_answer_close_resume() {
     });
     insta::assert_snapshot!(
         "image_paste_pasted",
-        grid_text(&pasted.rows, pasted.cursor, pasted.hide_cursor, &ids)
+        fold_home_banner_version(
+            &grid_text(&pasted.rows, pasted.cursor, pasted.hide_cursor, &ids),
+            env!("CARGO_PKG_VERSION")
+        )
     );
     let from = run.output().len();
     run.write(b"\r");

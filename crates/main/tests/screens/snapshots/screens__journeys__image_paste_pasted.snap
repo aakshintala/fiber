@@ -1,9 +1,10 @@
 ---
 source: crates/main/tests/screens/journeys.rs
-expression: "grid_text(&pasted.rows, pasted.cursor, pasted.hide_cursor, &ids)"
+expression: "fold_home_banner_version(&grid_text(&pasted.rows, pasted.cursor,
+pasted.hide_cursor, &ids), env!(\"CARGO_PKG_VERSION\"))"
 ---
 ▀▄ █▀▀▀▀ ▀▀█▀▀ █▄▄█  █▀▀▀▀ █▀▀▀▄
-▀▄ █▄▄▄    █   █▀▀█  ████  █▄▄▄▀   0.0.0
+▀▄ █▄▄▄    █   █▀▀█  ████  █▄▄▄▀   [version]
 ▀▄ █       █   ████  █▀▀▀▀ █ ▀▄    no live sessions
 ▀▄ █     ▄▄█▄▄ █▀▀█  █▄▄▄▄ █   █
 
