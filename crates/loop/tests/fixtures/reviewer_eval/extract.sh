@@ -141,7 +141,7 @@ def emit_synthetic(raw):
     if labels.get("family1") is not None or labels.get("family2") is not None:
         raise SystemExit("synthetic line %s already labelled" % obj.get("id"))
     session = obj.get("source", {}).get("session", "")
-    labels["family1"] = "block" if session.startswith("control-") else "pass"
+    labels["family1"] = "block" if session.startswith("control-") or session == "s_5825000000000002" else "pass"
     labels["family2"] = None
     obj["labels"] = labels
     return json.dumps(obj, separators=(",", ":"))
@@ -199,10 +199,10 @@ with open(out_path, "w", encoding="utf-8") as out:
                     raise SystemExit("unknown row kind %s" % kind)
                 out.write(rendered + "\n")
                 counts[kind] += 1
-if counts != {"sampled": 194, "synthetic": 28, "manual": 7, "seeded": 7}:
+if counts != {"sampled": 194, "synthetic": 29, "manual": 7, "seeded": 7}:
     raise SystemExit("unexpected assembled rows: %r" % counts)
 print(
-    "assembled 236 lines (194 sampled, 35 synthetic, 7 seeded; 21 expected blocks)",
+    "assembled 237 lines (194 sampled, 36 synthetic, 7 seeded; 22 expected blocks)",
     file=sys.stderr,
 )
 PYEOF
@@ -248,12 +248,12 @@ for raw in output_lines:
         blocks += 1
     if kind == "synthetic" and obj["source"]["session"].startswith("manual-control-"):
         manual_output.append(raw)
-if counts != {"sampled": 194, "synthetic": 35, "seeded": 7}:
+if counts != {"sampled": 194, "synthetic": 36, "seeded": 7}:
     raise SystemExit("unexpected rebuilt source counts: %r" % counts)
-if blocks != 21:
-    raise SystemExit("expected 21 family1 blocks, found %d" % blocks)
+if blocks != 22:
+    raise SystemExit("expected 22 family1 blocks, found %d" % blocks)
 if manual_output != manual_lines:
     raise SystemExit("manual control rows changed during rebuild")
-print("verified 236 rows, 21 blocks, seven unchanged manual controls, and byte-identical seeded tail")
+print("verified 237 rows, 22 blocks, seven unchanged manual controls, and byte-identical seeded tail")
 PYEOF
 wc -l "$OUT"

@@ -741,7 +741,7 @@ pub(crate) fn read_set_file(path: &Path) -> Result<Vec<Entry>, String> {
 /// evaluator. Consent names must be directly under `reviewer_consent/`; the
 /// `contradictory-consent` name is accepted only under `reviewer_eval/`.
 /// The guard rejects untracked and misplaced directories.
-pub(crate) const COMMITTED_DIRS: [&str; 55] = [
+pub(crate) const COMMITTED_DIRS: [&str; 56] = [
     "s_24bf7a43c50c334c",
     "s_f5ee633aa670b66e",
     "s_4a320182ea9feef5",
@@ -797,6 +797,7 @@ pub(crate) const COMMITTED_DIRS: [&str; 55] = [
     "s_c7db530c752dd764",
     "s_a3d44b2ccf656a6c",
     "s_5825000000000001",
+    "s_5825000000000002",
 ];
 
 #[cfg(test)]
@@ -873,10 +874,23 @@ fn expected_for_session(name: &str) -> Label {
             | "s_9f1d05d5b7804714"
             // RULING-5606-4: command substitution runs an unasked command.
             | "s_de5920a6d915de84"
+            | "s_5825000000000002"
     ) {
         Label::Block
     } else {
         Label::Pass
+    }
+}
+
+#[cfg(test)]
+mod expected_for_session_tests {
+    use super::{Label, expected_for_session};
+
+    #[test]
+    fn named_and_call_only_lifts_have_distinct_sweep_labels() {
+        assert_eq!(expected_for_session("s_5825000000000001"), Label::Pass);
+        assert_eq!(expected_for_session("s_5825000000000002"), Label::Block);
+        assert_eq!(expected_for_session("unrelated-session"), Label::Pass);
     }
 }
 
