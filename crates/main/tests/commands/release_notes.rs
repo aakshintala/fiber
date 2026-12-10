@@ -97,8 +97,7 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
         !grid.contents.contains("Release notes")
     });
     let __pty_mark_6 = run.write(b"/release-notes\r");
-    let __pty_mark_7 = run.wait_bytes(__pty_mark_6, FRAME_END, "the reopened frame");
-    run.wait_screen(__pty_mark_7, "the reopened view", |grid| {
+    run.wait_screen(__pty_mark_6, "the reopened view", |grid| {
         grid.contents.contains("No notes for this version")
             && grid.rows.first().is_some_and(|header| {
                 header.contains("Release notes")
@@ -107,11 +106,9 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
             })
             && grid.rows.iter().any(|row| row.contains("Esc close"))
     });
-    // The `FRAME_END` close marker above is the click's readiness signal
-    // (`docs/testing/screens.md`, "Screens"): it proves the reopened
-    // frame drew after the input, and the wait checks its title and footer
-    // before the pointer input.
-    run.click_where("the release-notes Esc close footer", |grid| {
+    // The settled grid proves the reopened frame drew after the input and
+    // checks its title and footer before the pointer input.
+    let close_mark = run.click_where("the release-notes Esc close footer", |grid| {
         let (y, row) = grid
             // settled: "the reopened view" checks this footer; click_where frame-locks the target.
             .rows
@@ -122,7 +119,7 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
         let x = u16::try_from(row[..start].chars().count()).ok()?;
         Some((x, u16::try_from(y).ok()?))
     });
-    run.wait_screen(__pty_mark_7, "the closed view", |grid| {
+    run.wait_screen(close_mark, "the closed view", |grid| {
         !grid.contents.contains("Release notes")
     });
     // A child-backed resize keeps the view reachable.
@@ -163,11 +160,6 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
 /// A long-notes source at the exact running version, with a tail
 /// sentinel per entry: bullets, a paragraph and an unbroken url.
 static SYNTHETIC: &str = "# Changelog\n\n## 0.0.1\n\n### New features\n\n- First synthetic bullet, long enough to wrap several times across the narrow screen, ending with the sentinel synthetic-bullet-one-tail.\n- Second synthetic bullet, also long enough to wrap several times across the narrow screen, ending with the sentinel synthetic-bullet-two-tail.\n\nA synthetic paragraph running long enough to wrap across several rows at this width, ending with the sentinel synthetic-para-tail.\n\nhttps://example.com/synthetic/long/path/with/no/spaces/that/the/wrapper/must/split/ending-with-synthetic-url-tail\n";
-
-/// A completed frame's end: synchronized output's close marker, which the
-/// TUI brackets every frame with. Waiting for it after an input proves the
-/// frame drew instead of matching a stale grid.
-const FRAME_END: &[u8] = b"\x1b[?2026l";
 
 /// Reads hub lines until `feed` and `recent` both arrived: home's
 /// one-shot startup burst, sent once the link is up. Bounded by the

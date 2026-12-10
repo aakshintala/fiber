@@ -149,8 +149,7 @@ fn ctrl_g_opens_the_file_at_its_first_hunk_and_rereads_on_return() {
     assert_eq!(recorded, format!("+1\n{}\n", opened.display()));
     // Back in the list, the row's added count went up by one.
     let __pty_mark_9 = run.write(b"\x1b[D");
-    let __pty_mark_10 = run.wait_bytes(__pty_mark_9, FRAME_END, "the returned list frame");
-    let grid = run.wait_screen(__pty_mark_10, "the refreshed row", |grid| {
+    let grid = run.wait_screen(__pty_mark_9, "the refreshed row", |grid| {
         grid.rows[0].contains("Changed files")
             && find_row(grid, "f.txt").is_some_and(|y| grid.rows[usize::from(y)].contains("+2"))
     });
