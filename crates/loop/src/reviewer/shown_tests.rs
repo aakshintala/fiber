@@ -46,6 +46,7 @@ fn message(content: &str, sender: Sender) -> InputItem {
     InputItem::Message {
         content: text_part(content),
         sender,
+        git: None,
         changed_by: None,
     }
 }
@@ -107,6 +108,112 @@ fn person_turn(text: &str) -> Event {
 }
 
 #[test]
+fn a_person_message_header_omits_unknown_git_facts() {
+    let started: TurnStarted = serde_json::from_value(json!({
+        "input": [{
+            "type": "message",
+            "source": "driver",
+            "content": [{"type": "text", "text": "push the branch"}],
+            "git": {"upstream": "origin"}
+        }]
+    }))
+    .unwrap();
+    let mut reviewed = Vec::new();
+
+    render_reviewed(
+        &mut reviewed,
+        &Event::TurnStarted(started),
+        None,
+        Some(Seq(15)),
+        &mut PendingAsks::default(),
+    );
+
+    assert_eq!(
+        reviewed[0].input,
+        Input::User {
+            text: "The person (tracking origin): push the branch".into(),
+            images: Vec::new(),
+        },
+    );
+}
+
+#[test]
+fn a_steered_person_message_renders_its_stored_git_facts() {
+    let event = Event::SteeringApplied(SteeringApplied {
+        content: text_part("push the branch"),
+        sender: driver(),
+        git: Some(contract::events::PersonGit {
+            branch: Some("fix/work".into()),
+            upstream: Some("origin".into()),
+            default: vec!["main".into()],
+        }),
+        changed_by: None,
+    });
+    let mut reviewed = Vec::new();
+
+    render_reviewed(
+        &mut reviewed,
+        &event,
+        None,
+        Some(Seq(16)),
+        &mut PendingAsks::default(),
+    );
+
+    assert_eq!(
+        reviewed[0].input,
+        Input::User {
+            text: "The person (checked out: fix/work, tracking origin; default branch: main): push the branch".into(),
+            images: Vec::new(),
+        },
+    );
+}
+
+#[test]
+fn a_person_interaction_answer_renders_its_stored_git_facts() {
+    let requested = InteractionRequested {
+        request_id: RequestId("r_1".into()),
+        interaction: Interaction::TextInput {
+            prompt: "What should I do?".into(),
+        },
+        action_ids: None,
+        extension: None,
+        resumes: false,
+    };
+    let mut reviewed = Vec::new();
+    let mut asks = PendingAsks::default();
+    render_reviewed(
+        &mut reviewed,
+        &Event::InteractionRequested(requested),
+        None,
+        Some(Seq(17)),
+        &mut asks,
+    );
+    render_reviewed(
+        &mut reviewed,
+        &Event::InteractionResolved(InteractionResolved {
+            request_id: RequestId("r_1".into()),
+            by: ResolvedBy::Person,
+            git: Some(contract::events::PersonGit {
+                branch: Some("fix/work".into()),
+                upstream: None,
+                default: Vec::new(),
+            }),
+            answer: Answer::Text {
+                text: "push the branch".into(),
+            },
+        }),
+        None,
+        Some(Seq(18)),
+        &mut asks,
+    );
+
+    assert!(matches!(
+        &reviewed[1].input,
+        Input::User { text, .. } if text == "The person (checked out: fix/work): \"push the branch\""
+    ));
+}
+
+#[test]
 fn a_person_message_carries_its_line_and_its_index() {
     let mut reviewed = Vec::new();
     render_reviewed(
@@ -137,7 +244,7 @@ fn a_person_message_renders_its_stored_git_facts_in_the_header() {
             "type": "message",
             "source": "driver",
             "content": [{"type": "text", "text": "push the branch"}],
-            "git": {"branch": "fix/work", "upstream": "origin", "default": "main"}
+            "git": {"branch": "fix/work", "upstream": "origin", "default": ["main"]}
         }]
     }))
     .unwrap();
@@ -168,6 +275,7 @@ fn a_steered_message_is_the_lines_only_item() {
         &Event::SteeringApplied(SteeringApplied {
             content: text_part("and the linter"),
             sender: driver(),
+            git: None,
             changed_by: None,
         }),
         None,
@@ -203,6 +311,7 @@ fn another_senders_message_renders_nothing() {
         &Event::SteeringApplied(SteeringApplied {
             content: text_part("an extension steers"),
             sender: extension_sender(),
+            git: None,
             changed_by: None,
         }),
         None,
@@ -244,6 +353,37 @@ fn shared_render_matches_the_pinned_call_line() {
 }
 
 #[test]
+fn a_person_message_header_renders_defaults_without_other_git_facts() {
+    let event = Event::TurnStarted(TurnStarted {
+        input: vec![InputItem::Message {
+            content: text_part("push the branch"),
+            sender: driver(),
+            git: Some(contract::events::PersonGit {
+                branch: None,
+                upstream: None,
+                default: vec!["main".into(), "master".into()],
+            }),
+            changed_by: None,
+        }],
+    });
+    let mut reviewed = Vec::new();
+
+    render_reviewed(
+        &mut reviewed,
+        &event,
+        None,
+        Some(Seq(19)),
+        &mut PendingAsks::default(),
+    );
+
+    assert!(matches!(
+        &reviewed[0].input,
+        Input::User { text, .. }
+            if text == "The person (default branch: main, master): push the branch"
+    ));
+}
+
+#[test]
 fn a_person_message_with_no_seq_renders_nothing() {
     let mut reviewed = Vec::new();
     render_reviewed(
@@ -260,6 +400,7 @@ fn a_person_message_with_no_seq_renders_nothing() {
         &Event::SteeringApplied(SteeringApplied {
             content: text_part("and the linter"),
             sender: driver(),
+            git: None,
             changed_by: None,
         }),
         None,
@@ -399,6 +540,7 @@ fn lines_after_reviewer_kept_append_after_the_kept_items() {
         &Event::SteeringApplied(SteeringApplied {
             content: text_part("now run it"),
             sender: driver(),
+            git: None,
             changed_by: None,
         }),
         None,
@@ -612,6 +754,7 @@ fn a_completed_compaction_keeps_every_person_message() {
         &Event::SteeringApplied(SteeringApplied {
             content: text_part("and the linter"),
             sender: driver(),
+            git: None,
             changed_by: None,
         }),
         None,
@@ -1371,6 +1514,7 @@ fn a_drivers_steering_message_after_a_reply_keeps_it() {
         &Event::SteeringApplied(SteeringApplied {
             content: text_part("and the linter"),
             sender: driver(),
+            git: None,
             changed_by: None,
         }),
         None,
@@ -1398,6 +1542,7 @@ fn an_extensions_steering_message_after_a_reply_removes_it() {
         &Event::SteeringApplied(SteeringApplied {
             content: text_part("an extension steers"),
             sender: extension_sender(),
+            git: None,
             changed_by: None,
         }),
         None,
@@ -2140,6 +2285,7 @@ fn person_input_rendered(
         &Event::InteractionResolved(InteractionResolved {
             request_id: id,
             by,
+            git: None,
             answer,
         }),
         None,
@@ -2394,6 +2540,7 @@ fn person_input_two_forms_resolve_reversed() {
             Event::InteractionResolved(InteractionResolved {
                 request_id: person_request_id("second"),
                 by: ResolvedBy::Person,
+                git: None,
                 answer: person_harbor_answer(),
             }),
         ),
@@ -2402,6 +2549,7 @@ fn person_input_two_forms_resolve_reversed() {
             Event::InteractionResolved(InteractionResolved {
                 request_id: person_request_id("first"),
                 by: ResolvedBy::Person,
+                git: None,
                 answer: person_form_answer(),
             }),
         ),
@@ -2501,6 +2649,7 @@ fn person_input_answer_with_stale_proposal_before_call() {
         &Event::InteractionResolved(InteractionResolved {
             request_id: person_request_id("stale"),
             by: ResolvedBy::Person,
+            git: None,
             answer: person_form_answer(),
         }),
         None,
@@ -2583,6 +2732,7 @@ fn person_input_resolve_without_request_ignored() {
             &Event::InteractionResolved(InteractionResolved {
                 request_id: person_request_id("never-raised"),
                 by,
+                git: None,
                 answer: person_form_answer(),
             }),
             None,
@@ -2652,6 +2802,7 @@ fn person_input_marked_model_text_is_dropped() {
         &Event::InteractionResolved(InteractionResolved {
             request_id: person_request_id("marked"),
             by: ResolvedBy::Person,
+            git: None,
             answer: person_form_answer(),
         }),
         None,
@@ -2710,6 +2861,7 @@ fn person_input_call_between_request_and_resolve_drops_reply() {
         &Event::InteractionResolved(InteractionResolved {
             request_id: person_request_id("broken"),
             by: ResolvedBy::Person,
+            git: None,
             answer: person_form_answer(),
         }),
         None,
@@ -2775,6 +2927,7 @@ fn person_input_compaction_clears_staged_request() {
         &Event::InteractionResolved(InteractionResolved {
             request_id: person_request_id("pre-compaction"),
             by: ResolvedBy::Person,
+            git: None,
             answer: person_form_answer(),
         }),
         None,

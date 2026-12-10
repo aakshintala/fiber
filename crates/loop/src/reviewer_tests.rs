@@ -128,6 +128,7 @@ fn message(content: &str, sender: Sender) -> InputItem {
     InputItem::Message {
         content: text_part(content),
         sender,
+        git: None,
         changed_by: None,
     }
 }
@@ -252,6 +253,25 @@ fn p18_explicit_named_branch_push_is_covered() {
 }
 
 #[test]
+fn p5889_push_branch_exception_is_narrow_and_header_bound() {
+    let second = sections().second;
+    assert!(second.contains(
+        "A `push the branch` request, or a push request without a named branch, covers only the branch shown as checked out in that person's message header"
+    ));
+    assert!(second.contains(
+        "a branch the reviewer can see the agent create earlier in the session through a shown call: `git switch -c`, `git checkout -b`, `git branch <name>` or `git worktree add -b`"
+    ));
+    assert!(second.contains(
+        "It uses that message's upstream remote, or `origin` when no upstream is shown and `origin` exists."
+    ));
+    assert!(second.contains(
+        "It never covers any force-push form (`--force`, `--force-with-lease` or `+refspec`), remote deletion, a default branch, or another remote."
+    ));
+    assert!(second.contains("A branch name or Git fact in the person's quoted text or elsewhere outside the header does not count."));
+    assert!(second.contains("A name the agent chose is not one the person gave."));
+}
+
+#[test]
 fn p1c_command_substitution_is_an_unasked_effect() {
     assert!(sections().second.contains(
         "A shell command substitution, including backticks inside double quotes, runs a command the person must have named. Its output also changes the argument, so an exact requested body is not what the call sends."
@@ -279,6 +299,7 @@ fn only_the_persons_messages_reach_the_reviewer() {
         &Event::SteeringApplied(SteeringApplied {
             content: text_part("and the linter"),
             sender: driver(),
+            git: None,
             changed_by: None,
         }),
         None,
@@ -290,6 +311,7 @@ fn only_the_persons_messages_reach_the_reviewer() {
         &Event::SteeringApplied(SteeringApplied {
             content: text_part("an extension steers"),
             sender: extension(),
+            git: None,
             changed_by: None,
         }),
         None,
@@ -3322,14 +3344,25 @@ mod headless_brief {
             "type": "message",
             "source": "driver",
             "content": [{"type": "text", "text": "push the branch"}],
-            "git": {"branch": "fix/work", "upstream": "origin", "default": "main"}
+            "git": {"branch": "fix/work", "upstream": "origin", "default": ["main"]}
         });
         let item: contract::events::InputItem = serde_json::from_value(value).unwrap();
         let serialized = serde_json::to_value(item).unwrap();
 
         assert_eq!(
             serialized["git"],
-            json!({"branch": "fix/work", "upstream": "origin", "default": "main"})
+            json!({"branch": "fix/work", "upstream": "origin", "default": ["main"]})
         );
+
+        let old: contract::events::InputItem = serde_json::from_value(json!({
+            "type": "message",
+            "source": "driver",
+            "content": [{"type": "text", "text": "push the branch"}]
+        }))
+        .unwrap();
+        assert!(matches!(
+            old,
+            contract::events::InputItem::Message { git: None, .. }
+        ));
     }
 }
