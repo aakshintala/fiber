@@ -1,7 +1,4 @@
 .config/reviewer-context.md	fiber-5807	grant	2026-12-09T09:34:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5807-reviewer-generic	5811
-crates/main/tests/providers/quota_fetch_session.rs	fiber-3639	grant	2026-12-10T01:19:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
-crates/tui/src/app/panel/quota.rs	fiber-3639	grant	2026-12-10T01:19:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
-crates/tui/src/app/panel/quota_tests.rs	fiber-3639	grant	2026-12-10T01:19:54Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
 crates/contract/src/commands/hub.rs	fiber-5827	plan	2026-12-10T01:47:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5827-start-env	
 crates/contract/src/commands/hub_tests.rs	fiber-5827	plan	2026-12-10T01:47:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5827-start-env	
 crates/contract/src/events/session.rs	fiber-5827	plan	2026-12-10T01:47:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5827-start-env	
@@ -194,3 +191,20 @@ crates/jobs/src/registry/runs.rs:542-563	fiber-3323	plan	2026-12-10T02:54:33Z	ro
 crates/jobs/src/registry/runs.rs:564-565	fiber-3323	plan	2026-12-10T02:54:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
 crates/jobs/src/registry/runs.rs:566-566	fiber-3323	plan	2026-12-10T02:54:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
 crates/jobs/src/registry_tests.rs:631-632	fiber-3323	plan	2026-12-10T02:54:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/main/tests/providers/quota_fetch_session.rs:991-992	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota.rs:24-25	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota.rs:49-49	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota.rs:57-57	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota.rs:95-96	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota.rs:98-99	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota.rs:104-105	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota.rs:108-109	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota.rs:114-115	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota.rs:115-116	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota.rs:139-139	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota.rs:164-168	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota.rs:177-177	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota_tests.rs:272-272	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota_tests.rs:286-286	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota_tests.rs:290-291	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
+crates/tui/src/app/panel/quota_tests.rs:309-309	fiber-3639	plan	2026-12-10T03:08:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3639-quota-redraw	
