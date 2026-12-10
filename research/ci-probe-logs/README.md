@@ -1,6 +1,6 @@
 # Logs of retired CI probe workflows
 
-`runs.zip` (stored in Git LFS) holds the GitHub Actions logs of 42 runs from 13
+`runs.zip` (a regular Git blob) holds the GitHub Actions logs of 42 runs from 13
 throwaway probe workflows. Each workflow's file had already left `main`. The
 runs were deleted from GitHub on 2026-12-05 to clear the Actions list, and
 this archive is the only copy of their logs.
