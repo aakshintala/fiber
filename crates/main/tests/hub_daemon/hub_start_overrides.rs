@@ -80,6 +80,9 @@ const OVERRIDE_RETRY_REPLY_KINDS: &[&str] = &[
     "assistant_message_completed",
     "tool_call_started",
     "tool_call_completed",
+    "tool_call_requested",
+    "tool_call_started",
+    "tool_call_completed",
     "assistant_message_started",
     "assistant_message_delta",
     "assistant_message_delta",
@@ -93,15 +96,21 @@ const OVERRIDE_SESSION_EXIT_KINDS: &[&str] = &["command_accepted", "fiber_exited
 #[test]
 fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
     let setup = Setup::new();
-    let command = "printf '%s\\n%s\\n' \"$CLIENT_VALUE\" \"$FIBER_SESSION_ID\"";
     let server = ProviderServer::start([
         Response::status(503, "{}"),
         Response::status(503, "{}"),
-        support::stream(&[support::function_call(
-            "call_env",
-            "shell",
-            &json!({"command": command}),
-        )]),
+        support::stream(&[
+            support::function_call(
+                "call_client_value",
+                "shell",
+                &json!({"command": "printenv CLIENT_VALUE"}),
+            ),
+            support::function_call(
+                "call_session_id",
+                "shell",
+                &json!({"command": "printenv FIBER_SESSION_ID"}),
+            ),
+        ]),
         hello(),
     ])
     .unwrap();
@@ -116,7 +125,7 @@ fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
         setup.home().join("rules"),
         format!(
             "{}\n",
-            json!({"decision": "allow", "tool": "shell", "prefix": "printf"})
+            json!({"decision": "allow", "tool": "shell", "prefix": "printenv"})
         ),
     )
     .unwrap();
@@ -163,13 +172,17 @@ fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
             .any(|line| line["kind"] == "text_completed" && line["payload"]["text"] == "Hello."),
         "the fake model's text arrived through the hub: {stream:?}"
     );
-    let shell_output = stream
+    let shell_outputs: Vec<String> = stream
         .iter()
-        .find(|line| line["kind"] == "tool_call_completed")
-        .expect("the model shell call completed")["payload"]["content"][0]["text"]
-        .as_str()
-        .unwrap();
-    assert_eq!(shell_output, format!("from-client\n{id}\n"));
+        .filter(|line| line["kind"] == "tool_call_completed")
+        .map(|line| {
+            line["payload"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(shell_outputs, ["from-client\n", format!("{id}\n")]);
 
     client.send(&json!({"id": "c_close", "session_id": id, "command": "close"}).to_string());
     let tail = until_after(&client, &sub, "fiber_exited", |line| {

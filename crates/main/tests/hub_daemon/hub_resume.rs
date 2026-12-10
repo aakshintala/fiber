@@ -600,14 +600,19 @@ fn a_full_resume_announces_its_fold_without_a_subscribe_acknowledgement() {
 #[test]
 fn a_prompt_through_the_hub_resumes_an_exited_session() {
     let setup = Setup::new_with_fr_root();
-    let command = "printf '%s\\n%s\\n' \"$CLIENT_VALUE\" \"$FIBER_SESSION_ID\"";
     let server = ProviderServer::start([
-        hello(),
-        stream(&[support::function_call(
-            "call_env",
-            "shell",
-            &json!({"command": command}),
-        )]),
+        stream(&[
+            support::function_call(
+                "call_client_value",
+                "shell",
+                &json!({"command": "printenv CLIENT_VALUE"}),
+            ),
+            support::function_call(
+                "call_session_id",
+                "shell",
+                &json!({"command": "printenv FIBER_SESSION_ID"}),
+            ),
+        ]),
         hello(),
     ])
     .unwrap();
@@ -616,26 +621,32 @@ fn a_prompt_through_the_hub_resumes_an_exited_session() {
         setup.home().join("rules"),
         format!(
             "{}\n",
-            json!({"decision": "allow", "tool": "shell", "prefix": "printf"})
+            json!({"decision": "allow", "tool": "shell", "prefix": "printenv"})
         ),
     )
     .unwrap();
-    let id = ::support::mint("s_");
-    let workspace_text = setup.workspace_text();
-    let (code, _lines) = setup.run(&[
-        "session",
-        "--id",
-        &id,
-        "--workspace",
-        &workspace_text,
-        "--env",
-        "CLIENT_VALUE=from-client",
-        "--env",
-        "FIBER_SESSION_ID=client-value",
-        "--prompt",
-        "one",
-    ]);
-    assert_eq!(code, Some(0));
+    let workspace = setup.workspace_text();
+    let sessions = Watchdog::matching(&workspace);
+    let hub = Arc::new(Mutex::new(None::<support::DetachedHub>));
+    let client = connect_detached_hub(&setup, &hub);
+    client.send(
+        &json!({
+            "id": "c_start",
+            "command": "start",
+            "args": {
+                "workspace": workspace,
+                "env": ["CLIENT_VALUE=from-client", "FIBER_SESSION_ID=client-value"],
+            },
+        })
+        .to_string(),
+    );
+    let started = recv_answer(&client, "c_start", "the start acknowledgement");
+    assert_eq!(started["kind"], "command_accepted", "{started}");
+    let id = started["payload"]["result"]["session_id"]
+        .as_str()
+        .expect("the start answers with a session id")
+        .to_owned();
+    let sub = subscribe(&client, &id);
     assert_eq!(
         setup
             .log(&id)
@@ -645,20 +656,8 @@ fn a_prompt_through_the_hub_resumes_an_exited_session() {
         json!(["CLIENT_VALUE=from-client", "FIBER_SESSION_ID=client-value"])
     );
 
-    let workspace = setup.workspace_text();
-    let sessions = Watchdog::matching(&workspace);
-    let hub = Arc::new(Mutex::new(None::<support::DetachedHub>));
-    let client = connect_detached_hub(&setup, &hub);
-    client.send(&subscribe_line("c_sub", &id));
-    let replay = until_hub(&client, "the subscribe acknowledgement", |line| {
-        acknowledges(line, "c_sub")
-    });
-    assert_eq!(
-        replay.len(),
-        1,
-        "the acknowledgement comes first: {replay:?}"
-    );
-    let sub = support::Subscribed::from_ack(Some(&id), replay.last().unwrap().clone());
+    client.send(&close(&id));
+    until_exited(&client, &setup, Some(&sub));
     client.send(&prompt("c_prompt", &id, "two"));
     // The replay holds the first turn; the prompt's turn follows its
     // acknowledgement, after the resumed `fiber_started`.
@@ -674,13 +673,17 @@ fn a_prompt_through_the_hub_resumes_an_exited_session() {
             .any(|line| line["kind"] == "text_completed" && line["payload"]["text"] == "Hello."),
         "{turn:?}"
     );
-    let shell_output = turn
+    let shell_outputs: Vec<String> = turn
         .iter()
-        .find(|line| line["kind"] == "tool_call_completed")
-        .expect("the resumed model shell call completed")["payload"]["content"][0]["text"]
-        .as_str()
-        .unwrap();
-    assert_eq!(shell_output, format!("from-client\n{id}\n"));
+        .filter(|line| line["kind"] == "tool_call_completed")
+        .map(|line| {
+            line["payload"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(shell_outputs, ["from-client\n", format!("{id}\n")]);
 
     // A second client finds the session running and attaches.
     let second = connect_detached_hub(&setup, &hub);
