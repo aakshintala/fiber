@@ -519,7 +519,13 @@ fn parse_reviewed_item(value: &Value, id: &str) -> Result<ReviewedItem, String> 
 /// and `render_tool_call_text`. Stored text reaches the reviewer verbatim.
 fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
     let valid = match item.kind {
-        ReviewedKind::Person => item.text.starts_with("The person: "),
+        ReviewedKind::Person => {
+            item.text.starts_with("The person: ")
+                || item.text.strip_prefix("The person (").is_some_and(|rest| {
+                    rest.split_once("): ")
+                        .is_some_and(|(facts, _)| !facts.is_empty())
+                })
+        }
         ReviewedKind::Reply => {
             item.text.starts_with("The agent: ") || item.text.starts_with("Fiber: ")
         }
@@ -532,7 +538,7 @@ fn reviewed_text_error(item: &ReviewedItem) -> Option<&'static str> {
         None
     } else {
         Some(match item.kind {
-            ReviewedKind::Person => "expected The person: ",
+            ReviewedKind::Person => "expected The person: or The person (...): ",
             ReviewedKind::Reply => "expected The agent: or Fiber: ",
             ReviewedKind::Call => "expected Tool call: followed by JSON",
         })
