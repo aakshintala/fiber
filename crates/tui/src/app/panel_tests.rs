@@ -27,16 +27,15 @@ fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> Line {
 /// One envelope of `session` at `ts`.
 fn ts_line(session: &str, kind: &str, ts: u64, payload: serde_json::Value) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = ts;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            ts,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -808,16 +807,15 @@ fn live(session: &str, state: Value) -> Line {
         payload[key] = value;
     }
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::SessionStatus;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -884,16 +882,15 @@ fn session_accepted_with(session: &str, id: &str, result: Value) -> Line {
         payload.insert("result".to_owned(), result);
     }
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandAccepted;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload;
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload,
+        )
     })
 }
 
@@ -919,25 +916,24 @@ fn refused(id: &str) -> Line {
 /// A session `command_rejected` for `id` from `session`.
 fn session_refused(session: &str, id: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandRejected;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = [
-            ("command_id".to_owned(), Value::String(id.to_owned())),
-            (
-                "code".to_owned(),
-                Value::String("invalid_arguments".to_owned()),
-            ),
-            ("message".to_owned(), Value::String("no".to_owned())),
-        ]
-        .into_iter()
-        .collect();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandRejected,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [
+                ("command_id".to_owned(), Value::String(id.to_owned())),
+                (
+                    "code".to_owned(),
+                    Value::String("invalid_arguments".to_owned()),
+                ),
+                ("message".to_owned(), Value::String("no".to_owned())),
+            ]
+            .into_iter()
+            .collect(),
+        )
     })
 }
 

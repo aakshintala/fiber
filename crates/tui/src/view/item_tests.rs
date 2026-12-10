@@ -61,32 +61,30 @@ fn hello() -> Line {
 /// One envelope of the attached session at `ts`.
 fn session_line(kind: &str, ts: u64, payload: Value) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = ts;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(SESSION.to_owned()),
+            ts,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
 /// One envelope of the delegate at `ts`.
 fn delegate_line(kind: &str, ts: u64, payload: Value) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = SessionId(DELEGATE.to_owned());
-        test_value.ts = ts;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(DELEGATE.to_owned()),
+            ts,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -104,16 +102,15 @@ fn live(session: &str, state: Value) -> Line {
         payload[key] = value;
     }
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::SessionStatus;
-        test_value.session_id = SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -132,16 +129,15 @@ fn delegate_status(state: Value) -> Line {
         payload[key] = value;
     }
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::SessionStatus;
-        test_value.session_id = SessionId(DELEGATE.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            SessionId(DELEGATE.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -201,30 +197,28 @@ fn opened(app: &mut App) {
     let mut payload = serde_json::Map::new();
     payload.insert("command_id".to_owned(), Value::String(id));
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandAccepted;
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload;
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload,
+        )
     }));
     let mut payload = serde_json::Map::new();
     payload.insert("command_id".to_owned(), Value::String(raise_id(app)));
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandAccepted;
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload;
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload,
+        )
     }));
 }
 
@@ -325,17 +319,15 @@ fn open_item(app: &mut App) {
                     let mut payload = serde_json::Map::new();
                     payload.insert("command_id".to_owned(), Value::String(id.to_owned()));
                     app.on_line(Line::Session({
-                        let mut test_value =
-                            crate::app::testkit::envelope("", "", serde_json::json!({}));
-                        test_value.kind = EventKind::CommandAccepted;
-                        test_value.session_id = SessionId(session.to_owned());
-                        test_value.ts = 0;
-                        test_value.schema_version = contract::SCHEMA_VERSION;
-                        test_value.turn_id = None;
-                        test_value.action_id = None;
-                        test_value.seq = None;
-                        test_value.payload = payload;
-                        test_value
+                        crate::app::testkit::envelope_with_metadata(
+                            EventKind::CommandAccepted,
+                            SessionId(session.to_owned()),
+                            0,
+                            None,
+                            None,
+                            None,
+                            payload,
+                        )
                     }));
                 }
             }
@@ -1869,16 +1861,15 @@ fn refuse(app: &mut App, id: String) {
         Value::String("already full".to_owned()),
     );
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandRejected;
-        test_value.session_id = SessionId(DELEGATE.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload;
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandRejected,
+            SessionId(DELEGATE.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload,
+        )
     }));
 }
 

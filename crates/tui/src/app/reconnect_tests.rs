@@ -279,16 +279,15 @@ fn hub(kind: &str, payload: Value) -> Line {
 /// A line from `session` of `kind` with `payload` at `seq`.
 fn from(session: &str, kind: &str, seq: Option<u64>, payload: Value) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = seq.map(|_| contract::ActionId("a_m".to_owned()));
-        test_value.seq = seq.map(contract::Seq);
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            seq.map(|_| contract::ActionId("a_m".to_owned())),
+            seq.map(contract::Seq),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -381,22 +380,11 @@ fn write(app: &mut App, lines: Vec<String>) -> Vec<String> {
 /// What `act` sends, written.
 fn sent(app: &mut App, act: impl FnOnce(&mut App) -> Effect) -> Vec<String> {
     let effect = act(app);
-    let lines = match effect {
-        Effect::Send(lines) => lines,
-        Effect::SendTracked(sents) => sents.into_iter().map(|sent| sent.line).collect(),
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => panic!("expected lines to send"),
-    };
+    let lines = crate::app::testkit::sent_lines(effect)
+        .unwrap_or_else(|_| panic!("expected lines to send"))
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect();
     write(app, lines)
 }
 

@@ -67,46 +67,44 @@ fn two(width: u16, height: u16) -> App {
 /// A live idle `session_status` for `session` named `name`.
 fn status(session: &str, name: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::SessionStatus;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({
-            "name": name, "workspace": "/w", "project": "-w", "state": "idle",
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({
+                "name": name, "workspace": "/w", "project": "-w", "state": "idle",
+                "started": 0, "calls": 0, "since": 0,
+                "spend": {"tokens": {"input": 1, "cache_read": 0,
+                    "cache_write": {}, "output": 2},
+                    "cost": 0.0, "subscription_cost": 0.0},
+                "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
 /// A `turn_started` with one message.
 fn turn_started(text: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::TurnStarted;
-        test_value.session_id = contract::SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({"input": [{"type": "message", "source": "driver",
-            "content": [{"type": "text", "text": text}]}]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            serde_json::json!({"input": [{"type": "message", "source": "driver",
+                        "content": [{"type": "text", "text": text}]}]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 

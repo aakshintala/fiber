@@ -104,16 +104,15 @@ fn attached_with(width: u16, height: u16, cards: &[&str]) -> App {
 /// One envelope of `session`.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -1811,44 +1810,42 @@ fn delegate_preamble(budget: Option<f64>) -> Line {
         payload["budget"] = budget.into();
     }
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name("preamble_built");
-        test_value.session_id = contract::SessionId(DELEGATE.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name("preamble_built"),
+            contract::SessionId(DELEGATE.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
 /// A delegate `session_status` with billed `cost` and a cache expiry.
 fn delegate_status(cost: serde_json::Value, expiry: u64) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name("session_status");
-        test_value.session_id = contract::SessionId(DELEGATE.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({
-            "name": "delegate work", "workspace": "/two", "project": "-w",
-            "state": "streaming", "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 10, "cache_read": 4,
-                "cache_write": {}, "output": 5},
-                "cost": cost, "subscription_cost": 0.01},
-            "model": "two/model", "delegates": 0, "jobs": 0, "clients": 0,
-            "context": {"tokens": 1500, "window": 4000},
-            "cache_expires": expiry,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name("session_status"),
+            contract::SessionId(DELEGATE.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            serde_json::json!({
+                "name": "delegate work", "workspace": "/two", "project": "-w",
+                "state": "streaming", "started": 0, "calls": 0, "since": 0,
+                "spend": {"tokens": {"input": 10, "cache_read": 4,
+                    "cache_write": {}, "output": 5},
+                    "cost": cost, "subscription_cost": 0.01},
+                "model": "two/model", "delegates": 0, "jobs": 0, "clients": 0,
+                "context": {"tokens": 1500, "window": 4000},
+                "cache_expires": expiry,
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
@@ -1881,21 +1878,20 @@ fn delegate_status_segments_show_the_delegate_cost_and_cache() {
     app.on_line(delegate_preamble(Some(2.5)));
     app.on_line(delegate_status(serde_json::json!(0.02), 2_550_000));
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name("mcp_server_failed");
-        test_value.session_id = contract::SessionId(DELEGATE.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({"server": "down-delegate", "reason": "died",
-            "will_restart": false,
-            "error": {"code": "mcp_server_unavailable", "message": "died"}})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name("mcp_server_failed"),
+            contract::SessionId(DELEGATE.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            serde_json::json!({"server": "down-delegate", "reason": "died",
+                        "will_restart": false,
+                        "error": {"code": "mcp_server_unavailable", "message": "died"}})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }));
     let clock = fakes::clock::FakeClock::new();
     app.set_now(clock.now(), 0);
@@ -2089,74 +2085,71 @@ fn the_status_rows_session_model_follows_the_open_delegate() {
 /// A delegate `preamble_built` naming `window`.
 fn delegate_preamble_window(window: u64) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name("preamble_built");
-        test_value.session_id = contract::SessionId(DELEGATE.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({
-            "reason": "start", "model": "two/model",
-            "context_window": window, "trigger_at": 3200,
-            "thinking": "medium", "tool_choice": "auto",
-            "cache_lifetime": "5m", "system_prompt": "", "tools": [],
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name("preamble_built"),
+            contract::SessionId(DELEGATE.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            serde_json::json!({
+                "reason": "start", "model": "two/model",
+                "context_window": window, "trigger_at": 3200,
+                "thinking": "medium", "tool_choice": "auto",
+                "cache_lifetime": "5m", "system_prompt": "", "tools": [],
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
 /// A delegate `session_status` like `delegate_status` but on `branch`.
 fn delegate_status_branch(cost: serde_json::Value, expiry: u64, branch: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name("session_status");
-        test_value.session_id = contract::SessionId(DELEGATE.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({
-            "name": "delegate work", "workspace": "/two", "project": "-w",
-            "state": "streaming", "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 10, "cache_read": 4,
-                "cache_write": {}, "output": 5},
-                "cost": cost, "subscription_cost": 0.01},
-            "model": "two/model", "delegates": 0, "jobs": 0, "clients": 0,
-            "git": {"branch": branch},
-            "context": {"tokens": 1500, "window": 4000},
-            "cache_expires": expiry,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name("session_status"),
+            contract::SessionId(DELEGATE.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            serde_json::json!({
+                "name": "delegate work", "workspace": "/two", "project": "-w",
+                "state": "streaming", "started": 0, "calls": 0, "since": 0,
+                "spend": {"tokens": {"input": 10, "cache_read": 4,
+                    "cache_write": {}, "output": 5},
+                    "cost": cost, "subscription_cost": 0.01},
+                "model": "two/model", "delegates": 0, "jobs": 0, "clients": 0,
+                "git": {"branch": branch},
+                "context": {"tokens": 1500, "window": 4000},
+                "cache_expires": expiry,
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 
 /// A delegate `mcp_server_failed` for `server`.
 fn delegate_mcp_down(server: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name("mcp_server_failed");
-        test_value.session_id = contract::SessionId(DELEGATE.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({"server": server, "reason": "died",
-            "will_restart": false,
-            "error": {"code": "mcp_server_unavailable", "message": "died"}})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name("mcp_server_failed"),
+            contract::SessionId(DELEGATE.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            serde_json::json!({"server": server, "reason": "died",
+                        "will_restart": false,
+                        "error": {"code": "mcp_server_unavailable", "message": "died"}})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     })
 }
 

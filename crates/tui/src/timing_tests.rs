@@ -465,16 +465,15 @@ fn first_page_fetch_times_log_read_and_successful_load_times_transcript() {
     let log = Arc::new(session_log(40));
     for value in log.iter() {
         lp.app.on_line(crate::link::Line::Session({
-            let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-            test_value.kind = EventKind::from_name(value["kind"].as_str().unwrap_or(""));
-            test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-            test_value.ts = 0;
-            test_value.schema_version = contract::SCHEMA_VERSION;
-            test_value.turn_id = None;
-            test_value.action_id = None;
-            test_value.seq = value["seq"].as_u64().map(contract::Seq);
-            test_value.payload = value["payload"].as_object().cloned().unwrap_or_default();
-            test_value
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(value["kind"].as_str().unwrap_or("")),
+                contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                0,
+                None,
+                None,
+                value["seq"].as_u64().map(contract::Seq),
+                value["payload"].as_object().cloned().unwrap_or_default(),
+            )
         }));
     }
     lp.app.jump(0);
@@ -504,33 +503,28 @@ fn first_page_fetch_times_log_read_and_successful_load_times_transcript() {
                 let lines: Vec<contract::Envelope> = window(&worker_log, from, to)
                     .into_iter()
                     .map(|v| {
-                        let mut test_value =
-                            crate::app::testkit::envelope("", "", serde_json::json!({}));
-                        test_value.kind = EventKind::from_name(v["kind"].as_str().unwrap_or(""));
-                        test_value.session_id =
-                            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-                        test_value.ts = 0;
-                        test_value.schema_version = contract::SCHEMA_VERSION;
-                        test_value.turn_id = None;
-                        test_value.action_id = None;
-                        test_value.seq = v["seq"].as_u64().map(contract::Seq);
-                        test_value.payload = v["payload"].as_object().cloned().unwrap_or_default();
-                        test_value
+                        crate::app::testkit::envelope_with_metadata(
+                            EventKind::from_name(v["kind"].as_str().unwrap_or("")),
+                            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                            0,
+                            None,
+                            None,
+                            v["seq"].as_u64().map(contract::Seq),
+                            v["payload"].as_object().cloned().unwrap_or_default(),
+                        )
                     })
                     .collect();
                 let payload = json!({"command_id": id, "result": {"lines": lines}});
                 let envelope = {
-                    let mut test_value =
-                        crate::app::testkit::envelope("", "", serde_json::json!({}));
-                    test_value.kind = EventKind::CommandAccepted;
-                    test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-                    test_value.ts = 0;
-                    test_value.schema_version = contract::SCHEMA_VERSION;
-                    test_value.turn_id = None;
-                    test_value.action_id = None;
-                    test_value.seq = None;
-                    test_value.payload = payload.as_object().cloned().unwrap_or_default();
-                    test_value
+                    crate::app::testkit::envelope_with_metadata(
+                        EventKind::CommandAccepted,
+                        contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                        0,
+                        None,
+                        None,
+                        None,
+                        payload.as_object().cloned().unwrap_or_default(),
+                    )
                 };
                 if tx
                     .send(crate::Input::Hub(crate::link::Line::Session(envelope)))
@@ -598,16 +592,15 @@ fn failed_first_fetch_times_log_read_but_leaves_transcript_unset() {
     let failed_log = session_log(40);
     for value in failed_log.iter() {
         lp.app.on_line(crate::link::Line::Session({
-            let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-            test_value.kind = EventKind::from_name(value["kind"].as_str().unwrap_or(""));
-            test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-            test_value.ts = 0;
-            test_value.schema_version = contract::SCHEMA_VERSION;
-            test_value.turn_id = None;
-            test_value.action_id = None;
-            test_value.seq = value["seq"].as_u64().map(contract::Seq);
-            test_value.payload = value["payload"].as_object().cloned().unwrap_or_default();
-            test_value
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(value["kind"].as_str().unwrap_or("")),
+                contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                0,
+                None,
+                None,
+                value["seq"].as_u64().map(contract::Seq),
+                value["payload"].as_object().cloned().unwrap_or_default(),
+            )
         }));
     }
     lp.app.jump(0);
@@ -639,17 +632,15 @@ fn failed_first_fetch_times_log_read_but_leaves_transcript_unset() {
                 let id = command["id"].clone();
                 let payload = json!({"command_id": id, "message": "injected failure"});
                 let envelope = {
-                    let mut test_value =
-                        crate::app::testkit::envelope("", "", serde_json::json!({}));
-                    test_value.kind = EventKind::CommandRejected;
-                    test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-                    test_value.ts = 0;
-                    test_value.schema_version = contract::SCHEMA_VERSION;
-                    test_value.turn_id = None;
-                    test_value.action_id = None;
-                    test_value.seq = None;
-                    test_value.payload = payload.as_object().cloned().unwrap_or_default();
-                    test_value
+                    crate::app::testkit::envelope_with_metadata(
+                        EventKind::CommandRejected,
+                        contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                        0,
+                        None,
+                        None,
+                        None,
+                        payload.as_object().cloned().unwrap_or_default(),
+                    )
                 };
                 if tx
                     .send(crate::Input::Hub(crate::link::Line::Session(envelope)))
@@ -704,16 +695,15 @@ fn failed_first_fetch_times_log_read_but_leaves_transcript_unset() {
         window(&failed_log, failed_range.start().0, failed_range.end().0)
             .into_iter()
             .map(|value| {
-                let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-                test_value.kind = EventKind::from_name(value["kind"].as_str().unwrap_or(""));
-                test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-                test_value.ts = 0;
-                test_value.schema_version = contract::SCHEMA_VERSION;
-                test_value.turn_id = None;
-                test_value.action_id = None;
-                test_value.seq = value["seq"].as_u64().map(contract::Seq);
-                test_value.payload = value["payload"].as_object().cloned().unwrap_or_default();
-                test_value
+                crate::app::testkit::envelope_with_metadata(
+                    EventKind::from_name(value["kind"].as_str().unwrap_or("")),
+                    contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                    0,
+                    None,
+                    None,
+                    value["seq"].as_u64().map(contract::Seq),
+                    value["payload"].as_object().cloned().unwrap_or_default(),
+                )
             })
             .collect();
     assert!(
@@ -792,16 +782,15 @@ fn assert_terminal_wires(lines: &[serde_json::Value], op: &str) {
 /// commands-due stage.
 fn accept_summary(lp: &mut super::Loop<TestBackend>, id: &str) {
     let _ = lp.app.on_line(crate::link::Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandAccepted;
-        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = [("command_id".to_owned(), json!(id))].into_iter().collect();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [("command_id".to_owned(), json!(id))].into_iter().collect(),
+        )
     }));
 }
 
@@ -896,17 +885,15 @@ fn attached_frame_waits_for_the_tail_install_and_draw() {
                 let id = command["id"].clone();
                 let payload = json!({"command_id": id, "result": {"lines": []}});
                 let envelope = {
-                    let mut test_value =
-                        crate::app::testkit::envelope("", "", serde_json::json!({}));
-                    test_value.kind = EventKind::CommandAccepted;
-                    test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-                    test_value.ts = 0;
-                    test_value.schema_version = contract::SCHEMA_VERSION;
-                    test_value.turn_id = None;
-                    test_value.action_id = None;
-                    test_value.seq = None;
-                    test_value.payload = payload.as_object().cloned().unwrap_or_default();
-                    test_value
+                    crate::app::testkit::envelope_with_metadata(
+                        EventKind::CommandAccepted,
+                        contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                        0,
+                        None,
+                        None,
+                        None,
+                        payload.as_object().cloned().unwrap_or_default(),
+                    )
                 };
                 if tx
                     .send(crate::Input::Hub(crate::link::Line::Session(envelope)))

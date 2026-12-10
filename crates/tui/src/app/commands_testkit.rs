@@ -93,27 +93,12 @@ pub(crate) fn enter(app: &mut App, text: &str) -> Effect {
 
 /// The command lines an effect sends, parsed.
 pub(crate) fn sent(effect: Effect) -> Vec<Value> {
-    match effect {
-        Effect::Send(lines) => lines
-            .iter()
-            .map(|line| serde_json::from_str(line).unwrap_or_default())
+    match crate::app::testkit::sent_lines(effect) {
+        Ok(lines) => lines
+            .into_iter()
+            .map(|(_, line)| serde_json::from_str(&line).unwrap_or_default())
             .collect(),
-        Effect::SendTracked(sents) => sents
-            .iter()
-            .map(|sent| serde_json::from_str(&sent.line).unwrap_or_default())
-            .collect(),
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => Vec::new(),
+        Err(_) => Vec::new(),
     }
 }
 

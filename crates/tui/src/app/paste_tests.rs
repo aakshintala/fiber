@@ -462,16 +462,15 @@ fn live(session: &str, name: &str, workspace: &str, project: &str, state: Value)
         payload[key] = value;
     }
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::SessionStatus;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -612,32 +611,18 @@ fn a_rebound_paste_image_reads_only_in_input_and_steering() {
 
 /// The id of the single line a send carries.
 fn sent_id(effect: Effect) -> String {
-    match effect {
-        Effect::Send(lines) => {
-            assert_eq!(lines.len(), 1);
-            let line: Value = serde_json::from_str(&lines[0]).unwrap_or_else(|err| panic!("{err}"));
-            line["id"]
-                .as_str()
-                .unwrap_or_else(|| panic!("no id"))
-                .to_owned()
-        }
-        Effect::SendTracked(sents) => {
-            assert_eq!(sents.len(), 1);
-            sents[0].id.0.clone()
-        }
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => panic!("nothing sent"),
+    let mut lines =
+        crate::app::testkit::sent_lines(effect).unwrap_or_else(|_| panic!("nothing sent"));
+    assert_eq!(lines.len(), 1);
+    let (tracked_id, line) = lines.pop().unwrap_or_default();
+    if let Some(id) = tracked_id {
+        return id;
     }
+    let line: Value = serde_json::from_str(&line).unwrap_or_else(|err| panic!("{err}"));
+    line["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("no id"))
+        .to_owned()
 }
 
 /// Rejects the prompt `id` on the session: its draft comes back.

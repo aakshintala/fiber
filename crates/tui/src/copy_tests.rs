@@ -5,21 +5,19 @@ use crate::keys::Key;
 use crate::link::Line;
 use contract::clock::Clock;
 use contract::events::EventKind;
-use std::path::PathBuf;
 
 /// One session envelope.
 fn session_line(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -32,10 +30,7 @@ fn turn_started(text: &str) -> Line {
 
 /// An app at `width` by `height`, attached, with nothing on screen.
 fn attached(width: u16, height: u16) -> App {
-    let mut app = App::new(PathBuf::from("/w"));
-    app.set_size(width, height);
-    app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
-    app
+    crate::app::testkit::attached(width, height)
 }
 
 /// An app at `width` by `height`, attached, with `text` streamed as one

@@ -384,10 +384,7 @@ fn scoped_home(scoped: &[&str]) -> App {
 
 /// An app attached to a session at 80x24, with no home.
 fn attached() -> App {
-    let mut app = App::new(PathBuf::from("/w"));
-    app.set_size(80, 24);
-    app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
-    app
+    crate::app::testkit::attached(80, 24)
 }
 
 fn levels(levels: &[&str]) -> Vec<String> {
@@ -787,34 +784,7 @@ fn hello() -> crate::link::Line {
 
 /// A live `session_status` for `session`, streaming.
 fn streaming(session: &str) -> crate::link::Line {
-    crate::link::Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::SessionStatus;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({
-            "name": "fix the parser",
-            "workspace": "/w",
-            "project": "-w",
-            "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model",
-            "delegates": 0,
-            "jobs": 0,
-            "clients": 0,
-            "state": "streaming",
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
-    })
+    crate::link::Line::Session(crate::app::testkit::status_with_state(session, "streaming"))
 }
 
 /// A home app with a working session, the picker open, and the quit
@@ -900,16 +870,15 @@ const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
 /// One envelope of `session`.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> crate::link::Line {
     crate::link::Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -1371,38 +1340,36 @@ fn sent(effect: Effect) -> serde_json::Value {
 /// A `command_accepted` for `id` on `session`.
 fn accepted(session: &str, id: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandAccepted;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = [("command_id".to_owned(), json!(id))].into_iter().collect();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [("command_id".to_owned(), json!(id))].into_iter().collect(),
+        )
     })
 }
 
 /// A `command_rejected` for `id` on `session`, with `code` and `message`.
 fn refused(session: &str, id: &str, code: &str, message: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandRejected;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = [
-            ("command_id".to_owned(), json!(id)),
-            ("code".to_owned(), json!(code)),
-            ("message".to_owned(), json!(message)),
-        ]
-        .into_iter()
-        .collect();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandRejected,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [
+                ("command_id".to_owned(), json!(id)),
+                ("code".to_owned(), json!(code)),
+                ("message".to_owned(), json!(message)),
+            ]
+            .into_iter()
+            .collect(),
+        )
     })
 }
 
@@ -2270,22 +2237,11 @@ fn type_draft(app: &mut App, text: &str) {
 
 /// The `start` line an Enter on home sent, parsed.
 fn started(effect: Effect) -> serde_json::Value {
-    let lines = match effect {
-        Effect::Send(lines) => lines,
-        Effect::SendTracked(sents) => sents.into_iter().map(|sent| sent.line).collect(),
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => panic!("Enter on home sends the start"),
-    };
+    let lines = crate::app::testkit::sent_lines(effect)
+        .unwrap_or_else(|_| panic!("Enter on home sends the start"))
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect::<Vec<_>>();
     let start = lines
         .iter()
         .find_map(|line| {
@@ -3821,21 +3777,20 @@ fn a_lost_model_steer_shell_line_settles_its_tag() {
         panic!("choosing sends");
     };
     let queue = crate::link::Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name("steering_queue");
-        test_value.session_id = contract::SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({"messages": [
-            {"content": [{"type": "text", "text": "one"}],
-                "source": "driver", "command_id": "c_1"}]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name("steering_queue"),
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({"messages": [
+                        {"content": [{"type": "text", "text": "one"}],
+                            "source": "driver", "command_id": "c_1"}]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     });
     assert!(app.on_line(queue).is_empty());
     app.select_steering(0);
@@ -5223,22 +5178,21 @@ fn count_code(app: &App, code: ErrorCode) -> usize {
 /// path alone clears.
 fn turn_started() -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::TurnStarted;
-        test_value.session_id = contract::SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = [(
-            "input".to_owned(),
-            json!([{"type": "message", "source": "driver",
-            "content": [{"type": "text", "text": "go"}]}]),
-        )]
-        .into_iter()
-        .collect();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [(
+                "input".to_owned(),
+                json!([{"type": "message", "source": "driver",
+                        "content": [{"type": "text", "text": "go"}]}]),
+            )]
+            .into_iter()
+            .collect(),
+        )
     })
 }
 
@@ -5246,18 +5200,17 @@ fn turn_started() -> Line {
 /// turn ends, so the turn-end fold clears the applied shares.
 fn turn_completed() -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::TurnCompleted;
-        test_value.session_id = contract::SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = [("outcome".to_owned(), json!("completed"))]
-            .into_iter()
-            .collect();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnCompleted,
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [("outcome".to_owned(), json!("completed"))]
+                .into_iter()
+                .collect(),
+        )
     })
 }
 
