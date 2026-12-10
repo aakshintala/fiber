@@ -607,13 +607,22 @@ fn a_prompt_through_the_hub_resumes_an_exited_session_with_client_env() {
     resume_hub_started_session_with_env(&[CLIENT_ENV_PAIR]);
 }
 
+#[test]
+fn a_prompt_through_the_hub_resumes_an_exited_session_with_full_client_env() {
+    resume_hub_started_session_with_env(&[CLIENT_ENV_PAIR, SESSION_ID_ENV_PAIR]);
+}
+
 const CLIENT_ENV_NAME: &str = "CLIENT_VALUE";
 const CLIENT_ENV_VALUE: &str = "from-client";
 const CLIENT_ENV_PAIR: &str = "CLIENT_VALUE=from-client";
+const SESSION_ID_ENV_NAME: &str = "FIBER_SESSION_ID";
+const SESSION_ID_ENV_VALUE: &str = "client-value";
+const SESSION_ID_ENV_PAIR: &str = "FIBER_SESSION_ID=client-value";
 
 fn resume_hub_started_session_with_env(env: &[&str]) {
     let setup = Setup::new_with_fr_root();
     let server = ProviderServer::start([
+        hello(),
         stream(&[
             support::function_call(
                 "call_client_value",
@@ -623,7 +632,7 @@ fn resume_hub_started_session_with_env(env: &[&str]) {
             support::function_call(
                 "call_session_id",
                 "shell",
-                &json!({"command": "printenv FIBER_SESSION_ID"}),
+                &json!({"command": format!("printenv {SESSION_ID_ENV_NAME}")}),
             ),
         ]),
         hello(),
@@ -669,6 +678,17 @@ fn resume_hub_started_session_with_env(env: &[&str]) {
         .find(|line| line["kind"] == "session_started")
         .expect("the session records its start");
     assert_eq!(session_started["payload"]["env"], json!(env));
+
+    client.send(&prompt("c_first_prompt", &id, "one"));
+    let first_turn = until_hub(&client, "the initial turn", |line| {
+        line["kind"] == "turn_completed"
+    });
+    assert!(
+        first_turn
+            .iter()
+            .any(|line| acknowledges(line, "c_first_prompt")),
+        "the initial turn completed after its prompt acknowledgement: {first_turn:?}"
+    );
 
     client.send(&close(&id));
     until_exited(&client, &setup, Some(&sub));
