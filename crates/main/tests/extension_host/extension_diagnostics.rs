@@ -745,7 +745,6 @@ fn debug_ask_records_a_hook_http_call_as_extension() {
     for kind in hook_kinds() {
         assert!(kinds.contains(&kind), "{kind} in {kinds:?}");
     }
-    let mut after = requests_before;
     for (method, path) in [
         ("GET", "/lua-models"),
         ("POST", "/lua-token"),
@@ -753,15 +752,37 @@ fn debug_ask_records_a_hook_http_call_as_extension() {
         ("GET", "/lua-quota"),
         ("POST", "/v1/responses"),
     ] {
-        let (_, cursor) = server
+        server
             .await_request(
-                &after,
+                &requests_before,
                 |request| request.method == method && request.path == path,
                 setup.deadline,
             )
-            .unwrap_or_else(|| panic!("waited for {method} {path}"));
-        after = cursor;
+            .unwrap_or_else(|| {
+                let observed: Vec<String> = server
+                    .requests_since(&requests_before)
+                    .iter()
+                    .map(|request| format!("{} {}", request.method, request.path))
+                    .collect();
+                panic!("waited for {method} {path}; observed requests: {observed:?}");
+            });
     }
+    let mut paths: Vec<String> = server
+        .requests_since(&requests_before)
+        .iter()
+        .map(|request| format!("{} {}", request.method, request.path))
+        .collect();
+    paths.sort();
+    assert_eq!(
+        paths,
+        [
+            "GET /lua-models",
+            "GET /lua-quota",
+            "GET /lua-quota",
+            "POST /lua-token",
+            "POST /v1/responses",
+        ]
+    );
     let id = run.session_id().to_owned();
     let lines = diagnostic_file(&setup, &format!("ask-{id}.log"));
     let hooks: Vec<&Value> = lines
