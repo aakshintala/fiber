@@ -80,7 +80,9 @@ it. The draft is created with `--prerelease` and published last, with the
 same rule as a stable release: publishing is what creates the tag, so a
 failed run leaves no tag and no Release. A nightly ships the same three
 target archives plus the docs, extensions and installer assets, through the
-same gate and the same signing. A nightly writes no `CHANGELOG.md` section
+same gate and the same signing. A job downstream of `macos-sign` states its
+needs' results explicitly, because the stable jobs are skipped on a nightly.
+A nightly writes no `CHANGELOG.md` section
 and requires none; its notes are the `git log` range since the previous
 stable tag. Nightly benchmark jobs run the same Linux x86_64, Linux arm64 and
 macOS arm64 measurements as stable releases, but report every result without
