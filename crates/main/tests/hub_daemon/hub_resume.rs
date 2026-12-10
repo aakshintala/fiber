@@ -29,8 +29,8 @@ use contract::{JobId, SessionId};
 use fakes::{ProviderServer, Response, Watchdog};
 use serde_json::{Value, json};
 use support::{
-    Deadline, Setup, SystemClock, assert_one_continued_log, hello_item_done as hello, recv_answer,
-    stream, subscribe, write_json,
+    Deadline, Setup, SystemClock, assert_one_continued_log, hello_item_done as hello, stream,
+    write_json,
 };
 
 impl Setup {
@@ -633,17 +633,24 @@ fn a_prompt_through_the_hub_resumes_an_exited_session() {
         "id": "c_start",
         "command": "start",
         "args": {
-            "workspace": workspace,
+            "workspace": workspace.clone(),
             "env": ["CLIENT_VALUE=from-client", "FIBER_SESSION_ID=client-value"],
         },
     }));
-    let started = recv_answer(&client, "c_start", "the start acknowledgement");
+    let started = until_hub(&client, "the start acknowledgement", |line| {
+        acknowledges(line, "c_start")
+    });
+    let started = started.last().unwrap();
     assert_eq!(started["kind"], "command_accepted", "{started}");
     let id = started["payload"]["result"]["session_id"]
         .as_str()
         .expect("the start answers with a session id")
         .to_owned();
-    let sub = subscribe(&client, &id);
+    client.send(&subscribe_line("c_sub", &id));
+    let subscribed = until_hub(&client, "the subscribe acknowledgement", |line| {
+        acknowledges(line, "c_sub")
+    });
+    let sub = support::Subscribed::from_ack(Some(&id), subscribed.last().unwrap().clone());
     assert_eq!(
         setup
             .log(&id)
