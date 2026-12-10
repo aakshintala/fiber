@@ -74,7 +74,6 @@ crates/loop/src/jobs_tests.rs	fiber-5889	plan	2026-12-10T13:51:18Z	roundhouse-70
 crates/loop/tests/commands.rs	fiber-5889	plan	2026-12-10T13:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 crates/loop/tests/invariants.rs	fiber-5889	plan	2026-12-10T13:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 reviewer.md	fiber-5889	plan	2026-12-10T13:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
-crates/loop/tests/compaction.rs	fiber-5896	plan	2026-12-10T17:07:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5896-compaction-extra-request	
 crates/bench/examples/bench/wheel.rs:416-417	fiber-5889	plan	2026-12-10T17:16:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 crates/contract/src/events.rs:54-54	fiber-5889	plan	2026-12-10T17:16:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 crates/contract/src/events/action.rs:748-749	fiber-5889	plan	2026-12-10T17:16:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
