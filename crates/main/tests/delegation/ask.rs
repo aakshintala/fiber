@@ -1251,9 +1251,9 @@ fn version_prints_the_package_version() {
                         .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
                 "{commit}"
             );
-            format!("fiber 0.0.0 ({})\n", &commit[..7])
+            format!("fiber {} ({})\n", env!("CARGO_PKG_VERSION"), &commit[..7])
         }
-        None => "fiber 0.0.0\n".to_owned(),
+        None => format!("fiber {}\n", env!("CARGO_PKG_VERSION")),
     };
     for args in [&["-v"][..], &["--version"], &["version"]] {
         let run = setup.run_with_stdin(args, None);

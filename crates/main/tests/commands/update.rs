@@ -30,11 +30,11 @@ use support::{Output, Setup, spawn_watched};
 const VERSION: &str = "0.0.1";
 
 /// The nightly the fixture list names, above `0.0.0` too.
-const NIGHTLY: &str = "0.0.1-nightly.20240101";
+const NIGHTLY: &str = "0.0.1-nightly.20990101";
 
 /// The newer nightly the pair fixture serves above [`NIGHTLY`]: a
 /// nightly-floored install moves onto it.
-const NIGHTLY_NEXT: &str = "0.0.1-nightly.20240102";
+const NIGHTLY_NEXT: &str = "0.0.1-nightly.20990102";
 
 /// The bytes the fixture binary archives hold: the staged `fiber` binary.
 const MARKER: &[u8] = b"binary-from-the-fixture-release";

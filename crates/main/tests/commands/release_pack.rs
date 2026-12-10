@@ -804,6 +804,9 @@ fn macos_samples_parse_to_bytes() {
 ///
 /// The version the binaries under test were built as.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+const NIGHTLY_CHANNEL: &[&str] = &["--channel", "nightly"];
+/// The fixture tag used to exercise install.sh's nightly channel.
+const NIGHTLY_CHANNEL_VERSION: &str = "0.0.1-nightly.20990101";
 
 /// The most the fixture's target archive may hold. The checked-in stub
 /// keeps the archive small across `tar` implementations.
@@ -882,15 +885,18 @@ impl Release {
         self.server.url()
     }
 
-    /// Runs `scripts/install.sh --base-url` on the fixture, with
-    /// `FIBER_INSTALL_DIR` set to `dest` and then each of `env`.
+    /// Runs `scripts/install.sh --base-url` on the fixture, with `channel`
+    /// arguments, `FIBER_INSTALL_DIR` set to `dest`, then each of `env`.
     #[track_caller]
-    fn install(&self, env: &[(&str, &str)]) -> Output {
+    fn install(&self, channel: &[&str], env: &[(&str, &str)]) -> Output {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install.sh");
         let dest = self.root("dest").to_string_lossy().into_owned();
+        let base = self.base();
+        let mut args = vec!["--base-url", base.as_str()];
+        args.extend_from_slice(channel);
         let mut full = vec![("FIBER_INSTALL_DIR", dest.as_str())];
         full.extend(env.iter().copied());
-        self.run(&script, &["--base-url", &self.base()], &full)
+        self.run(&script, &args, &full)
     }
 
     /// Runs the installed `fiber` with `args` and each of `env`.
@@ -976,16 +982,34 @@ impl Release {
              the fixture packs a stub, not the built binary"
         );
         let mut files = std::collections::HashMap::new();
+        let target_archive = format!("fiber-{}.tar.gz", host_target());
         for name in [
-            format!("fiber-{}.tar.gz", host_target()),
+            target_archive.clone(),
             "fiber-docs.tar.gz".to_owned(),
             "fiber-extensions.tar.gz".to_owned(),
         ] {
             let bytes = fs::read(release.root(&format!("out/{name}"))).unwrap();
             let sum = fs::read(release.root(&format!("out/{name}.sha256"))).unwrap();
-            files.insert(format!("/download/v{VERSION}/{name}"), bytes);
-            files.insert(format!("/download/v{VERSION}/{name}.sha256"), sum);
+            files.insert(format!("/download/v{VERSION}/{name}"), bytes.clone());
+            files.insert(format!("/download/v{VERSION}/{name}.sha256"), sum.clone());
+            if name == target_archive {
+                files.insert(
+                    format!("/download/v{NIGHTLY_CHANNEL_VERSION}/{name}"),
+                    bytes,
+                );
+                files.insert(
+                    format!("/download/v{NIGHTLY_CHANNEL_VERSION}/{name}.sha256"),
+                    sum,
+                );
+            }
         }
+        files.insert(
+            "/releases.json".to_owned(),
+            format!(
+                r#"[{{"tag_name":"v{NIGHTLY_CHANNEL_VERSION}","prerelease":true,"draft":false}}]"#
+            )
+            .into_bytes(),
+        );
         // A responder, not routes: routes answer once, and the mismatch
         // plus reinstall installs request the same paths again.
         release.server = fakes::ProviderServer::start_responding(move |request| {
@@ -1049,7 +1073,7 @@ fn install_sh_serves_the_target_and_refuses_a_mismatch() {
     let release = Release::serve();
     // The fixture serves no 999.0.0: the mismatch stays failed and
     // creates nothing.
-    let bad = release.install(&[("FIBER_VERSION", "999.0.0")]);
+    let bad = release.install(&[], &[("FIBER_VERSION", "999.0.0")]);
     assert_eq!(bad.code, Some(1), "{}", bad.stderr);
     assert!(
         bad.stderr.ends_with(&format!(
@@ -1063,10 +1087,9 @@ fn install_sh_serves_the_target_and_refuses_a_mismatch() {
     assert!(!release.root("dest").exists());
     assert!(!release.setup.home().join("docs").exists());
     assert!(!release.setup.home().join("extensions").exists());
-    // The target passes in the same run: the binary installs, and its
-    // release-install stages the docs and every top-level archive
-    // directory as a first-party extension, with the full-SHA record.
-    let good = release.install(&[("FIBER_VERSION", VERSION)]);
+    // The nightly channel selects a fixture tag, then the installed
+    // binary supplies its own release-install version.
+    let good = release.install(NIGHTLY_CHANNEL, &[]);
     assert_eq!(good.code, Some(0), "{}", good.stderr);
     assert_eq!(
         fs::read_to_string(release.setup.home().join("docs/README.md")).unwrap(),
@@ -1113,7 +1136,7 @@ fn install_sh_serves_the_target_and_refuses_a_mismatch() {
         "api": 1,
     });
     fs::write(&manifest, stale.to_string()).unwrap();
-    let again = release.install(&[("FIBER_VERSION", VERSION)]);
+    let again = release.install(NIGHTLY_CHANNEL, &[]);
     assert_eq!(again.code, Some(0), "{}", again.stderr);
     assert_eq!(
         fs::read_to_string(release.setup.home().join("docs/README.md")).unwrap(),
@@ -1141,14 +1164,14 @@ fn installs_keep_their_own_wait_budget_when_the_shared_one_is_spent() {
     // names the install.sh wait with the group still closing instead of
     // the sighting's reaped line.
     release.setup.deadline = Deadline::after(Duration::ZERO);
-    let good = release.install(&[("FIBER_VERSION", VERSION)]);
+    let good = release.install(NIGHTLY_CHANNEL, &[]);
     assert_eq!(good.code, Some(0), "{}", good.stderr);
 }
 
 #[test]
 fn the_recorded_full_sha_reinstalls_and_a_short_commit_is_refused() {
     let release = Release::serve();
-    let good = release.install(&[("FIBER_VERSION", VERSION)]);
+    let good = release.install(NIGHTLY_CHANNEL, &[]);
     assert_eq!(good.code, Some(0), "{}", good.stderr);
     let home = release.setup.home();
     let (record, commit) = record_commit(&home, "github.com/aakshintala/fiber/extensions/memory");
