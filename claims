@@ -217,3 +217,5 @@ crates/loop/tests/fixtures/reviewer_eval/extract.sh	fiber-5825	plan	2026-12-10T0
 crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5825	plan	2026-12-10T06:50:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
 crates/tools/src/shell/background.rs	fiber-5804	grant	2026-12-10T06:54:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5804-members-listing-flake	
 crates/tools/src/shell/background_tests.rs	fiber-5804	grant	2026-12-10T07:12:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5804-members-listing-flake	
+crates/loop/tests/support/review.rs	fiber-5825	plan	2026-12-10T07:24:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
+crates/loop/tests/reviewer_eval.rs	fiber-5825	plan	2026-12-10T07:24:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
