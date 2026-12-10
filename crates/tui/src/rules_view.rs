@@ -12,12 +12,12 @@ use crate::keys::{Edit, Key};
 use crate::local_time::utc_minute;
 use crate::model_picker::age;
 use crate::settings_view::{Act, Ctx};
-use crate::swapped::{Frame, GUTTER, Ink, List, Spot, rows_height};
+use crate::swapped::{FRAME_INSET, Frame, GUTTER, Ink, List, Spot, rows_height};
 use crate::text;
 use crate::theme::Role;
 
 /// The columns beside a rule's text: ` · `, the ✕ and the focus gutter.
-const BESIDE_TEXT: usize = 4 + GUTTER + 4;
+const BESIDE_TEXT: usize = FRAME_INSET + GUTTER + FRAME_INSET;
 
 /// One row of the view: a section's heading, one of its rules, or the
 /// note in place of its rules.

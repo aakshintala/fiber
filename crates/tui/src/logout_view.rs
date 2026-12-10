@@ -333,7 +333,7 @@ impl Logout {
         }
         let width = overlay::width(u16::MAX, 96, area.width);
         let inner_w = overlay::inner(width);
-        let budget = usize::from(inner_w).saturating_sub(4);
+        let budget = crate::swapped::body_width(usize::from(inner_w));
         // One choice row per target, each exactly one row: the cut
         // names leave every tag a single row at any area width.
         let mut cut: Vec<(usize, String, bool)> = Vec::new();

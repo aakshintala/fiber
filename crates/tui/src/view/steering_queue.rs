@@ -129,7 +129,7 @@ fn entry_rows(
     let cross = droppable && columns > MARK_CELLS + 1 + 1;
     // The mark's two cells, then the cross's gap and the cross.
     let width = if cross {
-        columns.saturating_sub(4)
+        crate::swapped::body_width(columns)
     } else {
         columns.saturating_sub(MARK_CELLS)
     };

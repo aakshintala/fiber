@@ -274,7 +274,7 @@ impl Doctor {
                     action: None,
                 });
                 rows.extend(blockers.iter().map(|line| Row {
-                    text: fit_end(line, body_width(width)),
+                    text: fit_end(line, crate::swapped::body_width(width)),
                     ink: Ink::Role(Role::Error),
                     action: None,
                 }));
@@ -416,13 +416,21 @@ impl Doctor {
             );
             push_action(
                 &mut rows,
-                preview("PATH", &self.report.hub.path, body_width(width)),
+                preview(
+                    "PATH",
+                    &self.report.hub.path,
+                    crate::swapped::body_width(width),
+                ),
                 Action::Path,
                 width,
             );
             push_action(
                 &mut rows,
-                preview("Variables", &self.report.hub.variables, body_width(width)),
+                preview(
+                    "Variables",
+                    &self.report.hub.variables,
+                    crate::swapped::body_width(width),
+                ),
                 Action::Variables,
                 width,
             );
@@ -441,7 +449,7 @@ impl Doctor {
                         error.code.name(),
                         error.message
                     ),
-                    body_width(width),
+                    crate::swapped::body_width(width),
                 ),
                 Action::Open(error.path.clone()),
                 width,
@@ -501,9 +509,9 @@ impl Doctor {
         } else {
             for entry in entries {
                 let text = if path_entries {
-                    crate::text::cut_path(entry, body_width(width))
+                    crate::text::cut_path(entry, crate::swapped::body_width(width))
                 } else {
-                    crate::text::cut(entry, body_width(width), "…")
+                    crate::text::cut(entry, crate::swapped::body_width(width), "…")
                 };
                 rows.push(Row {
                     text,
@@ -555,7 +563,7 @@ fn group(rows: &mut Vec<Row>, text: &str) {
 
 fn push(rows: &mut Vec<Row>, text: String, ink: Ink, width: usize) {
     rows.push(Row {
-        text: fit_end(&text, body_width(width)),
+        text: fit_end(&text, crate::swapped::body_width(width)),
         ink,
         action: None,
     });
@@ -563,14 +571,14 @@ fn push(rows: &mut Vec<Row>, text: String, ink: Ink, width: usize) {
 
 fn push_action(rows: &mut Vec<Row>, text: String, action: Action, width: usize) {
     rows.push(Row {
-        text: fit_end(&text, body_width(width)),
+        text: fit_end(&text, crate::swapped::body_width(width)),
         ink: Ink::Plain,
         action: Some(action),
     });
 }
 
 fn push_path(rows: &mut Vec<Row>, label: &str, path: &Path, suffix: &str, width: usize) {
-    let max = body_width(width);
+    let max = crate::swapped::body_width(width);
     let prefix = format!("{label}: ");
     let path_width = max.saturating_sub(crate::text::width(&prefix) + crate::text::width(suffix));
     rows.push(Row {
@@ -624,10 +632,6 @@ fn preview(label: &str, entries: &[String], width: usize) -> String {
         }
     }
     fit_end(&format!("{label}: {} entries · …", entries.len()), width)
-}
-
-fn body_width(width: usize) -> usize {
-    width.saturating_sub(4)
 }
 
 fn fit_end(text: &str, width: usize) -> String {
