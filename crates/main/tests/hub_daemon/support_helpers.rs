@@ -1524,9 +1524,14 @@ fn wait_screen_panics_with_the_checked_grid_and_names_the_deadline_left() {
 fn wait_screen_leading_puts_the_lead_before_the_wait_and_the_screen() {
     let clock = Box::leak(Box::new(fakes::clock::FakeClock::new()));
     let deadline = Deadline::on(&**clock);
-    let terminal = open(80, 24);
+    let mut terminal = open(80, 24);
     let main = fs::File::from(terminal.main);
     let mut run = Run::attach(main, 80, 24, deadline);
+    terminal
+        .terminal
+        .write_all(b"screen wait baseline")
+        .unwrap();
+    let mark = run.wait_bytes_any(b"screen wait baseline", "the baseline marker");
     // No code under test waits on the clock here; the clock only ages the Deadline (ruling 6179406086).
     #[allow(
         clippy::disallowed_methods,
@@ -1540,7 +1545,6 @@ fn wait_screen_leading_puts_the_lead_before_the_wait_and_the_screen() {
             .cloned()
             .unwrap_or_default()
     };
-    let mark = run.write(&[]);
     let led = panic_text(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
         || run.wait_screen_leading(mark, "the needle", |_| false, || "the lead; ".to_owned()),
     )));
