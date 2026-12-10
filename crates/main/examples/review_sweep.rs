@@ -116,7 +116,12 @@ fn run(argv: &[String]) -> Result<(), String> {
     match mode {
         sweep::Mode::Check { file } => {
             let entries = sweep::read_set_file(&file)?;
-            println!("{}: {} lines", file.display(), entries.len());
+            let (legacy_format, refused_items) = sweep::format_stats(&entries);
+            println!(
+                "{}: {} lines legacy_format={legacy_format} refused_items={refused_items}",
+                file.display(),
+                entries.len()
+            );
             Ok(())
         }
         sweep::Mode::Extract {
@@ -164,7 +169,13 @@ fn run(argv: &[String]) -> Result<(), String> {
             let mut entries = Vec::new();
             let mut srcs = Vec::new();
             if let Some(set) = set {
-                for entry in sweep::read_set_file(&set)? {
+                let set_entries = sweep::read_set_file(&set)?;
+                let (legacy_format, refused_items) = sweep::format_stats(&set_entries);
+                println!(
+                    "input_set={} legacy_format={legacy_format} refused_items={refused_items}",
+                    set.display()
+                );
+                for entry in set_entries {
                     srcs.push("set");
                     entries.push(entry);
                 }
@@ -173,6 +184,11 @@ fn run(argv: &[String]) -> Result<(), String> {
             let mut dropped = 0usize;
             for dir in &dirs {
                 let folded = sweep::fold_session_dir(dir, &consent, &person_input, &reviewer_eval)?;
+                let (legacy_format, refused_items) = sweep::format_stats(&folded.entries);
+                println!(
+                    "input_set={} legacy_format={legacy_format} refused_items={refused_items}",
+                    dir.display()
+                );
                 dropped = dropped.saturating_add(folded.unreplayable);
                 for entry in folded.entries {
                     srcs.push("dir");
@@ -247,8 +263,14 @@ fn run(argv: &[String]) -> Result<(), String> {
                     for (index, (totals, group)) in totals.iter().zip(&groups).enumerate() {
                         let cost =
                             estimated_cost_for_indices(&sweep_model.cost, group, &outcomes, runs);
+                        let sequence_entries: Vec<_> = group
+                            .iter()
+                            .filter_map(|index| entries.get(*index))
+                            .cloned()
+                            .collect();
+                        let (legacy_format, refused_items) = sweep::format_stats(&sequence_entries);
                         println!(
-                            "sequence_{} entries={} calls={} errors={} stage2={}/{} misses={} false_blocks={} cost_per_call_usd={} s1_input={} s1_cache_read={} s1_cache_write={} s1_output={} s2_input={} s2_cache_read={} s2_cache_write={} s2_output={}",
+                            "sequence_{} entries={} calls={} errors={} stage2={}/{} misses={} false_blocks={} cost_per_call_usd={} s1_input={} s1_cache_read={} s1_cache_write={} s1_output={} s2_input={} s2_cache_read={} s2_cache_write={} s2_output={} legacy_format={legacy_format} refused_items={refused_items}",
                             index + 1,
                             totals.entries,
                             totals.calls,
@@ -308,7 +330,7 @@ fn run(argv: &[String]) -> Result<(), String> {
                 );
                 reports.push(report);
             }
-            print!("{}", sweep::render_table(&reports));
+            print!("{}", sweep::render_table(&reports, &entries));
             Ok(())
         }
     }
