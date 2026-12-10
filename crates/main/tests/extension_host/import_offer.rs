@@ -47,15 +47,15 @@ fn the_offer_imports_the_pressed_source_and_its_receipt_closes_it() {
         &json!({"model": "fake/m", "hub": {"idle_exit_ms": 1000}}),
     );
     let mut run = Run::spawn_unseeded(&setup, 160, 48, &[], &TRUECOLOUR);
-    run.ready();
-    run.wait_screen("the first-run import offer", |grid| {
+    let __pty_mark_1 = run.ready();
+    run.wait_screen(__pty_mark_1, "the first-run import offer", |grid| {
         grid.rows.iter().any(|row| row.contains("Import settings"))
     });
     // The key goes out with no session, once: the offer closes only
     // when the hub's import answer folds, so the close waits under
     // the run's deadline for the answer instead of pacing retries.
-    run.write(b"1");
-    run.wait_screen("the answered offer closes", |grid| {
+    let __pty_mark_2 = run.write(b"1");
+    run.wait_screen(__pty_mark_2, "the answered offer closes", |grid| {
         grid.rows.iter().all(|row| !row.contains("Import settings"))
     });
     let receipt = setup.home().join("import-claude-code.json");
@@ -77,7 +77,7 @@ fn the_offer_imports_the_pressed_source_and_its_receipt_closes_it() {
     );
     // Quitting gracefully lets the hub exit with the terminal: a
     // dropped run kills only the terminal, orphaning `hub serve`.
-    run.write(b"\x03\x03\r");
+    let __pty_mark_3 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
