@@ -351,13 +351,14 @@ fn byte_marks_preserve_either_marker_order() {
 #[test]
 fn a_finished_title_mark_pairs_with_its_complete_frame() {
     let (_setup, mut run, mut terminal) = attached_run();
-    let from = run.write(b"request");
+    terminal.write_all(b"before").unwrap();
+    let from = run.wait_bytes_any(b"before", "the preceding output");
     let output = [frame("completed"), support::pty::FINISHED_TITLE.to_vec()].concat();
     terminal.write_all(&output).unwrap();
 
     let finished = run.wait_bytes(from, support::pty::FINISHED_TITLE, "the finished title");
-    assert_eq!(finished.byte(), output.len());
-    assert_eq!(finished.frame(), 1);
+    assert_eq!(finished.byte(), b"before".len() + output.len());
+    assert_eq!(finished.frame(), from.frame() + 1);
     assert!(run.screen().contents.contains("completed"));
     assert_eq!(run.turn_finished(from), finished);
 }
