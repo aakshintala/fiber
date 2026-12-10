@@ -643,6 +643,7 @@ Most of a provider is data. For the provider:
 For each model:
 
 - its id, as the vendor spells it
+- `wire_model`, optional: the model name used in provider requests; absent means the `id`
 - `name`, optional: its display name, such as `Claude Opus 5.5`, which the
   model picker's filter matches beside the provider and id (`docs/tui.md`,
   "Swapped views"); a model with no name is matched on provider and id only

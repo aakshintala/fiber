@@ -388,6 +388,9 @@ pub struct ModelData {
     pub is_new: bool,
     /// The model's id, as the vendor spells it.
     pub id: String,
+    /// The model name sent in provider requests; absent means the `id`.
+    #[serde(default)]
+    pub wire_model: Option<String>,
     /// Its display name, such as `Claude Opus 5.5`; absent when the
     /// provider data names none.
     #[serde(default)]
