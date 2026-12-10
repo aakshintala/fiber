@@ -316,6 +316,7 @@ fn byte_marks_start_at_the_write_and_match_across_reads() {
 
     let from = run.write(b"input");
     assert_eq!(from.byte(), first.byte());
+    run.wait_bytes(from, b"input", "the input echo");
     terminal.write_all(b"markerab").unwrap();
     let __pty_mark_3 = run.wait_bytes(from, b"markerab", "the split marker prefix");
     terminal.write_all(b"c").unwrap();
