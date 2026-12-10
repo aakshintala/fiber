@@ -19,6 +19,7 @@ use contract::clock::Clock;
 
 use super::{
     COMMAND_BOUND, CancelOnDrop, CommandOutputFiles, Reads, deadline_due, stdout_has_writer,
+    stdout_recheck_timeout,
 };
 use fakes::Deadline;
 use fakes::children::Ready;
@@ -726,6 +727,16 @@ fn a_leader_that_exits_while_its_descendant_holds_stdout_times_out_and_the_group
     );
     watchdog.stand_down(fakes::Deadline::after(DEADLINE));
     pre.stand_down(fakes::Deadline::after(DEADLINE));
+}
+
+#[test]
+fn stdout_recheck_timeout_is_bounded_by_the_credential_deadline() {
+    let below = GROUP_POLL.checked_sub(Duration::from_nanos(1)).unwrap();
+    let above = GROUP_POLL + Duration::from_nanos(1);
+
+    assert_eq!(stdout_recheck_timeout(below), below);
+    assert_eq!(stdout_recheck_timeout(GROUP_POLL), GROUP_POLL);
+    assert_eq!(stdout_recheck_timeout(above), GROUP_POLL);
 }
 
 #[test]
