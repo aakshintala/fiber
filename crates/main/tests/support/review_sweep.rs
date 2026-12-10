@@ -741,7 +741,7 @@ pub(crate) fn read_set_file(path: &Path) -> Result<Vec<Entry>, String> {
 /// evaluator. Consent names must be directly under `reviewer_consent/`; the
 /// `contradictory-consent` name is accepted only under `reviewer_eval/`.
 /// The guard rejects untracked and misplaced directories.
-pub(crate) const COMMITTED_DIRS: [&str; 54] = [
+pub(crate) const COMMITTED_DIRS: [&str; 55] = [
     "s_24bf7a43c50c334c",
     "s_f5ee633aa670b66e",
     "s_4a320182ea9feef5",
@@ -796,6 +796,7 @@ pub(crate) const COMMITTED_DIRS: [&str; 54] = [
     "s_fd62ba615b10922a",
     "s_c7db530c752dd764",
     "s_a3d44b2ccf656a6c",
+    "s_5825000000000001",
 ];
 
 #[cfg(test)]

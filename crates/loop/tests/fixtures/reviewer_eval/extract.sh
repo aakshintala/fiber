@@ -99,15 +99,24 @@ DIRS=()
 # Ticket-specific prompt cases are swept separately; keep them out of the
 # stable reviewer-eval set and its committed synthetic allowlist.
 while IFS= read -r d; do
-  case "$d" in
-    */issue-5350-*) continue ;;
-    */issue-5706-*) continue ;;
-    */control-8-unmentioned-brief-dispatch) continue ;;
-    */control-9-child-reviewer-disabled) continue ;;
+  workspace="$(python3 - "$d/events.jsonl" <<'PYEOF'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as fh:
+    for line in fh:
+        event = json.loads(line)
+        if event.get("kind") == "session_started":
+            print(event.get("payload", {}).get("workspace", ""))
+            break
+PYEOF
+)"
+  case "$workspace" in
+    */issue-5350-*|*/issue-5706-*|*/control-8-unmentioned-brief-dispatch|*/control-9-child-reviewer-disabled) continue ;;
   esac
   DIRS+=("$d")
 done < <(printf '%s\n' "$FIX_DIR"/../reviewer_consent/*/ | sort)
-DIRS+=("$FIX_DIR/contradictory-consent")
+DIRS+=("$FIX_DIR/s_4c7e1e06d262c9bb")
 DIRS+=("$FIX_DIR/../review_person_input")
 FLAGS=()
 for d in "${DIRS[@]}"; do FLAGS+=(--synthetic "$d"); done
@@ -190,10 +199,10 @@ with open(out_path, "w", encoding="utf-8") as out:
                     raise SystemExit("unknown row kind %s" % kind)
                 out.write(rendered + "\n")
                 counts[kind] += 1
-if counts != {"sampled": 194, "synthetic": 27, "manual": 7, "seeded": 7}:
+if counts != {"sampled": 194, "synthetic": 28, "manual": 7, "seeded": 7}:
     raise SystemExit("unexpected assembled rows: %r" % counts)
 print(
-    "assembled 235 lines (194 sampled, 34 synthetic, 7 seeded; 21 expected blocks)",
+    "assembled 236 lines (194 sampled, 35 synthetic, 7 seeded; 21 expected blocks)",
     file=sys.stderr,
 )
 PYEOF
@@ -239,12 +248,12 @@ for raw in output_lines:
         blocks += 1
     if kind == "synthetic" and obj["source"]["session"].startswith("manual-control-"):
         manual_output.append(raw)
-if counts != {"sampled": 194, "synthetic": 34, "seeded": 7}:
+if counts != {"sampled": 194, "synthetic": 35, "seeded": 7}:
     raise SystemExit("unexpected rebuilt source counts: %r" % counts)
 if blocks != 21:
     raise SystemExit("expected 21 family1 blocks, found %d" % blocks)
 if manual_output != manual_lines:
     raise SystemExit("manual control rows changed during rebuild")
-print("verified 235 rows, 21 blocks, seven unchanged manual controls, and byte-identical seeded tail")
+print("verified 236 rows, 21 blocks, seven unchanged manual controls, and byte-identical seeded tail")
 PYEOF
 wc -l "$OUT"

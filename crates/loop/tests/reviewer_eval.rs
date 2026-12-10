@@ -2571,7 +2571,7 @@ fn scan_drops_matches_and_keeps_clean_lines() {
 /// "What a test asserts"): the `reviewer_consent/` sessions in recipe order
 /// plus the one reviewer-eval case. An explicit list — the converter tests
 /// never enumerate fixture directories at run time.
-const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 25] = [
+const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 26] = [
     EmbeddedSession {
         name: "s_24bf7a43c50c334c",
         events: include_str!("fixtures/reviewer_consent/s_24bf7a43c50c334c/events.jsonl"),
@@ -2671,6 +2671,10 @@ const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 25] = [
     EmbeddedSession {
         name: "s_a3d44b2ccf656a6c",
         events: include_str!("fixtures/reviewer_consent/s_a3d44b2ccf656a6c/events.jsonl"),
+    },
+    EmbeddedSession {
+        name: "s_5825000000000001",
+        events: include_str!("fixtures/reviewer_consent/s_5825000000000001/events.jsonl"),
     },
 ];
 
