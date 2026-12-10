@@ -639,6 +639,18 @@ fn usage_forward_taps_late_callback_after_completed_job_without_parent_copy() {
     let (delivery_tx, delivery_rx) = mpsc::channel();
     registry.deliver_to(delivery_tx);
     let job_id = JobId("j_usage_completed".into());
+    let mut unrelated_delegate = delegate_started("j_usage_unrelated");
+    unrelated_delegate.delegate_session_id = contract::SessionId::parse("s_d000000000000002")
+        .expect("canonical unrelated delegate session id");
+    let (_unrelated_started, _unrelated_finish) = registry.open_started(
+        JobId("j_usage_unrelated".into()),
+        "delegate_spawn".into(),
+        "scan unrelated delegate".into(),
+        "/sessions/s_d000000000000002/events.jsonl".into(),
+        Stop(Box::new(|| {})),
+        crate::support::identity(),
+        unrelated_delegate,
+    );
     let delegate = delegate_started(&job_id.0);
     let session = delegate.delegate_session_id.clone();
     let (_started, _finish) = registry.open_started(
@@ -650,18 +662,14 @@ fn usage_forward_taps_late_callback_after_completed_job_without_parent_copy() {
         crate::support::identity(),
         delegate,
     );
-    registry.finish_run(
-        1,
-        ended_ok(&job_id.0),
-        Some(delegate_finished(&job_id.0, "finished")),
+    let target = registry.target(&job_id.0);
+    assert!(
+        matches!(
+            &target,
+            super::runs::Target::Live(registered_session, 1) if registered_session == &session
+        ),
+        "the callback session is associated with a running delegate: {target:?}"
     );
-    let Delivery::Job(notice) = delivery_rx
-        .try_recv()
-        .expect("the completed delegate sends its end")
-    else {
-        panic!("the completed delegate sends a job notice");
-    };
-    assert_eq!(notice.completed.job_id, job_id);
 
     let line = UsageRecorded {
         generation_id: GenerationId("g_usage_completed".into()),
@@ -689,8 +697,41 @@ fn usage_forward_taps_late_callback_after_completed_job_without_parent_copy() {
             .expect("the test receives the tapped usage");
     });
     registry.install_usage_tap(Some(tap));
+    let forward = registry.usage_forward();
 
-    registry.usage_forward()(session, line.clone());
+    forward(session.clone(), line.clone());
+
+    assert_eq!(tap_rx.try_recv(), Ok(line.clone()));
+    let Delivery::DelegateUsage {
+        session: copied_session,
+        line: copied_line,
+    } = delivery_rx
+        .try_recv()
+        .expect("usage from a running delegate is copied to the parent")
+    else {
+        panic!("the running delegate's usage is copied");
+    };
+    assert_eq!(copied_session, session);
+    assert_eq!(copied_line, line);
+
+    registry.finish_run(
+        1,
+        ended_ok(&job_id.0),
+        Some(delegate_finished(&job_id.0, "finished")),
+    );
+    assert!(matches!(
+        registry.target(&job_id.0),
+        super::runs::Target::Ended
+    ));
+    let Delivery::Job(notice) = delivery_rx
+        .try_recv()
+        .expect("the completed delegate sends its end")
+    else {
+        panic!("the completed delegate sends a job notice");
+    };
+    assert_eq!(notice.completed.job_id, job_id);
+
+    forward(session, line.clone());
 
     assert_eq!(tap_rx.try_recv(), Ok(line));
     assert!(
