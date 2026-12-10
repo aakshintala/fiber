@@ -1274,7 +1274,7 @@ fn gemini_4_responses_route_sends_each_thinking_level() {
         assert_eq!(run.text_completed(), "Hello.");
     }
     for name in ["gemini-3-carbon", "gemini-5-carbon", "gemini-4-chat"] {
-        let model = format!("databricks/{name}");
+        let model = format!("databricks/databricks-{name}");
         let run = run(
             &setup,
             &["ask", "--model", &model, "hi"],
@@ -1283,7 +1283,8 @@ fn gemini_4_responses_route_sends_each_thinking_level() {
         let requests = server.requests();
         assert_eq!(
             requests.last().map(|request| request.path.as_str()),
-            Some("/ai-gateway/mlflow/v1/chat/completions")
+            Some("/ai-gateway/mlflow/v1/chat/completions"),
+            "{name}"
         );
         assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
         assert_eq!(run.text_completed(), "Hello.");
@@ -1351,9 +1352,10 @@ fn claude_opus_4_1_sends_budget_thinking() {
     assert_turn(&requests, "/ai-gateway/anthropic/v1/messages");
     let model = find_request(&requests, "/ai-gateway/anthropic/v1/messages");
     let body: Value = serde_json::from_slice(&model.body).unwrap();
+    // The default request limit leaves 1,024 tokens for the reply.
     assert_eq!(
         body["thinking"],
-        json!({"type": "enabled", "budget_tokens": 8192})
+        json!({"type": "enabled", "budget_tokens": 7168})
     );
     assert!(body.get("output_config").is_none(), "{body}");
 }
