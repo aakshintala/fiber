@@ -211,3 +211,8 @@ crates/loop/tests/fixtures/reviewer_eval/calls.jsonl	fiber-5885	plan	2026-12-10T
 crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5885	plan	2026-12-10T17:21:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5885-eval-extract	
 scripts/check-reviewer-eval	fiber-5885	plan	2026-12-10T17:21:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5885-eval-extract	
 scripts/check	fiber-5885	plan	2026-12-10T17:21:48Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5885-eval-extract	
+crates/hub/src/nofile.rs	fiber-5903	grant	2026-12-10T17:23:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5903-hub-nofile	
+crates/hub/src/nofile_tests.rs	fiber-5903	grant	2026-12-10T17:23:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5903-hub-nofile	
+crates/hub/src/lib.rs	fiber-5903	grant	2026-12-10T17:23:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5903-hub-nofile	
+crates/hub/src/lib_tests.rs	fiber-5903	grant	2026-12-10T17:23:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5903-hub-nofile	
+docs/invocation.md	fiber-5903	grant	2026-12-10T17:23:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5903-hub-nofile	
