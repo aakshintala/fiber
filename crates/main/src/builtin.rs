@@ -114,6 +114,7 @@ pub(crate) fn session_images(
 /// count/cut call as `picture.run` when `timing` is present and observing
 /// each `web_fetch` request as `web_fetch` when `debug` is present.
 /// `images` is the shared child already used by MCP startup.
+#[cfg(test)]
 #[allow(
     clippy::too_many_arguments,
     reason = "one session's built-ins need Fiber home and the recorded executable alongside the session's own paths"
@@ -215,11 +216,9 @@ pub(crate) fn builtin_timed_with_env(
     // client pairs; internal callers carry validated NAME=value entries.
     let session_env = session_env
         .into_iter()
-        .map(|pair| {
-            let (name, value) = pair
-                .split_once('=')
-                .expect("session environment pairs were validated before launch");
-            (name.to_owned(), value.to_owned())
+        .filter_map(|pair| {
+            pair.split_once('=')
+                .map(|(name, value)| (name.to_owned(), value.to_owned()))
         })
         .collect();
     let mut shell = tools::Shell::new(workspace.to_path_buf(), Arc::clone(clock))

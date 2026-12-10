@@ -179,6 +179,10 @@ pub(crate) struct TestBaseUrl {
     pub(crate) base_url: Option<String>,
 }
 
+#[allow(
+    clippy::large_enum_variant,
+    reason = "the hidden session command carries its full invocation arguments"
+)]
 #[derive(Debug, Subcommand)]
 pub(crate) enum Commands {
     /// Update the Fiber binary and every installed extension together;
