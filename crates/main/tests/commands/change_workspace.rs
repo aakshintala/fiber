@@ -105,32 +105,6 @@ fn session_log_path(setup: &Setup, id: &str) -> PathBuf {
 /// The project key of `dir`: the git common directory when `dir` is in a
 /// repository, else `dir` itself, canonicalized, as `worktree::project`
 /// plus `log::project_key` compute it.
-fn await_workspace_identity(client: &Socket, setup: &Setup, session: &str, roots: &[String]) {
-    let identified = until(client, "the moved session's workspace identity", |line| {
-        line["session_id"] == session && line["kind"] == "workspace_identified"
-    });
-    assert_eq!(
-        identified.last().unwrap()["payload"]["root_commits"],
-        json!(roots)
-    );
-    let log = session_log(setup, session);
-    let identities: Vec<_> = log
-        .iter()
-        .enumerate()
-        .filter(|(_, line)| line["kind"] == "workspace_identified")
-        .collect();
-    assert_eq!(identities.len(), 1, "one identity event: {log:?}");
-    let started = log
-        .iter()
-        .position(|line| line["kind"] == "session_started")
-        .unwrap();
-    assert!(
-        started < identities[0].0,
-        "identity follows session_started"
-    );
-    assert_eq!(identities[0].1["payload"]["root_commits"], json!(roots));
-}
-
 fn project_key_of(dir: &Path) -> String {
     let mut git = Command::new("git");
     git.arg("-C")
@@ -666,7 +640,13 @@ fn a_moved_session_records_the_target_workspace_identity() {
             .to_string_lossy()
             .as_ref()
     );
-    await_workspace_identity(hubbed.client(), &setup, &child, &target_roots);
+    support::workspace_identity::await_workspace_identity(
+        hubbed.client(),
+        &child,
+        "the moved session's workspace identity",
+        &target_roots,
+        || session_log(&setup, &child),
+    );
     let child_log = session_log(&setup, &child);
     assert_eq!(child_log[0]["payload"]["forked_from"]["session_id"], old);
     assert_ne!(

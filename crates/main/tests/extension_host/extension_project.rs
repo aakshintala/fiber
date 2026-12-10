@@ -105,21 +105,9 @@ struct RunWithoutOptionalWorkspaceIdentity(Run);
 
 impl RunWithoutOptionalWorkspaceIdentity {
     fn kinds(&self) -> Vec<&str> {
-        let identities: Vec<_> = self
-            .0
-            .lines
-            .iter()
-            .filter(|line| line["kind"] == "workspace_identified")
-            .collect();
-        assert!(identities.len() <= 1, "at most one identity event");
-        if !identities.is_empty() {
-            fakes::event_kinds::assert_order(
-                &support::kinds(&self.0.lines),
-                ("session_started", "workspace_identified"),
-                fakes::event_kinds::Relation::After,
-                r#"`docs/events.md`, "`workspace_identified`": Durable. A new session writes this event after `session_started` from a background thread."#,
-            );
-        }
+        // `Run::kinds` also sets aside independently triggered lines.
+        let _identity_free =
+            support::workspace_identity::kinds_without_optional_workspace_identity(&self.0.lines);
         self.0
             .kinds()
             .into_iter()

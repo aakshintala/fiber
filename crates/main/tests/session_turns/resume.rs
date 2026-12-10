@@ -149,32 +149,6 @@ const SESSION_FIRST_DOC: &str =
 const PROCESS_START_DOC: &str = r#"`docs/events.md`, "`fiber_started`": Durable. The first line a process writes when it resumes a session; in a new session it follows `session_started`, which is always the log's first line."#;
 const PROCESS_END_DOC: &str =
     r#"`docs/events.md`, "`fiber_exited`": Durable. The last line a process writes for a session."#;
-const WORKSPACE_IDENTITY_ORDER_DOC: &str = r#"`docs/events.md`, "`workspace_identified`": Durable. A new session writes this event after `session_started` from a background thread."#;
-
-#[track_caller]
-fn without_optional_workspace_identity(lines: &[Value]) -> Vec<Value> {
-    let identities: Vec<_> = lines
-        .iter()
-        .filter(|line| line["kind"] == "workspace_identified")
-        .collect();
-    assert!(
-        identities.len() <= 1,
-        "at most one identity event: {lines:?}"
-    );
-    if !identities.is_empty() {
-        fakes::event_kinds::assert_order(
-            &support::kinds(lines),
-            ("session_started", "workspace_identified"),
-            fakes::event_kinds::Relation::After,
-            WORKSPACE_IDENTITY_ORDER_DOC,
-        );
-    }
-    lines
-        .iter()
-        .filter(|line| line["kind"] != "workspace_identified")
-        .cloned()
-        .collect()
-}
 
 #[track_caller]
 fn assert_session_order(lines: &[Value]) {
@@ -209,7 +183,7 @@ fn assert_session_order(lines: &[Value]) {
 }
 
 fn assert_flat_kinds(lines: &[Value], expected: &[impl KindName]) {
-    let without_identity = without_optional_workspace_identity(lines);
+    let without_identity = support::workspace_identity::without_optional_workspace_identity(lines);
     support::assert_kinds_multiset(&without_identity, expected, &[], None, support::COUNT_DOC);
     assert_session_order(lines);
 }
