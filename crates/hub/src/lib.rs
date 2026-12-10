@@ -37,6 +37,7 @@ mod first;
 mod idle;
 mod listen;
 mod machine;
+mod nofile;
 mod pairing;
 mod port;
 mod prompt_history;
