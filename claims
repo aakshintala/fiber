@@ -250,3 +250,4 @@ crates/main/tests/providers/models.rs	fiber-5879	plan	2026-12-10T08:20:45Z	round
 crates/main/tests/providers/provider_diagnostics.rs	fiber-5879	plan	2026-12-10T08:20:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
 crates/main/tests/providers/quota.rs	fiber-5879	plan	2026-12-10T08:20:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
 crates/main/tests/providers/quota_fetch_session.rs	fiber-5879	plan	2026-12-10T08:20:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
+crates/fakes/src/lib.rs	fiber-5879	grant	2026-12-10T08:21:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
