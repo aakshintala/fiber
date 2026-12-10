@@ -709,12 +709,11 @@ fn resize_redraws_the_grid_at_the_new_size() {
     let server = ProviderServer::start([hello()]).unwrap();
     provider(&setup, &server);
     let mut run = terminal(&setup, 120, 32, &[], &[]);
-    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    run.wait_screen_any("the first frame and footer", |grid| {
+        grid.contents.contains("›") && grid.contents.contains("Enter open")
+    });
     let __pty_mark_39 = run.ready();
     // The footer's first words prove the last row drew before the resize.
-    run.wait_screen(__pty_mark_39, "the footer", |grid| {
-        grid.contents.contains("Enter open")
-    });
     run.resize(40, 10);
     // The redrawn home at 40 by 10: the box moves to the bottom, with
     // the input line on row 5 and the footer hint on row 9. Only a redraw
