@@ -189,7 +189,7 @@ fn queued_delegate_steering_journey() {
             delegate_provider.hold();
             run.ready();
             dismiss_first_run_offer(&mut run);
-            run.write(b"go\r");
+            let go_mark = run.write(b"go\r");
             // The delegate's model request is recorded and unanswered:
             // its turn is open for as long as the test holds it.
             assert!(
@@ -205,11 +205,12 @@ fn queued_delegate_steering_journey() {
             // row is clicked only once the grid shows the `▣ completed`
             // closing row that only the fold of that line draws.
             let delegate = delegate_session(&setup);
-            run.wait_screen("the running delegate row", |grid| {
+            run.wait_screen(go_mark, "the running delegate row", |grid| {
                 shows(grid, "1 running") && shows(grid, DELEGATE_ROW) && shows(grid, "▣ completed")
             });
-            run.click_where("the delegate row", |grid| grid.text_at(DELEGATE_ROW));
-            run.wait_screen("the delegate view", |grid| {
+            let delegate_mark =
+                run.click_where("the delegate row", |grid| grid.text_at(DELEGATE_ROW));
+            run.wait_screen(delegate_mark, "the delegate view", |grid| {
                 shows(grid, "Delegate  ◆ review the parser")
                     && shows(grid, "› ◆ review the parser")
                     && shows(grid, "steering goes to ◆ review the parser")
@@ -222,7 +223,7 @@ fn queued_delegate_steering_journey() {
 
             // Enter on a typed message queues it in the delegate's card
             // above the cleared input.
-            run.write(b"use the parser\r");
+            let first_write_mark = run.write(b"use the parser\r");
             let line = queue_after(
                 &control,
                 &fence,
@@ -231,7 +232,7 @@ fn queued_delegate_steering_journey() {
             );
             let first = id_of(&line, "use the parser");
             fence = fence_after(fence, &line, &delegate);
-            run.wait_screen("the first queued row", |grid| {
+            run.wait_screen(first_write_mark, "the first queued row", |grid| {
                 shows(grid, "Delegate  ◆ review the parser")
                     && shows(grid, "Steering")
                     && shows(grid, "1 queued")
@@ -240,7 +241,7 @@ fn queued_delegate_steering_journey() {
                     && shows(grid, "✕")
                     && shows(grid, "steering goes to ◆ review the parser")
             });
-            run.write(b"and the tests\r");
+            let second_write_mark = run.write(b"and the tests\r");
             let line = queue_after(
                 &control,
                 &fence,
@@ -250,7 +251,7 @@ fn queued_delegate_steering_journey() {
             let second = id_of(&line, "and the tests");
             assert_ne!(first, second);
             fence = fence_after(fence, &line, &delegate);
-            run.wait_screen("two queued rows", |grid| {
+            run.wait_screen(second_write_mark, "two queued rows", |grid| {
                 shows(grid, "2 queued")
                     && shows(grid, "↳ use the parser")
                     && shows(grid, "↳ and the tests")
@@ -258,27 +259,27 @@ fn queued_delegate_steering_journey() {
 
             // Alt+Up selects the newest row, then the older one; Alt+Down
             // goes back to the newer.
-            run.write(ALT_UP);
-            run.wait_screen("the newest row selected", |grid| {
+            let newest_mark = run.write(ALT_UP);
+            run.wait_screen(newest_mark, "the newest row selected", |grid| {
                 shows(grid, "▸ and the tests")
                     && shows(grid, "↳ use the parser")
                     && shows(grid, "editing a queued message")
             });
-            run.write(ALT_UP);
-            run.wait_screen("the older row selected", |grid| {
+            let older_mark = run.write(ALT_UP);
+            run.wait_screen(older_mark, "the older row selected", |grid| {
                 shows(grid, "▸ use the parser") && shows(grid, "↳ and the tests")
             });
-            run.write(ALT_DOWN);
-            run.wait_screen("the newer row selected again", |grid| {
+            let newer_mark = run.write(ALT_DOWN);
+            run.wait_screen(newer_mark, "the newer row selected again", |grid| {
                 shows(grid, "▸ and the tests") && shows(grid, "↳ use the parser")
             });
 
             // Alt+X drops the selected row from the delegate's queue.
-            run.write(ALT_X);
+            let drop_mark = run.write(ALT_X);
             let line = queue_after(&control, &fence, "the drop echo", &["use the parser"]);
             assert_eq!(id_of(&line, "use the parser"), first);
             fence = fence_after(fence, &line, &delegate);
-            run.wait_screen("the selected row dropped", |grid| {
+            run.wait_screen(drop_mark, "the selected row dropped", |grid| {
                 shows(grid, "1 queued")
                     && shows(grid, "↳ use the parser")
                     && !shows(grid, "and the tests")
@@ -286,7 +287,7 @@ fn queued_delegate_steering_journey() {
             });
 
             // Another message, then its ✕ drops it.
-            run.write(b"third thing\r");
+            let third_mark = run.write(b"third thing\r");
             let line = queue_after(
                 &control,
                 &fence,
@@ -295,16 +296,16 @@ fn queued_delegate_steering_journey() {
             );
             assert_ne!(id_of(&line, "third thing"), first);
             fence = fence_after(fence, &line, &delegate);
-            run.wait_screen("the third row", |grid| {
+            run.wait_screen(third_mark, "the third row", |grid| {
                 shows(grid, "2 queued") && shows(grid, "↳ third thing")
             });
-            run.click_where("the third row's cross", |grid| {
+            let cross_mark = run.click_where("the third row's cross", |grid| {
                 find_cross(grid, "↳ third thing")
             });
             let line = queue_after(&control, &fence, "the cross drop echo", &["use the parser"]);
             assert_eq!(id_of(&line, "use the parser"), first);
             fence = fence_after(fence, &line, &delegate);
-            run.wait_screen("the third row dropped", |grid| {
+            run.wait_screen(cross_mark, "the third row dropped", |grid| {
                 shows(grid, "1 queued")
                     && shows(grid, "↳ use the parser")
                     && !shows(grid, "third thing")
@@ -329,7 +330,7 @@ fn queued_delegate_steering_journey() {
                     applied && emptied
                 },
             );
-            run.wait_screen("the joined steer rule and no card", |grid| {
+            run.wait_screen(cross_mark, "the joined steer rule and no card", |grid| {
                 grid.rows.iter().any(|row| row.contains("steer ·"))
                     && shows(grid, "use the parser")
                     && !shows(grid, "Steering")
@@ -337,8 +338,8 @@ fn queued_delegate_steering_journey() {
             });
 
             // Back in the conversation the delegate's queue is gone.
-            run.write(b"\x1b[27u");
-            run.wait_screen("the conversation again", |grid| {
+            let conversation_mark = run.write(b"\x1b[27u");
+            run.wait_screen(conversation_mark, "the conversation again", |grid| {
                 !shows(grid, "Delegate  ◆ review the parser") && !shows(grid, "Steering")
             });
             drop(control);

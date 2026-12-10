@@ -736,14 +736,14 @@ impl Shared {
             // keep the boundary at the close that produced the grid.
             self.grid = Grid::of(&self.parser);
         }
-        if !self.sync_open {
-            if let Some(path) = std::env::var_os("LOOK_DIFF_GRID") {
-                let end = self
-                    .dump_len
-                    .unwrap_or(self.snapshot_len)
-                    .min(self.output.len());
-                drop(std::fs::write(path, &self.output[..end]));
-            }
+        if !self.sync_open
+            && let Some(path) = std::env::var_os("LOOK_DIFF_GRID")
+        {
+            let end = self
+                .dump_len
+                .unwrap_or(self.snapshot_len)
+                .min(self.output.len());
+            drop(std::fs::write(path, &self.output[..end]));
         }
     }
 
