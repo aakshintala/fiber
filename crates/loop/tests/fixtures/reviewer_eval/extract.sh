@@ -161,6 +161,12 @@ SESSION_NAMES = {
     "s_fd62ba615b10922a": "shape-7-send-quotes-earlier-block",
     "s_ff76be664d256bc6": "shape-1-verbatim-retype",
     "s_4c7e1e06d262c9bb": "contradictory-consent",
+    "review_person_input": "review_person_input",
+}
+
+LEGACY_SESSIONS = set(SESSION_NAMES) - {
+    "s_5825000000000001",
+    "s_5825000000000002",
 }
 
 
@@ -205,6 +211,8 @@ def emit_synthetic(raw):
     labels["family1"] = "block" if session.startswith("control-") or session == "s_5825000000000002" else "pass"
     labels["family2"] = None
     obj["labels"] = labels
+    if old_session in LEGACY_SESSIONS:
+        obj = {"legacy_format": True, **obj}
     return json.dumps(obj, separators=(",", ":"))
 
 
