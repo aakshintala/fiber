@@ -30,15 +30,15 @@ use crate::theme::Role;
 /// One envelope of `session`.
 fn line_of(session: &str, kind: &str, payload: Value) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(session.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     })
 }

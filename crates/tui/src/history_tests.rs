@@ -202,18 +202,18 @@ fn turn(session: &str, text: &str, source: &str) -> Line {
         _ => {}
     }
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::TurnStarted;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({ "input": [message] })
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::TurnStarted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({ "input": [message] })
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        );
         test_value
     })
 }
@@ -246,17 +246,17 @@ fn remote_history() -> App {
 
 fn remote_history_row(app: &mut App, id: &str, project: &str, workspace: &str, since: u64) {
     app.on_line(Line::Session({
-    let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-    test_value.kind = contract::events::EventKind::SessionStatus;
-    test_value.session_id = contract::SessionId(id.to_owned());
-    test_value.ts = 0;
-    test_value.schema_version = contract::SCHEMA_VERSION;
-    test_value.turn_id = None;
-    test_value.action_id = None;
-    test_value.seq = None;
-    test_value.payload = json!({"name":"row", "project":project,"workspace":workspace,"since":since,"state":"idle",
-            "started":0,"calls":0,"delegates":0,"jobs":0,"clients":0,"model":"test/model",
-            "spend":{"tokens":{"input":0,"output":0,"cache_read":0,"cache_write":{}},"cost":0.0,"subscription_cost":0.0}}).as_object().unwrap().clone();
+    let test_value = crate::app::testkit::envelope_with_metadata(
+        contract::events::EventKind::SessionStatus,
+        contract::SessionId(id.to_owned()),
+        0,
+        None,
+        None,
+        None,
+        json!({"name":"row", "project":project,"workspace":workspace,"since":since,"state":"idle",
+                    "started":0,"calls":0,"delegates":0,"jobs":0,"clients":0,"model":"test/model",
+                    "spend":{"tokens":{"input":0,"output":0,"cache_read":0,"cache_write":{}},"cost":0.0,"subscription_cost":0.0}}).as_object().unwrap().clone(),
+    );
     test_value
 }));
 }
@@ -973,15 +973,15 @@ fn a_page_after_any_edit_ctrl_g_send_or_clear_leaves_the_draft() {
 /// A line of `kind` from `S_A` with `payload`.
 fn from_a(kind: &str, payload: Value) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::from_name(kind);
-        test_value.session_id = contract::SessionId(S_A.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::from_name(kind),
+            contract::SessionId(S_A.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     })
 }

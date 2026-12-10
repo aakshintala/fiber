@@ -35,15 +35,15 @@ fn app() -> App {
 /// Folds one line of `kind` at `ts` milliseconds.
 fn feed(app: &mut App, kind: &str, action: Option<&str>, ts: u64, payload: Value) {
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = contract::SessionId(SESSION.to_owned());
-        test_value.ts = ts;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            ts,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     }));
 }
@@ -2636,15 +2636,15 @@ fn hook_rewrite_line(
     payload: Value,
 ) -> bool {
     let envelope = {
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = contract::SessionId(SESSION.to_owned());
-        test_value.ts = 5;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId(action.to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId(SESSION.to_owned()),
+            5,
+            None,
+            Some(contract::ActionId(action.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     };
     super::fold_action(

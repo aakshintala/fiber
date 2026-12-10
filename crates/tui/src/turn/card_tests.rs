@@ -26,15 +26,15 @@ const WIDTH: u16 = 60;
 /// One envelope at `ts` milliseconds.
 fn envelope(kind: &str, action: Option<&str>, ts: u64, payload: Value) -> Envelope {
     {
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = ts;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = action.map(|id| ActionId(id.to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(SESSION.to_owned()),
+            ts,
+            None,
+            action.map(|id| ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     }
 }

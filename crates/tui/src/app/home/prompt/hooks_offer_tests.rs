@@ -96,25 +96,25 @@ fn accepted(id: &str, session: &str) -> Line {
 /// An idle `session_status` for `session`, so `/clear` sends its start.
 fn status(session: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::SessionStatus;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({
-            "name": "old work", "workspace": "/w", "project": "-w",
-            "state": "idle", "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({
+                "name": "old work", "workspace": "/w", "project": "-w",
+                "state": "idle", "started": 0, "calls": 0, "since": 0,
+                "spend": {"tokens": {"input": 1, "cache_read": 0,
+                    "cache_write": {}, "output": 2},
+                    "cost": 0.0, "subscription_cost": 0.0},
+                "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     })
 }
@@ -153,15 +153,15 @@ fn session_line_for(
     payload: Value,
 ) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::from_name(kind);
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = seq;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = action.map(|action| contract::ActionId(action.to_owned()));
-        test_value.seq = Some(contract::Seq(seq));
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            seq,
+            None,
+            action.map(|action| contract::ActionId(action.to_owned())),
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     })
 }

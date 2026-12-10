@@ -75,29 +75,11 @@ fn linked(app: &mut App) -> (String, String) {
 /// A live `session_status` for `session`, idle unless `fields` say
 /// otherwise.
 fn live(session: &str, fields: Value) -> Line {
-    let mut payload = json!({
-        "name": "fix the parser", "workspace": "/w", "project": "-w",
-        "state": "idle", "started": 0, "calls": 0, "since": 0,
-        "spend": {"tokens": {"input": 1, "cache_read": 0,
-            "cache_write": {}, "output": 2},
-            "cost": 0.0, "subscription_cost": 0.0},
-        "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-    });
+    let mut status = crate::app::testkit::status_with_state(session, "idle");
     for (key, value) in fields.as_object().cloned().unwrap_or_default() {
-        payload[key] = value;
+        status.payload.insert(key, value);
     }
-    Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::SessionStatus;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
-    })
+    Line::Session(status)
 }
 
 /// A hub `session_left` for `session`, ended `how`.
@@ -471,18 +453,18 @@ fn sent(effect: Effect) -> Vec<Value> {
 /// A session `command_accepted` for `id` from `session`.
 fn accepted(session: &str, id: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::CommandAccepted;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({"command_id": id})
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"command_id": id})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        );
         test_value
     })
 }
@@ -658,19 +640,19 @@ fn a_click_on_the_session_on_screen_does_nothing() {
 /// A `permission_requested` from `session` for `request`.
 fn permission(session: &str, request: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::PermissionRequested;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = json!({"request_id": request, "effects": ["executes"],
-            "reversible": true, "step": "review"})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::PermissionRequested,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            json!({"request_id": request, "effects": ["executes"],
+                        "reversible": true, "step": "review"})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     })
 }
@@ -1124,19 +1106,19 @@ fn put_aside(app: &mut App) {
 /// An `interaction_requested` form from `session` for `request`.
 fn question(session: &str, request: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::InteractionRequested;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({"request_id": request, "kind": "form", "action_ids": ["a_1"],
-            "fields": [{"header": "Name", "question": "What name?"}]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::InteractionRequested,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"request_id": request, "kind": "form", "action_ids": ["a_1"],
+                        "fields": [{"header": "Name", "question": "What name?"}]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     })
 }
@@ -1162,18 +1144,18 @@ fn alt_a_reopens_a_put_aside_offer_first() {
     let items = [json!({"kind": "mcp_server", "name": "a", "hash": "h",
         "required": false, "summary": "MCP server: a"})];
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::RepositoryCodeOffered;
-        test_value.session_id = contract::SessionId(A.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({"request_id": "r_o", "items": items})
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::RepositoryCodeOffered,
+            contract::SessionId(A.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"request_id": "r_o", "items": items})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        );
         test_value
     }));
     assert!(app.offer_open());
@@ -2204,15 +2186,15 @@ fn two_projects() -> App {
 /// A session envelope of `kind` for `session` with a JSON `payload`.
 fn turn(session: &str, kind: &str, payload: Value) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::from_name(kind);
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     })
 }

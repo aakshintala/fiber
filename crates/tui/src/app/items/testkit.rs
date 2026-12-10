@@ -54,15 +54,15 @@ pub(crate) fn hello() -> Line {
 /// One envelope of the attached session.
 pub(crate) fn session_line(kind: &str, payload: Value) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     })
 }
@@ -147,15 +147,15 @@ pub(crate) fn live(session: &str, state: Value) -> Line {
         payload[key] = value;
     }
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::SessionStatus;
-        test_value.session_id = SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     })
 }
@@ -165,15 +165,15 @@ pub(crate) fn session_accepted(session: &str, id: &str) -> Line {
     let mut payload = serde_json::Map::new();
     payload.insert("command_id".to_owned(), Value::String(id.to_owned()));
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandAccepted;
-        test_value.session_id = SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload;
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload,
+        );
         test_value
     })
 }
@@ -244,19 +244,19 @@ pub(crate) fn start_job(app: &mut App, job: &str) {
 /// One `job_started` at `ts` from tool call `action`.
 pub(crate) fn job_started(app: &mut App, job: &str, description: &str, ts: u64, action: &str) {
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::JobStarted;
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = ts;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId(action.to_owned()));
-        test_value.seq = None;
-        test_value.payload = json!({"job_id": job, "description": description,
-            "output_path": "/tmp/out"})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::JobStarted,
+            SessionId(SESSION.to_owned()),
+            ts,
+            None,
+            Some(contract::ActionId(action.to_owned())),
+            None,
+            json!({"job_id": job, "description": description,
+                        "output_path": "/tmp/out"})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     }));
 }

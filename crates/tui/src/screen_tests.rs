@@ -244,15 +244,15 @@ fn frame_backend_flush_drains_buffered_bytes() {
 /// One session line of `kind`, numbered `seq`.
 fn envelope(kind: &str, action: Option<&str>, payload: serde_json::Value, seq: u64) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
-        test_value.seq = Some(contract::Seq(seq));
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     })
 }
@@ -1864,15 +1864,15 @@ impl Stream {
         self.ts += 700;
         self.seq += 1;
         self.lines.push({
-            let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-            test_value.kind = EventKind::from_name(kind);
-            test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-            test_value.ts = self.ts;
-            test_value.schema_version = contract::SCHEMA_VERSION;
-            test_value.turn_id = None;
-            test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
-            test_value.seq = Some(contract::Seq(self.seq - 1));
-            test_value.payload = payload.as_object().cloned().unwrap_or_default();
+            let test_value = crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(kind),
+                contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+                self.ts,
+                None,
+                action.map(|id| contract::ActionId(id.to_owned())),
+                Some(contract::Seq(self.seq - 1)),
+                payload.as_object().cloned().unwrap_or_default(),
+            );
             test_value
         });
     }

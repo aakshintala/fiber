@@ -57,26 +57,26 @@ fn loop_with_viewer(
     }));
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::TurnStarted;
-        test_value.session_id = contract::SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({"input": [{
-            "type": "message", "source": "driver",
-            "content": [
-                {"type": "text", "text": "look"},
-                {"type": "image", "path": "artifacts/shot.png",
-                    "mime_type": "image/png",
-                    "width": 1280, "height": 800},
-            ],
-        }]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"input": [{
+                "type": "message", "source": "driver",
+                "content": [
+                    {"type": "text", "text": "look"},
+                    {"type": "image", "path": "artifacts/shot.png",
+                        "mime_type": "image/png",
+                        "width": 1280, "height": 800},
+                ],
+            }]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     }));
     let (ours, theirs) = UnixStream::pair().unwrap_or_else(|err| panic!("pair: {err}"));
@@ -277,26 +277,26 @@ fn a_failed_viewer_draws_the_notice() {
 /// converter is available.
 fn turn_started_jpeg() -> contract::Envelope {
     {
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::TurnStarted;
-        test_value.session_id = contract::SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({"input": [{
-            "type": "message", "source": "driver",
-            "content": [
-                {"type": "text", "text": "look"},
-                {"type": "image", "path": "artifacts/shot.jpg",
-                    "mime_type": "image/jpeg",
-                    "width": 1280, "height": 800},
-            ],
-        }]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"input": [{
+                "type": "message", "source": "driver",
+                "content": [
+                    {"type": "text", "text": "look"},
+                    {"type": "image", "path": "artifacts/shot.jpg",
+                        "mime_type": "image/jpeg",
+                        "width": 1280, "height": 800},
+                ],
+            }]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     }
 }

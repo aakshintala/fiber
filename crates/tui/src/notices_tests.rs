@@ -205,18 +205,18 @@ fn attached() -> App {
 /// A `notice` line for `session`.
 fn notice(session: &str, message: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::Notice;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({"code": "extension_failed", "message": message})
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::Notice,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({"code": "extension_failed", "message": message})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        );
         test_value
     })
 }
@@ -257,21 +257,21 @@ fn hub_refused(id: &str, code: Option<&str>, message: &str) -> Line {
 /// A session `command_rejected` for `id` on `session` with `code`.
 fn session_refused(session: &str, id: &str, code: &str, message: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandRejected;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = [
-            ("command_id".to_owned(), serde_json::json!(id)),
-            ("code".to_owned(), serde_json::json!(code)),
-            ("message".to_owned(), serde_json::json!(message)),
-        ]
-        .into_iter()
-        .collect();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandRejected,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [
+                ("command_id".to_owned(), serde_json::json!(id)),
+                ("code".to_owned(), serde_json::json!(code)),
+                ("message".to_owned(), serde_json::json!(message)),
+            ]
+            .into_iter()
+            .collect(),
+        );
         test_value
     })
 }

@@ -65,15 +65,15 @@ fn payload(state: Value) -> Value {
 /// A `session_status` envelope for `session` in `state`.
 fn envelope(session: &str, state: Value) -> Envelope {
     {
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::SessionStatus;
-        test_value.session_id = SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload(state).as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload(state).as_object().cloned().unwrap_or_default(),
+        );
         test_value
     }
 }

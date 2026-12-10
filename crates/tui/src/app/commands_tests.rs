@@ -807,19 +807,19 @@ fn report_keys_keep_the_held_conversation_position() {
     app.set_size(80, 24);
     // One durable row for the held anchor to name.
     let held = Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::TurnStarted;
-        test_value.session_id = contract::SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = Some(contract::Seq(0));
-        test_value.payload = json!({"input": [{"type": "message", "source": "driver",
-            "content": [{"type": "text", "text": "hi"}]}]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::TurnStarted,
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            Some(contract::Seq(0)),
+            json!({"input": [{"type": "message", "source": "driver",
+                        "content": [{"type": "text", "text": "hi"}]}]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     });
     // The replayed start asks `commands` again; answering with no rows

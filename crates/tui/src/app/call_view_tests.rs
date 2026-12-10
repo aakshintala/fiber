@@ -45,15 +45,15 @@ fn attached(width: u16, height: u16) -> App {
 /// One session envelope on [`SESSION`] in [`TURN`] for `action`.
 fn envelope(kind: &str, payload: Value, action: Option<&str>) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = Some(contract::TurnId(TURN.to_owned()));
-        test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(SESSION.to_owned()),
+            0,
+            Some(contract::TurnId(TURN.to_owned())),
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     })
 }
@@ -2324,15 +2324,15 @@ fn refresh_ignores_a_completion_for_another_session() {
         "content": [{"type": "text", "text": "other"}],
         "details": {"command": COMMAND, "exit_code": 0}});
     let line = Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::ToolCallCompleted;
-        test_value.session_id = contract::SessionId("s_other".to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = Some(contract::TurnId(TURN.to_owned()));
-        test_value.action_id = Some(contract::ActionId(ACTION.to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::ToolCallCompleted,
+            contract::SessionId("s_other".to_owned()),
+            0,
+            Some(contract::TurnId(TURN.to_owned())),
+            Some(contract::ActionId(ACTION.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     });
     assert!(app.on_line(line).is_empty());

@@ -78,15 +78,15 @@ fn home_at(open_at: crate::OpenAt) -> App {
 /// One durable session line numbered `seq`.
 fn line(kind: &str, seq: u64, action: Option<&str>, payload: Value) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = id(SESSION);
-        test_value.ts = seq;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = action.map(|action| ActionId(action.to_owned()));
-        test_value.seq = Some(contract::Seq(seq));
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            id(SESSION),
+            seq,
+            None,
+            action.map(|action| ActionId(action.to_owned())),
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     })
 }
@@ -148,17 +148,17 @@ fn call_turn(seq: &mut u64, message: &str, call: &str) -> Vec<Line> {
 /// A session `command_accepted` for `id`, without a result.
 fn session_accepted(session: &str, command: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandAccepted;
-        test_value.session_id = id(session);
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = [("command_id".to_owned(), Value::String(command.to_owned()))]
-            .into_iter()
-            .collect();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            id(session),
+            0,
+            None,
+            None,
+            None,
+            [("command_id".to_owned(), Value::String(command.to_owned()))]
+                .into_iter()
+                .collect(),
+        );
         test_value
     })
 }
@@ -166,20 +166,20 @@ fn session_accepted(session: &str, command: &str) -> Line {
 /// The raise's acceptance for `id`: the pass ends at `last`.
 fn raise_accepted(session: &str, command: &str, last: u64) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandAccepted;
-        test_value.session_id = id(session);
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = [
-            ("command_id".to_owned(), Value::String(command.to_owned())),
-            ("result".to_owned(), json!({"last_seq": last})),
-        ]
-        .into_iter()
-        .collect();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            id(session),
+            0,
+            None,
+            None,
+            None,
+            [
+                ("command_id".to_owned(), Value::String(command.to_owned())),
+                ("result".to_owned(), json!({"last_seq": last})),
+            ]
+            .into_iter()
+            .collect(),
+        );
         test_value
     })
 }
@@ -1605,23 +1605,23 @@ fn replayed_shell_lines_fold_into_the_second_pages() {
         .pending
         .insert(shell_id.to_owned(), (Kind::Shell, draft));
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandAccepted;
-        test_value.session_id = id(SESSION);
-        test_value.ts = 11;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = Some(contract::Seq(11));
-        test_value.payload = [
-            ("command_id".to_owned(), Value::String(shell_id.to_owned())),
-            (
-                "result".to_owned(),
-                json!({"output": "hi", "process": {"exit_code": 0, "timed_out": false}}),
-            ),
-        ]
-        .into_iter()
-        .collect();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            id(SESSION),
+            11,
+            None,
+            None,
+            Some(contract::Seq(11)),
+            [
+                ("command_id".to_owned(), Value::String(shell_id.to_owned())),
+                (
+                    "result".to_owned(),
+                    json!({"output": "hi", "process": {"exit_code": 0, "timed_out": false}}),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        );
         test_value
     }));
     assert_eq!(total_of(&app), held, "the screen's Pages sit out the pass");
@@ -1732,25 +1732,25 @@ fn no_thumb_while_the_screen_is_frozen() {
 /// A turn whose prompt carried an image at `path`.
 fn started_with_image(app: &mut App, path: &str) {
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::TurnStarted;
-        test_value.session_id = id(SESSION);
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({"input": [{
-            "type": "message", "source": "driver",
-            "content": [
-                {"type": "image", "path": path,
-                    "mime_type": "image/png",
-                    "width": 1280, "height": 800},
-            ],
-        }]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            id(SESSION),
+            0,
+            None,
+            None,
+            None,
+            json!({"input": [{
+                "type": "message", "source": "driver",
+                "content": [
+                    {"type": "image", "path": path,
+                        "mime_type": "image/png",
+                        "width": 1280, "height": 800},
+                ],
+            }]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     }));
 }
@@ -1822,25 +1822,25 @@ fn a_refusal_recorded_at_one_id_holds_after_the_swap() {
 /// Folds a prompt carrying an image at `path` into `pages`.
 fn fold_image(pages: &mut crate::window::Pages, path: &str) {
     pages.apply(&{
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::TurnStarted;
-        test_value.session_id = id(SESSION);
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({"input": [{
-            "type": "message", "source": "driver",
-            "content": [
-                {"type": "image", "path": path,
-                    "mime_type": "image/png",
-                    "width": 1280, "height": 800},
-            ],
-        }]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::TurnStarted,
+            id(SESSION),
+            0,
+            None,
+            None,
+            None,
+            json!({"input": [{
+                "type": "message", "source": "driver",
+                "content": [
+                    {"type": "image", "path": path,
+                        "mime_type": "image/png",
+                        "width": 1280, "height": 800},
+                ],
+            }]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     });
 }
@@ -3768,15 +3768,15 @@ fn segment_lines_in(
         started = json!({"forked_from": forked});
     }
     lines.push({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::SessionStarted;
-        test_value.session_id = id(session);
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = Some(contract::Seq(0));
-        test_value.payload = started.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStarted,
+            id(session),
+            0,
+            None,
+            None,
+            Some(contract::Seq(0)),
+            started.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     });
     for seq in 1..count {
@@ -4106,15 +4106,15 @@ fn chain_segment(
         started = json!({"forked_from": {"session_id": parent_session, "seq": point}});
     }
     lines.push({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::SessionStarted;
-        test_value.session_id = id(session);
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = Some(contract::Seq(0));
-        test_value.payload = started.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStarted,
+            id(session),
+            0,
+            None,
+            None,
+            Some(contract::Seq(0)),
+            started.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     });
     let mut seq = 1u64;

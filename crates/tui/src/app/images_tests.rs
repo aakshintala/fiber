@@ -142,26 +142,26 @@ fn started_with_image(app: &mut App, path: &str) {
 /// Folds a turn on `session` whose prompt carried an image at `path`.
 fn started_with_image_in(app: &mut App, session: &str, path: &str) {
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::TurnStarted;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({"input": [{
-            "type": "message", "source": "driver",
-            "content": [
-                {"type": "text", "text": "look"},
-                {"type": "image", "path": path,
-                    "mime_type": "image/png",
-                    "width": 1280, "height": 800},
-            ],
-        }]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::TurnStarted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"input": [{
+                "type": "message", "source": "driver",
+                "content": [
+                    {"type": "text", "text": "look"},
+                    {"type": "image", "path": path,
+                        "mime_type": "image/png",
+                        "width": 1280, "height": 800},
+                ],
+            }]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     }));
 }
@@ -526,26 +526,26 @@ fn a_fetch_blocks_only_its_own_session_and_path() {
 /// pages, as paged history would.
 fn ancestor_image(app: &mut App, path: &str) {
     let envelope = {
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::TurnStarted;
-        test_value.session_id = contract::SessionId(OTHER.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({"input": [{
-            "type": "message", "source": "driver",
-            "content": [
-                {"type": "text", "text": "look back"},
-                {"type": "image", "path": path,
-                    "mime_type": "image/png",
-                    "width": 1280, "height": 800},
-            ],
-        }]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::TurnStarted,
+            contract::SessionId(OTHER.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"input": [{
+                "type": "message", "source": "driver",
+                "content": [
+                    {"type": "text", "text": "look back"},
+                    {"type": "image", "path": path,
+                        "mime_type": "image/png",
+                        "width": 1280, "height": 800},
+                ],
+            }]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     };
     app.attached_screen_mut().pages_mut().apply(&envelope);
@@ -1091,15 +1091,15 @@ fn start_fiber_delegate(app: &mut App, job: &str, delegate: &str) {
         ),
     ] {
         app.on_line(Line::Session({
-            let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-            test_value.kind = contract::events::EventKind::from_name(kind);
-            test_value.session_id = contract::SessionId(SESSION.to_owned());
-            test_value.ts = 0;
-            test_value.schema_version = contract::SCHEMA_VERSION;
-            test_value.turn_id = None;
-            test_value.action_id = None;
-            test_value.seq = None;
-            test_value.payload = payload.as_object().cloned().unwrap_or_default();
+            let test_value = crate::app::testkit::envelope_with_metadata(
+                contract::events::EventKind::from_name(kind),
+                contract::SessionId(SESSION.to_owned()),
+                0,
+                None,
+                None,
+                None,
+                payload.as_object().cloned().unwrap_or_default(),
+            );
             test_value
         }));
     }
@@ -1357,25 +1357,25 @@ fn a_redraw_after_a_dropped_transmit_reasks_with_one_tag() {
 fn a_non_png_draw_asks_for_no_bytes() {
     let mut app = inline_app();
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::TurnStarted;
-        test_value.session_id = contract::SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({"input": [{
-            "type": "message", "source": "driver",
-            "content": [
-                {"type": "image", "path": "artifacts/shot.jpg",
-                    "mime_type": "image/jpeg",
-                    "width": 1280, "height": 800},
-            ],
-        }]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::TurnStarted,
+            contract::SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"input": [{
+                "type": "message", "source": "driver",
+                "content": [
+                    {"type": "image", "path": "artifacts/shot.jpg",
+                        "mime_type": "image/jpeg",
+                        "width": 1280, "height": 800},
+                ],
+            }]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     }));
     app.images_drawn(&drawn(1));
@@ -1418,26 +1418,26 @@ fn converting_app() -> App {
 /// Folds a turn on `session` whose prompt carried a JPEG image at `path`.
 fn started_with_jpeg_in(app: &mut App, session: &str, path: &str) {
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::TurnStarted;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({"input": [{
-            "type": "message", "source": "driver",
-            "content": [
-                {"type": "text", "text": "look"},
-                {"type": "image", "path": path,
-                    "mime_type": "image/jpeg",
-                    "width": 1280, "height": 800},
-            ],
-        }]})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::TurnStarted,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({"input": [{
+                "type": "message", "source": "driver",
+                "content": [
+                    {"type": "text", "text": "look"},
+                    {"type": "image", "path": path,
+                        "mime_type": "image/jpeg",
+                        "width": 1280, "height": 800},
+                ],
+            }]})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     }));
 }

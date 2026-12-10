@@ -142,24 +142,24 @@ fn hello() -> Line {
 /// about.
 fn working() -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::SessionStatus;
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({
-            "name": "fix the parser", "workspace": "/w", "project": "-w",
-            "state": "streaming", "since": 0, "started": 0, "calls": 0,
-            "delegates": 0, "jobs": 0, "clients": 0, "model": "test/model",
-            "spend": {"tokens": {"input": 1, "output": 2, "cache_read": 0,
-                "cache_write": {}}, "cost": 0.0, "subscription_cost": 0.0},
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({
+                "name": "fix the parser", "workspace": "/w", "project": "-w",
+                "state": "streaming", "since": 0, "started": 0, "calls": 0,
+                "delegates": 0, "jobs": 0, "clients": 0, "model": "test/model",
+                "spend": {"tokens": {"input": 1, "output": 2, "cache_read": 0,
+                    "cache_write": {}}, "cost": 0.0, "subscription_cost": 0.0},
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
         test_value
     })
 }
@@ -232,15 +232,15 @@ pub(in crate::app) fn long_names() -> ImportedNames {
 /// A session line of `kind` from the attached session.
 fn session_line(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = action.map(|id| contract::ActionId(id.to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
+        let test_value = crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            action.map(|id| contract::ActionId(id.to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        );
         test_value
     })
 }
@@ -263,17 +263,7 @@ fn open_hooks_offer(app: &mut App) {
     // itself, so the fake's canned answer never runs.
     app.set_configure(Arc::new(Fake::new(Vec::new())) as Arc<dyn Configure>);
     if app.session().is_some() {
-        app.on_line(session_line(
-            "session_status",
-            json!({
-                "name": "fix the parser", "workspace": "/w", "project": "-w",
-                "state": "idle", "started": 0, "calls": 0, "since": 0,
-                "spend": {"tokens": {"input": 1, "output": 2, "cache_read": 0,
-                    "cache_write": {}}, "cost": 0.0, "subscription_cost": 0.0},
-                "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-            }),
-            None,
-        ));
+        app.on_line(crate::app::testkit::status(SESSION));
     }
     if app.refuse_start_for_offer("hi").is_none() {
         return;
