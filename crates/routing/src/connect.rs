@@ -219,6 +219,7 @@ fn build(
     let endpoint = Endpoint {
         provider: model.provider.name.clone(),
         model: model.model.id.clone(),
+        wire_model: model.model.wire_model.clone(),
         base_url: model.model.base_url.clone(),
         key,
         headers,

@@ -49,8 +49,11 @@ use crate::redact::Secrets;
 pub struct Endpoint {
     /// The provider's name, the first half of the model reference.
     pub provider: String,
-    /// The model's id, as the vendor spells it.
+    /// The model's durable id, used in references, events and diagnostics.
+    /// The request name may differ when `wire_model` is present.
     pub model: String,
+    /// The optional request name sent to the provider; absent, `model` is sent.
+    pub wire_model: Option<String>,
     /// The model's base URL. The protocol appends its own path, such as
     /// `/responses`.
     pub base_url: String,
@@ -97,6 +100,11 @@ impl Endpoint {
         format!("{}/{}", self.provider, self.model)
     }
 
+    /// The model name sent on the wire, or the durable id when absent.
+    pub(crate) fn request_model(&self) -> &str {
+        self.wire_model.as_deref().unwrap_or(&self.model)
+    }
+
     /// The output limit to send: the smaller of the request's limit and the
     /// model's when both are set (`docs/errors.md`, "Output tokens").
     pub fn output_limit(&self, request: Option<u64>) -> Option<u64> {
@@ -123,6 +131,7 @@ impl std::fmt::Debug for Endpoint {
         f.debug_struct("Endpoint")
             .field("provider", &self.provider)
             .field("model", &self.model)
+            .field("wire_model", &self.wire_model)
             .field("base_url", &self.base_url)
             .field("key", &self.key)
             .field(

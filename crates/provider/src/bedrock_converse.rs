@@ -49,7 +49,7 @@ impl Converse {
         let url = format!(
             "{}/model/{}/converse-stream",
             endpoint.base_url.trim_end_matches('/'),
-            crate::wire::path_segment(&endpoint.model)
+            crate::wire::path_segment(endpoint.request_model())
         );
         Call::new(
             endpoint,

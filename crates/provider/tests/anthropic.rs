@@ -570,6 +570,98 @@ fn endpoint(server: &ProviderServer) -> Endpoint {
     }
 }
 
+#[test]
+fn wire_model_uses_override_and_id_fallback() {
+    const ID: &str = "stable-model";
+    const WIRE: &str = "system.ai.example";
+    let server = ProviderServer::start(
+        (0..6)
+            .map(|_| Response::stream(Vec::new()))
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    let base = Endpoint {
+        model: ID.into(),
+        ..endpoint(&server)
+    };
+    let send = |endpoint| {
+        let (reply, _) = run(Box::new(Messages::new(endpoint).request(&request())));
+        assert!(
+            reply.is_err(),
+            "empty response stream should fail: {reply:?}"
+        );
+    };
+
+    send(Endpoint {
+        wire_model: Some(WIRE.into()),
+        ..base.clone()
+    });
+    send(Endpoint {
+        wire_model: None,
+        ..base.clone()
+    });
+    send(Endpoint {
+        wire_model: Some(WIRE.into()),
+        compat: provider::Compat {
+            bedrock_invoke: true,
+            ..provider::Compat::default()
+        },
+        ..base.clone()
+    });
+    send(Endpoint {
+        wire_model: None,
+        compat: provider::Compat {
+            bedrock_invoke: true,
+            ..provider::Compat::default()
+        },
+        ..base.clone()
+    });
+    send(Endpoint {
+        wire_model: Some(WIRE.into()),
+        compat: provider::Compat {
+            vertex_raw_predict: true,
+            ..provider::Compat::default()
+        },
+        ..base.clone()
+    });
+    send(Endpoint {
+        wire_model: None,
+        compat: provider::Compat {
+            vertex_raw_predict: true,
+            ..provider::Compat::default()
+        },
+        ..base
+    });
+
+    let requests = server.requests();
+    assert_eq!(requests[0].path, "/v1/messages");
+    assert_eq!(requests[1].path, "/v1/messages");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&requests[0].body).unwrap()["model"],
+        WIRE
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&requests[1].body).unwrap()["model"],
+        ID
+    );
+    assert_eq!(
+        requests[2].path,
+        format!("/v1/model/{WIRE}/invoke-with-response-stream")
+    );
+    assert_eq!(
+        requests[3].path,
+        format!("/v1/model/{ID}/invoke-with-response-stream")
+    );
+    assert_eq!(
+        requests[4].path,
+        format!("/v1/models/{WIRE}:streamRawPredict")
+    );
+    assert_eq!(
+        requests[5].path,
+        format!("/v1/models/{ID}:streamRawPredict")
+    );
+}
+
 fn weather_tool() -> ToolDefinition {
     ToolDefinition {
         name: "get_weather".into(),

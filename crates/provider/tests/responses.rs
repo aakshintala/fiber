@@ -661,6 +661,37 @@ fn endpoint(server: &ProviderServer) -> Endpoint {
     }
 }
 
+#[test]
+fn wire_model_uses_override_and_id_fallback() {
+    const ID: &str = "stable-model";
+    const WIRE: &str = "system.ai.example";
+    let server =
+        ProviderServer::start([Response::stream(Vec::new()), Response::stream(Vec::new())])
+            .unwrap();
+    let base = Endpoint {
+        model: ID.into(),
+        ..endpoint(&server)
+    };
+    for wire_model in [Some(WIRE.to_owned()), None] {
+        let (reply, _) = run(Box::new(
+            Responses::new(Endpoint {
+                wire_model,
+                ..base.clone()
+            })
+            .request(&request()),
+        ));
+        assert!(
+            reply.is_err(),
+            "empty response stream should fail: {reply:?}"
+        );
+    }
+    let requests = server.requests();
+    assert_eq!(sent_body(&server, 0)["model"], WIRE);
+    assert_eq!(sent_body(&server, 1)["model"], ID);
+    assert_eq!(requests[0].path, "/zen/go/v1/responses");
+    assert_eq!(requests[1].path, "/zen/go/v1/responses");
+}
+
 fn weather_tool() -> ToolDefinition {
     ToolDefinition {
         name: "get_weather".into(),

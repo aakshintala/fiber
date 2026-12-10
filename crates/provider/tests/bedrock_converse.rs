@@ -56,6 +56,33 @@ fn endpoint(server: &ProviderServer) -> Endpoint {
     }
 }
 
+#[test]
+fn wire_model_uses_override_and_id_fallback() {
+    const ID: &str = "stable-model";
+    const WIRE: &str = "system.ai.example";
+    let server =
+        ProviderServer::start([Response::stream(Vec::new()), Response::stream(Vec::new())])
+            .unwrap();
+    let base = Endpoint {
+        model: ID.into(),
+        ..endpoint(&server)
+    };
+    for wire_model in [Some(WIRE.to_owned()), None] {
+        let (reply, _) = run(Converse::new(Endpoint {
+            wire_model,
+            ..base.clone()
+        })
+        .call(&harness::request()));
+        assert!(
+            reply.is_err(),
+            "empty response stream should fail: {reply:?}"
+        );
+    }
+    let requests = server.requests();
+    assert_eq!(requests[0].path, format!("/model/{WIRE}/converse-stream"));
+    assert_eq!(requests[1].path, format!("/model/{ID}/converse-stream"));
+}
+
 /// A 200 reply carrying `body` as Bedrock frames it.
 fn stream(body: &[u8]) -> Response {
     Response {

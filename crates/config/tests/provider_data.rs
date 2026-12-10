@@ -836,3 +836,19 @@ fn a_model_name_reads_verbatim_and_defaults_to_none() {
     let err = read_providers(&dir).unwrap_err();
     assert_eq!(err.code(), ErrorCode::ConfigInvalid);
 }
+
+#[test]
+fn wire_model_is_optional_and_defaults_to_absent() {
+    let setup = Setup::new();
+    let dir = setup.root().join("ext");
+    setup.write(
+        &dir.join("providers/p.json"),
+        r#"{"name":"p","models":[
+            {"id":"aliased","protocol":"openai-responses","base_url":"u","context_window":1000,"wire_model":"vendor.route"},
+            {"id":"plain","protocol":"openai-responses","base_url":"u","context_window":1000}
+        ]}"#,
+    );
+    let models = &read_providers(&dir).unwrap()[0].models;
+    assert_eq!(models[0].wire_model.as_deref(), Some("vendor.route"));
+    assert_eq!(models[1].wire_model, None);
+}

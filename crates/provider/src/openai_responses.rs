@@ -181,7 +181,7 @@ fn body(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<u8>
     // "Rewind").
     let tools = wired_tools(request, deferring);
     let mut body = Map::new();
-    body.insert("model".into(), json!(endpoint.model));
+    body.insert("model".into(), json!(endpoint.request_model()));
     body.insert("instructions".into(), json!(request.system_prompt));
     body.insert(
         "input".into(),

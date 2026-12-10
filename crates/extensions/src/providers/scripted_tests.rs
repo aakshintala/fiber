@@ -323,6 +323,7 @@ fn add_scripted_replaces_an_entry_it_did_not_build() {
             models: vec![ModelData {
                 is_new: false,
                 id: "s.json".to_owned(),
+                wire_model: None,
                 name: None,
                 protocol: Protocol::OpenaiResponses,
                 base_url: "http://127.0.0.1:1/v1".to_owned(),

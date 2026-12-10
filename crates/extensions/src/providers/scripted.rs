@@ -76,6 +76,7 @@ impl Providers {
         data.models.push(ModelData {
             is_new: false,
             id: id.to_owned(),
+            wire_model: None,
             name: None,
             protocol: Protocol::Scripted,
             base_url: String::new(),
