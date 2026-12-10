@@ -643,7 +643,9 @@ Most of a provider is data. For the provider:
 For each model:
 
 - its id, as the vendor spells it
-- `wire_model`, optional: the model name used in provider requests; absent means the `id`
+- `wire_model`, optional: the model name used in provider requests; when
+  absent, requests use the `id`. This changes only the request name: model
+  references and durable events keep the stable `id`.
 - `name`, optional: its display name, such as `Claude Opus 5.5`, which the
   model picker's filter matches beside the provider and id (`docs/tui.md`,
   "Swapped views"); a model with no name is matched on provider and id only
@@ -870,35 +872,36 @@ reported 2,347 with 2,344 cached (`research/openai-responses-probe`).
 Here is the Databricks gateway as an example. It serves about 53 models. Claude
 models with Anthropic Messages support use that route because the default route
 rejects `reasoning_effort`. So the extension declares each Claude model with
-`anthropic-messages`, the `/ai-gateway/anthropic/v1` base URL and `compat.bearer`. Models that
-support the Responses API (`openai/v1/responses`) get `openai-responses` at
-`/ai-gateway/codex/v1`; Gemini 4 models that advertise `mlflow/v1/responses`
-get `openai-responses` at `/ai-gateway/mlflow/v1`, because the chat-completions
-path drops `reasoning_effort`; and the rest get
-`openai-completions`. It also sends one custom header on every request. A
-`gemini-` service, or one whose catalog row names `GEMINI_ENTERPRISE`,
-carries `compat.gemini` on the protocol already chosen. A service whose
-catalog row's `provider_type` is neither `OPENAI` nor `GEMINI_ENTERPRISE`
-carries `compat.max_tokens`, so its output limit goes in `max_tokens`.
-A chat-capable service with no matching serving endpoint has no legacy
-endpoint, so the gateway refuses its `databricks-` name. The extension lists
-the service under its `system.ai.` name instead. It uses Anthropic Messages
-when a Claude service advertises `anthropic/v1/messages`; Open Responses at
-the mlflow route when a Gemini 4 service advertises
-`mlflow/v1/responses`; and chat completions for other services. A Claude
-service routed to chat has no thinking levels because that route rejects
-`reasoning_effort`. The extension names each such service once in its
-diagnostic log. A service that supports only Responses but has no serving
-endpoint is left out and named in the same log.
-Two Claude rows differ per model, as probed through the gateway: the
-`claude-sonnet-4-5` rows carry no `deferred_tools`, because the gateway
-rejects their deferred load; and `claude-opus-4-1` carries
-`compat.no_strict`, because the gateway rejects the `strict` key on it,
-even as `false`, so its tools are sent with no `strict` key at all, and
-`compat.thinking_budget`, because the gateway rejects adaptive thinking on
-it and accepts only token-budget thinking (`enabled`/`disabled`). The
-returned list holds one entry per service, sorted by id. All of that is
-data.
+`anthropic-messages`, the `/ai-gateway/anthropic/v1` base URL and
+`compat.bearer`. Models backed by a serving endpoint that support the Responses
+API (`openai/v1/responses`) get `openai-responses` at `/ai-gateway/codex/v1`;
+Gemini 4 models that advertise `mlflow/v1/responses` get `openai-responses` at
+`/ai-gateway/mlflow/v1`, because the chat-completions path drops
+`reasoning_effort`; and the rest get `openai-completions`. It also sends one
+custom header on every request. A `gemini-` service, or one whose catalog row
+names `GEMINI_ENTERPRISE`, carries `compat.gemini` on the protocol already
+chosen. A service whose catalog row's `provider_type` is neither `OPENAI` nor
+`GEMINI_ENTERPRISE` carries `compat.max_tokens`, so its output limit goes in
+`max_tokens`.
+
+A callable Gateway-only service has no matching serving endpoint but advertises
+a chat surface. The extension lists it with the stable id `databricks-<service>`
+and sets `wire_model` to `system.ai.<service>` for requests. It uses Anthropic
+Messages when a Claude service advertises `anthropic/v1/messages`; Open Responses
+at the MLflow route when a Gemini 4 service advertises `mlflow/v1/responses`; and
+chat completions for every other callable service. A Claude service routed to
+chat drops Claude-only compatibility flags, deferred tools and thinking levels
+because the chat route does not support them. The returned list holds one entry
+per service, sorted by id. A service with no callable surface, such as one that
+supports only Responses and has no serving endpoint, remains in the returned
+list with `omit_reason` and is named in the diagnostic log. Two Claude rows
+differ per model, as probed through the gateway: the `claude-sonnet-4-5` rows
+carry no `deferred_tools`, because the gateway rejects their deferred load; and
+`claude-opus-4-1` carries `compat.no_strict`, because the gateway rejects the
+`strict` key on it, even as `false`, so its tools are sent with no `strict` key
+at all, and `compat.thinking_budget`, because the gateway rejects adaptive
+thinking on it and accepts only token-budget thinking (`enabled`/`disabled`).
+All of that is data.
 
 ### Model discovery
 
@@ -945,10 +948,13 @@ a new list only through a tool result (`docs/prompt-cache.md`).
 
 The function can ask the vendor's own listing endpoint, read a file, or look up
 metadata anywhere, models.dev included. A provider may also leave a service
-out on purpose: its entry stays in the returned list and carries
-`omit_reason` with the provider's reason. Fiber drains each marked entry into
-one `model_omitted` notice naming the model and the reason, the way
-`model_invalid` names a defective declaration.
+out on purpose when it has no callable surface: its entry stays in the returned
+list and carries `omit_reason` with the provider's reason. The absence of a
+matching serving endpoint alone does not make a service uncallable; a
+Gateway-only chat service can still be called through its advertised route
+("Protocols and providers"). Fiber drains each marked entry into one
+`model_omitted` notice naming the model and the reason, the way `model_invalid`
+names a defective declaration.
 Each omission is also named once in the diagnostic log. The mark applies to
 static provider data too: a static entry carrying `omit_reason` drains the
 same way. When a catalog entry repeats a key, the last value wins, matching the
