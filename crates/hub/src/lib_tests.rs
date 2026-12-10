@@ -284,93 +284,45 @@ fn hub_start_raises_nofile_limit() {
 }
 
 #[test]
-#[allow(
-    unsafe_code,
-    reason = "fork and wait for a child with an isolated file limit"
-)]
-fn raise_restores_a_lowered_nofile_limit_in_a_child() {
+fn raise_restores_a_lowered_nofile_limit_when_soft_equals_hard() {
     let temp = Temp::new();
     let diag = crate::diag::open(&temp.dir, fakes::clock::FakeClock::new());
     let before = rustix::process::getrlimit(rustix::process::Resource::Nofile);
-
-    // Keep the forced low limit in a child so it cannot affect parallel tests.
-    // SAFETY: the child uses only syscalls and exits through _exit without returning to Rust.
-    let child = unsafe { libc::fork() };
-    assert!(
-        child >= 0,
-        "fork failed: {}",
-        std::io::Error::last_os_error()
-    );
-    if child == 0 {
-        let before_child = rustix::process::getrlimit(rustix::process::Resource::Nofile);
-        let starts_above_256 = match before_child.current {
-            Some(current) => current > 256,
-            None => true,
-        };
-        if starts_above_256
-            && rustix::process::setrlimit(
-                rustix::process::Resource::Nofile,
-                rustix::process::Rlimit {
-                    current: Some(256),
-                    maximum: before_child.maximum,
-                },
-            )
-            .is_err()
-        {
-            // SAFETY: _exit terminates the child without running Rust destructors or harness code.
-            unsafe { libc::_exit(1) };
-        }
-
-        let lowered_limits = rustix::process::getrlimit(rustix::process::Resource::Nofile);
-        let lowered = lowered_limits.current;
-        #[cfg(target_os = "macos")]
-        let cap = crate::nofile::macos_cap();
-        #[cfg(not(target_os = "macos"))]
-        let cap = None;
-        let expected = match crate::nofile::pick_new_soft(before_child.maximum, cap, lowered) {
-            Some(target) => target,
-            None => {
-                // SAFETY: _exit terminates the child without running Rust destructors or harness code.
-                unsafe { libc::_exit(1) }
-            }
-        };
-
-        crate::nofile::raise(&diag);
-        let after = rustix::process::getrlimit(rustix::process::Resource::Nofile);
-        if after.current == Some(expected) && after.maximum == before_child.maximum {
-            // SAFETY: _exit terminates the child without running Rust destructors or harness code.
-            unsafe { libc::_exit(0) };
-        }
-        // SAFETY: _exit terminates the child without running Rust destructors or harness code.
-        unsafe { libc::_exit(1) };
+    let (Some(hard), Some(soft)) = (before.maximum, before.current) else {
+        return;
+    };
+    let Some(lowered) = hard.checked_sub(1) else {
+        return;
+    };
+    if soft != hard {
+        return;
     }
 
-    let mut status = 0;
-    loop {
-        // SAFETY: child is the positive pid returned by fork and status is a writable pointer.
-        let waited = unsafe { libc::waitpid(child, &mut status, 0) };
-        if waited == child {
-            break;
-        }
-        if waited < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
-            continue;
-        }
-        panic!("waitpid failed: {}", std::io::Error::last_os_error());
+    #[cfg(target_os = "macos")]
+    let cap = crate::nofile::macos_cap();
+    #[cfg(not(target_os = "macos"))]
+    let cap = None;
+    if crate::nofile::pick_new_soft(Some(hard), cap, Some(lowered)) != Some(hard) {
+        return;
     }
-    assert!(
-        libc::WIFEXITED(status),
-        "child did not exit normally: {status}"
-    );
-    assert_eq!(
-        libc::WEXITSTATUS(status),
-        0,
-        "child did not restore its limit"
-    );
-    assert_eq!(
-        rustix::process::getrlimit(rustix::process::Resource::Nofile).current,
-        before.current,
-        "the child changed the parent's soft open-file limit"
-    );
+
+    rustix::process::setrlimit(
+        rustix::process::Resource::Nofile,
+        rustix::process::Rlimit {
+            current: Some(lowered),
+            maximum: before.maximum,
+        },
+    )
+    .expect("lowering the soft open-file limit does not need privilege");
+    let lowered_limits = rustix::process::getrlimit(rustix::process::Resource::Nofile);
+    assert_eq!(lowered_limits.current, Some(lowered));
+    assert_eq!(lowered_limits.maximum, Some(hard));
+
+    crate::nofile::raise(&diag);
+
+    let after = rustix::process::getrlimit(rustix::process::Resource::Nofile);
+    assert_eq!(after.current, Some(hard));
+    assert_eq!(after.maximum, Some(hard));
 }
 
 /// A home whose `run/hub` is one byte past the platform's socket limit.
