@@ -506,3 +506,4 @@ crates/main/tests/screens/pty_sync_output.rs	fiber-5875	grant	2026-12-10T10:50:2
 docs/testing/screens.md	fiber-5875	grant	2026-12-10T10:50:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/fakes-contract/src/scripted_provider.rs	fiber-5875	grant	2026-12-10T10:50:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/fakes-contract/src/scripted_provider_tests.rs	fiber-5875	grant	2026-12-10T10:50:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
+crates/main/tests/extension_host/review_sweep.rs	fiber-5825	plan	2026-12-10T11:11:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
