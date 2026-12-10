@@ -758,7 +758,14 @@ fn debug_ask_records_a_hook_http_call_as_extension() {
                 |request| request.method == method && request.path == path,
                 setup.deadline,
             )
-            .unwrap_or_else(|| panic!("waited for {method} {path}"));
+            .unwrap_or_else(|| {
+                let observed: Vec<String> = server
+                    .requests_since(&requests_before)
+                    .iter()
+                    .map(|request| format!("{} {}", request.method, request.path))
+                    .collect();
+                panic!("waited for {method} {path}; observed requests: {observed:?}");
+            });
     }
     let mut paths: Vec<String> = server
         .requests_since(&requests_before)
