@@ -267,6 +267,7 @@ fn person_turn(text: &str) -> Event {
                 origin: Origin::Driver,
                 command_id: Some(CommandId("c_1".into())),
             },
+            git: None,
             changed_by: None,
         }],
     })

@@ -227,6 +227,7 @@ fn ask_full(session: &Arc<SessionExtensions>, point: &str) -> Vec<Notice> {
                         origin: contract::shapes::Origin::Driver,
                         command_id: Some(contract::CommandId("c_1".into())),
                     },
+                    git: None,
                     changed_by: None,
                 },
                 InputItem::ShellCommand {

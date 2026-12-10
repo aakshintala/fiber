@@ -801,7 +801,7 @@ pub(crate) const COMMITTED_DIRS: [&str; 56] = [
 ];
 
 /// The #5889 reviewer-consent sessions, separately allowlisted for the branch metadata cases.
-pub(crate) const REVIEWER_5889_DIRS: [&str; 8] = [
+const REVIEWER_5889_DIRS: [&str; 8] = [
     "s_5889000000000001",
     "s_5889000000000002",
     "s_5889000000000003",

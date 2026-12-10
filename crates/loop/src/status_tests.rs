@@ -188,6 +188,235 @@ fn advance_git_clock_until<T>(
     }
 }
 
+fn person_git_with_clock(
+    workspace: std::path::PathBuf,
+    clock: Arc<fakes::clock::FakeClock>,
+) -> Option<contract::events::PersonGit> {
+    let reader_clock = Arc::clone(&clock);
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let result = super::person_git(&workspace, reader_clock.as_ref());
+        match done_tx.send(result) {
+            Ok(()) | Err(_) => {}
+        }
+    });
+    let result = advance_person_git_clock_until(
+        &clock,
+        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
+        &done_rx,
+    );
+    fakes::within(
+        "the person Git facts reader thread",
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
+        move || reader.join().unwrap(),
+    );
+    result
+}
+
+fn advance_person_git_clock_until<T>(
+    clock: &fakes::clock::FakeClock,
+    deadline: Deadline,
+    result: &std::sync::mpsc::Receiver<T>,
+) -> T {
+    loop {
+        match result.try_recv() {
+            Ok(value) => return value,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                panic!("the person Git facts probe disconnected")
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+        let (_, parked) = clock.parked_offsets();
+        let Some(wait) = parked.into_iter().flatten().min() else {
+            assert!(
+                !deadline.left().is_zero(),
+                "the person Git facts probe hung"
+            );
+            std::thread::yield_now();
+            continue;
+        };
+        if wait.is_zero() {
+            assert!(
+                !deadline.left().is_zero(),
+                "the person Git facts probe hung"
+            );
+            std::thread::yield_now();
+            continue;
+        }
+        let pause = wait.min(deadline.left());
+        assert!(!pause.is_zero(), "the person Git facts probe hung");
+        let expected = clock.now() + wait;
+        let Some(mark) = clock.mark_parked(expected, Deadline::after(fakes::MUST_SUCCEED_WITHIN))
+        else {
+            continue;
+        };
+        let threads = mark.threads();
+        let Some(thread) = threads.into_iter().next() else {
+            continue;
+        };
+        match clock.try_advance_when_parked(Some(expected), Some(thread), wait, pause) {
+            Ok(_) | Err(Miss::NoPark) => {}
+            Err(miss) => panic!("the person Git facts probe parked unexpectedly: {miss}"),
+        }
+    }
+}
+
+fn git_setup(workspace: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(workspace)
+        .args(args)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?} failed");
+}
+
+fn person_git_repo(workspace: &std::path::Path, branch: &str) {
+    std::fs::create_dir_all(workspace).unwrap();
+    git_setup(workspace, &["init", "-q", "-b", branch]);
+    git_setup(
+        workspace,
+        &["config", "user.email", "fiber@example.invalid"],
+    );
+    git_setup(workspace, &["config", "user.name", "Fiber test"]);
+    std::fs::write(workspace.join("file"), "test").unwrap();
+    git_setup(workspace, &["add", "file"]);
+    git_setup(workspace, &["commit", "-q", "-m", "initial"]);
+}
+
+#[test]
+fn person_git_uses_origin_and_local_default_fallbacks_and_omits_unknowns() {
+    let root = fakes::TempDir::new("status-person-git-fallbacks");
+    let origin = root.path().join("origin");
+    person_git_repo(&origin, "topic");
+    git_setup(
+        &origin,
+        &["remote", "add", "origin", "https://example.invalid/repo"],
+    );
+    let git = person_git_with_clock(origin, fakes::clock::FakeClock::with_sleep(Sleep::Waits))
+        .expect("branch metadata is available");
+    assert_eq!(git.upstream.as_deref(), Some("origin"));
+    assert_eq!(git.default, Vec::<String>::new());
+
+    let local_defaults = root.path().join("local-defaults");
+    person_git_repo(&local_defaults, "topic");
+    git_setup(&local_defaults, &["branch", "main"]);
+    git_setup(&local_defaults, &["branch", "master"]);
+    let git = person_git_with_clock(
+        local_defaults,
+        fakes::clock::FakeClock::with_sleep(Sleep::Waits),
+    )
+    .expect("branch metadata is available");
+    assert_eq!(git.upstream, None);
+    assert_eq!(git.default, ["main", "master"]);
+
+    let detached = root.path().join("detached");
+    person_git_repo(&detached, "topic");
+    git_setup(&detached, &["checkout", "-q", "--detach"]);
+    assert!(
+        person_git_with_clock(detached, fakes::clock::FakeClock::with_sleep(Sleep::Waits),)
+            .is_none()
+    );
+
+    let not_a_repo = root.path().join("not-a-repo");
+    std::fs::create_dir_all(&not_a_repo).unwrap();
+    assert!(
+        person_git_with_clock(
+            not_a_repo,
+            fakes::clock::FakeClock::with_sleep(Sleep::Waits),
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn person_git_captures_upstream_and_default_with_an_injected_clock() {
+    let root = fakes::TempDir::new("status-person-git");
+    let workspace = root.path().join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    git_setup(&workspace, &["init", "-q", "-b", "topic"]);
+    git_setup(
+        &workspace,
+        &["config", "user.email", "fiber@example.invalid"],
+    );
+    git_setup(&workspace, &["config", "user.name", "Fiber test"]);
+    std::fs::write(workspace.join("file"), "test").unwrap();
+    git_setup(&workspace, &["add", "file"]);
+    git_setup(&workspace, &["commit", "-q", "-m", "initial"]);
+    git_setup(&workspace, &["branch", "main"]);
+    git_setup(&workspace, &["branch", "master"]);
+    git_setup(
+        &workspace,
+        &["remote", "add", "origin", "https://example.invalid/repo"],
+    );
+    git_setup(
+        &workspace,
+        &[
+            "remote",
+            "add",
+            "upstream",
+            "https://example.invalid/upstream",
+        ],
+    );
+    git_setup(
+        &workspace,
+        &["update-ref", "refs/remotes/origin/main", "HEAD"],
+    );
+    git_setup(
+        &workspace,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+    git_setup(
+        &workspace,
+        &["update-ref", "refs/remotes/upstream/topic", "HEAD"],
+    );
+    git_setup(
+        &workspace,
+        &["branch", "--set-upstream-to=upstream/topic", "topic"],
+    );
+    let upstream = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&workspace)
+        .args([
+            "rev-parse",
+            "--abbrev-ref",
+            "--symbolic-full-name",
+            "@{upstream}",
+        ])
+        .output()
+        .unwrap();
+    assert!(upstream.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&upstream.stdout).trim(),
+        "upstream/topic"
+    );
+
+    let git = person_git_with_clock(
+        workspace.clone(),
+        fakes::clock::FakeClock::with_sleep(Sleep::Waits),
+    )
+    .expect("a repository has person Git facts");
+    assert_eq!(git.branch.as_deref(), Some("topic"));
+    assert_eq!(git.upstream.as_deref(), Some("upstream"));
+    assert_eq!(git.default, ["main"]);
+
+    git_setup(
+        &workspace,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/missing",
+        ],
+    );
+    let git = person_git_with_clock(workspace, fakes::clock::FakeClock::with_sleep(Sleep::Waits))
+        .expect("the repository branch remains available with an unresolved origin/HEAD");
+    assert_eq!(git.default, ["main", "master"]);
+}
+
 fn branch_with_clock<T>(
     workspace: std::path::PathBuf,
     git_child: Arc<super::GitChild>,
@@ -1717,6 +1946,7 @@ fn session_statuses_with_a_held_clients_read(counts: &[u32]) -> Vec<Value> {
                     origin: Origin::Driver,
                     command_id: Some(CommandId("c_1".into())),
                 },
+                git: None,
                 changed_by: None,
             }],
         }),
@@ -1908,6 +2138,7 @@ fn a_dropped_clients_line_is_read_at_the_next_durable_line() {
                     origin: Origin::Driver,
                     command_id: Some(CommandId("c_1".into())),
                 },
+                git: None,
                 changed_by: None,
             }],
         }),
@@ -2036,6 +2267,7 @@ fn a_lagging_observer_folds_every_written_line_before_it_stops() {
                 origin: Origin::Driver,
                 command_id: Some(CommandId("c_1".into())),
             },
+            git: None,
             changed_by: None,
         }],
     }));
@@ -2643,6 +2875,7 @@ fn stop_returns_after_the_observer_folded_what_was_written() {
                     origin: Origin::Driver,
                     command_id: Some(CommandId("c_1".into())),
                 },
+                git: None,
                 changed_by: None,
             }],
         }),
@@ -3207,6 +3440,7 @@ fn slow_git_read_statuses(held_read: u32) -> (bool, bool, bool, bool) {
                         origin: Origin::Driver,
                         command_id: Some(CommandId("c_1".into())),
                     },
+                    git: None,
                     changed_by: None,
                 }],
             }),

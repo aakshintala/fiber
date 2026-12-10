@@ -3058,6 +3058,7 @@ fn driver_message(text: &str) -> InputItem {
             origin: Origin::Driver,
             command_id: Some(CommandId("c_driver".into())),
         },
+        git: None,
         changed_by: None,
     }
 }

@@ -336,6 +336,7 @@ fn a_turn_start_hook_is_shown_the_turns_input_without_unknown_items() {
                 origin: contract::shapes::Origin::Driver,
                 command_id: Some(contract::CommandId("c_1".into())),
             },
+            git: None,
             changed_by: None,
         },
         InputItem::Jobs {

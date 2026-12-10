@@ -591,6 +591,7 @@ fn resolved(id: &str) -> InteractionResolved {
     InteractionResolved {
         request_id: RequestId(id.into()),
         by: ResolvedBy::Person,
+        git: None,
         answer: Answer::Confirmed { confirmed: true },
     }
 }

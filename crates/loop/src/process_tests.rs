@@ -175,6 +175,7 @@ fn answered_by_person(id: &str) -> Event {
     Event::InteractionResolved(InteractionResolved {
         request_id: RequestId(id.into()),
         by: ResolvedBy::Person,
+        git: None,
         answer: Answer::Confirmed { confirmed: true },
     })
 }
@@ -505,6 +506,7 @@ fn turn_started() -> Event {
                 origin: Origin::Driver,
                 command_id: Some(CommandId("c_1".into())),
             },
+            git: None,
             changed_by: None,
         }],
     })
@@ -911,6 +913,7 @@ fn answered(id: &str) -> Event {
     Event::InteractionResolved(contract::events::InteractionResolved {
         request_id: RequestId(id.into()),
         by: contract::events::ResolvedBy::Fiber,
+        git: None,
         answer: contract::events::Answer::Declined { declined: True },
     })
 }
