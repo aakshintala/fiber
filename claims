@@ -196,3 +196,8 @@ docs/releasing.md	fiber-5877	grant	2026-12-10T06:03:17Z	roundhouse-7010-plus-1:/
 crates/main/tests/session_turns/rewind.rs	fiber-5880	grant	2026-12-10T06:11:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5880-rewind-snapshots	
 crates/support/src/group_tests.rs	fiber-5880	grant	2026-12-10T06:11:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5880-rewind-snapshots	
 crates/tools/src/shell/hosted_tests.rs	fiber-5880	grant	2026-12-10T06:11:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5880-rewind-snapshots	
+crates/loop/prompt/reviewer.md	fiber-5825	grant	2026-12-10T06:32:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
+crates/loop/src/prompt_tests.rs	fiber-5825	grant	2026-12-10T06:32:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
+crates/loop/tests/fixtures/reviewer_consent/	fiber-5825	grant	2026-12-10T06:32:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
+crates/main/tests/support/review_sweep.rs	fiber-5825	grant	2026-12-10T06:32:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
+crates/loop/tests/fixtures/reviewer_eval/calls.jsonl	fiber-5825	grant	2026-12-10T06:32:49Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
