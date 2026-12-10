@@ -28,17 +28,19 @@ use crate::{Loop, Model};
 
 fn session_start() -> Event {
     Event::SessionStarted(SessionStarted {
-        workspace: "/w".to_owned(),
-        variables: Variables {
-            path: "/usr/bin".to_owned(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: None,
         forked_from: None,
         rewind: None,
         worktree: None,
         supervised: false,
+        ..SessionStarted::new(
+            "/w".to_owned(),
+            Variables {
+                path: "/usr/bin".to_owned(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 

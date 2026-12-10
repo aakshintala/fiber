@@ -394,16 +394,18 @@ impl Fixture {
         let dir = log.dir().to_path_buf();
         log.append(
             &Event::SessionStarted(SessionStarted {
-                workspace: workspace.to_owned(),
-                variables: Variables::of(
-                    Vec::<(std::ffi::OsString, std::ffi::OsString)>::new(),
-                    VariablesSource::Inherited,
-                ),
                 parent: None,
                 forked_from: None,
                 rewind: None,
                 worktree: None,
                 supervised: false,
+                ..SessionStarted::new(
+                    workspace.to_owned(),
+                    Variables::of(
+                        Vec::<(std::ffi::OsString, std::ffi::OsString)>::new(),
+                        VariablesSource::Inherited,
+                    ),
+                )
             }),
             None,
             None,
@@ -1547,11 +1549,6 @@ fn forked_history_replays_across_the_ancestor_point() {
     child_log
         .append(
             &Event::SessionStarted(SessionStarted {
-                workspace: "/synthetic/workspace".to_owned(),
-                variables: Variables::of(
-                    Vec::<(std::ffi::OsString, std::ffi::OsString)>::new(),
-                    VariablesSource::Inherited,
-                ),
                 parent: None,
                 forked_from: Some(Point {
                     session_id: SessionId::parse("s_99a3db1b18073e61")
@@ -1562,6 +1559,13 @@ fn forked_history_replays_across_the_ancestor_point() {
                 rewind: None,
                 worktree: None,
                 supervised: false,
+                ..SessionStarted::new(
+                    "/synthetic/workspace".to_owned(),
+                    Variables::of(
+                        Vec::<(std::ffi::OsString, std::ffi::OsString)>::new(),
+                        VariablesSource::Inherited,
+                    ),
+                )
             }),
             None,
             None,

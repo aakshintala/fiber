@@ -1151,17 +1151,19 @@ fn a_rewind_before_the_first_request_keeps_the_logged_model_and_thinking() {
     });
     a.append(
         &contract::events::Event::SessionStarted(SessionStarted {
-            workspace: "/w".into(),
-            variables: Variables {
-                path: "/usr/bin".into(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".into(),
+                Variables {
+                    path: "/usr/bin".into(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
@@ -1411,17 +1413,19 @@ fn resume_b(
     let dir = log.dir().to_path_buf();
     log.append(
         &contract::events::Event::SessionStarted(SessionStarted {
-            workspace: session.workspace.display().to_string(),
-            variables: Variables {
-                path: "/usr/bin:/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent,
             forked_from: from,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                session.workspace.display().to_string(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
@@ -3361,17 +3365,19 @@ fn a_rewind_naming_a_session_off_the_chain_is_refused() {
             running
                 .append(
                     &contract::events::Event::SessionStarted(SessionStarted {
-                        workspace: session.workspace.display().to_string(),
-                        variables: Variables {
-                            path: "/usr/bin:/bin".to_owned(),
-                            names: Vec::new(),
-                            source: VariablesSource::Inherited,
-                        },
                         parent: None,
                         forked_from: None,
                         rewind: None,
                         worktree: None,
                         supervised: false,
+                        ..SessionStarted::new(
+                            session.workspace.display().to_string(),
+                            Variables {
+                                path: "/usr/bin:/bin".to_owned(),
+                                names: Vec::new(),
+                                source: VariablesSource::Inherited,
+                            },
+                        )
                     }),
                     None,
                     None,

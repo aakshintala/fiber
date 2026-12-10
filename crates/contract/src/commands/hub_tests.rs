@@ -507,6 +507,19 @@ fn start_reads_supervised_and_refuses_a_misshaped_one() {
 }
 
 #[test]
+fn start_constructor_keeps_workspace_and_defaults_optional_fields() {
+    let start = Start::new(String::from("/work"));
+
+    assert_eq!(start.workspace, "/work");
+    assert_eq!(start.model, None);
+    assert_eq!(start.overrides, None);
+    assert_eq!(start.worktree, None);
+    assert_eq!(start.continues, None);
+    assert_eq!(start.supervised, None);
+    assert_eq!(start.content, None);
+}
+
+#[test]
 fn start_without_supervised_writes_no_supervised() {
     let line = HubCommandLine {
         id: CommandId("c".into()),

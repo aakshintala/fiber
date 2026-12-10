@@ -1481,17 +1481,19 @@ fn resume_fails_log_corrupt_on_an_unreadable_line_in_its_window() {
     created
         .append(
             &Event::SessionStarted(SessionStarted {
-                workspace: root.path().display().to_string(),
-                variables: Variables {
-                    path: String::new(),
-                    names: Vec::new(),
-                    source: VariablesSource::Inherited,
-                },
                 parent: None,
                 forked_from: None,
                 rewind: None,
                 worktree: None,
                 supervised: false,
+                ..SessionStarted::new(
+                    root.path().display().to_string(),
+                    Variables {
+                        path: String::new(),
+                        names: Vec::new(),
+                        source: VariablesSource::Inherited,
+                    },
+                )
             }),
             None,
             None,
@@ -1526,17 +1528,19 @@ fn resume_fails_log_corrupt_on_an_unreadable_line_in_its_window() {
     created
         .append(
             &Event::SessionStarted(SessionStarted {
-                workspace: root.path().display().to_string(),
-                variables: Variables {
-                    path: String::new(),
-                    names: Vec::new(),
-                    source: VariablesSource::Inherited,
-                },
                 parent: None,
                 forked_from: None,
                 rewind: None,
                 worktree: None,
                 supervised: false,
+                ..SessionStarted::new(
+                    root.path().display().to_string(),
+                    Variables {
+                        path: String::new(),
+                        names: Vec::new(),
+                        source: VariablesSource::Inherited,
+                    },
+                )
             }),
             None,
             None,
@@ -7547,17 +7551,19 @@ fn a_settled_message_is_written_whole_to_the_delegates_final_file() {
 /// an isolated delegate's own worktree, with its path, branch and repository.
 fn delegate_session_started(worktree: Option<contract::shapes::Worktree>) -> Event {
     Event::SessionStarted(SessionStarted {
-        workspace: "/w".into(),
-        variables: Variables {
-            path: String::new(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: None,
         forked_from: None,
         rewind: None,
         worktree,
         supervised: false,
+        ..SessionStarted::new(
+            "/w".into(),
+            Variables {
+                path: String::new(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 

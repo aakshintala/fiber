@@ -79,6 +79,22 @@ pub struct SessionStarted {
     pub supervised: bool,
 }
 
+impl SessionStarted {
+    /// Builds a `session_started` event with its required fields set.
+    #[must_use]
+    pub fn new(workspace: String, variables: Variables) -> Self {
+        Self {
+            workspace,
+            variables,
+            parent: None,
+            forked_from: None,
+            rewind: None,
+            worktree: None,
+            supervised: false,
+        }
+    }
+}
+
 /// `workspace_identified`: the repository roots of the session's workspace,
 /// written once after `session_started` from a background thread, never on
 /// the startup path.

@@ -156,17 +156,19 @@ fn log_with(dir: &Path, calls: &[Call<'_>]) {
         0,
         "a_0",
         &Event::SessionStarted(contract::events::SessionStarted {
-            workspace: "/w".to_owned(),
-            variables: contract::events::Variables {
-                path: "/usr/bin".to_owned(),
-                names: Vec::new(),
-                source: contract::events::VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".to_owned(),
+                contract::events::Variables {
+                    path: "/usr/bin".to_owned(),
+                    names: Vec::new(),
+                    source: contract::events::VariablesSource::Inherited,
+                },
+            )
         }),
     )];
     for (index, (action, name, arguments, effects, paths, ran)) in calls.iter().enumerate() {
@@ -383,17 +385,19 @@ fn a_rewound_loop_takes_its_thinking_and_its_trigger_from_the_logged_build() {
         "session_started",
         0,
         &Event::SessionStarted(SessionStarted {
-            workspace: "/w".to_owned(),
-            variables: Variables {
-                path: "/usr/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".to_owned(),
+                Variables {
+                    path: "/usr/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
     ))
     .unwrap();
@@ -520,17 +524,19 @@ fn a_rewound_loop_writes_no_model_changed_for_a_later_label_switch() {
         "session_started",
         0,
         &Event::SessionStarted(SessionStarted {
-            workspace: "/w".to_owned(),
-            variables: Variables {
-                path: "/usr/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".to_owned(),
+                Variables {
+                    path: "/usr/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
     ))
     .unwrap();
@@ -698,17 +704,19 @@ fn rewound_from_parent(
 fn parent_started() -> Event {
     use contract::events::{SessionStarted, Variables, VariablesSource};
     Event::SessionStarted(SessionStarted {
-        workspace: "/w".to_owned(),
-        variables: Variables {
-            path: "/usr/bin".to_owned(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: None,
         forked_from: None,
         rewind: None,
         worktree: None,
         supervised: false,
+        ..SessionStarted::new(
+            "/w".to_owned(),
+            Variables {
+                path: "/usr/bin".to_owned(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 
@@ -926,12 +934,6 @@ fn compaction_envelope(
 
 fn compaction_session_started(from: Option<(&str, u64)>) -> Event {
     Event::SessionStarted(contract::events::SessionStarted {
-        workspace: "/w".to_owned(),
-        variables: Variables {
-            path: "/usr/bin".to_owned(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: None,
         forked_from: from.map(|(session, seq)| Point {
             session_id: SessionId::parse((session.to_owned()).as_str())
@@ -942,6 +944,14 @@ fn compaction_session_started(from: Option<(&str, u64)>) -> Event {
         rewind: None,
         worktree: None,
         supervised: false,
+        ..SessionStarted::new(
+            "/w".to_owned(),
+            Variables {
+                path: "/usr/bin".to_owned(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 
@@ -1746,17 +1756,19 @@ fn a_forked_loop_writes_no_model_changed_for_a_later_label_switch() {
         "session_started",
         0,
         &Event::SessionStarted(SessionStarted {
-            workspace: "/w".to_owned(),
-            variables: Variables {
-                path: "/usr/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".to_owned(),
+                Variables {
+                    path: "/usr/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
     ))
     .unwrap();

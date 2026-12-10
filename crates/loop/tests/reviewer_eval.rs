@@ -2958,16 +2958,18 @@ impl Fixture {
         let dir = log.dir().to_path_buf();
         log.append(
             &Event::SessionStarted(SessionStarted {
-                workspace: workspace.to_owned(),
-                variables: Variables::of(
-                    Vec::<(std::ffi::OsString, std::ffi::OsString)>::new(),
-                    VariablesSource::Inherited,
-                ),
                 parent: None,
                 forked_from: None,
                 rewind: None,
                 worktree: None,
                 supervised: false,
+                ..SessionStarted::new(
+                    workspace.to_owned(),
+                    Variables::of(
+                        Vec::<(std::ffi::OsString, std::ffi::OsString)>::new(),
+                        VariablesSource::Inherited,
+                    ),
+                )
             }),
             None,
             None,

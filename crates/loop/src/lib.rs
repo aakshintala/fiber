@@ -664,13 +664,12 @@ impl Loop {
         let mode = Mode::of(parent.is_some(), supervised);
         let started = session.log.append(
             &Event::SessionStarted(SessionStarted {
-                workspace: session.permissions.workspace.clone(),
-                variables: variables(),
                 parent,
                 forked_from: None,
                 rewind: None,
                 worktree,
                 supervised: mode == Mode::Supervised,
+                ..SessionStarted::new(session.permissions.workspace.clone(), variables())
             }),
             None,
             None,

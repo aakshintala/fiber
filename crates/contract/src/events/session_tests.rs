@@ -4,7 +4,7 @@ use std::ffi::OsString;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStringExt;
 
-use super::{InputItem, Moved, Point, Rewound, Variables, VariablesSource};
+use super::{InputItem, Moved, Point, Rewound, SessionStarted, Variables, VariablesSource};
 use crate::{Seq, SessionId};
 
 #[test]
@@ -134,4 +134,22 @@ fn non_utf8_name_is_named_lossily() {
         got.names,
         vec![String::from_utf8_lossy(&[0xff]).into_owned()]
     );
+}
+
+#[test]
+fn session_started_constructor_keeps_workspace_and_variables_and_defaults_metadata() {
+    let variables = Variables {
+        path: String::from("/bin"),
+        names: vec![String::from("HOME"), String::from("SHELL")],
+        source: VariablesSource::LoginShell,
+    };
+    let started = SessionStarted::new(String::from("/work"), variables.clone());
+
+    assert_eq!(started.workspace, "/work");
+    assert_eq!(started.variables, variables);
+    assert_eq!(started.parent, None);
+    assert_eq!(started.forked_from, None);
+    assert_eq!(started.rewind, None);
+    assert_eq!(started.worktree, None);
+    assert!(!started.supervised);
 }

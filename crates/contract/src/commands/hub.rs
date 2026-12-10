@@ -202,6 +202,22 @@ pub struct Start {
     pub content: Option<Vec<SentPart>>,
 }
 
+impl Start {
+    /// Builds a `start` request with only its required workspace set.
+    #[must_use]
+    pub fn new(workspace: String) -> Self {
+        Self {
+            workspace,
+            model: None,
+            overrides: None,
+            worktree: None,
+            continues: None,
+            supervised: None,
+            content: None,
+        }
+    }
+}
+
 /// The `args` of `fork`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
