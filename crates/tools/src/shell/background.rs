@@ -714,14 +714,28 @@ pub(super) fn group_members(program: &Path, pgid: u32, clock: &dyn Clock) -> Gro
     }
 }
 
+/// Retries the read-only member query once after a spawn error, so a transient
+/// host resource failure does not discard a valid listing.
+fn retry_spawn_once<T>(mut spawn: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    match spawn() {
+        Ok(value) => Ok(value),
+        Err(_) => {
+            thread::yield_now();
+            spawn()
+        }
+    }
+}
+
 fn listed(program: &Path, pgid: u32, clock: &dyn Clock) -> Option<Vec<(u32, String)>> {
-    let mut child = Command::new(program)
-        .args(["-A", "-o", "pid=,pgid=,comm="])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+    let mut child = retry_spawn_once(|| {
+        Command::new(program)
+            .args(["-A", "-o", "pid=,pgid=,comm="])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+    })
+    .ok()?;
     let (tx, rx) = mpsc::channel();
     let tick: Arc<dyn Wake> = Arc::new(Tick(tx.clone()));
     clock.subscribe(Arc::downgrade(&tick));
