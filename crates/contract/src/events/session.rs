@@ -54,6 +54,10 @@ pub struct FinalMessage {
 pub struct SessionStarted {
     /// The workspace root.
     pub workspace: String,
+    /// The environment pairs supplied by the client, in received order.
+    /// Values are plain text in the session log and must not contain secrets.
+    #[serde(default)]
+    pub env: Vec<String>,
     /// The environment variables the session runs commands with, without
     /// their values (`docs/invocation.md`, "A session's environment").
     pub variables: Variables,
@@ -85,6 +89,7 @@ impl SessionStarted {
     pub fn new(workspace: String, variables: Variables) -> Self {
         Self {
             workspace,
+            env: Vec::new(),
             variables,
             parent: None,
             forked_from: None,

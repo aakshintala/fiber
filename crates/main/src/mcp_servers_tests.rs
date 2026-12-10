@@ -1528,6 +1528,7 @@ fn wired(
             super::session_tools(
                 fiber,
                 contract::SessionId("s_test".into()),
+                Vec::new(),
                 &home,
                 &workspace,
                 &artifacts,
@@ -1654,6 +1655,7 @@ fn reload_server_names_keep_successes_and_omit_failed_starts() {
             super::session_tools(
                 fiber,
                 contract::SessionId("s_test".into()),
+                Vec::new(),
                 &home,
                 &workspace,
                 &artifacts,

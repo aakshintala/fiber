@@ -392,6 +392,7 @@ fn hosted_move_policy(policy: super::command::MovePolicy) {
             &workdir,
             None,
             None,
+            &[],
         );
         done.send(ran).expect("execute result");
     });
@@ -782,6 +783,7 @@ fn execute_noting(answer: bool, paced: bool, refusal: Option<&str>) -> Noted {
             &workdir,
             None,
             None,
+            &[],
         );
         let _sent = done.send(ran);
     });
@@ -844,6 +846,7 @@ fn execute_noting_on(
             &workdir,
             None,
             None,
+            &[],
         );
         let _sent = done.send(ran);
     });

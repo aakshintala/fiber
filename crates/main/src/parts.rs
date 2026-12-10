@@ -77,6 +77,9 @@ pub(crate) struct Parts {
     /// model shell: confined Linux calls take their guard from it, and a
     /// stale baseline recovered at open reported in the startup notices.
     pub(crate) protection: Arc<tools::ProtectedPaths>,
+    /// Client environment pairs for model shell children, restored from the
+    /// session's `session_started` event on resume.
+    pub(crate) session_env: Vec<String>,
     /// Every configured `file` credential source, relative paths joined
     /// with the workspace the reader reads them from
     /// (`docs/permissions.md`, "Credentials").
@@ -204,6 +207,8 @@ pub(crate) fn parts_in(
 pub(crate) struct SessionLaunch {
     /// The session's id, as `extension_hello` carries it.
     pub id: contract::SessionId,
+    /// Client environment pairs saved on `session_started` and used by model tools.
+    pub env: Vec<String>,
     /// Why the session started, resent after a restart.
     pub reason: contract::events::ExtensionReason,
     /// The log cursor captured before the first process started.
@@ -384,6 +389,9 @@ fn parts_inner(
     launch: Option<SessionLaunch>,
     fiber: Option<PathBuf>,
 ) -> Result<Parts, Failure> {
+    let session_env = launch
+        .as_ref()
+        .map_or_else(Vec::new, |launch| launch.env.clone());
     let (sessions, project) = ::cli::project_of(&home, &workspace)?;
     let (config, diag, mut startup_notices) = load_configuration(
         &home,
@@ -950,6 +958,7 @@ fn parts_inner(
         ))),
         sandbox,
         protection,
+        session_env,
         credential_files,
         locks,
         extensions,

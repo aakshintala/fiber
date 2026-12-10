@@ -420,10 +420,7 @@ fn require_confined_marker(
     }))
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "injected spawn probes keep the execution boundary testable"
-)]
+#[cfg(test)]
 pub(super) fn execute_inner_with_session(
     program: &Path,
     command: &str,
@@ -440,6 +437,54 @@ pub(super) fn execute_inner_with_session(
     sandbox_workspace: &Path,
     protection: Option<&ProtectedPaths>,
     session_id: Option<&contract::SessionId>,
+    alive: fn(u32) -> bool,
+    ps: &Path,
+    install: fn(&mut super::sandbox::Prepared) -> Result<(), i32>,
+) -> Result<Ran, std::io::Error> {
+    execute_inner_with_session_env(
+        program,
+        command,
+        workdir,
+        timeout,
+        clock,
+        cancel,
+        emit,
+        policy,
+        jobs,
+        spill,
+        matches,
+        sandbox_settings,
+        sandbox_workspace,
+        protection,
+        session_id,
+        &[],
+        alive,
+        ps,
+        install,
+    )
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "injected spawn probes keep the execution boundary testable"
+)]
+pub(super) fn execute_inner_with_session_env(
+    program: &Path,
+    command: &str,
+    workdir: &Path,
+    timeout: Option<Duration>,
+    clock: &dyn Clock,
+    cancel: &dyn Cancel,
+    emit: &dyn Emit,
+    policy: MovePolicy,
+    jobs: Option<&dyn Jobs>,
+    spill: Option<SpillConfig>,
+    matches: Option<&Path>,
+    sandbox_settings: &super::sandbox::Settings,
+    sandbox_workspace: &Path,
+    protection: Option<&ProtectedPaths>,
+    session_id: Option<&contract::SessionId>,
+    session_env: &[(String, String)],
     alive: fn(u32) -> bool,
     ps: &Path,
     install: fn(&mut super::sandbox::Prepared) -> Result<(), i32>,
@@ -467,7 +512,7 @@ pub(super) fn execute_inner_with_session(
             }
             Ok(()) => match super::sandbox::prepare(sandbox_settings, sandbox_workspace, None) {
                 Ok(prepared) => {
-                    return execute_confined_with_session(
+                    return execute_confined_with_session_env(
                         program,
                         command,
                         workdir,
@@ -484,6 +529,7 @@ pub(super) fn execute_inner_with_session(
                         &prepared.profile,
                         &prepared.bindings,
                         session_id,
+                        session_env,
                     );
                 }
                 Err(cause) => {
@@ -512,6 +558,7 @@ pub(super) fn execute_inner_with_session(
                     )]
                 })
                 .unwrap_or_default();
+            env.extend(session_env.iter().cloned());
             env.extend(session_id_pair(session_id));
             env
         },
@@ -758,6 +805,7 @@ fn build_inner(
 /// starts fails the same way.
 // Mutants run on Linux, where this is not compiled.
 #[cfg_attr(false, mutants::skip)]
+#[cfg(test)]
 #[cfg(target_os = "macos")]
 #[allow(
     clippy::too_many_arguments,
@@ -780,6 +828,53 @@ pub(super) fn execute_confined_with_session(
     profile: &str,
     bindings: &[(String, String)],
     session_id: Option<&contract::SessionId>,
+) -> Result<Ran, std::io::Error> {
+    execute_confined_with_session_env(
+        program,
+        command,
+        workdir,
+        timeout,
+        clock,
+        cancel,
+        emit,
+        policy,
+        jobs,
+        spill,
+        matches,
+        alive,
+        ps,
+        profile,
+        bindings,
+        session_id,
+        &[],
+    )
+}
+
+// Mutants run on Linux, where the macOS confinement wrapper is not compiled.
+#[cfg_attr(false, mutants::skip)]
+#[cfg(target_os = "macos")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "confined execution shares the shell spawn inputs"
+)]
+pub(super) fn execute_confined_with_session_env(
+    program: &Path,
+    command: &str,
+    workdir: &Path,
+    timeout: Option<Duration>,
+    clock: &dyn Clock,
+    cancel: &dyn Cancel,
+    emit: &dyn Emit,
+    policy: MovePolicy,
+    jobs: Option<&dyn Jobs>,
+    spill: Option<SpillConfig>,
+    matches: Option<&Path>,
+    alive: fn(u32) -> bool,
+    ps: &Path,
+    profile: &str,
+    bindings: &[(String, String)],
+    session_id: Option<&contract::SessionId>,
+    session_env: &[(String, String)],
 ) -> Result<Ran, std::io::Error> {
     // The token is minted per call; the wrapper prints its marker before
     // the user program runs, so the marker's bytes precede any user byte
@@ -817,6 +912,7 @@ pub(super) fn execute_confined_with_session(
     if let Some(path) = matches {
         cmd.env(crate::search::matches::MATCHES_ENV, path);
     }
+    cmd.envs(session_env.iter().cloned());
     cmd.envs(session_id_pair(session_id));
     support::group::detach(&mut cmd, tty);
     if !emit.starting() {

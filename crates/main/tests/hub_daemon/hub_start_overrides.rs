@@ -75,6 +75,12 @@ const OVERRIDE_FAILED_ATTEMPT_KINDS: &[&str] = &[
 ];
 const OVERRIDE_RETRY_REPLY_KINDS: &[&str] = &[
     "assistant_message_started",
+    "tool_call_requested",
+    "usage_recorded",
+    "assistant_message_completed",
+    "tool_call_started",
+    "tool_call_completed",
+    "assistant_message_started",
     "assistant_message_delta",
     "assistant_message_delta",
     "text_completed",
@@ -87,7 +93,18 @@ const OVERRIDE_SESSION_EXIT_KINDS: &[&str] = &["command_accepted", "fiber_exited
 #[test]
 fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
     let setup = Setup::new();
-    let server = ProviderServer::start([Response::status(503, "{}"), hello()]).unwrap();
+    let command = "printf '%s\\n%s\\n' \"$CLIENT_VALUE\" \"$FIBER_SESSION_ID\"";
+    let server = ProviderServer::start([
+        Response::status(503, "{}"),
+        Response::status(503, "{}"),
+        support::stream(&[support::function_call(
+            "call_env",
+            "shell",
+            &json!({"command": command}),
+        )]),
+        hello(),
+    ])
+    .unwrap();
     setup.provider(&server);
     write_json(
         &setup.home().join("config.json"),
@@ -95,6 +112,14 @@ fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
             "attempts": 0, "initial_delay_ms": 0, "max_delay_ms": 0,
         }}),
     );
+    std::fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "allow", "tool": "shell", "prefix": "printf"})
+        ),
+    )
+    .unwrap();
 
     let hub: Arc<Mutex<Option<HubProc>>> = Arc::new(Mutex::new(None));
     let (client, _) = connect_hub(&setup, &hub);
@@ -104,8 +129,12 @@ fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
         &json!({
             "id": "c_start",
             "command": "start",
-            "args": {"workspace": workspace, "overrides": ["retry.attempts=2"],
-                     "content": [{"type": "text", "text": PROMPT}]},
+            "args": {
+                "workspace": workspace,
+                "overrides": ["retry.attempts=2"],
+                "env": ["CLIENT_VALUE=from-client", "FIBER_SESSION_ID=client-value"],
+                "content": [{"type": "text", "text": PROMPT}],
+            },
         })
         .to_string(),
     );
@@ -134,6 +163,13 @@ fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
             .any(|line| line["kind"] == "text_completed" && line["payload"]["text"] == "Hello."),
         "the fake model's text arrived through the hub: {stream:?}"
     );
+    let shell_output = stream
+        .iter()
+        .find(|line| line["kind"] == "tool_call_completed")
+        .expect("the model shell call completed")["payload"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert_eq!(shell_output, format!("from-client\n{id}\n"));
 
     client.send(&json!({"id": "c_close", "session_id": id, "command": "close"}).to_string());
     let tail = until_after(&client, &sub, "fiber_exited", |line| {
@@ -198,6 +234,22 @@ fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
         }
     }
     let log = session_log(&setup, &id);
+    let started = log
+        .iter()
+        .find(|line| line["kind"] == "session_started")
+        .expect("the session records its start");
+    assert_eq!(
+        started["payload"]["env"],
+        json!(["CLIENT_VALUE=from-client", "FIBER_SESSION_ID=client-value"])
+    );
+    assert!(
+        !started["payload"]["variables"]["names"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|name| name == "CLIENT_VALUE"),
+        "client pairs stay out of the Fiber session process environment"
+    );
     fakes::event_kinds::assert_order(
         &support::kinds(&log),
         ("session_started", "fiber_started"),
@@ -229,24 +281,39 @@ fn hub_start_with_a_malformed_override_rejects_with_the_session_sentence() {
     let (client, _) = connect_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
-    for (id, overrides) in [("c_1", json!(["nokey"])), ("c_2", json!(["--worktree"]))] {
-        client.send(
-            &json!({
-                "id": id,
-                "command": "start",
-                "args": {"workspace": workspace, "overrides": overrides},
-            })
-            .to_string(),
-        );
+    for (id, args, expected_code, expected_name, suffix) in [
+        (
+            "c_1",
+            json!({"workspace": workspace.clone(), "overrides": ["nokey"]}),
+            "usage",
+            "",
+            " Run `fiber --help` for usage.",
+        ),
+        (
+            "c_2",
+            json!({"workspace": workspace.clone(), "overrides": ["--worktree"]}),
+            "usage",
+            "",
+            " Run `fiber --help` for usage.",
+        ),
+        (
+            "c_3",
+            json!({"workspace": workspace.clone(), "env": ["SECRET=do-not-echo\u{0}tail"]}),
+            "invalid_arguments",
+            "SECRET",
+            "",
+        ),
+    ] {
+        client.send(&json!({"id": id, "command": "start", "args": args}).to_string());
         let rejected = recv_answer(&client, id, "the start rejection");
         assert_eq!(rejected["kind"], "command_rejected", "{rejected}");
         assert_eq!(rejected["payload"]["command_id"], id);
-        assert_eq!(rejected["payload"]["code"], "usage");
+        assert_eq!(rejected["payload"]["code"], expected_code);
         let message = rejected["payload"]["message"].as_str().unwrap();
-        assert!(
-            message.ends_with(" Run `fiber --help` for usage."),
-            "{message}"
-        );
+        assert!(message.ends_with(suffix), "{message}");
+        assert!(message.contains(expected_name), "{message}");
+        assert!(!message.contains("do-not-echo"), "{message}");
+        assert!(!message.contains("SECRET="), "{message}");
         // No session started: no socket, and the workspace is untouched.
         let run = setup.home().join("run");
         if run.is_dir() {

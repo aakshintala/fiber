@@ -592,7 +592,17 @@ impl Loop {
     /// parent. `worktree` is the worktree the session runs in, when Fiber
     /// created one for it.
     pub fn start(session: Session, worktree: Option<Worktree>) -> Result<Self, Error> {
-        Self::open(session, None, worktree, false)
+        Self::start_with_env(session, worktree, Vec::new())
+    }
+
+    /// Starts a new session's loop with the accepted client environment,
+    /// recording it on `session_started` for resume.
+    pub fn start_with_env(
+        session: Session,
+        worktree: Option<Worktree>,
+        env: Vec<String>,
+    ) -> Result<Self, Error> {
+        Self::open(session, None, worktree, false, env)
     }
 
     /// A supervised session's loop: as [`Loop::start`], but the session
@@ -600,7 +610,16 @@ impl Loop {
     /// and the loop never answers an approval (`docs/permissions.md`,
     /// "Supervised sessions").
     pub fn supervised(session: Session, worktree: Option<Worktree>) -> Result<Self, Error> {
-        Self::open(session, None, worktree, true)
+        Self::supervised_with_env(session, worktree, Vec::new())
+    }
+
+    /// Starts a supervised session with the accepted client environment.
+    pub fn supervised_with_env(
+        session: Session,
+        worktree: Option<Worktree>,
+        env: Vec<String>,
+    ) -> Result<Self, Error> {
+        Self::open(session, None, worktree, true, env)
     }
 
     /// A Fiber delegate's loop: as [`Loop::start`], but the session's
@@ -611,7 +630,7 @@ impl Loop {
         parent: Parent,
         worktree: Option<Worktree>,
     ) -> Result<Self, Error> {
-        Self::open(session, Some(parent), worktree, false)
+        Self::open(session, Some(parent), worktree, false, Vec::new())
     }
 
     /// A fresh spawn delegate's loop: as [`Loop::delegate`], then each
@@ -654,6 +673,7 @@ impl Loop {
         parent: Option<Parent>,
         worktree: Option<Worktree>,
         supervised: bool,
+        env: Vec<String>,
     ) -> Result<Self, Error> {
         // Registered before `session_started`: a `Tool::definition()` may
         // read the log.
@@ -669,6 +689,7 @@ impl Loop {
                 rewind: None,
                 worktree,
                 supervised: mode == Mode::Supervised,
+                env,
                 ..SessionStarted::new(session.permissions.workspace.clone(), variables())
             }),
             None,

@@ -445,6 +445,7 @@ fn resume_session(
         Err(e) => return ask_failed(failed(e.code(), e)),
     };
     let recorded = recorded_worktree(dir.path());
+    let env = recorded_env(dir.path());
     let recorded_workspace = recorded
         .as_ref()
         .map(|worktree| std::path::PathBuf::from(&worktree.path))
@@ -540,6 +541,7 @@ fn resume_session(
         sessions,
         dir,
         id,
+        env,
         overrides,
         credential,
         prompt,
@@ -609,6 +611,7 @@ fn resumed_session(
     sessions: &Path,
     dir: &log::SessionDir,
     id: SessionId,
+    env: Vec<String>,
     overrides: Vec<String>,
     credential: Option<String>,
     prompt: Option<String>,
@@ -669,6 +672,7 @@ fn resumed_session(
             id: id.clone(),
             reason: contract::events::ExtensionReason::Resume,
             event_cursor: log.count(),
+            env,
         },
         fiber_path.clone(),
     )?;
@@ -703,6 +707,18 @@ fn recorded_worktree(dir: &Path) -> Option<Worktree> {
     match Event::from_envelope(&line) {
         Ok(Some(Event::SessionStarted(started))) => started.worktree,
         Ok(_) | Err(_) => None,
+    }
+}
+
+/// The first line's client environment, when it records one. Old logs and
+/// unreadable or malformed first lines resume with no client overrides.
+fn recorded_env(dir: &Path) -> Vec<String> {
+    let Some(Ok(line)) = log::lines(dir).ok().and_then(|mut lines| lines.next()) else {
+        return Vec::new();
+    };
+    match Event::from_envelope(&line) {
+        Ok(Some(Event::SessionStarted(started))) => started.env,
+        Ok(_) | Err(_) => Vec::new(),
     }
 }
 

@@ -392,6 +392,7 @@ pub(crate) fn start_session_tools(
 pub(crate) fn session_tools(
     fiber: PathBuf,
     session_id: contract::SessionId,
+    session_env: Vec<String>,
     home: &Path,
     workspace: &Path,
     artifacts: &Path,
@@ -414,9 +415,10 @@ pub(crate) fn session_tools(
     pending.join()?;
     let images = Arc::clone(&pending.images);
     let keeper = delegates.host();
-    let (mut tools, mut infos, driver, forget, images) = crate::builtin::builtin_timed(
+    let (mut tools, mut infos, driver, forget, images) = crate::builtin::builtin_timed_with_env(
         fiber,
         session_id,
+        session_env,
         home,
         workspace,
         artifacts,
@@ -566,6 +568,7 @@ impl PendingSessionTools {
 pub(crate) fn session_tools_pending(
     fiber: PathBuf,
     session_id: contract::SessionId,
+    session_env: Vec<String>,
     home: &Path,
     workspace: &Path,
     artifacts: &Path,
@@ -587,9 +590,10 @@ pub(crate) fn session_tools_pending(
 ) -> Result<PendingSessionTools, Failure> {
     let images = Arc::clone(&pending.images);
     let keeper = delegates.host();
-    let (base_tools, base_infos, driver, forget, images) = crate::builtin::builtin_timed(
+    let (base_tools, base_infos, driver, forget, images) = crate::builtin::builtin_timed_with_env(
         fiber,
         session_id,
+        session_env,
         home,
         workspace,
         artifacts,

@@ -600,11 +600,50 @@ fn a_full_resume_announces_its_fold_without_a_subscribe_acknowledgement() {
 #[test]
 fn a_prompt_through_the_hub_resumes_an_exited_session() {
     let setup = Setup::new_with_fr_root();
-    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    let command = "printf '%s\\n%s\\n' \"$CLIENT_VALUE\" \"$FIBER_SESSION_ID\"";
+    let server = ProviderServer::start([
+        hello(),
+        stream(&[support::function_call(
+            "call_env",
+            "shell",
+            &json!({"command": command}),
+        )]),
+        hello(),
+    ])
+    .unwrap();
     setup.provider(&server);
-    let (code, lines) = setup.run(&["ask", "one"]);
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "allow", "tool": "shell", "prefix": "printf"})
+        ),
+    )
+    .unwrap();
+    let id = ::support::mint("s_");
+    let workspace_text = setup.workspace_text();
+    let (code, _lines) = setup.run(&[
+        "session",
+        "--id",
+        &id,
+        "--workspace",
+        &workspace_text,
+        "--env",
+        "CLIENT_VALUE=from-client",
+        "--env",
+        "FIBER_SESSION_ID=client-value",
+        "--prompt",
+        "one",
+    ]);
     assert_eq!(code, Some(0));
-    let id = lines[0]["session_id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        setup
+            .log(&id)
+            .iter()
+            .find(|line| line["kind"] == "session_started")
+            .unwrap()["payload"]["env"],
+        json!(["CLIENT_VALUE=from-client", "FIBER_SESSION_ID=client-value"])
+    );
 
     let workspace = setup.workspace_text();
     let sessions = Watchdog::matching(&workspace);
@@ -635,6 +674,13 @@ fn a_prompt_through_the_hub_resumes_an_exited_session() {
             .any(|line| line["kind"] == "text_completed" && line["payload"]["text"] == "Hello."),
         "{turn:?}"
     );
+    let shell_output = turn
+        .iter()
+        .find(|line| line["kind"] == "tool_call_completed")
+        .expect("the resumed model shell call completed")["payload"]["content"][0]["text"]
+        .as_str()
+        .unwrap();
+    assert_eq!(shell_output, format!("from-client\n{id}\n"));
 
     // A second client finds the session running and attaches.
     let second = connect_detached_hub(&setup, &hub);

@@ -565,7 +565,7 @@ pub(crate) fn new_session(
 pub(crate) fn run_new(
     id: SessionId,
     overrides: Vec<String>,
-    _env: Vec<String>,
+    env: Vec<String>,
     prompt: Option<String>,
     one_turn: bool,
     worktree: Option<Worktree>,
@@ -661,6 +661,7 @@ pub(crate) fn run_new(
                         }
                     },
                     event_cursor: 0,
+                    env: Vec::new(),
                 },
                 fiber_path.clone(),
             )?;
@@ -686,6 +687,7 @@ pub(crate) fn run_new(
                     id: id.clone(),
                     reason: contract::events::ExtensionReason::New,
                     event_cursor: 0,
+                    env: env.clone(),
                 },
                 fiber_path.clone(),
             )
@@ -887,6 +889,7 @@ pub(crate) fn assemble_session(
         shell_read_only,
         sandbox,
         protection,
+        session_env,
         home,
         project,
         workspace,
@@ -1142,6 +1145,7 @@ pub(crate) fn assemble_session(
             let joined = match mcp_servers::session_tools(
                 fiber_path.clone(),
                 id.clone(),
+                session_env.clone(),
                 &home,
                 &workspace,
                 &dir.artifacts(),
@@ -1173,6 +1177,7 @@ pub(crate) fn assemble_session(
             let pending_tools = match mcp_servers::session_tools_pending(
                 fiber_path.clone(),
                 id.clone(),
+                session_env.clone(),
                 &home,
                 &workspace,
                 &dir.artifacts(),
@@ -1539,8 +1544,12 @@ pub(crate) fn assemble_session(
                         (None, Some(parent)) => {
                             Loop::delegate_with_added(loop_session, parent, worktree, inherited)
                         }
-                        (None, None) if supervised => Loop::supervised(loop_session, worktree),
-                        (None, None) => Loop::start(loop_session, worktree),
+                        (None, None) if supervised => {
+                            Loop::supervised_with_env(loop_session, worktree, session_env.clone())
+                        }
+                        (None, None) => {
+                            Loop::start_with_env(loop_session, worktree, session_env.clone())
+                        }
                     };
                     started.and_then(|looped| {
                         identity_start.start();
@@ -1980,8 +1989,14 @@ pub(crate) fn assemble_session(
                             (None, Some(parent)) => {
                                 Loop::delegate_with_added(loop_session, parent, worktree, inherited)
                             }
-                            (None, None) if supervised => Loop::supervised(loop_session, worktree),
-                            (None, None) => Loop::start(loop_session, worktree),
+                            (None, None) if supervised => Loop::supervised_with_env(
+                                loop_session,
+                                worktree,
+                                session_env.clone(),
+                            ),
+                            (None, None) => {
+                                Loop::start_with_env(loop_session, worktree, session_env.clone())
+                            }
                         };
                         started.and_then(|looped| {
                             if let Some(identity_start) = &identity_start {

@@ -25,7 +25,10 @@ use contract::{ErrorCode, JobId, Seq, clock::Clock, shapes::Failure};
 use log::Log;
 use serde_json::{Value, json};
 
-use super::{chain_seed, enter, enter_worktree, finish, fork_seed, recorded_worktree, recreatable};
+use super::{
+    chain_seed, enter, enter_worktree, finish, fork_seed, recorded_env, recorded_worktree,
+    recreatable,
+};
 use crate::failed;
 use crate::session_command::ResumeStart;
 
@@ -560,6 +563,25 @@ fn recorded_worktree_reads_the_first_line() {
         None,
         "an unreadable directory reads as none"
     );
+}
+
+#[test]
+fn recorded_env_defaults_when_absent() {
+    let home = fakes::TempDir::new("main-resume-recorded-env");
+    let sessions = home.path().join("sessions");
+    let dir = sessions.join("s_0123456789abcdef");
+    let log = session_with(&dir, None);
+    drop(log);
+
+    let path = dir.join("events.jsonl");
+    let contents = std::fs::read_to_string(&path).unwrap();
+    let mut lines: Vec<String> = contents.lines().map(str::to_owned).collect();
+    let mut first: Value = serde_json::from_str(&lines[0]).unwrap();
+    first["payload"].as_object_mut().unwrap().remove("env");
+    lines[0] = serde_json::to_string(&first).unwrap();
+    std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
+
+    assert_eq!(recorded_env(&dir), Vec::<String>::new());
 }
 
 #[test]

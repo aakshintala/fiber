@@ -17,7 +17,7 @@ use fakes::jobs::FakeJobs;
 use fakes::{CancelToken, Recorder};
 use serde_json::{Map, Value, json};
 
-use super::{Spawner, create_log, launch_with_session, receipt};
+use super::{Spawner, create_log, launch_with_session, launch_with_session_env, receipt};
 
 /// The Fiber pid the log names: fixed, so a stale file from an earlier
 /// process with a reused pid is just another collision.
@@ -246,6 +246,34 @@ fn launch_sets_the_session_id_after_scrubbing_the_environment() {
     assert_eq!(
         std::fs::read_to_string(started.log).unwrap(),
         "s_0123456789abcdef\n"
+    );
+}
+
+#[test]
+fn session_env_reaches_detached_child() {
+    let dir = fakes::TempDir::new("fiber-detached-session-env");
+    let session_id = contract::SessionId::parse("s_0123456789abcdef").expect("valid session ID");
+    let env = vec![
+        ("PATH".to_owned(), "/client/bin".to_owned()),
+        ("FIBER_SESSION_ID".to_owned(), "client-value".to_owned()),
+        ("FIBER_CLIENT_ONLY".to_owned(), "visible".to_owned()),
+    ];
+    let started = launch_with_session_env(
+        dir.path(),
+        FIBER_PID,
+        super::super::shell_program(),
+        "printf '%s\\n%s\\n%s\\n' \"$PATH\" \"$FIBER_CLIENT_ONLY\" \"$FIBER_SESSION_ID\"",
+        dir.path(),
+        Some(&session_id),
+        &env,
+    )
+    .unwrap();
+    let _status = fakes::Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+        .recv_or_fail(&started.done, "detached child exit")
+        .expect("child wait");
+    assert_eq!(
+        std::fs::read_to_string(started.log).unwrap(),
+        "/client/bin\nvisible\ns_0123456789abcdef\n"
     );
 }
 
