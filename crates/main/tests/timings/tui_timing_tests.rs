@@ -234,10 +234,12 @@ fn attached_run(setup: &Setup, env: &[(&str, &str)]) -> (u32, Run) {
     // The first frame's title proves the input reader runs before the
     // quit goes out, and the seeded rows prove the tail read built the
     // preview they came from.
-    run.ready();
-    run.wait_screen("the last turn's rows", |grid| grid.contents.contains(LAST));
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let ready_mark = run.ready();
+    run.wait_screen(ready_mark, "the last turn's rows", |grid| {
+        grid.contents.contains(LAST)
+    });
+    let quit_mark = run.write(b"\x03\x03\r");
+    run.wait_screen(quit_mark, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     (pid, run)
@@ -257,8 +259,10 @@ fn a_debug_resume_records_first_render_log_read_and_transcript_once_each() {
     let pid = run.id();
     // The first frame's title proves the input reader runs, and the
     // seeded rows prove the tail read built the preview they came from.
-    run.ready();
-    run.wait_screen("the last turn's rows", |grid| grid.contents.contains(LAST));
+    let ready_mark = run.ready();
+    run.wait_screen(ready_mark, "the last turn's rows", |grid| {
+        grid.contents.contains(LAST)
+    });
     // The preview holds the tail, so nothing pages in yet: paging to the
     // top fetches the first page, which times `tui.log_read` to
     // completion, and its successful load times `tui.transcript`.
@@ -273,8 +277,8 @@ fn a_debug_resume_records_first_render_log_read_and_transcript_once_each() {
         }
         std::thread::yield_now();
     }
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let quit_mark = run.write(b"\x03\x03\r");
+    run.wait_screen(quit_mark, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -362,17 +366,19 @@ fn a_debug_resume_records_extension_and_attached_frame() {
         &[("FIBER_TEST_FAKE_KEY", "sk-test")],
     );
     let pid = run.id();
-    run.ready();
-    let grid = run.wait_screen("attached history through the loaded reply slot", |grid| {
-        grid.contents.contains("ATTACHED-EXTENSION") && grid.contents.contains(LAST)
-    });
+    let ready_mark = run.ready();
+    let grid = run.wait_screen(
+        ready_mark,
+        "attached history through the loaded reply slot",
+        |grid| grid.contents.contains("ATTACHED-EXTENSION") && grid.contents.contains(LAST),
+    );
     assert!(grid.contents.contains("ATTACHED-EXTENSION"), "{grid:?}");
     assert!(
         grid.contents.contains(LAST),
         "attached history is visible: {grid:?}"
     );
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let quit_mark = run.write(b"\x03\x03\r");
+    run.wait_screen(quit_mark, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
@@ -403,10 +409,12 @@ fn a_debug_resume_records_each_attach_span_once_in_order() {
     let pid = run.id();
     // The seeded rows prove the tail read built the preview they came
     // from, so the attached-history draw the spans end at happened.
-    run.ready();
-    run.wait_screen("the last turn's rows", |grid| grid.contents.contains(LAST));
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |grid| {
+    let ready_mark = run.ready();
+    run.wait_screen(ready_mark, "the last turn's rows", |grid| {
+        grid.contents.contains(LAST)
+    });
+    let quit_mark = run.write(b"\x03\x03\r");
+    run.wait_screen(quit_mark, "the restored primary screen", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let output = run.wait();
