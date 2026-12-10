@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${TMPDIR:?scripts/check-reviewer-eval: TMPDIR must be set}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+FIX_DIR="$ROOT/crates/loop/tests/fixtures/reviewer_eval"
+TMP="$(mktemp -d "$TMPDIR/fiber-reviewer-eval.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+
+recipe="$FIX_DIR/extract.sh"
+if [ "$#" -gt 1 ]; then
+  echo "Usage: scripts/check-reviewer-eval [calls.jsonl]" >&2
+  exit 2
+fi
+expected_calls="$FIX_DIR/calls.jsonl"
+if [ "$#" -eq 1 ]; then expected_calls=$1; fi
+if ! "$recipe" --out "$TMP/calls.jsonl" >"$TMP/recipe.out" 2>"$TMP/recipe.err"; then
+  cat "$TMP/recipe.out" "$TMP/recipe.err" >&2
+  echo "check-reviewer-eval: rerun $recipe and compare its output with calls.jsonl" >&2
+  exit 1
+fi
+if ! cmp -s "$TMP/calls.jsonl" "$expected_calls"; then
+  echo "check-reviewer-eval: calls.jsonl drift; rerun $recipe" >&2
+  exit 1
+fi

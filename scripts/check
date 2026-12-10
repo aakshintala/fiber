@@ -123,6 +123,10 @@ if [ "$rules" = 1 ]; then
     exit 0
   fi
   changed=$( { git diff --name-only "$(git merge-base "$base" HEAD)"; git ls-files --others --exclude-standard; } )
+  if grep -Eq '^(crates/loop/tests/fixtures/reviewer_eval/|crates/loop/examples/review[.]rs$|crates/loop/tests/support/review[.]rs$|scripts/check-reviewer-eval$)' <<<"$changed"; then
+    echo "== reviewer-eval drift"
+    scripts/check-reviewer-eval
+  fi
   scripts_touched=0
   if grep -q "^scripts/" <<<"$changed"; then
     scripts_touched=1
