@@ -630,6 +630,7 @@ impl Reads {
             // at once, so no wake lands between a check and the park
             // unheard.
             let seen = self.wake.generation();
+            let mut recheck_stdout_writer = false;
             if exit.is_none() {
                 match status_received.try_recv() {
                     Ok(Ok(status)) => exit = Some(status),
@@ -764,15 +765,44 @@ impl Reads {
                         return Err(timed_out());
                     }
                     state.prune_empty();
+                    drop(state);
+                    recheck_stdout_writer = true;
+                }
+            }
+            // A point-in-time writer probe is provisional. Wait up to one
+            // group-poll interval for HUP before treating it as a held pipe.
+            #[cfg(test)]
+            self.checkpoint();
+            if recheck_stdout_writer {
+                let remaining =
+                    stdout_recheck_timeout(deadline.saturating_duration_since(clock.now()));
+                let writer_persists = stdout_probe
+                    .as_ref()
+                    .map(|probe| stdout_writer_persists(probe, remaining))
+                    .transpose()?
+                    .unwrap_or(false);
+                if writer_persists {
+                    let mut state = self.lock();
+                    if state.cancelled {
+                        drop(state);
+                        kill_group(group);
+                        return Err(interrupted());
+                    }
+                    if deadline_due(clock.now(), deadline) {
+                        drop(state);
+                        self.settle_group(group, clock, end);
+                        if self.lock().cancelled {
+                            kill_group(group);
+                            return Err(interrupted());
+                        }
+                        return Err(timed_out());
+                    }
+                    state.prune_empty();
                     return Err(io::Error::other(
                         "the credential process group ended before stdout reached end-of-file",
                     ));
                 }
             }
-            // The checkpoint holds the wait here, past its checks and
-            // before its park, only when a test armed one.
-            #[cfg(test)]
-            self.checkpoint();
             self.wake.park(clock, Some(deadline), seen);
         }
     }
@@ -1278,6 +1308,26 @@ fn stdout_has_writer(stdout: &std::os::fd::OwnedFd) -> io::Result<bool> {
     loop {
         match poll(&mut fds, Some(&Timespec::default())) {
             Ok(ready) => return Ok(ready == 0 || !fds[0].revents().contains(PollFlags::HUP)),
+            Err(rustix::io::Errno::INTR) => {}
+            Err(error) => return Err(io::Error::from(error)),
+        }
+    }
+}
+
+/// Clamps a stdout-writer recheck to one group-poll interval and the remaining
+/// credential deadline.
+fn stdout_recheck_timeout(remaining: Duration) -> Duration {
+    remaining.min(GROUP_POLL)
+}
+
+/// Waits one `GROUP_POLL` interval for every pipe writer to close. Data
+/// readiness is not requested, so unread stdout does not end the recheck.
+fn stdout_writer_persists(stdout: &std::os::fd::OwnedFd, timeout: Duration) -> io::Result<bool> {
+    let timeout = Timespec::try_from(timeout).map_err(io::Error::other)?;
+    let mut fds = [PollFd::new(stdout, PollFlags::HUP)];
+    loop {
+        match poll(&mut fds, Some(&timeout)) {
+            Ok(_) => return Ok(!fds[0].revents().contains(PollFlags::HUP)),
             Err(rustix::io::Errno::INTR) => {}
             Err(error) => return Err(io::Error::from(error)),
         }
