@@ -1759,12 +1759,12 @@ impl Session {
     }
 
     /// The current end of the session's request log.
-    pub(crate) fn request_mark(&self) -> fakes::RequestMark {
+    pub(crate) fn request_mark(&self) -> fakes::ScriptedRequestMark {
         self.provider.request_mark()
     }
 
     /// Requests recorded after `mark`, in call order.
-    pub(crate) fn requests_since(&self, mark: fakes::RequestMark) -> Vec<ModelRequest> {
+    pub(crate) fn requests_since(&self, mark: fakes::ScriptedRequestMark) -> Vec<ModelRequest> {
         self.provider.requests_since(mark)
     }
 
