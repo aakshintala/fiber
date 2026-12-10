@@ -226,3 +226,4 @@ xtask/src/models_dev_table.rs	fiber-5870	plan	2026-12-10T03:27:25Z	roundhouse-70
 crates/main/tests/screens/terminal.rs:2142-2142	fiber-5868	plan	2026-12-10T03:54:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5868-credential-title-offset	
 crates/main/tests/screens/terminal.rs:2146-2146	fiber-5868	plan	2026-12-10T03:54:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5868-credential-title-offset	
 crates/main/tests/screens/terminal.rs:2271-2272	fiber-5868	plan	2026-12-10T03:54:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5868-credential-title-offset	
+crates/main/tests/providers/databricks.rs	fiber-5870	grant	2026-12-10T04:44:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5870-databricks-thinking-2	
