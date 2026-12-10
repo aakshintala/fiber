@@ -182,7 +182,10 @@ fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
                 .to_owned()
         })
         .collect();
-    assert_eq!(shell_outputs, ["from-client\n", format!("{id}\n")]);
+    assert_eq!(
+        shell_outputs,
+        vec!["from-client\n".to_owned(), format!("{id}\n")]
+    );
 
     client.send(&json!({"id": "c_close", "session_id": id, "command": "close"}).to_string());
     let tail = until_after(&client, &sub, "fiber_exited", |line| {

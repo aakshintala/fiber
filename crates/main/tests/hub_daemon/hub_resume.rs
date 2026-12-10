@@ -29,8 +29,8 @@ use contract::{JobId, SessionId};
 use fakes::{ProviderServer, Response, Watchdog};
 use serde_json::{Value, json};
 use support::{
-    Deadline, Setup, SystemClock, assert_one_continued_log, hello_item_done as hello, stream,
-    write_json,
+    Deadline, Setup, SystemClock, assert_one_continued_log, hello_item_done as hello, recv_answer,
+    stream, subscribe, write_json,
 };
 
 impl Setup {
@@ -629,17 +629,14 @@ fn a_prompt_through_the_hub_resumes_an_exited_session() {
     let sessions = Watchdog::matching(&workspace);
     let hub = Arc::new(Mutex::new(None::<support::DetachedHub>));
     let client = connect_detached_hub(&setup, &hub);
-    client.send(
-        &json!({
-            "id": "c_start",
-            "command": "start",
-            "args": {
-                "workspace": workspace,
-                "env": ["CLIENT_VALUE=from-client", "FIBER_SESSION_ID=client-value"],
-            },
-        })
-        .to_string(),
-    );
+    client.send(&json!({
+        "id": "c_start",
+        "command": "start",
+        "args": {
+            "workspace": workspace,
+            "env": ["CLIENT_VALUE=from-client", "FIBER_SESSION_ID=client-value"],
+        },
+    }));
     let started = recv_answer(&client, "c_start", "the start acknowledgement");
     assert_eq!(started["kind"], "command_accepted", "{started}");
     let id = started["payload"]["result"]["session_id"]
@@ -683,7 +680,10 @@ fn a_prompt_through_the_hub_resumes_an_exited_session() {
                 .to_owned()
         })
         .collect();
-    assert_eq!(shell_outputs, ["from-client\n", format!("{id}\n")]);
+    assert_eq!(
+        shell_outputs,
+        vec!["from-client\n".to_owned(), format!("{id}\n")]
+    );
 
     // A second client finds the session running and attaches.
     let second = connect_detached_hub(&setup, &hub);
