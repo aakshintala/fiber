@@ -1,17 +1,7 @@
-crates/loop/prompt/reviewer.md	fiber-5825	plan	2026-12-10T06:50:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
-crates/loop/src/prompt_tests.rs	fiber-5825	plan	2026-12-10T06:50:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
-crates/loop/tests/fixtures/reviewer_consent/	fiber-5825	plan	2026-12-10T06:50:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
-crates/main/tests/support/review_sweep.rs	fiber-5825	plan	2026-12-10T06:50:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
-crates/loop/tests/fixtures/reviewer_eval/calls.jsonl	fiber-5825	plan	2026-12-10T06:50:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
-crates/loop/tests/fixtures/reviewer_eval/extract.sh	fiber-5825	plan	2026-12-10T06:50:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
-crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5825	plan	2026-12-10T06:50:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
-crates/loop/tests/support/review.rs	fiber-5825	plan	2026-12-10T07:24:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
-crates/loop/tests/reviewer_eval.rs	fiber-5825	plan	2026-12-10T07:24:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
 crates/main/tests/providers/login.rs	fiber-5879	plan	2026-12-10T08:20:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
 crates/main/tests/providers/models.rs	fiber-5879	plan	2026-12-10T08:20:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
 crates/main/tests/providers/quota.rs	fiber-5879	plan	2026-12-10T08:20:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
 crates/mcp/src/http.rs	fiber-5879	grant	2026-12-10T09:04:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
-crates/main/tests/hub_daemon/support_helpers.rs	fiber-5825	plan	2026-12-10T10:02:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
 docs/permissions.md	fiber-5889	plan	2026-12-10T10:18:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 crates/loop/prompt/reviewer.md	fiber-5889	plan	2026-12-10T10:18:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 crates/loop/src/reviewer/shown.rs	fiber-5889	plan	2026-12-10T10:18:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
@@ -69,7 +59,6 @@ crates/main/tests/screens/pty_sync_output.rs	fiber-5875	grant	2026-12-10T10:50:2
 docs/testing/screens.md	fiber-5875	grant	2026-12-10T10:50:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/fakes-contract/src/scripted_provider.rs	fiber-5875	grant	2026-12-10T10:50:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/fakes-contract/src/scripted_provider_tests.rs	fiber-5875	grant	2026-12-10T10:50:28Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
-crates/main/tests/extension_host/review_sweep.rs	fiber-5825	plan	2026-12-10T11:11:13Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
 crates/main/src/session_command_tests.rs	fiber-5887	plan	2026-12-10T11:17:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5887-identity-bound-flake	
 crates/loop/tests/compaction.rs	fiber-5875	plan	2026-12-10T11:18:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/loop/src/reviewer_tests.rs	fiber-5875	plan	2026-12-10T11:18:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
