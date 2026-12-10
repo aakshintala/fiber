@@ -771,6 +771,85 @@ fn stdout_has_writer_distinguishes_data_from_pipe_hangup() {
 }
 
 #[test]
+fn a_transient_stdout_writer_after_the_leader_exits_does_not_fail_credential_read() {
+    let root = fakes::TempDir::new("fiber-read-transient-stdout-writer");
+    let ready = ready_in(root.path(), "leader");
+    let outside_ready = ready_in(root.path(), "outside-writer");
+    let timeout = Duration::from_secs(30);
+    let clock = Arc::new(FakeClock::new());
+    let reads = Arc::new(Reads::default());
+    let (noted, is_noted) = mpsc::channel();
+    reads.note_completions(noted);
+
+    let (reaper_entered, reaper_waiting) = mpsc::channel();
+    let (release_reaper, reaper_gate) = mpsc::channel();
+    reads.pause_at_reaper(reaper_entered, reaper_gate);
+    let (first_checked, first_check) = mpsc::channel();
+    let (release_first, first_gate) = mpsc::channel();
+    reads.pause_at_checks(first_checked, first_gate);
+
+    let script = format!(
+        "echo $$ > '{}'; perl -e 'setpgrp(0,0); open my $ready, \">\", $ARGV[0] or die $!; print {{$ready}} \"$$\\n\"; close $ready; print STDOUT \"key\"; exec \"sleep\", \"600\"' '{}' & exit 0",
+        ready.path().display(),
+        outside_ready.path().display()
+    );
+    let pre = fakes::Watchdog::matching(&outside_ready.path().display().to_string());
+    let finished = credential_on_thread(&reads, sh(&script), timeout, &clock);
+    let leader_group = ready.wait(Deadline::after(DEADLINE))[0];
+    let outside_group = outside_ready.wait(Deadline::after(DEADLINE))[0];
+    let leader_watchdog = fakes::Watchdog::group(leader_group);
+    let outside_watchdog = fakes::Watchdog::group(outside_group);
+    assert_ne!(
+        leader_group, outside_group,
+        "the writer escaped its leader's group"
+    );
+    assert!(
+        fakes::kill_group(outside_group, "0").unwrap(),
+        "the outside writer still holds stdout"
+    );
+    Deadline::after(DEADLINE).recv_or_fail(&reaper_waiting, "the credential reaper pause");
+    Deadline::after(DEADLINE).recv_or_fail(&first_check, "the first credential checks");
+
+    let (second_checked, second_check) = mpsc::channel();
+    let (release_second, second_gate) = mpsc::channel();
+    reads.pause_at_checks(second_checked, second_gate);
+    release_reaper.send(()).unwrap();
+    Deadline::after(DEADLINE).recv_or_fail(&is_noted, "the credential leader reaper");
+    release_first.send(()).unwrap();
+
+    // The next checkpoint proves the leader is reaped while the reader is
+    // still waiting on the outside writer. The old fast-fail returns before
+    // reaching this checkpoint; the fix rechecks the pipe first.
+    Deadline::after(DEADLINE).recv_or_fail(&second_check, "the transient-writer recheck");
+    assert!(
+        matches!(finished.try_recv(), Err(mpsc::TryRecvError::Empty)),
+        "the credential read waits for the reader's EOF"
+    );
+    match fakes::kill_group(outside_group, "KILL") {
+        Ok(_) | Err(_) => {}
+    }
+    assert!(
+        fakes::group_empties(outside_group, fakes::Deadline::after(DEADLINE)),
+        "the transient outside writer is gone"
+    );
+    Deadline::after(DEADLINE).recv_or_fail(&is_noted, "the credential stdout reader");
+    release_second.send(()).unwrap();
+
+    let output = Deadline::after(DEADLINE)
+        .recv_or_fail(&finished, "the credential read after stdout EOF")
+        .unwrap();
+    assert_eq!(output.stdout, b"key");
+    assert_eq!(
+        clock.now(),
+        clock.origin(),
+        "the test did not advance its fake clock"
+    );
+    leader_watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    outside_watchdog.stand_down(fakes::Deadline::after(DEADLINE));
+    pre.stand_down(fakes::Deadline::after(DEADLINE));
+}
+
+#[test]
 fn credential_returns_when_its_group_dies_but_an_outside_process_holds_stdout() {
     let root = fakes::TempDir::new("fiber-read-credential-escaped-stdout");
     let ready = Ready::new(root.path());
