@@ -361,6 +361,14 @@ pub struct ProviderServer {
     turns: Arc<ResponderTurns>,
 }
 
+fn request_wait_should_end(timed_out: bool, request_count: usize, cursor: usize) -> bool {
+    timed_out && request_count <= cursor
+}
+
+fn has_pending_replies(pending: usize) -> bool {
+    pending > 0
+}
+
 impl ProviderServer {
     /// Listens on a free port on 127.0.0.1 and serves `script` in order. The
     /// port accepts connections when this returns.
@@ -546,7 +554,7 @@ impl ProviderServer {
                         .wait_timeout(state, remaining)
                         .unwrap_or_else(PoisonError::into_inner);
                     state = next;
-                    if timeout.timed_out() && state.requests.len() <= cursor {
+                    if request_wait_should_end(timeout.timed_out(), state.requests.len(), cursor) {
                         return None;
                     }
                 }
@@ -620,7 +628,7 @@ impl ProviderServer {
         let guard = lock(&self.state);
         let (guard, _) = self
             .arrived
-            .wait_timeout_while(guard, within, |state| state.pending > 0)
+            .wait_timeout_while(guard, within, |state| has_pending_replies(state.pending))
             .unwrap_or_else(PoisonError::into_inner);
         guard.pending == 0
     }

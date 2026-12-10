@@ -1974,6 +1974,27 @@ fn await_request_returns_none_at_an_expired_deadline() {
 }
 
 #[test]
+fn request_wait_end_predicate_requires_timeout_and_checks_the_cursor_boundary() {
+    let cursor = 2;
+    assert!(
+        request_wait_should_end(true, cursor - 1, cursor),
+        "a timeout below the cursor is ended"
+    );
+    assert!(
+        request_wait_should_end(true, cursor, cursor),
+        "a timeout at the cursor boundary is ended"
+    );
+    assert!(
+        !request_wait_should_end(true, cursor + 1, cursor),
+        "a request just beyond the cursor keeps the wait live"
+    );
+    assert!(
+        !request_wait_should_end(false, cursor, cursor),
+        "a non-timeout wake with no request keeps waiting"
+    );
+}
+
+#[test]
 #[should_panic(expected = "request mark belongs to a different ProviderServer")]
 fn requests_since_rejects_a_mark_from_another_server() {
     let marked = ProviderServer::start([]).unwrap();
@@ -2007,6 +2028,12 @@ fn await_request_propagates_a_predicate_panic() {
         |_| panic!("predicate panics propagate"),
         Deadline::after(MUST_SUCCEED_WITHIN),
     );
+}
+
+#[test]
+fn pending_reply_predicate_excludes_zero_and_includes_nonzero() {
+    assert!(!has_pending_replies(0), "no pending replies is idle");
+    assert!(has_pending_replies(1), "one pending reply is not idle");
 }
 
 #[test]
