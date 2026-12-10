@@ -294,7 +294,16 @@ fn reopening_during_a_view_fetch_queues_one_fresh_fetch_after_its_answer() {
     let first = sent(app.quota_view());
     let old_id = first[0]["id"].as_str().unwrap();
     assert!(sent(app.quota_view()).is_empty());
+    let super::Ask::FetchingQueued(queued_id) = &app.panel_state.quota.ask else {
+        panic!("reopening must queue a fetch behind the active request");
+    };
+    assert_eq!(queued_id.0, old_id);
     assert!(app.panel_state.quota.fetching());
+    answer(&mut app, "c_other");
+    assert!(matches!(
+        &app.panel_state.quota.ask,
+        super::Ask::FetchingQueued(queued_id) if queued_id.0 == old_id
+    ));
 
     let fresh = queries(app.on_line(session_line(
         "command_accepted",
@@ -304,7 +313,10 @@ fn reopening_during_a_view_fetch_queues_one_fresh_fetch_after_its_answer() {
     assert_eq!(fresh[0]["command"], "quota");
     assert_eq!(fresh[0]["args"], json!({"fetch": true}));
     assert_ne!(fresh[0]["id"], old_id);
-    assert!(app.panel_state.quota.fetching());
+    assert!(matches!(
+        &app.panel_state.quota.ask,
+        super::Ask::Fetching(fetch_id) if fetch_id.0 == fresh[0]["id"]
+    ));
 }
 
 #[test]

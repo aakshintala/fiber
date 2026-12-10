@@ -22,14 +22,14 @@ enum Ask {
     Asked(CommandId),
     /// The quota view's `fetch: true` query.
     Fetching(CommandId),
+    /// One more view open arrived while the current fetch was in flight.
+    FetchingQueued(CommandId),
     Refused,
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Query {
     ask: Ask,
-    /// One follow-up view fetch, held until the current view fetch answers.
-    fetch_again: bool,
     answered: Option<Instant>,
     /// The last answer's provider credential labels, in wire order.
     pub(crate) rows: Vec<QuotaInfo>,
@@ -48,7 +48,11 @@ impl Query {
     /// A refusal ends the flight but leaves the cached rows drawn: the
     /// view keeps showing its last answer under a rejected refetch.
     pub(super) fn refuse(&mut self, id: &str) {
-        if matches!(&self.ask, Ask::Asked(asked) | Ask::Fetching(asked) if asked.0 == id) {
+        if matches!(
+            &self.ask,
+            Ask::Asked(asked) | Ask::Fetching(asked) | Ask::FetchingQueued(asked)
+                if asked.0 == id
+        ) {
             self.ask = Ask::Refused;
         }
     }
@@ -56,7 +60,10 @@ impl Query {
     /// Whether a query is in flight: the quota view shows `fetching`
     /// over the cached answer until its answer lands.
     pub(crate) fn fetching(&self) -> bool {
-        matches!(self.ask, Ask::Asked(_) | Ask::Fetching(_))
+        matches!(
+            self.ask,
+            Ask::Asked(_) | Ask::Fetching(_) | Ask::FetchingQueued(_)
+        )
     }
 }
 
@@ -104,12 +111,16 @@ impl App {
                             self.panel_state.quota.rows = quota;
                             self.panel_state.quota.notice_at = notice_at;
                         }
-                        if matches!(&self.panel_state.quota.ask, Ask::Asked(id) | Ask::Fetching(id) if *id == accepted.command_id)
-                        {
-                            refetch = matches!(&self.panel_state.quota.ask, Ask::Fetching(id) if *id == accepted.command_id)
-                                && self.panel_state.quota.fetch_again;
+                        if matches!(
+                            &self.panel_state.quota.ask,
+                            Ask::Asked(id) | Ask::Fetching(id) | Ask::FetchingQueued(id)
+                                if *id == accepted.command_id
+                        ) {
+                            refetch = matches!(
+                                &self.panel_state.quota.ask,
+                                Ask::FetchingQueued(id) if *id == accepted.command_id
+                            );
                             self.panel_state.quota.ask = Ask::Idle;
-                            self.panel_state.quota.fetch_again = false;
                             self.panel_state.quota.answered = self.motion().now_instant();
                         }
                         if refetch {
@@ -123,8 +134,7 @@ impl App {
                     {
                         let refetch = matches!(
                             &self.panel_state.quota.ask,
-                            Ask::Fetching(asked)
-                                if asked.0 == id.0 && self.panel_state.quota.fetch_again
+                            Ask::FetchingQueued(asked) if asked.0 == id.0
                         );
                         self.panel_state.quota.refuse(&id.0);
                         if refetch {
@@ -153,7 +163,10 @@ impl App {
             return None;
         }
         let query = &self.panel_state.quota;
-        if matches!(query.ask, Ask::Asked(_) | Ask::Fetching(_) | Ask::Refused) {
+        if matches!(
+            query.ask,
+            Ask::Asked(_) | Ask::Fetching(_) | Ask::FetchingQueued(_) | Ask::Refused
+        ) {
             return None;
         }
         let session = self.session()?.clone();
@@ -191,11 +204,13 @@ impl App {
             return None;
         }
         let query = &mut self.panel_state.quota;
-        if matches!(query.ask, Ask::Fetching(_)) {
-            query.fetch_again = true;
+        if let Ask::Fetching(id) = &query.ask {
+            query.ask = Ask::FetchingQueued(id.clone());
             return None;
         }
-        query.fetch_again = false;
+        if matches!(query.ask, Ask::FetchingQueued(_)) {
+            return None;
+        }
         let session = self.session()?.clone();
         let id = CommandId(support::mint("c_"));
         let line = session_line(&id, &session, Command::Quota(QuotaArgs { fetch: true }));
