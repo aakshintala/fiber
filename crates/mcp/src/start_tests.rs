@@ -160,39 +160,42 @@ fn names(started: &super::Started) -> Vec<String> {
 #[test]
 fn tools_of_two_servers_declare_in_one_sorted_order() {
     let first = Setup::new();
-    first.tools(&json!([{"name": "zeta"}]));
-    first.result("zeta", r#"{"content":[]}"#);
+    let first_spec = first.spec("one");
+    crate::cache::write(
+        &first.cache(),
+        "one",
+        &first_spec.key(),
+        &crate::cache::Cached {
+            tools: serde_json::from_value(json!([{"name": "zeta"}])).expect("the cached zeta tool"),
+            prompts: Vec::new(),
+            resources: false,
+        },
+    );
     let second = Setup::new();
-    second.tools(&json!([{"name": "alpha"}]));
-    second.result("alpha", r#"{"content":[]}"#);
-    let (held_one, release_one, reached_one) = held_spec_with_reached(&first, "one");
-    let (held_two, release_two, reached_two) = held_spec_with_reached(&second, "two");
-    // Detached, not scoped: a scope joins its thread even after a
-    // receive panic, so a hung start would hang the test.
-    let (done, result) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        done.send(first.start(vec![held_one, held_two]))
-            .unwrap_or(());
-    });
-    // Each spawn signals it reached the test's release before it
-    // blocks, so the test waits for the spawns, never for a budget.
-    // One deadline for the whole wait (`docs/testing.md`, "Waits and
-    // timeouts"): the two receives are consecutive parts of one wait.
-    let wait = Deadline::after(WITHIN);
-    wait.recv_or_fail(&reached_one, "one reaches its spawn");
-    wait.recv_or_fail(&reached_two, "two reaches its spawn");
-    release_one.send(()).expect("the one spawn is released");
-    release_two.send(()).expect("the two spawn is released");
-    let started = Deadline::after(WITHIN)
-        .recv(&result)
-        .unwrap_or_else(|_| panic!("the start ends within {WITHIN:?}"));
+    let second_spec = second.spec("two");
+    crate::cache::write(
+        &first.cache(),
+        "two",
+        &second_spec.key(),
+        &crate::cache::Cached {
+            tools: serde_json::from_value(json!([{"name": "alpha"}]))
+                .expect("the cached alpha tool"),
+            prompts: Vec::new(),
+            resources: false,
+        },
+    );
+    let started = first.start(vec![first_spec, second_spec]);
+    // A cache-hit mutant that starts either child is caught for that server.
+    assert!(!first.spawned(), "one stays unspawned on a cache hit");
+    assert!(!second.spawned(), "two stays unspawned on a cache hit");
+    // A failed cached declaration must not be reported as a successful start.
     assert!(started.failed.is_empty());
-    // `docs/mcp.md`, "Tools and their names": tools are sorted by name.
+    // `docs/mcp.md`, "Tools and their names": this catches an ordering swap.
     assert_eq!(names(&started), ["mcp__one__zeta", "mcp__two__alpha"]);
     // The infos run parallel to the sorted tools: `start` sorts the
     // tools by name and unzips the infos from the same sorted list
-    // (`crates/mcp/src/start.rs:678-682`). `docs/mcp.md` promises tool
-    // order only; the infos order follows from that construction.
+    // (`crates/mcp/src/start.rs:678-682`). The infos-order mutation is caught
+    // by this exact source order, which follows the promised tool order.
     assert_eq!(
         started
             .infos
