@@ -5,7 +5,6 @@ use crate::keys::Key;
 use crate::link::Line;
 use contract::clock::Clock;
 use contract::events::EventKind;
-use std::path::PathBuf;
 
 /// One session envelope.
 fn session_line(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Line {
@@ -32,10 +31,7 @@ fn turn_started(text: &str) -> Line {
 
 /// An app at `width` by `height`, attached, with nothing on screen.
 fn attached(width: u16, height: u16) -> App {
-    let mut app = App::new(PathBuf::from("/w"));
-    app.set_size(width, height);
-    app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
-    app
+    crate::app::testkit::attached(width, height)
 }
 
 /// An app at `width` by `height`, attached, with `text` streamed as one

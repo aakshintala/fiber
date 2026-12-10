@@ -384,10 +384,7 @@ fn scoped_home(scoped: &[&str]) -> App {
 
 /// An app attached to a session at 80x24, with no home.
 fn attached() -> App {
-    let mut app = App::new(PathBuf::from("/w"));
-    app.set_size(80, 24);
-    app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
-    app
+    crate::app::testkit::attached(80, 24)
 }
 
 fn levels(levels: &[&str]) -> Vec<String> {
