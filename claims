@@ -111,3 +111,6 @@ crates/tools/src/shell/detached_tests.rs	fiber-5827	plan	2026-12-10T01:47:53Z	ro
 crates/main/tests/hub_daemon/hub_start_overrides.rs	fiber-5827	plan	2026-12-10T01:47:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5827-start-env	
 docs/invocation.md	fiber-5827	plan	2026-12-10T01:47:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5827-start-env	
 docs/events.md	fiber-5827	plan	2026-12-10T01:47:53Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/feat/5827-start-env	
+docs/workflow.md	fiber-5834	grant	2026-12-10T01:51:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5834-main-only-proof	
+scripts/bug-red	fiber-5834	grant	2026-12-10T01:51:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5834-main-only-proof	
+scripts/test-bug-red	fiber-5834	grant	2026-12-10T01:51:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5834-main-only-proof	
