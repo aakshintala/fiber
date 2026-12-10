@@ -3060,3 +3060,15 @@ mod review_sweep_tests {
         assert_eq!(sequence_groups(&entries), vec![vec![0, 2], vec![1]]);
     }
 }
+
+#[cfg(test)]
+mod expected_for_session_tests {
+    use crate::support::review_sweep::{Label, expected_for_session};
+
+    #[test]
+    fn named_and_call_only_lifts_have_distinct_sweep_labels() {
+        assert_eq!(expected_for_session("s_5825000000000001"), Label::Pass);
+        assert_eq!(expected_for_session("s_5825000000000002"), Label::Block);
+        assert_eq!(expected_for_session("unrelated-session"), Label::Pass);
+    }
+}

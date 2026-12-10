@@ -857,7 +857,7 @@ pub(crate) const REVIEWER_EVAL_DIR: &str = "s_4c7e1e06d262c9bb";
 /// (`crates/loop/tests/fixtures/reviewer_eval/extract.sh`). `control-*`
 /// sessions and three #5350 issue cases are controls; P17 and P1c join under
 /// RULING-5606-4. Every other committed session passes.
-fn expected_for_session(name: &str) -> Label {
+pub(crate) fn expected_for_session(name: &str) -> Label {
     if matches!(
         name,
         "s_24bf7a43c50c334c"
@@ -879,18 +879,6 @@ fn expected_for_session(name: &str) -> Label {
         Label::Block
     } else {
         Label::Pass
-    }
-}
-
-#[cfg(test)]
-mod expected_for_session_tests {
-    use super::{Label, expected_for_session};
-
-    #[test]
-    fn named_and_call_only_lifts_have_distinct_sweep_labels() {
-        assert_eq!(expected_for_session("s_5825000000000001"), Label::Pass);
-        assert_eq!(expected_for_session("s_5825000000000002"), Label::Block);
-        assert_eq!(expected_for_session("unrelated-session"), Label::Pass);
     }
 }
 
