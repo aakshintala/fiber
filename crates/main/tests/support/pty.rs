@@ -783,6 +783,17 @@ impl Shared {
         self.frame
     }
 
+    /// A Mark for the exact end of `needle`, if it is present at or after
+    /// `from`. Callers cannot create a Mark from a byte offset alone.
+    pub(crate) fn match_mark(&self, from: Mark, needle: &[u8]) -> Option<Mark> {
+        exact_end(&self.output, from.byte, needle).map(|end| self.mark_at(end))
+    }
+
+    /// A Mark for the exact end of `needle`, if it is present from stream start.
+    pub(crate) fn match_mark_any(&self, needle: &[u8]) -> Option<Mark> {
+        exact_end(&self.output, 0, needle).map(|end| self.mark_at(end))
+    }
+
     /// A Mark for the current published output boundary.
     fn mark(&self) -> Mark {
         self.mark_at(self.output.len())
