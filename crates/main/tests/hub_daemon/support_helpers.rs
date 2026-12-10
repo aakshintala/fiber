@@ -1430,12 +1430,16 @@ fn wait_screen_panics_with_the_checked_grid_and_names_the_deadline_left() {
     let main = fs::File::from(terminal.main);
     let mut terminal_side = terminal.terminal;
     let mut run = Run::attach(main, 80, 24, deadline);
-    // The marker goes through the run's own terminal: the reader
-    // publishes it to the output but holds the grid behind the sync
-    // block, so the grid stays stale while the output advances.
+    // Publish one frame and keep its mark. The later newline advances the
+    // grid beyond that mark; the synchronized marker then advances only
+    // output, leaving the grid stale for the marked wait's check.
+    terminal_side.write_all(b"baseline").unwrap();
+    let mark = run.wait_bytes_any(b"baseline", "the baseline marker");
+    terminal_side.write_all(b"\n").unwrap();
+    run.wait_bytes(mark, b"\n", "the next complete frame");
     terminal_side.write_all(SYNC_BEGIN).unwrap();
     terminal_side.write_all(b"marker").unwrap();
-    let marker_mark = run.wait_bytes_any(b"marker", "the fed marker");
+    run.wait_bytes(mark, b"marker", "the fed marker");
     assert!(
         !run.screen().contents.contains("marker"),
         "the grid stays stale behind the sync block"
@@ -1466,7 +1470,7 @@ fn wait_screen_panics_with_the_checked_grid_and_names_the_deadline_left() {
     );
     let shared = std::sync::Arc::clone(&run.shared);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run.wait_screen(marker_mark, "the never-arriving needle", |grid| {
+        run.wait_screen(mark, "the never-arriving needle", |grid| {
             assert!(
                 !grid.contents.contains("marker"),
                 "the checked grid is still stale"
