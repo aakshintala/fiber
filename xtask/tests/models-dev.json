@@ -8249,7 +8249,6 @@
         "provider": {
           "npm": "@ai-sdk/openai-compatible"
         },
-        "status": "beta",
         "tool_call": true
       },
       "zai-org/glm-5.2-maas": {
@@ -10593,6 +10592,29 @@
           ]
         },
         "name": "Flint 40B Free",
+        "provider": {},
+        "status": "deprecated",
+        "tool_call": true
+      },
+      "flint-v1.1-free": {
+        "cost": {
+          "cache_read": 0,
+          "input": 0,
+          "output": 0
+        },
+        "limit": {
+          "context": 262144,
+          "output": 262144
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ],
+          "output": [
+            "text"
+          ]
+        },
+        "name": "Flint 1.1 Free",
         "provider": {},
         "tool_call": true
       },
