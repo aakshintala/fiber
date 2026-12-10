@@ -828,6 +828,111 @@ fn usage_forward_orders_in_flight_usage_before_job_completion() {
 }
 
 #[test]
+fn usage_forward_without_a_reservation_does_not_hold_job_completion() {
+    use contract::events::UsageRecorded;
+    use contract::shapes::Tokens;
+    use contract::{GenerationId, SessionId, jobs::UsageTap};
+
+    let (_dir, registry) = world();
+    let (delivery_tx, delivery_rx) = mpsc::channel();
+    registry.deliver_to(delivery_tx);
+    let job_id = JobId("j_usage_unreserved".into());
+    let delegate = delegate_started(&job_id.0);
+    let registered_session = delegate.delegate_session_id.clone();
+    let (_started, _finish) = registry.open_started(
+        job_id.clone(),
+        "delegate_spawn".into(),
+        "scan".into(),
+        "/sessions/s_d000000000000001/events.jsonl".into(),
+        Stop(Box::new(|| {})),
+        crate::support::identity(),
+        delegate,
+    );
+    // The delegate runner fixture's session differs from the registry
+    // helper's default, so this callback cannot reserve that job.
+    let session = SessionId::parse("s_efdc31613ea05900").expect("canonical session ID");
+    assert_ne!(session, registered_session);
+    let line = UsageRecorded {
+        generation_id: GenerationId("g_usage_unreserved".into()),
+        model: "fake/m".into(),
+        tokens: Tokens {
+            input: 10,
+            cache_read: 0,
+            cache_write: std::collections::BTreeMap::new(),
+            output: 5,
+        },
+        input_bytes: 100,
+        input_media: None,
+        web_searches: None,
+        cost: Some(0.25),
+        subscription: None,
+        extension: None,
+        origin_session_id: None,
+        reviewer: None,
+        warming: None,
+    };
+    let forward = registry.usage_forward();
+    let (tap_entered_tx, tap_entered_rx) = mpsc::channel();
+    let (tap_release_tx, tap_release_rx) = mpsc::channel();
+    let tap_release_rx = Mutex::new(tap_release_rx);
+    let tap: UsageTap = Arc::new(move |_| {
+        tap_entered_tx
+            .send(())
+            .expect("the test receives tap entry");
+        tap_release_rx
+            .lock()
+            .unwrap()
+            .recv()
+            .expect("the test releases the tap");
+    });
+    registry.install_usage_tap(Some(tap));
+
+    thread::scope(|scope| {
+        let callback = Arc::clone(&forward);
+        let (callback_done_tx, callback_done_rx) = mpsc::channel();
+        let callback_session = session.clone();
+        let callback_line = line.clone();
+        scope.spawn(move || {
+            callback(callback_session, callback_line);
+            callback_done_tx
+                .send(())
+                .expect("the test receives callback return");
+        });
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&tap_entered_rx, "the unreserved usage tap to start");
+
+        registry.finish_run(
+            1,
+            ended_ok(&job_id.0),
+            Some(delegate_finished(&job_id.0, "finished")),
+        );
+        let Delivery::Job(notice) = delivery_rx
+            .try_recv()
+            .expect("an unreserved callback does not hold job completion")
+        else {
+            panic!("the job completion is delivered first");
+        };
+        assert_eq!(notice.completed.job_id, job_id);
+
+        tap_release_tx.send(()).expect("the test releases the tap");
+        Deadline::after(fakes::MUST_SUCCEED_WITHIN)
+            .recv_or_fail(&callback_done_rx, "the unreserved callback to return");
+        let Delivery::DelegateUsage {
+            session: copied_session,
+            line: copied_line,
+        } = delivery_rx
+            .try_recv()
+            .expect("an unreserved callback still forwards its usage")
+        else {
+            panic!("the callback forwards delegate usage");
+        };
+        assert_eq!(copied_session, session);
+        assert_eq!(copied_line, line);
+        assert!(delivery_rx.try_recv().is_err(), "the end is delivered once");
+    });
+}
+
+#[test]
 fn a_claim_after_the_registry_is_gone_does_not_hold() {
     let (_dir, registry) = world();
     let (tx, rx) = mpsc::channel();

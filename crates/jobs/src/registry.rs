@@ -616,36 +616,42 @@ impl Registry {
     /// The forwarding callback the delegate runner taps each well-formed
     /// `usage_recorded` envelope with. Reserves a parent copy under `inner`
     /// before running the tap without the lock, then sends that copy under
-    /// the lock before any pending end. The tap runs for every callback,
-    /// including one it does not reserve; a registry without a tap or inbox
-    /// keeps the existing unwired behavior. Never retains a strong registry
-    /// reference in the callback the registry stores.
+    /// the lock before any pending end. A callback with no matching job still
+    /// runs the tap and reaches the inbox, but does not hold any job's end.
+    /// A registry without a tap or inbox keeps the existing unwired behavior.
+    /// Never retains a strong registry reference in the callback the registry
+    /// stores.
     pub(crate) fn usage_forward(self: &Arc<Self>) -> super::delegate::run::UsageForward {
         let weak = Arc::downgrade(self);
         Arc::new(move |session, line| {
             let Some(registry) = weak.upgrade() else {
                 return;
             };
-            let (tap, reservation) = {
+            let (tap, inbox, associated, reservation) = {
                 let mut inner = lock(&registry.inner);
                 let tap = inner.usage_tap.clone();
-                let reservation = inner.inbox.clone().and_then(|inbox| {
-                    inner
-                        .jobs
-                        .iter_mut()
-                        .find(|job| {
-                            job.delegate
-                                .as_ref()
-                                .is_some_and(|delegate| delegate.delegate_session_id == session)
-                                && matches!(job.phase, Phase::Running)
-                                && job.pending_end.is_none()
-                        })
-                        .map(|job| {
+                let inbox = inner.inbox.clone();
+                let mut associated = false;
+                let reservation = if let Some(inbox) = inbox.clone() {
+                    if let Some(job) = inner.jobs.iter_mut().find(|job| {
+                        job.delegate
+                            .as_ref()
+                            .is_some_and(|delegate| delegate.delegate_session_id == session)
+                    }) {
+                        associated = true;
+                        if matches!(job.phase, Phase::Running) && job.pending_end.is_none() {
                             job.usage_in_flight += 1;
-                            (job.started.job_id.clone(), job.run, inbox)
-                        })
-                });
-                (tap, reservation)
+                            Some((job.started.job_id.clone(), job.run, inbox))
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                (tap, inbox, associated, reservation)
             };
             if let Some(tap) = tap {
                 tap(line.clone());
@@ -687,6 +693,10 @@ impl Registry {
                 if queued_end {
                     registry.park.bump();
                 }
+            } else if !associated && let Some(inbox) = inbox {
+                // This callback has no job whose end can be held. Keep its
+                // delivery, but never make an unrelated completion wait on it.
+                let _sent = inbox.send(Delivery::DelegateUsage { session, line });
             }
         })
     }
