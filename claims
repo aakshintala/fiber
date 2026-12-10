@@ -354,3 +354,5 @@ providers/opencode/providers/opencode-zen.json:553-573	fiber-5870	plan	2026-12-1
 providers/opencode/providers/opencode-zen.json:2228-2230	fiber-5870	plan	2026-12-10T05:37:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5870-databricks-thinking-2	
 xtask/tests/models-dev.json:8252-8252	fiber-5870	plan	2026-12-10T05:37:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5870-databricks-thinking-2	
 xtask/tests/models-dev.json:10596-10597	fiber-5870	plan	2026-12-10T05:37:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5870-databricks-thinking-2	
+.github/workflows/release.yml	fiber-5877	grant	2026-12-10T06:03:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5877-nightly-publish	
+docs/releasing.md	fiber-5877	grant	2026-12-10T06:03:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5877-nightly-publish	
