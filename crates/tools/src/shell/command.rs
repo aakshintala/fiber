@@ -857,7 +857,7 @@ pub(super) fn execute_confined_with_session(
     clippy::too_many_arguments,
     reason = "confined execution shares the shell spawn inputs"
 )]
-pub(super) fn execute_confined_with_session_env(
+fn execute_confined_with_session_env(
     program: &Path,
     command: &str,
     workdir: &Path,
