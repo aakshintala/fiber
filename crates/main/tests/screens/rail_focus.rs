@@ -134,7 +134,7 @@ fn hint_lift_checks(grid: &Grid, raised: &Colour, flat: &Colour) -> (bool, bool,
 fn wait_hint_lifted(run: &mut Run, after: Mark, raised: &Colour, flat: &Colour) -> Grid {
     let last = std::cell::Cell::new((false, false, false));
     let first_bg = std::cell::Cell::new(None);
-    run.wait_screen_reporting(
+    run.wait_screen_leading(
         after,
         "the hint and the lifted first card",
         |grid| {
@@ -547,10 +547,10 @@ fn rail_focus_bolds_the_focused_card_without_colour() {
 }
 
 /// The hint-and-lift wait names the false condition when its deadline is
-/// spent: an empty grid reports all three false, and a grid holding only
-/// the hint reports the hint true with both tints false, so the next
-/// sighting says which condition failed. Both waits start on a fake clock
-/// advanced past the waits bound, so they expire at once with no sleep
+/// spent: no hint or lifted cards means all three conditions are false. A grid
+/// with only the hint reports it as true, with both tints false, so the next
+/// sighting says which condition failed. Both waits use a fake clock advanced
+/// past the bound, so they expire at once without sleeping
 /// (`docs/testing.md`, "Waits and timeouts").
 #[test]
 fn hint_lift_reports_which_condition_was_false_on_a_spent_deadline() {
@@ -558,9 +558,14 @@ fn hint_lift_reports_which_condition_was_false_on_a_spent_deadline() {
 
     let raised = Colour::Rgb(10, 20, 30);
     let flat = Colour::Rgb(40, 50, 60);
-    // An empty grid: all three conditions false.
+    // A grid with no hint or lifted cards: all three conditions false.
     let clock = Box::leak(Box::new(fakes::clock::FakeClock::new()));
     let deadline = support::Deadline::on(&**clock);
+    let terminal = support::pty::open(80, 24);
+    let main = std::fs::File::from(terminal.main);
+    let mut run = Run::attach(main, 80, 24, deadline);
+    let mark = run.write(b"baseline");
+    run.wait_bytes(mark, b"baseline", "the echoed baseline");
     // No code under test waits on the clock here; the clock only ages the Deadline (ruling 6179406086).
     #[allow(
         clippy::disallowed_methods,
@@ -571,10 +576,6 @@ fn hint_lift_reports_which_condition_was_false_on_a_spent_deadline() {
         deadline.left().is_zero(),
         "the wait starts with no time left"
     );
-    let terminal = support::pty::open(80, 24);
-    let main = std::fs::File::from(terminal.main);
-    let mut run = Run::attach(main, 80, 24, deadline);
-    let mark = run.write(&[]);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         wait_hint_lifted(&mut run, mark, &raised, &flat)
     }));
@@ -631,8 +632,10 @@ fn hint_lift_reports_which_condition_was_false_on_a_spent_deadline() {
     let main = std::fs::File::from(terminal.main);
     let mut run = Run::attach(main, 80, 24, deadline);
     let mut terminal_side = terminal.terminal;
+    terminal_side.write_all(b"baseline").unwrap();
+    let mark = run.wait_bytes_any(b"baseline", "the baseline marker");
     terminal_side.write_all(HINT_MIDDLE.as_bytes()).unwrap();
-    let mark = run.wait_bytes_any(HINT_MIDDLE.as_bytes(), "the fed hint");
+    run.wait_bytes(mark, HINT_MIDDLE.as_bytes(), "the fed hint");
     // No code under test waits on the clock here; the clock only ages the Deadline (ruling 6179406086).
     #[allow(
         clippy::disallowed_methods,
