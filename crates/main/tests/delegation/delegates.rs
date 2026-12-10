@@ -8754,7 +8754,9 @@ fn delegates_view_lists_every_delegate_and_opens_from_enter() {
     run.wait_screen(scans_mark, "the four spawned delegates", |grid| {
         grid.contents.contains("Started 4 delegates")
     });
-    let _finished_mark = run.turn_finished(scans_mark);
+    run.wait_screen(scans_mark, "the finished turn", |grid| {
+        grid.contents.contains("completed ·")
+    });
     // The view opens over four running delegates: the gates hold every
     // child, so each row still spins.
     let list_mark = run.write(b"/delegates\r");
