@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use contract::events::{Git, SessionState, SessionStatus, Waiting, WaitingKind};
+use contract::shapes::{Origin, Sender};
 use contract::{Envelope, JobId, SessionId};
 use fakes::Deadline;
 use serde_json::{Value, json};
@@ -241,6 +242,29 @@ fn person_git_uses_origin_and_local_default_fallbacks_and_omits_unknowns() {
     let not_a_repo = root.path().join("not-a-repo");
     std::fs::create_dir_all(&not_a_repo).unwrap();
     assert!(super::person_git(&not_a_repo, &clock).is_none());
+}
+
+#[test]
+fn driver_git_captures_facts_only_for_driver_messages() {
+    let root = fakes::TempDir::new("status-driver-git-origin");
+    let workspace = root.path().join("workspace");
+    person_git_repo(&workspace, "topic");
+    let clock = support::clock::System;
+    let driver = Sender {
+        origin: Origin::Driver,
+        command_id: None,
+    };
+    let git = super::driver_git(&driver, &workspace, &clock)
+        .expect("driver messages capture the checked-out branch");
+    assert_eq!(git.branch.as_deref(), Some("topic"));
+
+    let extension = Sender {
+        origin: Origin::Extension {
+            extension: "test".into(),
+        },
+        command_id: None,
+    };
+    assert!(super::driver_git(&extension, &workspace, &clock).is_none());
 }
 
 #[test]

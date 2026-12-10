@@ -346,11 +346,11 @@ impl Loop {
                 Queued::Steer(message, hooked) => {
                     state.extend(hooked.state);
                     contexts.extend(hooked.context);
-                    let git = (message.sender.origin == Origin::Driver)
-                        .then(|| {
-                            crate::status::person_git(&self.workspace, self.log.clock().as_ref())
-                        })
-                        .flatten();
+                    let git = crate::status::driver_git(
+                        &message.sender,
+                        &self.workspace,
+                        self.log.clock().as_ref(),
+                    );
                     input.push(InputItem::Message {
                         content: message.content,
                         sender: message.sender,
@@ -414,11 +414,11 @@ impl Loop {
                 Queued::Steer(message, hooked) => {
                     steered = true;
                     self.write_carried(hooked.state, Some(turn))?;
-                    let git = (message.sender.origin == Origin::Driver)
-                        .then(|| {
-                            crate::status::person_git(&self.workspace, self.log.clock().as_ref())
-                        })
-                        .flatten();
+                    let git = crate::status::driver_git(
+                        &message.sender,
+                        &self.workspace,
+                        self.log.clock().as_ref(),
+                    );
                     self.append(
                         &Event::SteeringApplied(contract::events::SteeringApplied {
                             content: message.content,

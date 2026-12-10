@@ -1388,6 +1388,19 @@ fn branch(workspace: &PathBuf, git_child: &GitChild, clock: &dyn Clock) -> Optio
     })
 }
 
+/// Captures reviewer-consent Git facts only for messages from the driver.
+pub(crate) fn driver_git(
+    sender: &contract::shapes::Sender,
+    workspace: &std::path::Path,
+    clock: &dyn Clock,
+) -> Option<contract::events::PersonGit> {
+    if sender.origin == Origin::Driver {
+        person_git(workspace, clock)
+    } else {
+        None
+    }
+}
+
 /// Captures the reviewer-consent Git facts for a person message. Every probe
 /// is bounded; failures omit the unavailable fact and never invent a branch.
 pub(crate) fn person_git(
