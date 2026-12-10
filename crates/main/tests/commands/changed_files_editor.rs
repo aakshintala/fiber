@@ -22,7 +22,7 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
-use support::pty::{Grid, Run};
+use support::pty::{FINISHED_TITLE, Grid, Run};
 use support::{DetachedHub, Setup, TRUECOLOUR, connect_detached_hub, write_json};
 
 /// A completed frame's end: synchronized output's close marker, which the
@@ -108,7 +108,9 @@ fn ctrl_g_opens_the_file_at_its_first_hunk_and_rereads_on_return() {
     let mut run = Run::spawn(&setup, 160, 48, &[], &env);
     let __pty_mark_1 = run.ready();
     let __pty_mark_2 = run.write(b"go\r");
-    let __pty_mark_3 = run.turn_finished(__pty_mark_2);
+    // This command's finished title is the completion signal; its paired
+    // grid does not show a `completed` row.
+    let _finished_mark = run.wait_bytes(__pty_mark_2, FINISHED_TITLE, "the finished title");
     // The Changed files list opens through `/diff`, keyboard-only: no
     // pointer input, so no row-position signal is needed
     // (`docs/testing/screens.md`, "Screens"). The frame-end
