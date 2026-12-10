@@ -211,7 +211,6 @@ crates/tools/src/shell/hosted_tests.rs:93-93	fiber-5880	plan	2026-12-10T06:35:58
 crates/tools/src/shell/hosted_tests.rs:110-110	fiber-5880	plan	2026-12-10T06:35:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5880-rewind-snapshots	
 crates/tools/src/shell/hosted_tests.rs:119-120	fiber-5880	plan	2026-12-10T06:35:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5880-rewind-snapshots	
 crates/loop/prompt/reviewer.md	fiber-5825	grant	2026-12-10T06:42:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
-crates/loop/src/prompt_tests.rs	fiber-5825	grant	2026-12-10T06:42:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
 crates/loop/tests/fixtures/reviewer_consent/	fiber-5825	grant	2026-12-10T06:42:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
 crates/main/tests/support/review_sweep.rs	fiber-5825	grant	2026-12-10T06:42:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
 crates/loop/tests/fixtures/reviewer_eval/calls.jsonl	fiber-5825	grant	2026-12-10T06:42:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
