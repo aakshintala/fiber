@@ -260,6 +260,7 @@ pub fn serve(
         Mode::Installed => listen::lock_wait(home)?,
     };
     let diag = crate::diag::open(home, Arc::clone(&clock));
+    crate::nofile::raise(&diag);
     let bound = match configure_and_bind(&lock, home, configure) {
         Ok(Some(bound)) => Ok(bound),
         Ok(None) => match mode {

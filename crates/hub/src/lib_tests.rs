@@ -244,6 +244,34 @@ fn an_on_demand_hub_never_binds_the_port() {
     drop(held);
 }
 
+#[test]
+fn hub_start_raises_nofile_limit() {
+    let temp = Temp::new();
+    let before = rustix::process::getrlimit(rustix::process::Resource::Nofile).current;
+    // Zero is already expired on the manual clock, so this test needs no clock driver.
+    let result = serve_in_with(
+        &temp.dir,
+        Mode::OnDemand,
+        crate::Settings {
+            idle_exit: Duration::ZERO,
+            keep_exited: 10,
+            level: log::diag::Level::Info,
+            port: None,
+        },
+    );
+    assert_eq!(result.unwrap(), 0);
+    let after = rustix::process::getrlimit(rustix::process::Resource::Nofile).current;
+    assert!(
+        match (before, after) {
+            (None, Some(_)) => false,
+            (None, None) => true,
+            (Some(_), None) => true,
+            (Some(before), Some(after)) => after >= before,
+        },
+        "the hub lowered its open-file soft limit: before={before:?}, after={after:?}"
+    );
+}
+
 /// A home whose `run/hub` is one byte past the platform's socket limit.
 fn too_long(temp: &Temp) -> PathBuf {
     let pad = listen::SOCKET_PATH_MAX - temp.dir.to_string_lossy().len() - 1 - 8 + 1;
