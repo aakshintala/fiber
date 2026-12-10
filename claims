@@ -122,8 +122,3 @@ crates/loop/tests/invariants.rs	fiber-5889	plan	2026-12-10T13:51:18Z	roundhouse-
 crates/loop/src/prompt_tests.rs	fiber-5889	plan	2026-12-10T13:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 reviewer.md	fiber-5889	plan	2026-12-10T13:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 crates/main/tests/support/review_sweep.rs	fiber-5889	plan	2026-12-10T13:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
-crates/main/tests/extension_host/extension_diagnostics.rs:748-748	fiber-5899	plan	2026-12-10T15:17:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5899-diagnostics-wait-order	
-crates/main/tests/extension_host/extension_diagnostics.rs:756-756	fiber-5899	plan	2026-12-10T15:17:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5899-diagnostics-wait-order	
-crates/main/tests/extension_host/extension_diagnostics.rs:758-758	fiber-5899	plan	2026-12-10T15:17:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5899-diagnostics-wait-order	
-crates/main/tests/extension_host/extension_diagnostics.rs:762-763	fiber-5899	plan	2026-12-10T15:17:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5899-diagnostics-wait-order	
-crates/main/tests/extension_host/extension_diagnostics.rs:764-765	fiber-5899	plan	2026-12-10T15:17:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5899-diagnostics-wait-order	
