@@ -205,3 +205,8 @@ docs/events.md:907-908	fiber-5889	plan	2026-12-10T16:38:08Z	roundhouse-7010-plus
 docs/permissions.md:308-309	fiber-5889	plan	2026-12-10T16:38:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 docs/permissions.md:342-343	fiber-5889	plan	2026-12-10T16:38:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5889-reviewer-push-branch	
 crates/loop/tests/compaction.rs	fiber-5896	plan	2026-12-10T17:07:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5896-compaction-extra-request	
+crates/loop/tests/fixtures/reviewer_eval/extract.sh	fiber-5885	plan	2026-12-10T17:12:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5885-eval-extract	
+crates/loop/tests/fixtures/reviewer_eval/calls.jsonl	fiber-5885	plan	2026-12-10T17:12:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5885-eval-extract	
+crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5885	plan	2026-12-10T17:12:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5885-eval-extract	
+scripts/check-reviewer-eval	fiber-5885	plan	2026-12-10T17:12:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5885-eval-extract	
+scripts/check	fiber-5885	plan	2026-12-10T17:12:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5885-eval-extract	
