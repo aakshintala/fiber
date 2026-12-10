@@ -160,6 +160,3 @@ crates/mcp/src/test_support.rs:548-549	fiber-5879	plan	2026-12-10T12:34:01Z	roun
 crates/mcp/src/test_support.rs:565-566	fiber-5879	plan	2026-12-10T12:34:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
 crates/provider/tests/probe_jig.rs:166-167	fiber-5879	plan	2026-12-10T12:34:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
 crates/provider/tests/probe_jig.rs:168-169	fiber-5879	plan	2026-12-10T12:34:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
-crates/main/src/session_command_tests.rs:694-697	fiber-5887	plan	2026-12-10T12:49:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5887-identity-bound-flake	
-crates/main/src/session_command_tests.rs:721-721	fiber-5887	plan	2026-12-10T12:49:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5887-identity-bound-flake	
-crates/main/src/session_command_tests.rs:748-750	fiber-5887	plan	2026-12-10T12:49:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5887-identity-bound-flake	
