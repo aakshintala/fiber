@@ -3315,4 +3315,21 @@ mod headless_brief {
             "runs a command whose effect cannot be read",
         );
     }
+
+    #[test]
+    fn a_person_message_preserves_git_facts_on_event_round_trip() {
+        let value = json!({
+            "type": "message",
+            "source": "driver",
+            "content": [{"type": "text", "text": "push the branch"}],
+            "git": {"branch": "fix/work", "upstream": "origin", "default": "main"}
+        });
+        let item: contract::events::InputItem = serde_json::from_value(value).unwrap();
+        let serialized = serde_json::to_value(item).unwrap();
+
+        assert_eq!(
+            serialized["git"],
+            json!({"branch": "fix/work", "upstream": "origin", "default": "main"})
+        );
+    }
 }

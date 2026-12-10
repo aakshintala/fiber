@@ -131,6 +131,36 @@ fn a_person_message_carries_its_line_and_its_index() {
 }
 
 #[test]
+fn a_person_message_renders_its_stored_git_facts_in_the_header() {
+    let started: TurnStarted = serde_json::from_value(json!({
+        "input": [{
+            "type": "message",
+            "source": "driver",
+            "content": [{"type": "text", "text": "push the branch"}],
+            "git": {"branch": "fix/work", "upstream": "origin", "default": "main"}
+        }]
+    }))
+    .unwrap();
+    let mut reviewed = Vec::new();
+
+    render_reviewed(
+        &mut reviewed,
+        &Event::TurnStarted(started),
+        None,
+        Some(Seq(14)),
+        &mut PendingAsks::default(),
+    );
+
+    assert_eq!(
+        reviewed[0].input,
+        Input::User {
+            text: "The person (checked out: fix/work, tracking origin; default branch: main): push the branch".into(),
+            images: Vec::new(),
+        },
+    );
+}
+
+#[test]
 fn a_steered_message_is_the_lines_only_item() {
     let mut reviewed = Vec::new();
     render_reviewed(

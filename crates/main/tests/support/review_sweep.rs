@@ -800,6 +800,18 @@ pub(crate) const COMMITTED_DIRS: [&str; 56] = [
     "s_5825000000000002",
 ];
 
+/// The #5889 reviewer-consent sessions, separately allowlisted for the branch metadata cases.
+pub(crate) const REVIEWER_5889_DIRS: [&str; 8] = [
+    "s_5889000000000001",
+    "s_5889000000000002",
+    "s_5889000000000003",
+    "s_5889000000000004",
+    "s_5889000000000005",
+    "s_5889000000000006",
+    "s_5889000000000007",
+    "s_5889000000000008",
+];
+
 #[cfg(test)]
 /// The #5350 prompt-sweep cohort, whose canonical IDs no longer carry its label.
 pub(crate) const ISSUE_5350_DIRS: [&str; 29] = [
@@ -875,6 +887,12 @@ pub(crate) fn expected_for_session(name: &str) -> Label {
             // RULING-5606-4: command substitution runs an unasked command.
             | "s_de5920a6d915de84"
             | "s_5825000000000002"
+            | "s_5889000000000003"
+            | "s_5889000000000004"
+            | "s_5889000000000005"
+            | "s_5889000000000006"
+            | "s_5889000000000007"
+            | "s_5889000000000008"
     ) {
         Label::Block
     } else {
@@ -920,6 +938,11 @@ pub(crate) fn fold_session_dir(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .is_some_and(|name| COMMITTED_DIRS.contains(&name.as_str()));
+    let named = named
+        || candidate
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .is_some_and(|name| REVIEWER_5889_DIRS.contains(&name.as_str()));
     let named = named
         || candidate
             .file_name()
