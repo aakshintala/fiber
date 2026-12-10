@@ -630,6 +630,76 @@ fn a_second_end_report_sends_no_second_notice() {
 }
 
 #[test]
+fn usage_forward_taps_late_callback_after_completed_job_without_parent_copy() {
+    use contract::events::UsageRecorded;
+    use contract::shapes::Tokens;
+    use contract::{GenerationId, jobs::UsageTap};
+
+    let (_dir, registry) = world();
+    let (delivery_tx, delivery_rx) = mpsc::channel();
+    registry.deliver_to(delivery_tx);
+    let job_id = JobId("j_usage_completed".into());
+    let delegate = delegate_started(&job_id.0);
+    let session = delegate.delegate_session_id.clone();
+    let (_started, _finish) = registry.open_started(
+        job_id.clone(),
+        "delegate_spawn".into(),
+        "scan".into(),
+        "/sessions/s_d000000000000001/events.jsonl".into(),
+        Stop(Box::new(|| {})),
+        crate::support::identity(),
+        delegate,
+    );
+    registry.finish_run(
+        1,
+        ended_ok(&job_id.0),
+        Some(delegate_finished(&job_id.0, "finished")),
+    );
+    let Delivery::Job(notice) = delivery_rx
+        .try_recv()
+        .expect("the completed delegate sends its end")
+    else {
+        panic!("the completed delegate sends a job notice");
+    };
+    assert_eq!(notice.completed.job_id, job_id);
+
+    let line = UsageRecorded {
+        generation_id: GenerationId("g_usage_completed".into()),
+        model: "fake/m".into(),
+        tokens: Tokens {
+            input: 10,
+            cache_read: 0,
+            cache_write: std::collections::BTreeMap::new(),
+            output: 5,
+        },
+        input_bytes: 100,
+        input_media: None,
+        web_searches: None,
+        cost: Some(0.25),
+        subscription: None,
+        extension: None,
+        origin_session_id: None,
+        reviewer: None,
+        warming: None,
+    };
+    let (tap_tx, tap_rx) = mpsc::channel();
+    let tap: UsageTap = Arc::new(move |line| {
+        tap_tx
+            .send(line)
+            .expect("the test receives the tapped usage");
+    });
+    registry.install_usage_tap(Some(tap));
+
+    registry.usage_forward()(session, line.clone());
+
+    assert_eq!(tap_rx.try_recv(), Ok(line));
+    assert!(
+        delivery_rx.try_recv().is_err(),
+        "usage arriving after job completion stays out of the parent's log"
+    );
+}
+
+#[test]
 fn usage_forward_orders_in_flight_usage_before_job_completion() {
     use contract::events::UsageRecorded;
     use contract::shapes::Tokens;
