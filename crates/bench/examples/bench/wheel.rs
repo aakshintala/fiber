@@ -339,17 +339,19 @@ fn create_log(home: &Home, id: &SessionId) -> Result<log::Log, String> {
         .to_string();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace,
-            variables: Variables {
-                path: String::new(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                workspace,
+                Variables {
+                    path: String::new(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,

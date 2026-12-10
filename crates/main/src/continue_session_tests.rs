@@ -548,6 +548,7 @@ fn entry_child() {
         delegate_id: None,
         depth: None,
         added: Vec::new(),
+        env: Vec::new(),
         login_shell: false,
         supervised: false,
     };

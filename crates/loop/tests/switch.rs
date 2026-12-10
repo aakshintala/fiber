@@ -2230,17 +2230,19 @@ fn resume_interleaving_holds_arrival_order() {
     };
     append(
         contract::events::Event::SessionStarted(SessionStarted {
-            workspace: workspace_dir.display().to_string(),
-            variables: contract::events::Variables {
-                path: String::new(),
-                names: Vec::new(),
-                source: contract::events::VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                workspace_dir.display().to_string(),
+                contract::events::Variables {
+                    path: String::new(),
+                    names: Vec::new(),
+                    source: contract::events::VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
@@ -2922,17 +2924,19 @@ fn run_deferred_case(case: &DeferredCase) {
     };
     append(
         contract::events::Event::SessionStarted(SessionStarted {
-            workspace: workspace_dir.display().to_string(),
-            variables: contract::events::Variables {
-                path: String::new(),
-                names: Vec::new(),
-                source: contract::events::VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                workspace_dir.display().to_string(),
+                contract::events::Variables {
+                    path: String::new(),
+                    names: Vec::new(),
+                    source: contract::events::VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,

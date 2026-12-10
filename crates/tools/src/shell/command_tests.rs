@@ -21,7 +21,7 @@ fn execute(
     sandbox_workspace: &Path,
     protection: Option<&super::ProtectedPaths>,
 ) -> Result<super::Ran, std::io::Error> {
-    super::execute_inner_with_session(
+    super::execute_inner_with_session_env(
         program,
         command,
         workdir,
@@ -37,6 +37,7 @@ fn execute(
         sandbox_workspace,
         protection,
         None,
+        &[],
         support::group::alive,
         Path::new("ps"),
         super::super::sandbox::install,
@@ -118,6 +119,52 @@ fn session_id_pair_names_the_session_variable() {
         ))
     );
     assert_eq!(super::session_id_pair(None), None);
+}
+
+#[test]
+fn session_env_is_applied_before_session_id() {
+    let dir = fakes::TempDir::new("fiber-shell-session-env");
+    let session_id = contract::SessionId::parse("s_0123456789abcdef").expect("valid session ID");
+    let session_env = vec![
+        ("PATH".to_owned(), "/client/bin".to_owned()),
+        ("FIBER_SESSION_ID".to_owned(), "client-value".to_owned()),
+    ];
+    let sandbox = super::super::sandbox::Settings {
+        enabled: false,
+        allow_write: Vec::new(),
+        deny_read: Vec::new(),
+        fiber_home: std::path::PathBuf::new(),
+    };
+    let clock = FakeClock::new();
+    let ran = super::execute_inner_with_session_env(
+        Path::new("/bin/sh"),
+        "printf '%s\\n%s\\n' \"$PATH\" \"$FIBER_SESSION_ID\"",
+        dir.path(),
+        Some(Duration::from_secs(10)),
+        clock.as_ref(),
+        &CancelToken::new(),
+        &Recorder::default(),
+        MovePolicy::Stay,
+        None,
+        None,
+        None,
+        &sandbox,
+        dir.path(),
+        None,
+        Some(&session_id),
+        &session_env,
+        alive,
+        Path::new("ps"),
+        super::super::sandbox::install,
+    )
+    .unwrap();
+    let super::Ran::Finished(finished, _) = ran else {
+        panic!("the environment command should finish in the foreground");
+    };
+    let super::Kept::Whole(output) = finished.output else {
+        panic!("short environment output should stay in memory");
+    };
+    assert_eq!(output, b"/client/bin\ns_0123456789abcdef\n");
 }
 
 #[test]

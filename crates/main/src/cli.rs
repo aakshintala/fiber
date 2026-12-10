@@ -179,6 +179,10 @@ pub(crate) struct TestBaseUrl {
     pub(crate) base_url: Option<String>,
 }
 
+#[allow(
+    clippy::large_enum_variant,
+    reason = "the hidden session command carries its full invocation arguments"
+)]
 #[derive(Debug, Subcommand)]
 pub(crate) enum Commands {
     /// Update the Fiber binary and every installed extension together;
@@ -823,6 +827,10 @@ pub(crate) struct SessionArgs {
     #[arg(short = 'c', value_name = "key>=<value", value_parser = parse_override)]
     pub(crate) overrides: Vec<String>,
 
+    /// Environment pairs passed by the hub to the session's tool commands.
+    #[arg(long = "env", value_name = "NAME=value", hide = true)]
+    pub(crate) env: Vec<String>,
+
     /// The first prompt. With none the session waits for a client.
     #[arg(long, value_name = "text")]
     pub(crate) prompt: Option<String>,
@@ -951,6 +959,7 @@ impl From<&SessionArgs> for contract::session_argv::SessionArgv {
             workspace: args.workspace.clone(),
             model: args.model.clone(),
             overrides: args.overrides.clone(),
+            env: args.env.clone(),
             prompt: args.prompt.clone(),
             resume: args.resume,
             credential: args.credential.clone(),

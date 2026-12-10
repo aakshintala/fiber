@@ -57,9 +57,9 @@ pub(crate) struct Held {
 
 /// Runs `start` (`command`) for `workspace`, with `model` and `content`
 /// when the client named them, each of `overrides` passed to the session
-/// as `-c`, in a new worktree of the workspace with
-/// `worktree` (`docs/invocation.md`, "Isolation"). `workspace` is
-/// absolute and an existing directory; anything else is
+/// as `-c`, and each `env` pair carried to the session in order, in a new
+/// worktree of the workspace with `worktree` (`docs/invocation.md`, "Isolation").
+/// `workspace` is absolute and an existing directory; anything else is
 /// `invalid_arguments`. With `continues` naming a session, the session
 /// runs in that session's recorded worktree instead: `continues` naming
 /// the new session itself, `continues` with `worktree` true, a session
@@ -84,6 +84,7 @@ pub(crate) fn run_with_pre_session_exit(
     workspace: &str,
     model: Option<&str>,
     overrides: &[&str],
+    env: &[&str],
     worktree: bool,
     content: Option<&Value>,
     continues: Option<&SessionId>,
@@ -125,6 +126,7 @@ pub(crate) fn run_with_pre_session_exit(
         workspace_path,
         model,
         overrides,
+        env,
         worktree,
         continues,
         supervised,

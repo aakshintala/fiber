@@ -95,13 +95,11 @@ impl App {
             overrides.push(format!("providers.\"{provider}\".credential={label}"));
         }
         let start = Start {
-            workspace: status.workspace,
             model: Some(status.model),
             overrides: (!overrides.is_empty()).then_some(overrides),
             worktree: Some(false),
             continues: self.panel_state.worktree().then(|| old.clone()),
-            supervised: None,
-            content: None,
+            ..Start::new(status.workspace)
         };
         let id = support::mint("c_");
         self.panel_state

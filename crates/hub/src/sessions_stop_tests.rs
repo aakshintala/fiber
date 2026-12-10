@@ -66,7 +66,7 @@ impl Temp {
 fn start(starter: &FakeStarter, n: u64) -> SessionId {
     let id = SessionId::parse((testkit::id(n)).as_str()).expect("canonical session ID");
     starter
-        .start(&id, Path::new("/w"), None, &[], false, None, false)
+        .start(&id, Path::new("/w"), None, &[], &[], false, None, false)
         .unwrap();
     id
 }
@@ -759,6 +759,7 @@ fn a_session_started_mid_scan_is_shut_down_by_the_rescan() {
                 &second_for_hook,
                 Path::new("/w"),
                 None,
+                &[],
                 &[],
                 false,
                 None,

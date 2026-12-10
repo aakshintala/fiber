@@ -678,6 +678,7 @@ fn start_runs_the_recorded_path() {
         &workspace,
         None,
         &[],
+        &[],
         false,
         None,
         false,
@@ -696,6 +697,7 @@ fn start_command_passes_each_override_as_its_own_dash_c_in_order() {
         Path::new("/w"),
         Some("fake/m"),
         &["retry.attempts=2", "model=fake/m2"],
+        &[],
         false,
         None,
         false,
@@ -721,6 +723,7 @@ fn start_command_passes_each_override_as_its_own_dash_c_in_order() {
         Path::new("/w"),
         None,
         &[],
+        &[],
         false,
         None,
         false,
@@ -729,6 +732,35 @@ fn start_command_passes_each_override_as_its_own_dash_c_in_order() {
     assert_eq!(
         args_of(&bare),
         ["session", "--id=s_0123456789abcdef", "--workspace=/w"]
+    );
+}
+
+#[test]
+fn start_command_passes_each_client_environment_pair_in_order() {
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
+    let command = start_command(
+        Path::new("/bin/fiber"),
+        &id,
+        Path::new("/w"),
+        None,
+        &[],
+        &["FIRST=one=tail", "SECOND="],
+        false,
+        None,
+        false,
+        false,
+    );
+
+    assert_eq!(
+        args_of(&command),
+        [
+            "session",
+            "--id=s_0123456789abcdef",
+            "--workspace=/w",
+            "--env=FIRST=one=tail",
+            "--env=SECOND=",
+        ]
     );
 }
 
@@ -851,6 +883,7 @@ fn start_runs_with_the_published_environment_and_the_flag() {
         &SessionId::parse("s_e8bc163c82eee187").expect("canonical session ID"),
         &workspace,
         None,
+        &[],
         &[],
         false,
         None,
@@ -1011,6 +1044,7 @@ fn an_inherited_environment_runs_without_the_flag() {
         &workspace,
         None,
         &[],
+        &[],
         false,
         None,
         false,
@@ -1109,6 +1143,7 @@ fn start_command_passes_continues_only_when_set() {
         Path::new("/w"),
         None,
         &[],
+        &[],
         false,
         Some(&old),
         false,
@@ -1128,6 +1163,7 @@ fn start_command_passes_continues_only_when_set() {
         &id,
         Path::new("/w"),
         None,
+        &[],
         &[],
         false,
         None,
@@ -1151,6 +1187,7 @@ fn start_command_passes_worktree_only_when_set() {
         Path::new("/w"),
         None,
         &[],
+        &[],
         true,
         None,
         false,
@@ -1162,6 +1199,7 @@ fn start_command_passes_worktree_only_when_set() {
         &id,
         Path::new("/w"),
         None,
+        &[],
         &[],
         false,
         None,
@@ -1225,6 +1263,7 @@ fn start_command_passes_supervised_only_when_set() {
         Path::new("/w"),
         None,
         &[],
+        &[],
         false,
         None,
         true,
@@ -1236,6 +1275,7 @@ fn start_command_passes_supervised_only_when_set() {
         &id,
         Path::new("/w"),
         None,
+        &[],
         &[],
         false,
         None,

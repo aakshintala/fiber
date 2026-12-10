@@ -71,9 +71,10 @@ pub(crate) fn builtin(
         fiber_home: home.to_path_buf(),
     }));
     let images = session_images(fiber.clone(), artifacts, None);
-    builtin_timed(
+    builtin_timed_with_env(
         fiber,
         session_id,
+        Vec::new(),
         home,
         workspace,
         artifacts,
@@ -113,6 +114,7 @@ pub(crate) fn session_images(
 /// count/cut call as `picture.run` when `timing` is present and observing
 /// each `web_fetch` request as `web_fetch` when `debug` is present.
 /// `images` is the shared child already used by MCP startup.
+#[cfg(test)]
 #[allow(
     clippy::too_many_arguments,
     reason = "one session's built-ins need Fiber home and the recorded executable alongside the session's own paths"
@@ -120,6 +122,56 @@ pub(crate) fn session_images(
 pub(crate) fn builtin_timed(
     fiber: PathBuf,
     session_id: contract::SessionId,
+    home: &Path,
+    workspace: &Path,
+    artifacts: &Path,
+    clock: &Arc<dyn Clock>,
+    jobs: &Arc<jobs::Registry>,
+    locks: &Arc<tools::PathLocks>,
+    images: Arc<dyn contract::images::Images>,
+    web_search: Option<(Arc<dyn Tool>, ToolInfo)>,
+    delegates: &crate::delegates::Delegates,
+    skills: Arc<dyn contract::skills::Skills>,
+    timing: Option<Timing>,
+    debug: Option<Arc<dyn contract::diag::DebugLog>>,
+    shell_read_only: crate::settings::ShellReadOnly,
+    sandbox: crate::settings::SandboxHandle,
+    protection: Option<Arc<tools::ProtectedPaths>>,
+    seen: std::collections::BTreeMap<PathBuf, u64>,
+    host: Option<Arc<dyn contract::keeper::CommandHost>>,
+) -> Result<SessionTools, Failure> {
+    builtin_timed_with_env(
+        fiber,
+        session_id,
+        Vec::new(),
+        home,
+        workspace,
+        artifacts,
+        clock,
+        jobs,
+        locks,
+        images,
+        web_search,
+        delegates,
+        skills,
+        timing,
+        debug,
+        shell_read_only,
+        sandbox,
+        protection,
+        seen,
+        host,
+    )
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one session's built-ins need Fiber home and the recorded executable alongside the session's own paths"
+)]
+pub(crate) fn builtin_timed_with_env(
+    fiber: PathBuf,
+    session_id: contract::SessionId,
+    session_env: Vec<String>,
     home: &Path,
     workspace: &Path,
     artifacts: &Path,
@@ -160,8 +212,18 @@ pub(crate) fn builtin_timed(
     // shell classifies from the person's `shell.read_only` entries beside
     // the built-in list; the driver runs the person's own command and is
     // not classified for review, so it stays unlisted.
+    // The model's shell is the only child-command boundary that receives
+    // client pairs; internal callers carry validated NAME=value entries.
+    let session_env = session_env
+        .into_iter()
+        .filter_map(|pair| {
+            pair.split_once('=')
+                .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        })
+        .collect();
     let mut shell = tools::Shell::new(workspace.to_path_buf(), Arc::clone(clock))
         .with_session_id(session_id)
+        .with_session_env(session_env)
         .with_search(fiber.clone())
         .with_jobs(moves)
         .with_artifacts(artifacts.to_path_buf())

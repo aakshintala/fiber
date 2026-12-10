@@ -308,12 +308,13 @@ impl Starter for GateStarter {
         workspace: &std::path::Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,
     ) -> std::io::Result<Box<dyn crate::Started>> {
         self.inner.start(
-            id, workspace, model, overrides, worktree, continues, supervised,
+            id, workspace, model, overrides, env, worktree, continues, supervised,
         )
     }
 
@@ -542,6 +543,7 @@ impl Starter for FailRewind {
         _workspace: &std::path::Path,
         _model: Option<&str>,
         _overrides: &[&str],
+        _env: &[&str],
         _worktree: bool,
         _continues: Option<&SessionId>,
         _supervised: bool,
@@ -1146,12 +1148,13 @@ impl Starter for SignalSecondRewind {
         workspace: &std::path::Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,
     ) -> std::io::Result<Box<dyn crate::Started>> {
         self.inner.start(
-            id, workspace, model, overrides, worktree, continues, supervised,
+            id, workspace, model, overrides, env, worktree, continues, supervised,
         )
     }
 
@@ -2908,12 +2911,13 @@ impl Starter for RetryGate {
         workspace: &std::path::Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,
     ) -> std::io::Result<Box<dyn crate::Started>> {
         self.inner.start(
-            id, workspace, model, overrides, worktree, continues, supervised,
+            id, workspace, model, overrides, env, worktree, continues, supervised,
         )
     }
 
@@ -3152,12 +3156,13 @@ impl Starter for FailOnceThenBind {
         workspace: &std::path::Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,
     ) -> std::io::Result<Box<dyn crate::Started>> {
         self.inner.start(
-            id, workspace, model, overrides, worktree, continues, supervised,
+            id, workspace, model, overrides, env, worktree, continues, supervised,
         )
     }
 

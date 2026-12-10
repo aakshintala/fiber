@@ -54,6 +54,10 @@ pub struct FinalMessage {
 pub struct SessionStarted {
     /// The workspace root.
     pub workspace: String,
+    /// The environment pairs supplied by the client, in received order.
+    /// Values are plain text in the session log and must not contain secrets.
+    #[serde(default)]
+    pub env: Vec<String>,
     /// The environment variables the session runs commands with, without
     /// their values (`docs/invocation.md`, "A session's environment").
     pub variables: Variables,
@@ -77,6 +81,23 @@ pub struct SessionStarted {
     /// "Supervised sessions"): fixed at `start`, kept across a resume.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub supervised: bool,
+}
+
+impl SessionStarted {
+    /// Builds a `session_started` event with its required fields set.
+    #[must_use]
+    pub fn new(workspace: String, variables: Variables) -> Self {
+        Self {
+            workspace,
+            env: Vec::new(),
+            variables,
+            parent: None,
+            forked_from: None,
+            rewind: None,
+            worktree: None,
+            supervised: false,
+        }
+    }
 }
 
 /// `workspace_identified`: the repository roots of the session's workspace,

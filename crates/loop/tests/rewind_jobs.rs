@@ -238,17 +238,19 @@ fn resume_b(
     let dir = log.dir().to_path_buf();
     log.append(
         &contract::events::Event::SessionStarted(SessionStarted {
-            workspace: session.workspace.display().to_string(),
-            variables: Variables {
-                path: "/usr/bin:/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent,
             forked_from: from,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                session.workspace.display().to_string(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,

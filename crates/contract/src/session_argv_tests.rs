@@ -127,6 +127,46 @@ fn added_roots_travel_in_fold_order_after_depth() {
 }
 
 #[test]
+fn env_pairs_repeat_in_order_after_added_and_before_login_shell() {
+    let absent = SessionArgv::default();
+    assert!(absent.env.is_empty());
+    assert!(
+        rendered(&absent.to_argv())
+            .iter()
+            .all(|arg| !arg.starts_with("--env="))
+    );
+
+    let empty = SessionArgv {
+        env: Vec::new(),
+        ..SessionArgv::default()
+    };
+    assert!(
+        rendered(&empty.to_argv())
+            .iter()
+            .all(|arg| !arg.starts_with("--env="))
+    );
+
+    let args = SessionArgv {
+        added: vec![PathBuf::from("/shared")],
+        env: vec!["FIRST=one=tail".to_owned(), "SECOND=".to_owned()],
+        login_shell: true,
+        ..SessionArgv::default()
+    };
+    assert_eq!(
+        rendered(&args.to_argv()),
+        [
+            "session",
+            "--id=",
+            "--workspace=",
+            "--added=/shared",
+            "--env=FIRST=one=tail",
+            "--env=SECOND=",
+            "--login-shell",
+        ]
+    );
+}
+
+#[test]
 fn below_and_above_the_dash_c_edge_attach_or_split() {
     let attached = SessionArgv {
         id: SessionId(String::new()),

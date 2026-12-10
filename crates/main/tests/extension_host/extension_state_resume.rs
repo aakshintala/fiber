@@ -39,20 +39,22 @@ fn initial(
     .unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: std::fs::canonicalize(setup.workspace())
-                .unwrap()
-                .display()
-                .to_string(),
-            variables: Variables {
-                path: std::env::var("PATH").unwrap_or_default(),
-                names: vec!["FIBER_TEST_FAKE_KEY".into()],
-                source: VariablesSource::Inherited,
-            },
             parent,
             forked_from,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                std::fs::canonicalize(setup.workspace())
+                    .unwrap()
+                    .display()
+                    .to_string(),
+                Variables {
+                    path: std::env::var("PATH").unwrap_or_default(),
+                    names: vec!["FIBER_TEST_FAKE_KEY".into()],
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,

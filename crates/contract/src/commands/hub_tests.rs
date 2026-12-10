@@ -507,19 +507,53 @@ fn start_reads_supervised_and_refuses_a_misshaped_one() {
 }
 
 #[test]
+fn start_constructor_keeps_workspace_and_defaults_optional_fields() {
+    let start = Start::new(String::from("/work"));
+
+    assert_eq!(start.workspace, "/work");
+    assert_eq!(start.model, None);
+    assert_eq!(start.overrides, None);
+    assert_eq!(start.worktree, None);
+    assert_eq!(start.continues, None);
+    assert_eq!(start.supervised, None);
+    assert_eq!(start.content, None);
+    assert!(start.env.is_empty());
+}
+
+#[test]
+fn start_env_defaults_when_absent_and_omits_an_empty_list() {
+    let absent: Start = serde_json::from_value(json!({"workspace": "/w"})).unwrap();
+    assert!(absent.env.is_empty());
+
+    let empty = Start {
+        env: Vec::new(),
+        ..Start::new("/w".into())
+    };
+    assert_eq!(
+        serde_json::to_value(empty).unwrap(),
+        json!({"workspace": "/w"})
+    );
+}
+
+#[test]
+fn start_env_serializes_in_request_order() {
+    let start = Start {
+        env: vec!["FIRST=one".into(), "SECOND=two".into()],
+        ..Start::new("/w".into())
+    };
+
+    assert_eq!(
+        serde_json::to_value(start).unwrap(),
+        json!({"workspace": "/w", "env": ["FIRST=one", "SECOND=two"]})
+    );
+}
+
+#[test]
 fn start_without_supervised_writes_no_supervised() {
     let line = HubCommandLine {
         id: CommandId("c".into()),
         session_id: None,
-        command: HubCommand::Start(Start {
-            workspace: "/w".into(),
-            model: None,
-            overrides: None,
-            worktree: None,
-            continues: None,
-            supervised: None,
-            content: None,
-        }),
+        command: HubCommand::Start(Start::new("/w".into())),
     };
     assert_eq!(
         serde_json::to_value(&line).unwrap(),

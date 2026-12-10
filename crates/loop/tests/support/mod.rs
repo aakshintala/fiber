@@ -2056,17 +2056,19 @@ impl History {
         self.log
             .append(
                 &Event::SessionStarted(SessionStarted {
-                    workspace: self.workspace.clone(),
-                    variables: Variables {
-                        path: String::new(),
-                        names: Vec::new(),
-                        source: VariablesSource::Inherited,
-                    },
                     parent: None,
                     forked_from: None,
                     rewind: None,
                     worktree: None,
                     supervised: false,
+                    ..SessionStarted::new(
+                        self.workspace.clone(),
+                        Variables {
+                            path: String::new(),
+                            names: Vec::new(),
+                            source: VariablesSource::Inherited,
+                        },
+                    )
                 }),
                 None,
                 None,

@@ -11529,17 +11529,19 @@ struct SeededDelegate {
 /// The parent's opening line: this workspace, no parent, no worktree.
 fn seeded_parent_started(workspace: &str) -> Event {
     Event::SessionStarted(SessionStarted {
-        workspace: workspace.into(),
-        variables: Variables {
-            path: String::new(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: None,
         forked_from: None,
         rewind: None,
         worktree: None,
         supervised: false,
+        ..SessionStarted::new(
+            workspace.into(),
+            Variables {
+                path: String::new(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 
@@ -11587,12 +11589,6 @@ fn seeded_child_started(
     job: &str,
 ) -> Event {
     Event::SessionStarted(SessionStarted {
-        workspace: worktree.into(),
-        variables: Variables {
-            path: String::new(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: Some(Parent {
             session_id: SessionId(parent.into()),
             delegate_id: JobId(job.into()),
@@ -11605,6 +11601,14 @@ fn seeded_child_started(
             repository: Some(repository.into()),
         }),
         supervised: false,
+        ..SessionStarted::new(
+            worktree.into(),
+            Variables {
+                path: String::new(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 

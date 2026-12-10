@@ -34,6 +34,7 @@ pub(crate) fn session_continues(
     new: SessionId,
     old: SessionId,
     overrides: Vec<String>,
+    env: Vec<String>,
     home: &Path,
     workspace: &Path,
     clock: Arc<dyn contract::clock::Clock>,
@@ -82,6 +83,7 @@ pub(crate) fn session_continues(
     match super::session_command::run_new(
         new,
         overrides,
+        env,
         None,
         false,
         Some(recorded),

@@ -1001,6 +1001,7 @@ fn command(fiber: &Path, launched: &jobs::Launched) -> Command {
         delegate_id: Some(launched.job_id.clone()),
         depth: Some(launched.depth),
         added: launched.added.clone(),
+        env: Vec::new(),
         login_shell: r#loop::variables_source() == VariablesSource::LoginShell,
         // Delegates are never supervised: they answer to their parent
         // session, not to a program outside Fiber.

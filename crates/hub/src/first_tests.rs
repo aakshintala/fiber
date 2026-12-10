@@ -84,6 +84,7 @@ fn held(setup: &Setup) -> (String, Held) {
             &workspace,
             None,
             &[],
+            &[],
             false,
             Some(&content),
             None,

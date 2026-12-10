@@ -55,6 +55,7 @@ impl Starter for SpawnStarter {
         workspace: &Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,
@@ -66,6 +67,7 @@ impl Starter for SpawnStarter {
             workspace,
             model,
             overrides,
+            env,
             worktree,
             continues,
             supervised,
@@ -184,9 +186,9 @@ fn login_shell(environment: &Environment) -> bool {
     environment.source == contract::events::VariablesSource::LoginShell
 }
 
-/// The session command a `start` spawns: one `-c` per override, in
-/// order. An override travels through `to_argv`, which keeps a value
-/// starting with `-` attached to its flag.
+/// The session command a `start` spawns: one `-c` per override, and one
+/// hidden `--env` per pair, both in order. Overrides travel through
+/// `to_argv`, which keeps a value starting with `-` attached to its flag.
 #[allow(
     clippy::too_many_arguments,
     reason = "the spawn call takes each launch option once"
@@ -197,6 +199,7 @@ fn start_command(
     workspace: &Path,
     model: Option<&str>,
     overrides: &[&str],
+    env: &[&str],
     worktree: bool,
     continues: Option<&SessionId>,
     supervised: bool,
@@ -209,6 +212,7 @@ fn start_command(
             workspace: workspace.to_path_buf(),
             model: model.map(str::to_owned),
             overrides: overrides.iter().map(|text| (*text).to_owned()).collect(),
+            env: env.iter().map(|text| (*text).to_owned()).collect(),
             worktree,
             continues: continues.cloned(),
             supervised,

@@ -25,7 +25,10 @@ use contract::{ErrorCode, JobId, Seq, clock::Clock, shapes::Failure};
 use log::Log;
 use serde_json::{Value, json};
 
-use super::{chain_seed, enter, enter_worktree, finish, fork_seed, recorded_worktree, recreatable};
+use super::{
+    chain_seed, enter, enter_worktree, finish, fork_seed, recorded_env, recorded_worktree,
+    recreatable,
+};
 use crate::failed;
 use crate::session_command::ResumeStart;
 
@@ -158,17 +161,19 @@ fn session_with(dir: &Path, worktree: Option<Worktree>) -> Log {
     let log = Log::create(&sessions, id, Arc::clone(&clock)).unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: "/nowhere".to_owned(),
-            variables: Variables {
-                path: "/usr/bin:/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree,
             supervised: false,
+            ..SessionStarted::new(
+                "/nowhere".to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
@@ -561,6 +566,25 @@ fn recorded_worktree_reads_the_first_line() {
 }
 
 #[test]
+fn recorded_env_defaults_when_absent() {
+    let home = fakes::TempDir::new("main-resume-recorded-env");
+    let sessions = home.path().join("sessions");
+    let dir = sessions.join("s_0123456789abcdef");
+    let log = session_with(&dir, None);
+    drop(log);
+
+    let path = dir.join("events.jsonl");
+    let contents = std::fs::read_to_string(&path).unwrap();
+    let mut lines: Vec<String> = contents.lines().map(str::to_owned).collect();
+    let mut first: Value = serde_json::from_str(&lines[0]).unwrap();
+    first["payload"].as_object_mut().unwrap().remove("env");
+    lines[0] = serde_json::to_string(&first).unwrap();
+    std::fs::write(&path, format!("{}\n", lines.join("\n"))).unwrap();
+
+    assert_eq!(recorded_env(&dir), Vec::<String>::new());
+}
+
+#[test]
 fn enter_worktree_reports_a_lock_it_cannot_open() {
     let home = fakes::TempDir::new("main-resume-enter");
     let worktree = home.path().join("wt");
@@ -727,17 +751,19 @@ fn latest_parent(home: &fakes::TempDir) -> (PathBuf, SessionId, Seq) {
     let log = Log::create(&sessions, id.clone(), Arc::clone(&clock)).unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: "/nowhere".to_owned(),
-            variables: Variables {
-                path: "/usr/bin:/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/nowhere".to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
@@ -785,12 +811,6 @@ fn continuing_child(
     let log = Log::create(sessions, id.clone(), Arc::clone(&clock)).unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: "/nowhere".to_owned(),
-            variables: Variables {
-                path: "/usr/bin:/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: delegate.then(|| Parent {
                 session_id: parent.clone(),
                 delegate_id: JobId("j_0123456789abcdef".into()),
@@ -806,6 +826,14 @@ fn continuing_child(
             }),
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/nowhere".to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
