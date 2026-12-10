@@ -524,15 +524,7 @@ fn start_without_supervised_writes_no_supervised() {
     let line = HubCommandLine {
         id: CommandId("c".into()),
         session_id: None,
-        command: HubCommand::Start(Start {
-            workspace: "/w".into(),
-            model: None,
-            overrides: None,
-            worktree: None,
-            continues: None,
-            supervised: None,
-            content: None,
-        }),
+        command: HubCommand::Start(Start::new("/w".into())),
     };
     assert_eq!(
         serde_json::to_value(&line).unwrap(),

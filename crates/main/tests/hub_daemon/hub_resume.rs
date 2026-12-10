@@ -882,15 +882,6 @@ fn a_subscribe_through_the_hub_to_an_exited_delegate_is_refused() {
     .unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: fs::canonicalize(setup.workspace())
-                .unwrap()
-                .display()
-                .to_string(),
-            variables: Variables {
-                path: String::new(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: Some(Parent {
                 session_id: SessionId("s_1111111111111111".into()),
                 delegate_id: JobId("j_1".into()),
@@ -899,6 +890,17 @@ fn a_subscribe_through_the_hub_to_an_exited_delegate_is_refused() {
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                fs::canonicalize(setup.workspace())
+                    .unwrap()
+                    .display()
+                    .to_string(),
+                Variables {
+                    path: String::new(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,

@@ -1108,17 +1108,15 @@ fn log_envelope(session: &str, seq: u64, event: &contract::events::Event) -> con
 
 fn started(workspace: &str, parent: Option<contract::events::Parent>) -> contract::events::Event {
     contract::events::Event::SessionStarted(contract::events::SessionStarted {
-        workspace: workspace.to_owned(),
-        variables: contract::events::Variables {
-            path: "/usr/bin".to_owned(),
-            names: Vec::new(),
-            source: contract::events::VariablesSource::Inherited,
-        },
         parent,
-        forked_from: None,
-        rewind: None,
-        worktree: None,
-        supervised: false,
+        ..contract::events::SessionStarted::new(
+            workspace.to_owned(),
+            contract::events::Variables {
+                path: "/usr/bin".to_owned(),
+                names: Vec::new(),
+                source: contract::events::VariablesSource::Inherited,
+            },
+        )
     })
 }
 

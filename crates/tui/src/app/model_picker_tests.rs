@@ -5865,15 +5865,7 @@ fn start_writes_the_hand_built_wire_bytes() {
     use contract::commands::hub::{HubCommand, Start};
     let line = hub_line(
         &CommandId("c_1".to_owned()),
-        HubCommand::Start(Start {
-            workspace: "/w".to_owned(),
-            model: None,
-            overrides: None,
-            worktree: None,
-            continues: None,
-            supervised: None,
-            content: None,
-        }),
+        HubCommand::Start(Start::new("/w".to_owned())),
     );
     assert_eq!(
         line,

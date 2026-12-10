@@ -158,17 +158,19 @@ fn session_with(dir: &Path, worktree: Option<Worktree>) -> Log {
     let log = Log::create(&sessions, id, Arc::clone(&clock)).unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: "/nowhere".to_owned(),
-            variables: Variables {
-                path: "/usr/bin:/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree,
             supervised: false,
+            ..SessionStarted::new(
+                "/nowhere".to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
@@ -727,17 +729,19 @@ fn latest_parent(home: &fakes::TempDir) -> (PathBuf, SessionId, Seq) {
     let log = Log::create(&sessions, id.clone(), Arc::clone(&clock)).unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: "/nowhere".to_owned(),
-            variables: Variables {
-                path: "/usr/bin:/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/nowhere".to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
@@ -785,12 +789,6 @@ fn continuing_child(
     let log = Log::create(sessions, id.clone(), Arc::clone(&clock)).unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: "/nowhere".to_owned(),
-            variables: Variables {
-                path: "/usr/bin:/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: delegate.then(|| Parent {
                 session_id: parent.clone(),
                 delegate_id: JobId("j_0123456789abcdef".into()),
@@ -806,6 +804,14 @@ fn continuing_child(
             }),
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/nowhere".to_owned(),
+                Variables {
+                    path: "/usr/bin:/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
