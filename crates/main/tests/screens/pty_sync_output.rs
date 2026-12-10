@@ -324,7 +324,7 @@ fn byte_marks_start_at_the_write_and_match_across_reads() {
     assert!(matched.byte() > from.byte());
 }
 
-/// Two markers both search from the same pre-write mark, regardless of
+/// Two markers both search from the same pre-marker mark, regardless of
 /// which one arrives first.
 #[test]
 fn byte_marks_preserve_either_marker_order() {
@@ -333,11 +333,12 @@ fn byte_marks_preserve_either_marker_order() {
         (b"first".as_slice(), b"second".as_slice()),
     ] {
         let (_setup, mut run, mut terminal) = attached_run();
-        let from = run.write(b"input");
+        terminal.write_all(b"baseline").unwrap();
+        let from = run.wait_bytes_any(b"baseline", "the baseline marker");
         terminal.write_all(first_marker).unwrap();
         terminal.write_all(second_marker).unwrap();
         let first = run.wait_bytes(from, first_marker, "the first marker");
-        let second = run.wait_bytes(first, second_marker, "the second marker");
+        let second = run.wait_bytes(from, second_marker, "the second marker");
         assert_eq!(first.byte(), from.byte() + first_marker.len());
         assert_eq!(
             second.byte(),
