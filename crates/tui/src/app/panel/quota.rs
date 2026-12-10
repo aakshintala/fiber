@@ -28,6 +28,8 @@ enum Ask {
 #[derive(Debug, Default)]
 pub(crate) struct Query {
     ask: Ask,
+    /// One follow-up view fetch, held until the current view fetch answers.
+    fetch_again: bool,
     answered: Option<Instant>,
     /// The last answer's provider credential labels, in wire order.
     pub(crate) rows: Vec<QuotaInfo>,
@@ -93,18 +95,25 @@ impl App {
             contract::events::Section::CommandAcknowledgements(kind) => match kind {
                 contract::events::CommandAcknowledgement::CommandAccepted => {
                     if let Some(accepted) = super::super::read!(envelope, CommandAccepted) {
+                        let mut refetch = false;
                         // Every quota answer folds into the card, whatever
                         // asked for it: the view's fetch redraws the panel
-                        // card too. Only the panel's own flight is cleared by
-                        // its id.
+                        // card too. Only the matching command id clears the
+                        // flight.
                         if let Some(CommandResult::Quota { quota, notice_at }) = accepted.result {
                             self.panel_state.quota.rows = quota;
                             self.panel_state.quota.notice_at = notice_at;
                         }
                         if matches!(&self.panel_state.quota.ask, Ask::Asked(id) | Ask::Fetching(id) if *id == accepted.command_id)
                         {
+                            refetch = matches!(&self.panel_state.quota.ask, Ask::Fetching(id) if *id == accepted.command_id)
+                                && self.panel_state.quota.fetch_again;
                             self.panel_state.quota.ask = Ask::Idle;
+                            self.panel_state.quota.fetch_again = false;
                             self.panel_state.quota.answered = self.motion().now_instant();
+                        }
+                        if refetch {
+                            return self.quota_fetch();
                         }
                     }
                 }
@@ -112,7 +121,15 @@ impl App {
                     if let Some(rejected) = super::super::read!(envelope, CommandRejected)
                         && let Some(id) = rejected.command_id
                     {
+                        let refetch = matches!(
+                            &self.panel_state.quota.ask,
+                            Ask::Fetching(asked)
+                                if asked.0 == id.0 && self.panel_state.quota.fetch_again
+                        );
                         self.panel_state.quota.refuse(&id.0);
+                        if refetch {
+                            return self.quota_fetch();
+                        }
                     }
                 }
             },
@@ -161,11 +178,11 @@ impl App {
     }
 
     /// Sends one `quota` with `fetch: true`, unless a fetch is already in
-    /// flight: its answer redraws the view. A panel fetch-less query in
-    /// flight is replaced by the fetch, so opening the view always
-    /// fetches. An explicit open retries after a refusal. Never put in
-    /// the conversation's pending commands: the answer folds into the
-    /// panel card's rows by its id.
+    /// flight: a later open queues one fresh fetch after that answer, since
+    /// the provider may join concurrent fetches. A panel fetch-less query in
+    /// flight is replaced by the view fetch. An explicit open retries after
+    /// a refusal. Never put in the conversation's pending commands: the
+    /// answer folds into the panel card's rows by its id.
     fn quota_fetch(&mut self) -> Option<String> {
         if !self.outbox.is_up() {
             return None;
@@ -175,8 +192,10 @@ impl App {
         }
         let query = &mut self.panel_state.quota;
         if matches!(query.ask, Ask::Fetching(_)) {
+            query.fetch_again = true;
             return None;
         }
+        query.fetch_again = false;
         let session = self.session()?.clone();
         let id = CommandId(support::mint("c_"));
         let line = session_line(&id, &session, Command::Quota(QuotaArgs { fetch: true }));
