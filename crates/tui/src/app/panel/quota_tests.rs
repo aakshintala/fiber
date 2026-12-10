@@ -269,7 +269,7 @@ fn no_queries_without_a_card_session_or_live_link() {
 }
 
 #[test]
-fn opening_the_view_sends_fetch_true_and_shares_the_flight() {
+fn opening_the_view_sends_fetch_true_and_queues_a_followup_after_reopen() {
     let mut app = attached();
     let lines = sent(app.quota_view());
     assert_eq!(lines.len(), 1);
@@ -283,8 +283,57 @@ fn opening_the_view_sends_fetch_true_and_shares_the_flight() {
     );
     assert!(app.session_view_open());
     assert!(app.panel_state.quota.fetching());
-    // A second opening shares the in-flight fetch: no new line.
+    // A second opening queues one fresh fetch after the active request answers.
     assert!(sent(app.quota_view()).is_empty());
+    assert!(app.panel_state.quota.fetching());
+}
+
+#[test]
+fn reopening_during_a_view_fetch_queues_one_fresh_fetch_after_its_answer() {
+    let mut app = attached();
+    let first = sent(app.quota_view());
+    let old_id = first[0]["id"].as_str().unwrap();
+    assert!(sent(app.quota_view()).is_empty());
+    let super::Ask::FetchingQueued(queued_id) = &app.panel_state.quota.ask else {
+        panic!("reopening must queue a fetch behind the active request");
+    };
+    assert_eq!(queued_id.0, old_id);
+    assert!(app.panel_state.quota.fetching());
+    answer(&mut app, "c_other");
+    assert!(matches!(
+        &app.panel_state.quota.ask,
+        super::Ask::FetchingQueued(queued_id) if queued_id.0 == old_id
+    ));
+
+    let fresh = queries(app.on_line(session_line(
+        "command_accepted",
+        json!({"command_id": old_id, "result": {"quota": [], "notice_at": 80.0}}),
+    )));
+    assert_eq!(fresh.len(), 1);
+    assert_eq!(fresh[0]["command"], "quota");
+    assert_eq!(fresh[0]["args"], json!({"fetch": true}));
+    assert_ne!(fresh[0]["id"], old_id);
+    assert!(matches!(
+        &app.panel_state.quota.ask,
+        super::Ask::Fetching(fetch_id) if fetch_id.0 == fresh[0]["id"]
+    ));
+}
+
+#[test]
+fn reopening_during_a_rejected_view_fetch_retries_once() {
+    let mut app = attached();
+    let first = sent(app.quota_view());
+    let old_id = first[0]["id"].as_str().unwrap();
+    assert!(sent(app.quota_view()).is_empty());
+
+    let retry = queries(app.on_line(session_line(
+        "command_rejected",
+        json!({"command_id": old_id, "code": "denied", "message": "No."}),
+    )));
+    assert_eq!(retry.len(), 1);
+    assert_eq!(retry[0]["command"], "quota");
+    assert_eq!(retry[0]["args"], json!({"fetch": true}));
+    assert_ne!(retry[0]["id"], old_id);
     assert!(app.panel_state.quota.fetching());
 }
 
@@ -306,7 +355,7 @@ fn opening_the_view_replaces_a_panel_query_in_flight_with_a_fetch() {
     // the fetch's answer.
     answer(&mut app, &panel);
     assert!(app.panel_state.quota.fetching());
-    // A second opening shares the in-flight fetch: no new line.
+    // A second opening queues one fresh fetch after the active request answers.
     assert!(sent(app.quota_view()).is_empty());
 }
 

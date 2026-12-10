@@ -22,6 +22,8 @@ enum Ask {
     Asked(CommandId),
     /// The quota view's `fetch: true` query.
     Fetching(CommandId),
+    /// One more view open arrived while the current fetch was in flight.
+    FetchingQueued(CommandId),
     Refused,
 }
 
@@ -46,7 +48,11 @@ impl Query {
     /// A refusal ends the flight but leaves the cached rows drawn: the
     /// view keeps showing its last answer under a rejected refetch.
     pub(super) fn refuse(&mut self, id: &str) {
-        if matches!(&self.ask, Ask::Asked(asked) | Ask::Fetching(asked) if asked.0 == id) {
+        if matches!(
+            &self.ask,
+            Ask::Asked(asked) | Ask::Fetching(asked) | Ask::FetchingQueued(asked)
+                if asked.0 == id
+        ) {
             self.ask = Ask::Refused;
         }
     }
@@ -54,7 +60,10 @@ impl Query {
     /// Whether a query is in flight: the quota view shows `fetching`
     /// over the cached answer until its answer lands.
     pub(crate) fn fetching(&self) -> bool {
-        matches!(self.ask, Ask::Asked(_) | Ask::Fetching(_))
+        matches!(
+            self.ask,
+            Ask::Asked(_) | Ask::Fetching(_) | Ask::FetchingQueued(_)
+        )
     }
 }
 
@@ -93,18 +102,29 @@ impl App {
             contract::events::Section::CommandAcknowledgements(kind) => match kind {
                 contract::events::CommandAcknowledgement::CommandAccepted => {
                     if let Some(accepted) = super::super::read!(envelope, CommandAccepted) {
+                        let mut refetch = false;
                         // Every quota answer folds into the card, whatever
                         // asked for it: the view's fetch redraws the panel
-                        // card too. Only the panel's own flight is cleared by
-                        // its id.
+                        // card too. Only the matching command id clears the
+                        // flight.
                         if let Some(CommandResult::Quota { quota, notice_at }) = accepted.result {
                             self.panel_state.quota.rows = quota;
                             self.panel_state.quota.notice_at = notice_at;
                         }
-                        if matches!(&self.panel_state.quota.ask, Ask::Asked(id) | Ask::Fetching(id) if *id == accepted.command_id)
-                        {
+                        if matches!(
+                            &self.panel_state.quota.ask,
+                            Ask::Asked(id) | Ask::Fetching(id) | Ask::FetchingQueued(id)
+                                if *id == accepted.command_id
+                        ) {
+                            refetch = matches!(
+                                &self.panel_state.quota.ask,
+                                Ask::FetchingQueued(id) if *id == accepted.command_id
+                            );
                             self.panel_state.quota.ask = Ask::Idle;
                             self.panel_state.quota.answered = self.motion().now_instant();
+                        }
+                        if refetch {
+                            return self.quota_fetch();
                         }
                     }
                 }
@@ -112,7 +132,14 @@ impl App {
                     if let Some(rejected) = super::super::read!(envelope, CommandRejected)
                         && let Some(id) = rejected.command_id
                     {
+                        let refetch = matches!(
+                            &self.panel_state.quota.ask,
+                            Ask::FetchingQueued(asked) if asked.0 == id.0
+                        );
                         self.panel_state.quota.refuse(&id.0);
+                        if refetch {
+                            return self.quota_fetch();
+                        }
                     }
                 }
             },
@@ -136,7 +163,10 @@ impl App {
             return None;
         }
         let query = &self.panel_state.quota;
-        if matches!(query.ask, Ask::Asked(_) | Ask::Fetching(_) | Ask::Refused) {
+        if matches!(
+            query.ask,
+            Ask::Asked(_) | Ask::Fetching(_) | Ask::FetchingQueued(_) | Ask::Refused
+        ) {
             return None;
         }
         let session = self.session()?.clone();
@@ -161,11 +191,11 @@ impl App {
     }
 
     /// Sends one `quota` with `fetch: true`, unless a fetch is already in
-    /// flight: its answer redraws the view. A panel fetch-less query in
-    /// flight is replaced by the fetch, so opening the view always
-    /// fetches. An explicit open retries after a refusal. Never put in
-    /// the conversation's pending commands: the answer folds into the
-    /// panel card's rows by its id.
+    /// flight: a later open queues one fresh fetch after that answer, since
+    /// the provider may join concurrent fetches. A panel fetch-less query in
+    /// flight is replaced by the view fetch. An explicit open retries after
+    /// a refusal. Never put in the conversation's pending commands: the
+    /// answer folds into the panel card's rows by its id.
     fn quota_fetch(&mut self) -> Option<String> {
         if !self.outbox.is_up() {
             return None;
@@ -174,7 +204,11 @@ impl App {
             return None;
         }
         let query = &mut self.panel_state.quota;
-        if matches!(query.ask, Ask::Fetching(_)) {
+        if let Ask::Fetching(id) = &query.ask {
+            query.ask = Ask::FetchingQueued(id.clone());
+            return None;
+        }
+        if matches!(query.ask, Ask::FetchingQueued(_)) {
             return None;
         }
         let session = self.session()?.clone();
