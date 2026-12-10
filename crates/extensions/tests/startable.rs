@@ -11,6 +11,7 @@ fn model(window: Option<u64>, levels: &[ThinkingLevel], protocol: Protocol) -> M
     ModelData {
         is_new: false,
         id: "m".to_owned(),
+        wire_model: None,
         name: None,
         protocol,
         base_url: "http://127.0.0.1:1/v1".to_owned(),

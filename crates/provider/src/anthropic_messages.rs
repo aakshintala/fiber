@@ -106,7 +106,7 @@ impl Messages {
                     &[],
                     format!(
                         "{base_url}/model/{}/invoke-with-response-stream",
-                        crate::wire::path_segment(&endpoint.model)
+                        crate::wire::path_segment(endpoint.request_model())
                     ),
                     |stream, _, sink| decode_bedrock_tracked(stream, sink),
                 )
@@ -115,7 +115,10 @@ impl Messages {
                 (
                     "text/event-stream",
                     &[("anthropic-version", ANTHROPIC_VERSION)],
-                    format!("{base_url}/models/{}:streamRawPredict", endpoint.model),
+                    format!(
+                        "{base_url}/models/{}:streamRawPredict",
+                        endpoint.request_model()
+                    ),
                     |stream, _, sink| decode_tracked(stream, sink),
                 )
             } else {
@@ -319,7 +322,7 @@ fn body(endpoint: &Endpoint, request: &ModelRequest, deferring: bool) -> Vec<u8>
         // Vertex reads the model from the path and the version from the body.
         body.insert("anthropic_version".into(), json!(VERTEX_VERSION));
     } else {
-        body.insert("model".into(), json!(endpoint.model));
+        body.insert("model".into(), json!(endpoint.request_model()));
     }
     if let Some(system) = system(request) {
         body.insert("system".into(), system);

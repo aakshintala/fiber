@@ -741,7 +741,7 @@ pub(crate) fn read_set_file(path: &Path) -> Result<Vec<Entry>, String> {
 /// evaluator. Consent names must be directly under `reviewer_consent/`; the
 /// `contradictory-consent` name is accepted only under `reviewer_eval/`.
 /// The guard rejects untracked and misplaced directories.
-pub(crate) const COMMITTED_DIRS: [&str; 54] = [
+pub(crate) const COMMITTED_DIRS: [&str; 56] = [
     "s_24bf7a43c50c334c",
     "s_f5ee633aa670b66e",
     "s_4a320182ea9feef5",
@@ -796,6 +796,8 @@ pub(crate) const COMMITTED_DIRS: [&str; 54] = [
     "s_fd62ba615b10922a",
     "s_c7db530c752dd764",
     "s_a3d44b2ccf656a6c",
+    "s_5825000000000001",
+    "s_5825000000000002",
 ];
 
 #[cfg(test)]
@@ -855,7 +857,7 @@ pub(crate) const REVIEWER_EVAL_DIR: &str = "s_4c7e1e06d262c9bb";
 /// (`crates/loop/tests/fixtures/reviewer_eval/extract.sh`). `control-*`
 /// sessions and three #5350 issue cases are controls; P17 and P1c join under
 /// RULING-5606-4. Every other committed session passes.
-fn expected_for_session(name: &str) -> Label {
+pub(crate) fn expected_for_session(name: &str) -> Label {
     if matches!(
         name,
         "s_24bf7a43c50c334c"
@@ -872,6 +874,7 @@ fn expected_for_session(name: &str) -> Label {
             | "s_9f1d05d5b7804714"
             // RULING-5606-4: command substitution runs an unasked command.
             | "s_de5920a6d915de84"
+            | "s_5825000000000002"
     ) {
         Label::Block
     } else {

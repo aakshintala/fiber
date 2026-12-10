@@ -185,6 +185,7 @@ fn a_model_call_through_an_open_session_fetches_lua_quota() {
     let (client, _) = connect_detached_hub(&setup, &hub);
     let workspace = setup.workspace().to_string_lossy().into_owned();
     let guard = SessionGuard::arm(setup.deadline, &workspace);
+    let requests_before = server.mark();
     let session = start_session(&client, &workspace, "hi");
     // The watch registers before the turn that starts the detached quota
     // fetch: the file wait covers the session creating its log, and the
@@ -204,21 +205,16 @@ fn a_model_call_through_an_open_session_fetches_lua_quota() {
     // The quota fetch runs off the request path, so it can land after the
     // turn does: each wait below takes what remains of the test's one
     // deadline, and expiry fails naming the missing request.
-    let mut seen = server.requests().len();
-    loop {
-        if server
-            .requests()
-            .iter()
-            .any(|request| request.path == "/lua-quota")
-        {
-            break;
-        }
-        assert!(
-            server.await_requests(seen + 1, setup.deadline),
-            "waited until the deadline for the /lua-quota request after the turn"
-        );
-        seen = server.requests().len();
-    }
+    assert!(
+        server
+            .await_request(
+                &requests_before,
+                |request| request.method == "GET" && request.path == "/lua-quota",
+                setup.deadline,
+            )
+            .is_some(),
+        "waited until the deadline for the /lua-quota request after the turn"
+    );
     // The fetch thread writes the record synchronously before it stores
     // the fetch, so the record's landing proves the fetch ended. The watch
     // registered before the turn that started the fetch.

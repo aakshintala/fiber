@@ -738,16 +738,30 @@ fn debug_ask_records_a_hook_http_call_as_extension() {
     install_test_provider(&setup, &url);
     install_hook_http(&setup, &url);
     configure(&setup, "test/m1", true);
+    let requests_before = server.mark();
     let run = ask(&setup);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let kinds = run.kinds();
     for kind in hook_kinds() {
         assert!(kinds.contains(&kind), "{kind} in {kinds:?}");
     }
-    assert!(
-        server.await_requests(5, setup.deadline),
-        "the hook fetch joins the provider fetches and the model call"
-    );
+    let mut after = requests_before;
+    for (method, path) in [
+        ("GET", "/lua-models"),
+        ("POST", "/lua-token"),
+        ("GET", "/lua-quota"),
+        ("GET", "/lua-quota"),
+        ("POST", "/v1/responses"),
+    ] {
+        let (_, cursor) = server
+            .await_request(
+                &after,
+                |request| request.method == method && request.path == path,
+                setup.deadline,
+            )
+            .unwrap_or_else(|| panic!("waited for {method} {path}"));
+        after = cursor;
+    }
     let id = run.session_id().to_owned();
     let lines = diagnostic_file(&setup, &format!("ask-{id}.log"));
     let hooks: Vec<&Value> = lines

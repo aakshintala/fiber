@@ -322,7 +322,7 @@ fn stable_update_without_a_release() {
         .unwrap()
         .map(|entry| entry.unwrap().file_name())
         .collect::<std::collections::BTreeSet<_>>();
-    let requests_before = world.server.requests().len();
+    let requests_before = world.server.mark();
 
     let (result, _) = world.run("0.1.0", Channel::Stable, false, b"", &World::no_restart);
     let error = result.unwrap_err();
@@ -335,9 +335,9 @@ fn stable_update_without_a_release() {
         error,
         CliError::Extensions(extensions::Error::StableNoRelease)
     ));
-    let requests = world.server.requests();
+    let requests = world.server.requests_since(&requests_before);
     assert_eq!(
-        requests[requests_before..]
+        requests
             .iter()
             .map(|request| (request.method.as_str(), request.path.as_str()))
             .collect::<Vec<_>>(),
@@ -879,7 +879,7 @@ fn update_maps_a_failed_tag_fetch_to_exit_one() {
 #[test]
 fn unlisted_platform_fails_before_any_download() {
     let world = World::new("0.1.0", "0.2.0", "v0.2.0", None, OLD_BINARY);
-    let before = world.server.requests().len();
+    let before = world.server.mark();
     let mut err = Vec::new();
     let result = super::run(
         &world.home,
@@ -912,7 +912,9 @@ fn unlisted_platform_fails_before_any_download() {
     // `docs/releasing.md`, "Updating" step 2: an unlisted platform stops
     // before downloading any archive.
     assert!(
-        world.server.requests()[before..]
+        world
+            .server
+            .requests_since(&before)
             .iter()
             .all(|request| !request.path.contains("/download/")),
         "no archive is downloaded: {:?}",

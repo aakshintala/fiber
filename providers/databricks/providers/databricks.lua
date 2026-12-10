@@ -1,28 +1,25 @@
 -- Databricks AI Gateway model discovery (docs/model-routing.md, "Model
 -- discovery"): one entry per Unity Catalog model service whose
--- `supported_api_types` hold the Responses API or the chat API, routed by
--- data (docs/model-routing.md, "openai-completions facts"): a service the
--- catalog's `chat` rows match as Claude, by its row's `provider_type` or its
--- `claude-` name, is `anthropic-messages` at the Claude URL with
--- `compat.bearer`; one holding the Responses API is `openai-responses` at
--- `/ai-gateway/codex/v1`; a `gemini-4` service holding
--- `mlflow/v1/responses` is `openai-responses` at `/ai-gateway/mlflow/v1`
--- (its chat path drops `reasoning_effort`); the rest are
--- `openai-completions`, the only protocol that writes `reasoning_effort`.
--- A service whose catalog row's `provider_type` is neither `OPENAI` nor
--- `GEMINI_ENTERPRISE` takes `compat.max_tokens`, since those open-weight
--- routes reject `max_completion_tokens`. A service ending `-image`, or
--- matching an `image_generation` row, is left out, as is one with no
--- window: a model without one is left out with `model_invalid`
--- (docs/model-routing.md, "What a provider extension declares"). A kept
--- service whose bare name no serving-endpoint name matches has no legacy
--- endpoint, so the gateway refuses its `databricks-` name; one that takes
--- the chat API is listed under its `system.ai.` service name instead, on
--- Anthropic Messages for Claude when advertised, Open Responses for Gemini
--- 4 when `mlflow/v1/responses` is advertised, and chat completions for the
--- rest. A service that takes only the Responses API is left out. Each is
--- named once in the diagnostic log (docs/model-routing.md,
--- "Model discovery"). Gateway metadata comes only from
+-- `supported_api_types` hold the Responses API or the chat API. With a legacy
+-- serving endpoint, data routes a Claude service to `anthropic-messages` at
+-- the Claude URL, a service with the Responses API to `openai-responses` at
+-- `/ai-gateway/codex/v1`, a `gemini-4` service with `mlflow/v1/responses` to
+-- `openai-responses` at `/ai-gateway/mlflow/v1`, and other services to
+-- `openai-completions`. The chat path drops `reasoning_effort`, so Gemini 4
+-- uses Responses when that surface is advertised. A service whose catalog
+-- row's `provider_type` is neither `OPENAI` nor `GEMINI_ENTERPRISE` takes
+-- `compat.max_tokens`, since those open-weight routes reject
+-- `max_completion_tokens`. A service ending `-image`, or matching an
+-- `image_generation` row, is left out, as is one with no window: a model
+-- without one is left out with `model_invalid`
+-- (docs/model-routing.md, "What a provider extension declares"). A
+-- chat-capable service without a legacy endpoint keeps the stable `databricks-`
+-- id and sends `system.ai.` only as `wire_model`. It uses Anthropic Messages
+-- for Claude when advertised, Open Responses for Gemini 4 when
+-- `mlflow/v1/responses` is advertised, and chat completions for the rest. A
+-- service with no callable surface is retained with `omit_reason` and named
+-- once in the diagnostic log (docs/model-routing.md, "Model discovery").
+-- Gateway metadata comes only from
 -- the external-provider catalog, matched by `modelKey` and `metadataFor`;
 -- the context-window pair 922000/128000 reads as 1,050,000. Discovery
 -- pages each endpoint's `next_page_token` back as `page_token`, at most 20
@@ -518,7 +515,6 @@ fiber.provider("databricks", {
         thinking = module
       end
       local list = {}
-      local renamed = {}
       local omitted = {}
       for _, service in ipairs(services) do
         local entry = entry_for(service, catalog, image_keys, thinking)
@@ -527,18 +523,14 @@ fiber.provider("databricks", {
           if endpoint_keys[model_key(bare)] then
             list[#list + 1] = entry
           elseif has_api(service.supported_api_types, "mlflow/v1/chat/completions") then
-            -- No legacy serving endpoint backs the service, so the
-            -- gateway refuses its `databricks-` name with "available
-            -- only via Unity Gateway". The service still answers by its
-            -- service name, on the route its documented effort
-            -- interface names: Anthropic Messages for a Claude service,
-            -- where adaptive thinking works; the gateway's Open Responses
-            -- surface for a Gemini 4 service, whose chat-completions path
-            -- drops `reasoning_effort`; and the chat route for the rest,
-            -- where a Claude service keeps no thinking levels because the
-            -- route rejects `reasoning_effort` for Claude models.
+            -- No legacy endpoint backs this callable Gateway service. Keep
+            -- its stable id, send the service name on the request, and route
+            -- by the advertised surface: Anthropic Messages for Claude when
+            -- listed, Open Responses for Gemini 4 when listed, chat for the
+            -- rest. Claude's chat route drops Claude-only compatibility and
+            -- thinking options.
             local was_claude = entry.protocol == "anthropic-messages"
-            entry.id = "system.ai." .. bare
+            entry.wire_model = "system.ai." .. bare
             if was_claude and has_api(service.supported_api_types, "anthropic/v1/messages") then
               entry.base_url = SCHEME .. "{workspace}" .. "/ai-gateway/anthropic/v1"
             elseif gemini4_on_responses(bare, service) then
@@ -561,20 +553,12 @@ fiber.provider("databricks", {
               end
             end
             list[#list + 1] = entry
-            renamed[#renamed + 1] = entry.id
           else
             entry.omit_reason = "no serving endpoint with a matching name"
             list[#list + 1] = entry
             omitted[#omitted + 1] = entry.id
           end
         end
-      end
-      table.sort(renamed)
-      for _, id in ipairs(renamed) do
-        host.log(
-          "databricks models: " .. id
-            .. " has no serving endpoint; listed under its service name"
-        )
       end
       table.sort(omitted)
       for _, id in ipairs(omitted) do

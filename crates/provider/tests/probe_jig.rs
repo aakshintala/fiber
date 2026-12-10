@@ -164,9 +164,14 @@ fn probe_once(
     let url = format!("{}/v1", server.url());
     let mut args = vec![protocol, url.as_str(), "probe-model", key.as_str()];
     args.extend(extra.iter().copied());
+    let before = server.mark();
     let out = run_jig(&args);
-    let count = server.requests().len();
-    let bodies = (0..count).map(|n| body_text(&server, n)).collect();
+    let requests = server.requests_since(&before);
+    let count = requests.len();
+    let bodies = requests
+        .iter()
+        .map(|request| String::from_utf8_lossy(&request.body).into_owned())
+        .collect();
     (out, count, bodies)
 }
 

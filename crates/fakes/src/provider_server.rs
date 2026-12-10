@@ -9,7 +9,7 @@ use std::io;
 use std::net::SocketAddr;
 #[cfg(test)]
 use std::sync::mpsc;
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 /// A lock that outlives a panicked holder: the state is plain data, and a
 /// test thread that panicked has already failed its test.
@@ -180,6 +180,8 @@ struct State {
     /// The next responder turn, assigned with request recording.
     next_responder_turn: u64,
     requests: Vec<Request>,
+    /// Recorded replies whose send attempt has not ended.
+    pending: usize,
     /// The request-recording time relative to `started_at`, in request order.
     request_times: Vec<Duration>,
     /// The provider server's start on its injected clock.
@@ -216,6 +218,7 @@ impl Default for State {
             responder: None,
             fallback: None,
             requests: Vec::new(),
+            pending: 0,
             request_times: Vec::new(),
             started_at,
             next_responder_turn: 0,
@@ -231,6 +234,14 @@ impl Default for State {
             acks: None,
         }
     }
+}
+
+/// A cursor in one provider server's arrival history.
+///
+/// Marks are opaque and cannot be used with another [`ProviderServer`].
+pub struct RequestMark {
+    server: Weak<Mutex<State>>,
+    position: usize,
 }
 
 /// How long an ordered responder turn waits before the gate stalls. This
@@ -348,6 +359,14 @@ pub struct ProviderServer {
     state: Arc<Mutex<State>>,
     arrived: Arc<Condvar>,
     turns: Arc<ResponderTurns>,
+}
+
+fn request_wait_should_end(timed_out: bool, request_count: usize, cursor: usize) -> bool {
+    timed_out && request_count <= cursor
+}
+
+fn has_pending_replies(pending: usize) -> bool {
+    pending > 0
 }
 
 impl ProviderServer {
@@ -479,6 +498,87 @@ impl ProviderServer {
         lock(&self.state).requests.clone()
     }
 
+    /// Marks the end of the current request arrival history.
+    pub fn mark(&self) -> RequestMark {
+        let state = lock(&self.state);
+        RequestMark {
+            server: Arc::downgrade(&self.state),
+            position: state.requests.len(),
+        }
+    }
+
+    /// Every request recorded after `after`, in arrival order.
+    ///
+    /// # Panics
+    ///
+    /// Panics clearly if `after` belongs to another provider server.
+    pub fn requests_since(&self, after: &RequestMark) -> Vec<Request> {
+        self.validate_mark(after);
+        lock(&self.state)
+            .requests
+            .iter()
+            .skip(after.position)
+            .cloned()
+            .collect()
+    }
+
+    /// Waits, at most what remains of `deadline`, for the first matching
+    /// request after `after`. The returned mark is immediately after the
+    /// match, so a later wait can examine every later arrival.
+    ///
+    /// # Panics
+    ///
+    /// Panics clearly if `after` belongs to another provider server. A
+    /// panic from `predicate` propagates to the caller.
+    pub fn await_request(
+        &self,
+        after: &RequestMark,
+        predicate: impl Fn(&Request) -> bool,
+        deadline: Deadline,
+    ) -> Option<(Request, RequestMark)> {
+        self.validate_mark(after);
+        let mut cursor = after.position;
+        loop {
+            let request = {
+                let mut state = lock(&self.state);
+                loop {
+                    if let Some(request) = state.requests.get(cursor) {
+                        break request.clone();
+                    }
+                    let remaining = deadline.left();
+                    if remaining.is_zero() {
+                        return None;
+                    }
+                    let (next, timeout) = self
+                        .arrived
+                        .wait_timeout(state, remaining)
+                        .unwrap_or_else(PoisonError::into_inner);
+                    state = next;
+                    if request_wait_should_end(timeout.timed_out(), state.requests.len(), cursor) {
+                        return None;
+                    }
+                }
+            };
+            cursor += 1;
+            if predicate(&request) {
+                return Some((
+                    request,
+                    RequestMark {
+                        server: Arc::downgrade(&self.state),
+                        position: cursor,
+                    },
+                ));
+            }
+        }
+    }
+
+    fn validate_mark(&self, mark: &RequestMark) {
+        assert!(
+            Weak::ptr_eq(&mark.server, &Arc::downgrade(&self.state)),
+            "request mark belongs to a different ProviderServer"
+        );
+    }
+
     /// The request paths with their elapsed recording times, in arrival
     /// order. Returns `None` when the state lock is busy, so timeout
     /// diagnostics never wait behind the server they are inspecting.
@@ -518,6 +618,19 @@ impl ProviderServer {
             .wait_timeout_while(guard, within, |state| state.requests.len() < count)
             .unwrap_or_else(PoisonError::into_inner);
         guard.requests.len() >= count
+    }
+
+    /// Waits, at most what remains of `deadline`, until no recorded reply
+    /// is still unfinished. True once every send attempt ended; false at
+    /// the deadline. Idle admits at once.
+    pub fn await_idle(&self, deadline: Deadline) -> bool {
+        let within = deadline.left();
+        let guard = lock(&self.state);
+        let (guard, _) = self
+            .arrived
+            .wait_timeout_while(guard, within, |state| has_pending_replies(state.pending))
+            .unwrap_or_else(PoisonError::into_inner);
+        guard.pending == 0
     }
 
     /// Holds every response until [`ProviderServer::release`]. A request is
@@ -686,6 +799,20 @@ fn invalid_openai_properties(request: &ParsedRequest) -> bool {
         })
 }
 
+struct PendingReply<'a> {
+    state: &'a Mutex<State>,
+    arrived: &'a Condvar,
+}
+
+impl Drop for PendingReply<'_> {
+    fn drop(&mut self) {
+        let mut state = lock(self.state);
+        state.pending -= 1;
+        drop(state);
+        self.arrived.notify_all();
+    }
+}
+
 /// Serves one connection: records the request under the state lock, then
 /// answers from the script, the routes, the responder or the fallback. A
 /// malformed body is the client's bug: it is recorded with its decoded
@@ -735,6 +862,7 @@ fn serve(
             .saturating_duration_since(state.started_at);
         state.requests.push(record);
         state.request_times.push(received);
+        state.pending += 1;
         arrived.notify_all();
         match malformed {
             Some(why) => Answer::Response(Response::status(
@@ -769,6 +897,7 @@ fn serve(
             },
         }
     };
+    let _pending = PendingReply { state, arrived };
     let response = match answer {
         Answer::Response(response) => response,
         Answer::Responder {

@@ -1,0 +1,66 @@
+{
+  "call": {
+    "provider": "databricks",
+    "function": "models",
+    "arg": {
+      "key": "dapi-test",
+      "placeholders": {
+        "workspace": "workspace.example.invalid"
+      }
+    }
+  },
+  "host": {
+    "http": [
+      {
+        "request": {
+          "method": "GET",
+          "url": "https://workspace.example.invalid/api/2.1/unity-catalog/model-services?parent=schemas%2Fsystem.ai&page_size=100",
+          "headers": {
+            "authorization": "Bearer dapi-test",
+            "Databricks-Ai-Gateway-Request-Tags": "{\"source\":\"fiber\"}"
+          }
+        },
+        "reply": {
+          "status": 200,
+          "body": "{\"model_services\":[{\"name\":\"model-services/system.ai.alpha\",\"supported_api_types\":[\"openai/v1/responses\",\"mlflow/v1/chat/completions\"]}]}"
+        }
+      },
+      {
+        "request": {
+          "method": "GET",
+          "url": "https://workspace.example.invalid/api/ai-gateway/v2/external-provider-models?page_size=1000",
+          "headers": {
+            "authorization": "Bearer dapi-test",
+            "Databricks-Ai-Gateway-Request-Tags": "{\"source\":\"fiber\"}"
+          }
+        },
+        "reply": {
+          "status": 200,
+          "body": "{\"models\":[{\"model_name\":\"alpha\",\"mode\":\"chat\",\"provider_type\":\"OPENAI\",\"context_window\":{\"max_input\":64000,\"max_output\":8000}}]}"
+        }
+      },
+      {
+        "request": {
+          "method": "GET",
+          "url": "https://workspace.example.invalid/api/2.0/serving-endpoints",
+          "headers": {
+            "authorization": "Bearer dapi-test",
+            "Databricks-Ai-Gateway-Request-Tags": "{\"source\":\"fiber\"}"
+          }
+        },
+        "reply": {
+          "status": 200,
+          "body": "{\"endpoints\":[]}"
+        }
+      }
+    ]
+  },
+  "returns": [
+    {
+      "id": "databricks-alpha",
+      "wire_model": "system.ai.alpha",
+      "protocol": "openai-completions",
+      "base_url": "https://{workspace}/ai-gateway/mlflow/v1"
+    }
+  ]
+}

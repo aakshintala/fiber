@@ -65,7 +65,7 @@ pub use process_group::{
     POLL, ProcessRow, WATCHDOG_SCRIPT, group_alive, group_empties, kill_group, kill_matching,
     kill_pid, matching, matching_exits, pid_alive, pids_exit, process_row, try_matching_exits,
 };
-pub use provider_server::{ProviderServer, Request, Response, fingerprint};
+pub use provider_server::{ProviderServer, Request, RequestMark, Response, fingerprint};
 pub use raw_http_server::RawHttpServer;
 pub use record::write_record;
 pub use rerun::{rerun, rerun_prepared, rerun_within};

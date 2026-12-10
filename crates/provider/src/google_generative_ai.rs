@@ -73,7 +73,7 @@ impl Gemini {
             format!(
                 "{}/models/{}:streamGenerateContent?alt=sse",
                 endpoint.base_url.trim_end_matches('/'),
-                endpoint.model
+                endpoint.request_model()
             ),
             headers,
             body,

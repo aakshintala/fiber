@@ -2868,6 +2868,84 @@ fn add_lua_with_a_data_file_replaces_only_models() {
 }
 
 #[test]
+fn wire_model_survives_admission() {
+    let wire_model = "system.ai.discovered";
+    let setup = Setup::new();
+    let mut providers = lua_only(
+        &setup,
+        "srclua",
+        "acme-ext",
+        "acme",
+        &["http://127.0.0.1:1/v1"],
+    );
+    let lua = lua_acme(
+        &setup,
+        "ext",
+        &format!(
+            r#"{{ {{ id = "discovered", protocol = "openai-responses",
+             base_url = "http://127.0.0.1:1/v1", context_window = 1000,
+             wire_model = "{wire_model}" }} }}"#
+        ),
+    );
+    let notices = providers.add_lua(
+        "acme-ext",
+        &lua,
+        &config(&setup, &[]),
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers
+            .resolve("acme/discovered")
+            .unwrap()
+            .model
+            .wire_model
+            .as_deref(),
+        Some(wire_model)
+    );
+
+    let setup = Setup::new();
+    let mut providers = lua_only(
+        &setup,
+        "srclua",
+        "acme-ext",
+        "acme",
+        &["http://127.0.0.1:1/v1"],
+    );
+    write_model_cache(
+        &setup.home(),
+        "acme",
+        &json!([{
+            "id": "cached",
+            "protocol": "openai-responses",
+            "base_url": "http://127.0.0.1:1/v1",
+            "context_window": 1000,
+            "wire_model": wire_model
+        }]),
+    )
+    .unwrap();
+    let lua = lua_acme(&setup, "ext", r#"error("must not run")"#);
+    let notices = providers.add_lua(
+        "acme-ext",
+        &lua,
+        &config(&setup, &[]),
+        &fakes::children::grouped_output,
+        &|_| None,
+    );
+    assert!(notices.is_empty(), "{notices:?}");
+    assert_eq!(
+        providers
+            .resolve("acme/cached")
+            .unwrap()
+            .model
+            .wire_model
+            .as_deref(),
+        Some(wire_model)
+    );
+}
+
+#[test]
 fn add_lua_leaves_out_an_invalid_model_with_a_notice() {
     let setup = Setup::new();
     let mut providers = lua_only(

@@ -661,19 +661,35 @@ fn a_second_session_declares_cached_remote_tools_without_starting() {
     setup.configure(&json!({"remote": {"url": format!("{}/mcp", mcp.url())}}));
 
     // The first session populates the cache with a session start.
+    let first_session = mcp.mark();
     let first = setup.run(&["ask", "hi"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
-    let before = mcp.requests().len();
-    assert!(before >= 3, "the first session lists: {before}");
+    assert!(
+        mcp.await_request(
+            &first_session,
+            |request| request.method == "DELETE" && request.path == "/mcp",
+            setup.deadline,
+        )
+        .is_some(),
+        "the first session's MCP goodbye DELETE was recorded"
+    );
+    assert!(
+        mcp.await_idle(setup.deadline),
+        "the first session's MCP replies finished"
+    );
+    assert!(
+        mcp.requests_since(&first_session).len() >= 3,
+        "the first session lists tools"
+    );
+    let second_session = mcp.mark();
 
     // The second session declares from the cache: the model calls
     // nothing, and the MCP server records no request.
     let run = setup.run(&["ask", "hi"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_hello_kinds(&run, &[]);
-    assert_eq!(
-        mcp.requests().len(),
-        before,
+    assert!(
+        mcp.requests_since(&second_session).is_empty(),
         "a cached server starts on its first call only"
     );
     let preamble = run.first("preamble_built");

@@ -402,6 +402,60 @@ impl Setup {
         std::fs::read_to_string(self.dir.path().join("requests.log")).unwrap_or_default()
     }
 
+    /// Marks the current end of the fixture's newline-delimited request log.
+    pub(crate) fn mark(&self) -> RequestLogMark {
+        RequestLogMark {
+            line: self.requests().lines().count(),
+        }
+    }
+
+    /// Returns the fixture's request lines after `after`, in file order.
+    pub(crate) fn requests_since(&self, after: &RequestLogMark) -> Vec<String> {
+        self.requests()
+            .lines()
+            .skip(after.line)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Waits for the first request line after `after` matching `predicate`.
+    /// The returned mark points immediately after the matching line.
+    #[track_caller]
+    pub(crate) fn await_request(
+        &self,
+        after: &RequestLogMark,
+        predicate: impl Fn(&str) -> bool + Send + 'static,
+    ) -> (String, RequestLogMark) {
+        let path = self.dir.path().join("requests.log");
+        let mut line = after.line;
+        let result = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let found = std::sync::Arc::clone(&result);
+        await_until("a matching MCP request", move || {
+            let log = std::fs::read_to_string(&path).unwrap_or_default();
+            for (index, request) in log.lines().enumerate().skip(line) {
+                line = index + 1;
+                if predicate(request) {
+                    *found.lock().expect("the request mark result") =
+                        Some((request.to_owned(), RequestLogMark { line }));
+                    return true;
+                }
+            }
+            false
+        });
+        let result = match std::sync::Arc::try_unwrap(result) {
+            Ok(result) => result,
+            Err(_) => panic!("the request wait released its result"),
+        };
+        let result = match result.into_inner() {
+            Ok(result) => result,
+            Err(_) => panic!("the request mark result is not poisoned"),
+        };
+        match result {
+            Some(result) => result,
+            None => panic!("the request wait found its line"),
+        }
+    }
+
     /// Waits until the log holds `count` lines naming `method`.
     #[track_caller]
     pub(crate) fn await_requests(&self, method: &str, count: usize) {
@@ -546,6 +600,12 @@ impl contract::mcp_tokens::HeldTokenFile for FakeHeld {
     }
 }
 
+/// An opaque cursor into one setup's newline-delimited request log.
+#[derive(Clone, Copy)]
+pub(crate) struct RequestLogMark {
+    line: usize,
+}
+
 /// Waits until `probe` holds, polling inside one `within`: the crate's one
 /// poll loop. `probe` runs on the watcher's thread; the deadline names the
 /// wait and the failure names what was waited for.
@@ -562,4 +622,44 @@ pub(crate) fn await_until(what: &str, mut probe: impl FnMut() -> bool + Send + '
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Setup;
+
+    #[test]
+    fn request_log_marks_preserve_order_and_stop_after_the_first_match() {
+        let setup = Setup::new();
+        setup.write("requests.log", "{\"method\":\"before\"}\n");
+        let after = setup.mark();
+        let unmatched = "{\"method\":\"unmatched\"}";
+        let first_match = "{\"method\":\"wanted\",\"id\":1}";
+        let later_match = "{\"method\":\"wanted\",\"id\":2}";
+        let mut log = std::fs::OpenOptions::new()
+            .append(true)
+            .open(setup.dir.path().join("requests.log"))
+            .expect("requests.log opens for append");
+        use std::io::Write as _;
+        writeln!(log, "{unmatched}").expect("unmatched request appends");
+        writeln!(log, "{first_match}").expect("first matching request appends");
+        writeln!(log, "{later_match}").expect("later matching request appends");
+
+        assert_eq!(
+            setup.requests_since(&after),
+            vec![unmatched, first_match, later_match],
+            "requests since a mark retain file order",
+        );
+        let (matched, cursor) =
+            setup.await_request(&after, |line| line.contains("\"method\":\"wanted\""));
+        assert_eq!(
+            matched, first_match,
+            "the earliest matching line is returned"
+        );
+        assert_eq!(
+            setup.requests_since(&cursor),
+            vec![later_match],
+            "the returned cursor is immediately after the matching line",
+        );
+    }
 }
