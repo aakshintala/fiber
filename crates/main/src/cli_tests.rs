@@ -912,6 +912,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: None,
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -949,6 +950,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: None,
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -982,6 +984,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: None,
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -1016,6 +1019,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: None,
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -1055,6 +1059,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: Some("j_0123456789abcdef".to_owned()),
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -1096,6 +1101,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: Some("j_bbbbbbbbbbbbbbbb".to_owned()),
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -1131,6 +1137,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: None,
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: false,
                     credential: None,
                     supervised: false,
@@ -1165,6 +1172,7 @@ fn parses_argv_into_its_invocation() {
                     delegate_id: None,
                     depth: None,
                     added: Vec::new(),
+                    env: Vec::new(),
                     login_shell: true,
                     credential: None,
                     supervised: false,
@@ -4075,7 +4083,7 @@ fn round_tripped(args: &SessionArgs) -> SessionArgs {
     got
 }
 
-/// Every field of two sessions is equal: the round-trip keeps all 18.
+/// Every field of two sessions is equal: the round-trip keeps all 19.
 #[track_caller]
 fn assert_same_session(got: &SessionArgs, want: &SessionArgs) {
     assert_eq!(got.id, want.id, "id");
@@ -4094,6 +4102,7 @@ fn assert_same_session(got: &SessionArgs, want: &SessionArgs) {
     assert_eq!(got.delegate_id, want.delegate_id, "delegate_id");
     assert_eq!(got.depth, want.depth, "depth");
     assert_eq!(got.added, want.added, "added");
+    assert_eq!(got.env, want.env, "env");
     assert_eq!(got.login_shell, want.login_shell, "login_shell");
     assert_eq!(got.supervised, want.supervised, "supervised");
 }
@@ -4116,6 +4125,7 @@ fn minimal_session() -> SessionArgs {
         delegate_id: None,
         depth: None,
         added: Vec::new(),
+        env: Vec::new(),
         login_shell: false,
         supervised: false,
     }
@@ -4153,6 +4163,7 @@ fn session_argv_round_trips_a_new_launch_with_overrides() {
         delegate_id: Some("j_bbbbbbbbbbbbbbbb".to_owned()),
         depth: Some(2),
         added: Vec::new(),
+        env: vec!["FIRST=one=tail".to_owned(), "SECOND=".to_owned()],
         login_shell: false,
         supervised: false,
     };
@@ -4467,6 +4478,7 @@ fn session_argv_round_trips_a_worktree_and_a_login_shell() {
     let args = SessionArgs {
         model: Some("fake/m".to_owned()),
         worktree: true,
+        env: Vec::new(),
         login_shell: true,
         ..minimal_session()
     };

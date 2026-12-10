@@ -127,8 +127,9 @@ pub enum Mode {
 /// back (`docs/invocation.md`, "The hub").
 pub trait Starter: Send + Sync {
     /// Starts the session command for `id` in `workspace`, with `model`
-    /// when the client named one, and each of `overrides` passed to the
-    /// session as `-c`, in order. With `worktree` true, the session runs
+    /// when the client named one, each of `overrides` passed to the
+    /// session as `-c`, in order, and each `env` pair passed as an ordered
+    /// hidden session argument. With `worktree` true, the session runs
     /// in a new worktree of the workspace (`docs/invocation.md`,
     /// "Isolation"); the session command creates the worktree itself.
     /// With `continues` naming a session, the session runs in that
@@ -146,6 +147,7 @@ pub trait Starter: Send + Sync {
         workspace: &Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&SessionId>,
         supervised: bool,

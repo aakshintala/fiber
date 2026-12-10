@@ -1968,12 +1968,13 @@ impl crate::Starter for GateStarter {
         workspace: &Path,
         model: Option<&str>,
         overrides: &[&str],
+        env: &[&str],
         worktree: bool,
         continues: Option<&contract::SessionId>,
         supervised: bool,
     ) -> std::io::Result<Box<dyn crate::Started>> {
         self.inner.start(
-            id, workspace, model, overrides, worktree, continues, supervised,
+            id, workspace, model, overrides, env, worktree, continues, supervised,
         )
     }
 

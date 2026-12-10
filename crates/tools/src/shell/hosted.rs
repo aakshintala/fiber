@@ -169,6 +169,7 @@ pub(super) fn execute(
     workspace: &Path,
     protection: Option<&ProtectedPaths>,
     session_id: Option<&contract::SessionId>,
+    session_env: &[(String, String)],
 ) -> io::Result<Ran> {
     let guard = command::acquire_protection(settings, workspace, protection)?;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -190,6 +191,7 @@ pub(super) fn execute(
                     )]
                 })
                 .unwrap_or_default();
+            env.extend(session_env.iter().cloned());
             env.extend(command::session_id_pair(session_id));
             env
         },

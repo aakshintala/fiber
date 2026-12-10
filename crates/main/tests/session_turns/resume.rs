@@ -379,20 +379,22 @@ fn hand_built(setup: &Setup, id: &str, events: Vec<(Event, Option<TurnId>, Optio
     .unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: fs::canonicalize(setup.workspace())
-                .unwrap()
-                .display()
-                .to_string(),
-            variables: Variables {
-                path: String::new(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                fs::canonicalize(setup.workspace())
+                    .unwrap()
+                    .display()
+                    .to_string(),
+                Variables {
+                    path: String::new(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,

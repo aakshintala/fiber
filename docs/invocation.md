@@ -1568,20 +1568,33 @@ bare one, and a hub a terminal started inherits that terminal's.
   hub uses the environment it inherited instead, with `FIBER_HOME` set the
   same way. `fiber doctor` says so, and
   every session started from it says so when it starts.
-- **A session's environment is fixed when the session starts.** A tool
-  installed into a directory already on `PATH` is found without a rebuild.
-  A session the hub resumes gets the hub's environment at the resume.
-  A changed `PATH` in a startup file reaches new sessions after
-  `fiber hub refresh` rebuilds the hub's environment.
+- **A session's environment is fixed when the session starts.** The hub builds
+  a baseline from its login-shell capture, then overlays the `start` request's
+  `env` pairs. `FIBER_SESSION_ID` is set after those pairs, so it always names
+  the session. A tool installed into a directory already on `PATH` is found
+  without a rebuild. A changed `PATH` in a startup file reaches new sessions
+  after `fiber hub refresh` rebuilds the hub's environment.
+- **A resume uses a fresh baseline and restores the saved pairs.** The hub's
+  environment at resume is the baseline; the original `session_started.env`
+  pairs overlay it, then `FIBER_SESSION_ID` is set last.
 - **A delegate gets its parent's environment**, and a session started by
   `fiber ask` gets its caller's.
 - **Every command a session's tools run for it—shell calls, background and
-  detached jobs, and monitors—gets `FIBER_SESSION_ID` set to that session's
-  id, replacing any inherited value.** A delegate's tools get the delegate's
-  own id.
+  detached jobs, and monitors—gets `FIBER_SESSION_ID` set after the client
+  pairs, replacing any inherited value.** A delegate's tools get the
+  delegate's own id.
 - **Fiber reads no per-directory environment**, such as direnv's `.envrc`.
   A tool that reads its own per-directory file, such as Bazel's `.bazelrc`,
   works unchanged, because a command runs in its working directory.
+- **`start.env` applies only to model-shell command children.** Each item is a
+  `NAME=value` string split at its first `=`; empty values are allowed. A
+  missing `=`, empty name, NUL in a name or value, or duplicate name rejects
+  the whole start with `invalid_arguments`. The refusal names a duplicate
+  variable when relevant but never echoes a value or raw pair. The list affects
+  foreground, background, detached and monitored shell commands, not the hub,
+  provider requests, driver shell or MCP server processes.
+- **The log records the client pairs in plain text.** `session_started.env`
+  stores the exact ordered list for resume. Do not use it for secrets.
 - **The log records the variables without their secrets.** `session_started`
   carries `variables`: the `PATH`, the names of the other variables, never
   their values, and whether the login-shell capture succeeded

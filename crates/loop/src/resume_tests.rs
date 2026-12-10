@@ -29,17 +29,19 @@ fn folded() -> (fakes::TempDir, Resumed) {
     .unwrap();
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: "/w".into(),
-            variables: Variables {
-                path: String::new(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".into(),
+                Variables {
+                    path: String::new(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,
@@ -135,17 +137,19 @@ fn resume_fixture(
     parent_log
         .append(
             &Event::SessionStarted(SessionStarted {
-                workspace: workspace.display().to_string(),
-                variables: Variables {
-                    path: String::new(),
-                    names: Vec::new(),
-                    source: VariablesSource::Inherited,
-                },
                 parent: None,
                 forked_from: None,
                 rewind: None,
                 worktree: None,
                 supervised: false,
+                ..SessionStarted::new(
+                    workspace.display().to_string(),
+                    Variables {
+                        path: String::new(),
+                        names: Vec::new(),
+                        source: VariablesSource::Inherited,
+                    },
+                )
             }),
             None,
             None,
@@ -215,12 +219,6 @@ fn resume_fixture(
         child_log
             .append(
                 &Event::SessionStarted(SessionStarted {
-                    workspace: workspace.display().to_string(),
-                    variables: Variables {
-                        path: String::new(),
-                        names: Vec::new(),
-                        source: VariablesSource::Inherited,
-                    },
                     parent: Some(Parent {
                         session_id: parent_id.clone(),
                         delegate_id: JobId(child.0.into()),
@@ -229,6 +227,14 @@ fn resume_fixture(
                     rewind: None,
                     worktree: None,
                     supervised: false,
+                    ..SessionStarted::new(
+                        workspace.display().to_string(),
+                        Variables {
+                            path: String::new(),
+                            names: Vec::new(),
+                            source: VariablesSource::Inherited,
+                        },
+                    )
                 }),
                 None,
                 None,

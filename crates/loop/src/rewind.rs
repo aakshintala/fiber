@@ -90,8 +90,6 @@ impl Loop {
         };
         session.log.append(
             &Event::SessionStarted(SessionStarted {
-                workspace: session.permissions.workspace.clone(),
-                variables: variables(),
                 parent,
                 forked_from: Some(start.from),
                 rewind,
@@ -99,6 +97,7 @@ impl Loop {
                 // A rewind or fork starts a new session: it is never a
                 // supervised resume of the old one.
                 supervised: false,
+                ..SessionStarted::new(session.permissions.workspace.clone(), variables())
             }),
             None,
             None,

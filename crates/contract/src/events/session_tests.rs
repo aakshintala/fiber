@@ -4,7 +4,7 @@ use std::ffi::OsString;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStringExt;
 
-use super::{InputItem, Moved, Point, Rewound, Variables, VariablesSource};
+use super::{InputItem, Moved, Point, Rewound, SessionStarted, Variables, VariablesSource};
 use crate::{Seq, SessionId};
 
 #[test]
@@ -133,5 +133,41 @@ fn non_utf8_name_is_named_lossily() {
     assert_eq!(
         got.names,
         vec![String::from_utf8_lossy(&[0xff]).into_owned()]
+    );
+}
+
+#[test]
+fn session_started_constructor_keeps_workspace_and_variables_and_defaults_metadata() {
+    let variables = Variables {
+        path: String::from("/bin"),
+        names: vec![String::from("HOME"), String::from("SHELL")],
+        source: VariablesSource::LoginShell,
+    };
+    let started = SessionStarted::new(String::from("/work"), variables.clone());
+
+    assert_eq!(started.workspace, "/work");
+    assert_eq!(started.variables, variables);
+    assert_eq!(started.parent, None);
+    assert_eq!(started.forked_from, None);
+    assert_eq!(started.rewind, None);
+    assert_eq!(started.worktree, None);
+    assert!(!started.supervised);
+}
+
+#[test]
+fn session_started_env_defaults_when_absent() {
+    let value = serde_json::json!({
+        "workspace": "/work",
+        "variables": {"path": "/bin", "names": [], "source": "inherited"}
+    });
+    let started: SessionStarted = serde_json::from_value(value).unwrap();
+    assert!(started.env.is_empty());
+
+    let mut started = started;
+    started.env = vec!["RUST_TEST_THREADS=4".to_owned(), "TOKEN=a=b".to_owned()];
+    let serialized = serde_json::to_value(started).unwrap();
+    assert_eq!(
+        serialized["env"],
+        serde_json::json!(["RUST_TEST_THREADS=4", "TOKEN=a=b"])
     );
 }

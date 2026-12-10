@@ -263,12 +263,6 @@ fn quota_notice_fold_reads_only_the_sessions_own_log() {
     );
     log.append(
         &Event::SessionStarted(SessionStarted {
-            workspace: session.workspace.display().to_string(),
-            variables: Variables {
-                path: "/usr/bin:/bin".into(),
-                names: vec![],
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: Some(Point {
                 session_id: SessionId::parse("s_05c85dd431fb8428").expect("canonical session ID"),
@@ -278,6 +272,14 @@ fn quota_notice_fold_reads_only_the_sessions_own_log() {
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                session.workspace.display().to_string(),
+                Variables {
+                    path: "/usr/bin:/bin".into(),
+                    names: vec![],
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         None,
         None,

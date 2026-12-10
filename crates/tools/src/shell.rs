@@ -141,6 +141,7 @@ pub struct Shell {
     no_timeout: bool,
     host: Option<Arc<dyn contract::keeper::CommandHost>>,
     session_id: Option<contract::SessionId>,
+    session_env: Vec<(String, String)>,
 }
 
 impl Shell {
@@ -173,6 +174,7 @@ impl Shell {
             no_timeout: false,
             host: None,
             session_id: None,
+            session_env: Vec::new(),
         }
     }
 
@@ -180,6 +182,13 @@ impl Shell {
     #[must_use]
     pub fn with_session_id(mut self, id: contract::SessionId) -> Self {
         self.session_id = Some(id);
+        self
+    }
+
+    /// Applies client-supplied environment pairs to tool-command children.
+    #[must_use]
+    pub fn with_session_env(mut self, env: Vec<(String, String)>) -> Self {
+        self.session_env = env;
         self
     }
 
@@ -753,13 +762,14 @@ impl Shell {
             let Some(jobs) = self.jobs.as_ref() else {
                 return errored(ShellError::NoJobs);
             };
-            let started = match detached::launch_with_session(
+            let started = match detached::launch_with_session_env(
                 dir,
                 std::process::id(),
                 program,
                 &command,
                 &parsed.workdir,
                 self.session_id.as_ref(),
+                &self.session_env,
             ) {
                 Ok(started) => started,
                 Err(source) => return errored(ShellError::NotStarted { source }),
@@ -887,11 +897,12 @@ impl Shell {
                 &self.workspace,
                 protection,
                 self.session_id.as_ref(),
+                &self.session_env,
             )
         };
         let ran = match &self.host {
             Some(host) => execute(Arc::clone(host)),
-            None => command::execute_inner_with_session(
+            None => command::execute_inner_with_session_env(
                 program,
                 &command,
                 &parsed.workdir,
@@ -907,6 +918,7 @@ impl Shell {
                 &self.workspace,
                 protection,
                 self.session_id.as_ref(),
+                &self.session_env,
                 support::group::alive,
                 Path::new("ps"),
                 sandbox::install,

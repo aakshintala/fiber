@@ -356,6 +356,7 @@ the envelope's `ts`.
 |---|---|---|---|
 | `workspace` | string | yes | the workspace root |
 | `variables` | object | yes | the environment variables the session runs commands with, without their values: `path` (string, the `PATH`), `names` (array of strings, the other variables' names, sorted) and `source`, `login_shell` when the hub's login-shell capture succeeded, or `inherited` when it failed or for a session `fiber ask` started; a delegate carries its parent's (`docs/invocation.md`, "A session's environment") |
+| `env` | array of strings | no | the client's `NAME=value` pairs, in received order; new events include the list, and older logs may omit it. Values are plain text in the log; do not store secrets here (`docs/invocation.md`, "A session's environment") |
 | `parent` | object | no | for a delegate: `session_id`, its parent session, and `delegate_id`, the delegate's `job_id` there (`docs/delegates.md`) |
 | `forked_from` | object | no | for a fork, a rewind, or a workspace move: `session_id` and `seq`, the parent session and the point it continues from; `project` (string, optional), the parent's project key when it differs from this session's (`docs/state.md`, "Projects"; `docs/delegates.md`, "Forks"; "Rewind" and "Change workspace" below) |
 | `rewind` | object | no | for a rewind: `summary` (string, optional) and `note` (string) |

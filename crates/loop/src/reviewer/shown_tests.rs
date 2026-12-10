@@ -862,17 +862,19 @@ fn the_live_fold_and_the_history_fold_agree_at_each_side_of_the_cut() {
     let turn = TurnId("t_1".into());
     let after = TurnId("t_2".into());
     let started = Event::SessionStarted(SessionStarted {
-        workspace: "/w".into(),
-        variables: Variables {
-            path: String::new(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: None,
         forked_from: None,
         rewind: None,
         worktree: None,
         supervised: false,
+        ..SessionStarted::new(
+            "/w".into(),
+            Variables {
+                path: String::new(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     });
     log.append(&started, None, None).unwrap();
     log.append(

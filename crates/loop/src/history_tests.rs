@@ -58,12 +58,6 @@ fn envelope(
 
 fn started(workspace: &str, from: Option<(&str, u64)>) -> Event {
     Event::SessionStarted(SessionStarted {
-        workspace: workspace.to_owned(),
-        variables: Variables {
-            path: "/usr/bin".to_owned(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: None,
         forked_from: from.map(|(session, seq)| Point {
             session_id: SessionId::parse((session.to_owned()).as_str())
@@ -74,22 +68,32 @@ fn started(workspace: &str, from: Option<(&str, u64)>) -> Event {
         rewind: None,
         worktree: None,
         supervised: false,
+        ..SessionStarted::new(
+            workspace.to_owned(),
+            Variables {
+                path: "/usr/bin".to_owned(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 
 fn supervised_started(workspace: &str) -> Event {
     Event::SessionStarted(SessionStarted {
-        workspace: workspace.to_owned(),
-        variables: Variables {
-            path: "/usr/bin".to_owned(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: None,
         forked_from: None,
         rewind: None,
         worktree: None,
         supervised: true,
+        ..SessionStarted::new(
+            workspace.to_owned(),
+            Variables {
+                path: "/usr/bin".to_owned(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 
@@ -2340,12 +2344,6 @@ fn granted(tool: &str) -> Event {
 /// by `parent` and the workspace alone.
 fn started_as(workspace: &str, parent: Option<&str>, from: Option<(&str, u64)>) -> Event {
     Event::SessionStarted(SessionStarted {
-        workspace: workspace.to_owned(),
-        variables: Variables {
-            path: "/usr/bin".to_owned(),
-            names: Vec::new(),
-            source: VariablesSource::Inherited,
-        },
         parent: parent.map(|session| Parent {
             session_id: SessionId::parse((session.to_owned()).as_str())
                 .expect("canonical session ID"),
@@ -2360,6 +2358,14 @@ fn started_as(workspace: &str, parent: Option<&str>, from: Option<(&str, u64)>) 
         rewind: None,
         worktree: None,
         supervised: false,
+        ..SessionStarted::new(
+            workspace.to_owned(),
+            Variables {
+                path: "/usr/bin".to_owned(),
+                names: Vec::new(),
+                source: VariablesSource::Inherited,
+            },
+        )
     })
 }
 
@@ -2562,17 +2568,19 @@ fn a_grant_after_the_move_folds_after_the_reset() {
 fn a_workspace_change_clears_grants_and_offers_only_without_a_parent() {
     fn child_started(workspace: &str, parent: Option<Parent>) -> Event {
         Event::SessionStarted(SessionStarted {
-            workspace: workspace.to_owned(),
-            variables: Variables {
-                path: "/usr/bin".to_owned(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                workspace.to_owned(),
+                Variables {
+                    path: "/usr/bin".to_owned(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         })
     }
 

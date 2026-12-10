@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
 
+use std::cell::Cell;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,6 +28,7 @@ use super::super::command::{Finished, Kept, MoveReason, StopKind};
 use super::super::drive::{Phase, Run};
 use super::super::moved::Moved;
 use super::super::output::{OUTPUT_CAP, Shared, align_char_boundary, lock, note_eof};
+use super::retry_spawn_once;
 use super::{
     GroupMembers, MoveAsk, PS_BOUND, deadline_note, description_of, format_rows, group_members,
     leftover_line, output_tail, output_tail_from, parse_ps, receipt, shell_sentence, stop_of, take,
@@ -1275,4 +1277,32 @@ fn the_deadline_closes_the_receipt_after_the_spill_line() {
     let spill_at = text.find("Output before the move").expect("spill line");
     let deadline_at = text.find("Fiber stops it at").expect("deadline line");
     assert!(spill_at < deadline_at, "{text}");
+}
+
+#[test]
+fn retry_spawn_once_returns_first_success_without_retrying() {
+    let calls = Cell::new(0);
+    let result = retry_spawn_once(|| {
+        calls.set(calls.get() + 1);
+        Ok::<_, std::io::Error>(17)
+    });
+
+    assert!(matches!(result, Ok(17)));
+    assert_eq!(calls.get(), 1);
+}
+
+#[test]
+fn retry_spawn_once_retries_one_failed_spawn() {
+    let calls = Cell::new(0);
+    let result = retry_spawn_once(|| {
+        calls.set(calls.get() + 1);
+        if calls.get() == 1 {
+            Err(std::io::Error::from(std::io::ErrorKind::WouldBlock))
+        } else {
+            Ok(17)
+        }
+    });
+
+    assert!(matches!(result, Ok(17)));
+    assert_eq!(calls.get(), 2);
 }

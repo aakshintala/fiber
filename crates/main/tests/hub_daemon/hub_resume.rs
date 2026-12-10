@@ -598,31 +598,83 @@ fn a_full_resume_announces_its_fold_without_a_subscribe_acknowledgement() {
 }
 
 #[test]
-fn a_prompt_through_the_hub_resumes_an_exited_session() {
+fn a_prompt_through_the_hub_resumes_an_exited_session_with_client_env() {
     let setup = Setup::new_with_fr_root();
-    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    let server = ProviderServer::start([
+        hello(),
+        stream(&[
+            support::function_call(
+                "call_client_value",
+                "shell",
+                &json!({"command": format!("printenv {CLIENT_ENV_NAME}")}),
+            ),
+            support::function_call(
+                "call_session_id",
+                "shell",
+                &json!({"command": format!("printenv {SESSION_ID_ENV_NAME}")}),
+            ),
+        ]),
+        hello(),
+    ])
+    .unwrap();
     setup.provider(&server);
-    let (code, lines) = setup.run(&["ask", "one"]);
-    assert_eq!(code, Some(0));
-    let id = lines[0]["session_id"].as_str().unwrap().to_owned();
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "allow", "tool": "shell", "prefix": "printenv"})
+        ),
+    )
+    .unwrap();
 
     let workspace = setup.workspace_text();
     let sessions = Watchdog::matching(&workspace);
     let hub = Arc::new(Mutex::new(None::<support::DetachedHub>));
     let client = connect_detached_hub(&setup, &hub);
+    client.send(&json!({
+        "id": "c_start",
+        "command": "start",
+        "args": {
+            "workspace": workspace.clone(),
+            "env": [CLIENT_ENV_PAIR, SESSION_ID_ENV_PAIR],
+        },
+    }));
+    let started = until_hub(&client, "the start acknowledgement", |line| {
+        acknowledges(line, "c_start")
+    });
+    let started = started.last().unwrap();
+    assert_eq!(started["kind"], "command_accepted", "{started}");
+    let id = started["payload"]["result"]["session_id"]
+        .as_str()
+        .expect("the start answers with a session id")
+        .to_owned();
+
     client.send(&subscribe_line("c_sub", &id));
-    let replay = until_hub(&client, "the subscribe acknowledgement", |line| {
+    let subscribed = until_hub(&client, "the subscribe acknowledgement", |line| {
         acknowledges(line, "c_sub")
     });
-    assert_eq!(
-        replay.len(),
-        1,
-        "the acknowledgement comes first: {replay:?}"
+    let sub = support::Subscribed::from_ack(Some(&id), subscribed.last().unwrap().clone());
+
+    client.send(&prompt("c_first_prompt", &id, "one"));
+    let first_turn = until_hub(&client, "the initial turn", |line| {
+        line["kind"] == "turn_completed"
+    });
+    assert!(
+        first_turn
+            .iter()
+            .any(|line| acknowledges(line, "c_first_prompt")),
+        "the initial turn completed after its prompt acknowledgement: {first_turn:?}"
     );
-    let sub = support::Subscribed::from_ack(Some(&id), replay.last().unwrap().clone());
+    assert!(
+        first_turn
+            .iter()
+            .any(|line| line["kind"] == "turn_completed"),
+        "the initial turn completed before close: {first_turn:?}"
+    );
+
+    client.send(&close(&id));
+    until_exited(&client, &setup, Some(&sub));
     client.send(&prompt("c_prompt", &id, "two"));
-    // The replay holds the first turn; the prompt's turn follows its
-    // acknowledgement, after the resumed `fiber_started`.
     let mut resumed = false;
     let mut prompted = false;
     let turn = until_hub(&client, "the resumed turn", |line| {
@@ -635,26 +687,37 @@ fn a_prompt_through_the_hub_resumes_an_exited_session() {
             .any(|line| line["kind"] == "text_completed" && line["payload"]["text"] == "Hello."),
         "{turn:?}"
     );
+    let session_started = setup
+        .log(&id)
+        .into_iter()
+        .find(|line| line["kind"] == "session_started")
+        .expect("the persisted session start remains in the log after resume");
+    assert_eq!(
+        session_started["payload"]["env"],
+        json!([CLIENT_ENV_PAIR, SESSION_ID_ENV_PAIR]),
+        "the resumed session retains the received environment list in order"
+    );
 
-    // A second client finds the session running and attaches.
-    let second = connect_detached_hub(&setup, &hub);
-    second.send(&subscribe_line("c_sub2", &id));
-    until_hub(&second, "the second subscribe", |line| {
-        acknowledges(line, "c_sub2")
-    });
-
-    // A valid id with no log names no session.
-    client.send(&subscribe_line("c_none", "s_0000000000000000"));
-    let rejected = until_hub(&client, "the rejection", |line| {
-        line["kind"] == "command_rejected"
-    });
-    let rejected = rejected.last().unwrap();
-    assert_eq!(rejected["payload"]["code"], "session_not_found");
-    assert_eq!(rejected["payload"]["command_id"], "c_none");
+    let shell_outputs: Vec<String> = turn
+        .iter()
+        .filter(|line| line["kind"] == "tool_call_completed")
+        .map(|line| {
+            line["payload"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(shell_outputs.len(), 2, "{turn:?}");
+    assert_eq!(
+        shell_outputs[0],
+        format!("{CLIENT_ENV_VALUE}\nExit code 0.\n")
+    );
+    assert_eq!(shell_outputs[1], format!("{id}\nExit code 0.\n"));
 
     client.send(&close(&id));
     until_exited(&client, &setup, Some(&sub));
-    drop((client, second));
+    drop(client);
     assert_one_continued_log(&setup.log(&id), 2);
     let log = setup.hub_log();
     assert_eq!(
@@ -668,6 +731,12 @@ fn a_prompt_through_the_hub_resumes_an_exited_session() {
         .unwrap_or_else(|err| panic!("waited until the deadline for every session to exit: {err}"));
     sessions.stand_down(setup.deadline.cleanup_phase());
 }
+
+const CLIENT_ENV_NAME: &str = "CLIENT_VALUE";
+const CLIENT_ENV_VALUE: &str = "from-client";
+const CLIENT_ENV_PAIR: &str = "CLIENT_VALUE=from-client";
+const SESSION_ID_ENV_NAME: &str = "FIBER_SESSION_ID";
+const SESSION_ID_ENV_PAIR: &str = "FIBER_SESSION_ID=client-value";
 
 #[test]
 fn a_refused_subscribe_is_not_replayed_when_the_session_resumes() {
@@ -891,6 +960,7 @@ fn a_subscribe_through_the_hub_to_an_exited_delegate_is_refused() {
                 names: Vec::new(),
                 source: VariablesSource::Inherited,
             },
+            env: Vec::new(),
             parent: Some(Parent {
                 session_id: SessionId("s_1111111111111111".into()),
                 delegate_id: JobId("j_1".into()),

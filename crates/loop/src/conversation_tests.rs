@@ -1891,17 +1891,19 @@ mod window {
             let session = Self { root, log };
             session.write(
                 &Event::SessionStarted(SessionStarted {
-                    workspace: "/w".into(),
-                    variables: Variables {
-                        path: String::new(),
-                        names: Vec::new(),
-                        source: VariablesSource::Inherited,
-                    },
                     parent: None,
                     forked_from: None,
                     rewind: None,
                     worktree: None,
                     supervised: false,
+                    ..SessionStarted::new(
+                        "/w".into(),
+                        Variables {
+                            path: String::new(),
+                            names: Vec::new(),
+                            source: VariablesSource::Inherited,
+                        },
+                    )
                 }),
                 None,
                 None,

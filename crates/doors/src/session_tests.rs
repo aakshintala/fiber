@@ -4601,12 +4601,6 @@ fn close_keeps_a_started_rewound_session_with_no_prompt() {
 
     let started = || {
         Event::SessionStarted(SessionStarted {
-            workspace: "/w".into(),
-            variables: Variables {
-                path: "/usr/bin".into(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: Some(Point {
                 session_id: contract::SessionId::parse("s_aaaaaaaaaaaaaaaa")
@@ -4620,6 +4614,14 @@ fn close_keeps_a_started_rewound_session_with_no_prompt() {
             }),
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".into(),
+                Variables {
+                    path: "/usr/bin".into(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         })
     };
     let fiber = || {
@@ -4657,12 +4659,6 @@ fn close_keeps_a_started_moved_session_with_no_prompt() {
 
     let started = || {
         Event::SessionStarted(SessionStarted {
-            workspace: "/w".into(),
-            variables: Variables {
-                path: "/usr/bin".into(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: Some(Point {
                 session_id: contract::SessionId::parse("s_aaaaaaaaaaaaaaaa")
@@ -4673,6 +4669,14 @@ fn close_keeps_a_started_moved_session_with_no_prompt() {
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".into(),
+                Variables {
+                    path: "/usr/bin".into(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         })
     };
     let fiber = || {
@@ -4697,17 +4701,19 @@ fn close_keeps_an_unprompted_session_ending_moved() {
 
     let plain = || {
         Event::SessionStarted(SessionStarted {
-            workspace: "/w".into(),
-            variables: Variables {
-                path: "/usr/bin".into(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: None,
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".into(),
+                Variables {
+                    path: "/usr/bin".into(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         })
     };
     let fiber = || {
@@ -4758,12 +4764,6 @@ fn print_ends_at_rewound_while_the_log_is_held() {
     // Seeded after the watch starts, as the printer sees them live.
     for event in [
         Event::SessionStarted(SessionStarted {
-            workspace: "/w".into(),
-            variables: Variables {
-                path: "/usr/bin".into(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: Some(Point {
                 session_id: contract::SessionId::parse("s_aaaaaaaaaaaaaaaa")
@@ -4774,6 +4774,14 @@ fn print_ends_at_rewound_while_the_log_is_held() {
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".into(),
+                Variables {
+                    path: "/usr/bin".into(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         Event::Rewound(Rewound {
             new_session_id: contract::SessionId::parse("s_bbbbbbbbbbbbbbbb")
@@ -4839,12 +4847,6 @@ fn print_ends_at_moved_while_the_log_is_held() {
     // Seeded after the watch starts, as the printer sees them live.
     for event in [
         Event::SessionStarted(SessionStarted {
-            workspace: "/w".into(),
-            variables: Variables {
-                path: "/usr/bin".into(),
-                names: Vec::new(),
-                source: VariablesSource::Inherited,
-            },
             parent: None,
             forked_from: Some(Point {
                 session_id: contract::SessionId::parse("s_aaaaaaaaaaaaaaaa")
@@ -4855,6 +4857,14 @@ fn print_ends_at_moved_while_the_log_is_held() {
             rewind: None,
             worktree: None,
             supervised: false,
+            ..SessionStarted::new(
+                "/w".into(),
+                Variables {
+                    path: "/usr/bin".into(),
+                    names: Vec::new(),
+                    source: VariablesSource::Inherited,
+                },
+            )
         }),
         Event::Moved(Moved {
             new_session_id: contract::SessionId::parse("s_bbbbbbbbbbbbbbbb")

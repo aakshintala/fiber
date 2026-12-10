@@ -12,6 +12,7 @@ for test_name in \
   journey-report \
   mutants-rotation \
   mutants-shard-finish \
+  no-lfs \
   bug-red \
   class-data \
   measure-process-tree

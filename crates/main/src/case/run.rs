@@ -69,6 +69,7 @@ pub(crate) fn extension_case(path: PathBuf, process: &crate::startup::Process) -
         contract::SessionId::parse(&support::mint("s_"))
             .expect("support::mint creates a valid session id"),
         crate::per_run(Some("scripted/script.json".to_owned()), Vec::new()),
+        Vec::new(),
         prompt,
         false,
         false,
