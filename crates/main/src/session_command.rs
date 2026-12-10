@@ -853,6 +853,22 @@ impl WorkspaceIdentityWrite {
     }
 }
 
+/// Starts a fresh top-level loop with the session's accepted environment.
+/// Both assembly paths use this dispatch so supervised starts cannot fall
+/// through to the plain loop.
+fn start_fresh_loop(
+    session: r#loop::Session,
+    worktree: Option<Worktree>,
+    env: Vec<String>,
+    supervised: bool,
+) -> Result<Loop, r#loop::Error> {
+    if supervised {
+        Loop::supervised_with_env(session, worktree, env)
+    } else {
+        Loop::start_with_env(session, worktree, env)
+    }
+}
+
 /// One function assembles every session after its [`Parts`] are built:
 /// the single exhaustive [`Start`] dispatch feeds one body.
 pub(crate) fn assemble_session(
@@ -1544,12 +1560,12 @@ pub(crate) fn assemble_session(
                         (None, Some(parent)) => {
                             Loop::delegate_with_added(loop_session, parent, worktree, inherited)
                         }
-                        (None, None) if supervised => {
-                            Loop::supervised_with_env(loop_session, worktree, session_env.clone())
-                        }
-                        (None, None) => {
-                            Loop::start_with_env(loop_session, worktree, session_env.clone())
-                        }
+                        (None, None) => start_fresh_loop(
+                            loop_session,
+                            worktree,
+                            session_env.clone(),
+                            supervised,
+                        ),
                     };
                     started.and_then(|looped| {
                         identity_start.start();
@@ -1989,14 +2005,12 @@ pub(crate) fn assemble_session(
                             (None, Some(parent)) => {
                                 Loop::delegate_with_added(loop_session, parent, worktree, inherited)
                             }
-                            (None, None) if supervised => Loop::supervised_with_env(
+                            (None, None) => start_fresh_loop(
                                 loop_session,
                                 worktree,
                                 session_env.clone(),
+                                supervised,
                             ),
-                            (None, None) => {
-                                Loop::start_with_env(loop_session, worktree, session_env.clone())
-                            }
                         };
                         started.and_then(|looped| {
                             if let Some(identity_start) = &identity_start {

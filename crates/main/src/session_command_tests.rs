@@ -396,6 +396,62 @@ fn effective_answerable_keeps_the_base_only_when_not_supervised() {
 }
 
 #[test]
+fn fresh_loop_dispatch_preserves_supervised_mode_and_environment() {
+    use std::sync::mpsc;
+
+    use contract::SessionId;
+    use contract::events::{EventKind, SessionStarted};
+    use fakes::clock::FakeClock;
+
+    for supervised in [false, true] {
+        let home = fakes::TempDir::new("main-fresh-loop-dispatch");
+        let workspace = home.path().join("workspace");
+        let credentials = home.path().join("credentials");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::create_dir_all(&credentials).unwrap();
+        let clock: Arc<dyn contract::clock::Clock> = FakeClock::new();
+        let id = SessionId::parse("s_05c85dd431fb8428").unwrap();
+        let log = Arc::new(log::Log::create(home.path(), id, Arc::clone(&clock)).unwrap());
+        let (_inbox, inbox_rx) = mpsc::channel();
+        let session = r#loop::Session {
+            log: Arc::clone(&log),
+            provider: Arc::new(fakes::ScriptedProvider::new(Vec::new())),
+            model: r#loop::Model {
+                reference: "fake/model".into(),
+                cost: None,
+                subscription: false,
+            },
+            prompt: r#loop::PromptInputs::new(
+                home.path().to_path_buf(),
+                "/bin/sh".into(),
+                log.dir().join("events.jsonl").display().to_string(),
+                Arc::clone(&clock),
+                fakes::CONTEXT_WINDOW,
+            ),
+            inbox: inbox_rx,
+            tools: Vec::new(),
+            permissions: r#loop::Permissions {
+                workspace: workspace.display().to_string(),
+                credentials,
+                credential_files: Vec::new(),
+                rules: Arc::new(fakes::NoRules),
+            },
+        };
+
+        let _looped =
+            super::start_fresh_loop(session, None, vec!["CLIENT_MODE=worker".into()], supervised)
+                .unwrap();
+
+        let lines = log::read(log.dir()).unwrap();
+        assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+        let started: SessionStarted =
+            serde_json::from_value(serde_json::Value::Object(lines[0].payload.clone())).unwrap();
+        assert_eq!(started.supervised, supervised);
+        assert_eq!(started.env, ["CLIENT_MODE=worker"]);
+    }
+}
+
+#[test]
 fn an_isolated_fork_adopts_before_reading_its_point() {
     if let Ok(workspace) = std::env::var(CHILD) {
         let args = crate::cli::SessionArgs {

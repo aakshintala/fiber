@@ -1000,3 +1000,67 @@ impl Loop {
         self
     }
 }
+
+#[cfg(test)]
+mod session_environment_tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test code")]
+
+    use std::sync::{Arc, mpsc};
+
+    use contract::SessionId;
+    use contract::events::EventKind;
+    use fakes::clock::FakeClock;
+
+    use super::{Log, Loop, Model, Permissions, PromptInputs, Session};
+
+    #[test]
+    fn start_records_the_client_environment_on_session_started() {
+        let home = fakes::TempDir::new("fiber-loop-start-env");
+        let workspace = home.path().join("workspace");
+        let credentials = home.path().join("credentials");
+        std::fs::create_dir_all(&workspace).unwrap();
+        std::fs::create_dir_all(&credentials).unwrap();
+        let clock: Arc<dyn contract::clock::Clock> = FakeClock::new();
+        let id = SessionId::parse("s_05c85dd431fb8428").unwrap();
+        let log = Arc::new(Log::create(home.path(), id, Arc::clone(&clock)).unwrap());
+        let (_inbox, inbox_rx) = mpsc::channel();
+        let session = Session {
+            log: Arc::clone(&log),
+            provider: Arc::new(fakes::ScriptedProvider::new(Vec::new())),
+            model: Model {
+                reference: "fake/model".into(),
+                cost: None,
+                subscription: false,
+            },
+            prompt: PromptInputs::new(
+                home.path().to_path_buf(),
+                "/bin/sh".into(),
+                log.dir().join("events.jsonl").display().to_string(),
+                Arc::clone(&clock),
+                fakes::CONTEXT_WINDOW,
+            ),
+            inbox: inbox_rx,
+            tools: Vec::new(),
+            permissions: Permissions {
+                workspace: workspace.display().to_string(),
+                credentials,
+                credential_files: Vec::new(),
+                rules: Arc::new(fakes::NoRules),
+            },
+        };
+
+        let _looped = Loop::start_with_env(
+            session,
+            None,
+            vec!["CLIENT_MODE=worker".into(), "EMPTY_VALUE=".into()],
+        )
+        .unwrap();
+
+        let lines = log::read(log.dir()).unwrap();
+        assert_eq!(lines[0].kind(), EventKind::SessionStarted);
+        assert_eq!(
+            lines[0].payload["env"],
+            serde_json::json!(["CLIENT_MODE=worker", "EMPTY_VALUE="]),
+        );
+    }
+}

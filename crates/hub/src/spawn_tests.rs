@@ -736,6 +736,35 @@ fn start_command_passes_each_override_as_its_own_dash_c_in_order() {
 }
 
 #[test]
+fn start_command_passes_each_client_environment_pair_in_order() {
+    let id =
+        SessionId::parse(("s_0123456789abcdef".to_owned()).as_str()).expect("canonical session ID");
+    let command = start_command(
+        Path::new("/bin/fiber"),
+        &id,
+        Path::new("/w"),
+        None,
+        &[],
+        &["FIRST=one=tail", "SECOND="],
+        false,
+        None,
+        false,
+        false,
+    );
+
+    assert_eq!(
+        args_of(&command),
+        [
+            "session",
+            "--id=s_0123456789abcdef",
+            "--workspace=/w",
+            "--env=FIRST=one=tail",
+            "--env=SECOND=",
+        ]
+    );
+}
+
+#[test]
 fn resume_runs_the_recorded_path() {
     let root = fakes::TempDir::new("hresume");
     let workspace = workspace(&root);
