@@ -141,34 +141,38 @@ fn assert_underlined(screen: &vt100::Screen, y: u16, x: u16, needle: &str) {
 
 /// Quits the run: two interrupts and Enter, as the journeys quit.
 fn quit(mut run: Run) {
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let quit_mark = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        quit_mark,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
 
 /// Opens the form and waits for its named title, returning the run.
-fn opened() -> (Setup, Run) {
+fn opened() -> (Setup, Run, support::pty::Mark) {
     let setup = form_setup();
     let mut run = terminal(&setup);
     run.ready();
-    run.write(b"run it\r");
+    let start_mark = run.write(b"run it\r");
     // The session shows its name, the first prompt: the first frame can
     // still carry the session id, so the wait holds until the named
     // header draws.
-    run.wait_screen("the question form", |grid| {
+    run.wait_screen(start_mark, "the question form", |grid| {
         grid.contents
             .contains("Question from run it · 3 questions, any can be skipped")
     });
-    (setup, run)
+    (setup, run, start_mark)
 }
 
 #[test]
 fn an_ask_user_form_draws_the_doc_look_and_answers_into_the_card() {
-    let (_setup, mut run) = opened();
-    let grid = run.wait_screen("the first question", |grid| {
+    let (_setup, mut run, start_mark) = opened();
+    let grid = run.wait_screen(start_mark, "the first question", |grid| {
         grid.contents
             .contains("Which crates should the change touch?")
     });
@@ -321,8 +325,8 @@ fn an_ask_user_form_draws_the_doc_look_and_answers_into_the_card() {
     }
     // A digit chooses that option: "2" toggles the terminal's option and
     // the label goes bold with "[x]" in `secondary`.
-    run.write(b"2");
-    let grid = run.wait_screen("the toggled option", |grid| {
+    let toggle_mark = run.write(b"2");
+    let grid = run.wait_screen(toggle_mark, "the toggled option", |grid| {
         grid.contents.contains("2 [x] tui")
     });
     let toggled = row_with(&grid, "2 [x] tui");
@@ -336,12 +340,12 @@ fn an_ask_user_form_draws_the_doc_look_and_answers_into_the_card() {
     }
     // → moves to the Tests tab; Tab moves to the Docs words row, empty:
     // the placeholder is dim with its first character reversed.
-    run.write(b"\x1b[C");
-    run.wait_screen("the Tests tab", |grid| {
+    let tab_mark = run.write(b"\x1b[C");
+    run.wait_screen(tab_mark, "the Tests tab", |grid| {
         grid.contents.contains("Which tests cover it?")
     });
-    run.write(b"\t");
-    let grid = run.wait_screen("the Docs words row", |grid| {
+    let next_tab_mark = run.write(b"\t");
+    let grid = run.wait_screen(next_tab_mark, "the Docs words row", |grid| {
         grid.contents.contains("Which docs change?") && grid.contents.contains("Type an answer")
     });
     let words = row_with(&grid, "Type an answer");
@@ -354,8 +358,8 @@ fn an_ask_user_form_draws_the_doc_look_and_answers_into_the_card() {
     assert_inverse(screen, words, placeholder, "T");
     assert_not_inverse(screen, words, placeholder + 1, "y");
     // Typing replaces the whole placeholder: "2" draws bold, dim gone.
-    run.write(b"2");
-    let grid = run.wait_screen("the typed answer", |grid| {
+    let answer_mark = run.write(b"2");
+    let grid = run.wait_screen(answer_mark, "the typed answer", |grid| {
         grid.rows.iter().any(|row| row.contains("✎ 2"))
     });
     let typed = row_with(&grid, "✎ 2");
@@ -370,8 +374,10 @@ fn an_ask_user_form_draws_the_doc_look_and_answers_into_the_card() {
     // Tab moves to Submit: " Submit " reversed, " Chat about this " on
     // the `rule` tint, "Review" bold, each answer on its padded header in
     // `accent` with "skipped" dim for the unanswered Tests.
-    run.write(b"\t");
-    let grid = run.wait_screen("the Submit tab", |grid| grid.contents.contains("Review"));
+    let submit_mark = run.write(b"\t");
+    let grid = run.wait_screen(submit_mark, "the Submit tab", |grid| {
+        grid.contents.contains("Review")
+    });
     let submit = row_with(&grid, " Submit ");
     let screen = parsed(&run.output());
     let screen = screen.screen();
@@ -404,8 +410,8 @@ fn an_ask_user_form_draws_the_doc_look_and_answers_into_the_card() {
     // the clock shape dim, the rule in `rule` to the card's inner edge,
     // each header padded to 13 cells in `accent` with the answer bold or
     // "skipped" dim.
-    run.write(b"\r");
-    let grid = run.wait_screen("the answered card", |grid| {
+    let submit_answer_mark = run.write(b"\r");
+    let grid = run.wait_screen(submit_answer_mark, "the answered card", |grid| {
         grid.contents.contains("you answered")
     });
     let rule = row_with(&grid, "you answered");
@@ -469,10 +475,10 @@ fn an_ask_user_form_draws_the_doc_look_and_answers_into_the_card() {
 
 #[test]
 fn esc_declines_the_form_and_ends_the_turn() {
-    let (_setup, mut run) = opened();
-    run.write(b"\x1b[27u");
+    let (_setup, mut run, _start_mark) = opened();
+    let decline_mark = run.write(b"\x1b[27u");
     // The ledger reads "declined" and the panel is gone.
-    let grid = run.wait_screen("the declined turn", |grid| {
+    let grid = run.wait_screen(decline_mark, "the declined turn", |grid| {
         grid.contents.contains("declined") && !grid.contents.contains("Question from")
     });
     assert!(grid.contents.contains("declined"), "{}", grid.contents);

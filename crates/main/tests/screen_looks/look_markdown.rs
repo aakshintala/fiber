@@ -86,9 +86,9 @@ fn markdown_reply_uses_the_markdown_look() {
     );
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    run.write(b"render this\r");
+    let start_mark = run.write(b"render this\r");
     // The table's last line arrives last, so the whole reply is drawn.
-    let screen = run.wait_screen("the markdown reply", |screen| {
+    let screen = run.wait_screen(start_mark, "the markdown reply", |screen| {
         (0..48).any(|y| row_text(screen, y).contains("9,804"))
             && (0..48).any(|y| row_text(screen, y).contains("click to copy"))
     });

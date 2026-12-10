@@ -117,10 +117,14 @@ fn col_at(grid: &Grid, y: u16, needle: &str) -> u16 {
 
 /// Quits the run: two interrupts and Enter, as the journeys quit.
 fn quit(mut run: Run) {
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let quit_mark = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        quit_mark,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -161,13 +165,13 @@ fn a_standing_ask_draws_the_panel_typing_feeds_back_and_esc_puts_it_aside() {
     configure(&setup, json!({"tui": {"rail": {"shown": false}}}));
     ask_rule(&setup, "cargo");
     let mut run = terminal(&setup, &TRUECOLOUR);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     run.ready();
-    run.write(b"run it\r");
+    let start_mark = run.write(b"run it\r");
     // The session shows its name, the first prompt: the first frame can
     // still carry the session id, so the wait holds until the named
     // header draws.
-    let grid = run.wait_screen("the approval panel", |grid| {
+    let grid = run.wait_screen(start_mark, "the approval panel", |grid| {
         grid.contents.contains("Approval 1 of 1 · run it")
     });
     let header = row_with(&grid, "Approval 1 of 1");
@@ -284,12 +288,14 @@ fn a_standing_ask_draws_the_panel_typing_feeds_back_and_esc_puts_it_aside() {
     }
     // Typing "2" is feedback, not a choice: the panel stays open with
     // "2" on deny, and no reply goes out.
-    run.write(b"2");
-    let grid = run.wait_screen("the feedback", |grid| grid.contents.contains("Deny  2"));
+    let feedback_mark = run.write(b"2");
+    let grid = run.wait_screen(feedback_mark, "the feedback", |grid| {
+        grid.contents.contains("Deny  2")
+    });
     assert!(grid.contents.contains("Allow once"), "the panel stays open");
     // Esc puts the request aside behind its badge above the working line.
-    run.write(b"\x1b[27u");
-    let grid = run.wait_screen("the badge", |grid| {
+    let badge_mark = run.write(b"\x1b[27u");
+    let grid = run.wait_screen(badge_mark, "the badge", |grid| {
         grid.contents.contains("approvals waiting")
     });
     let badge = row_with(&grid, "approvals waiting");
@@ -323,10 +329,10 @@ fn a_reviewer_failure_escalates_to_an_alert_panel() {
             "tui": {"rail": {"shown": false}}}),
     );
     let mut run = terminal(&setup, &TRUECOLOUR);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     run.ready();
-    run.write(b"run it\r");
-    let grid = run.wait_screen("the approval panel", |grid| {
+    let start_mark = run.write(b"run it\r");
+    let grid = run.wait_screen(start_mark, "the approval panel", |grid| {
         grid.contents.contains("Approval 1 of 1")
     });
     let header = row_with(&grid, "Approval 1 of 1");
@@ -362,8 +368,8 @@ fn a_reviewer_failure_escalates_to_an_alert_panel() {
         grid.contents
     );
     // Esc puts it aside; quitting then lands on the primary screen.
-    run.write(b"\x1b[27u");
-    run.wait_screen("the badge", |grid| {
+    let badge_mark = run.write(b"\x1b[27u");
+    run.wait_screen(badge_mark, "the badge", |grid| {
         grid.contents.contains("approvals waiting")
     });
     quit(run);
@@ -379,10 +385,10 @@ fn an_escalation_takes_palette_52_at_256_colours() {
             "tui": {"rail": {"shown": false}}}),
     );
     let mut run = terminal(&setup, &[("TERM_PROGRAM", "ghostty")]);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     run.ready();
-    run.write(b"run it\r");
-    let grid = run.wait_screen("the approval panel", |grid| {
+    let start_mark = run.write(b"run it\r");
+    let grid = run.wait_screen(start_mark, "the approval panel", |grid| {
         grid.contents.contains("Approval 1 of 1")
     });
     // The alert tint's 256-colour entry, on every cell of the header row.
@@ -396,8 +402,8 @@ fn an_escalation_takes_palette_52_at_256_colours() {
             assert_eq!(grid.cell(x, y).bg, Colour::Indexed(52), "({x}, {y})");
         }
     }
-    run.write(b"\x1b[27u");
-    run.wait_screen("the badge", |grid| {
+    let badge_mark = run.write(b"\x1b[27u");
+    run.wait_screen(badge_mark, "the badge", |grid| {
         grid.contents.contains("approvals waiting")
     });
     quit(run);
@@ -427,20 +433,20 @@ fn two_sessions_approvals_share_one_queue_and_esc_steps_then_badges() {
     assert_eq!(recv(&control, "hub_hello")["kind"], "hub_hello");
     let b = start_session(&control, &away, "second");
     let mut run = terminal(&setup, &TRUECOLOUR);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
     run.ready();
     // B's turn runs headless: by the time A asks it waits on the
     // standing ask, and the rail carries both waiting cards. B's
     // request never folds on this terminal before the switch, so A's
     // panel reads 1 of 1.
-    run.write(b"run it\r");
-    run.wait_screen("A's approval panel", |grid| {
+    let a_mark = run.write(b"run it\r");
+    run.wait_screen(a_mark, "A's approval panel", |grid| {
         grid.contents.contains("Approval 1 of 1 · run it")
     });
     // Both sessions wait: A's card for its open panel, B's headless
     // one. Two NEEDS INPUT rows prove B waits before the switch below
     // sets the arrival its request opens.
-    run.wait_screen("both sessions waiting", |grid| {
+    run.wait_screen(a_mark, "both sessions waiting", |grid| {
         grid.rows
             .iter()
             .filter(|row| row.contains("NEEDS INPUT"))
@@ -449,8 +455,8 @@ fn two_sessions_approvals_share_one_queue_and_esc_steps_then_badges() {
             && grid.contents.contains("second")
     });
     // Esc puts A aside behind its badge.
-    run.write(b"\x1b[27u");
-    let grid = run.wait_screen("the badge for one", |grid| {
+    let badge_one_mark = run.write(b"\x1b[27u");
+    let grid = run.wait_screen(badge_one_mark, "the badge for one", |grid| {
         grid.contents
             .contains("1 approvals waiting · click to reopen")
     });
@@ -470,7 +476,7 @@ fn two_sessions_approvals_share_one_queue_and_esc_steps_then_badges() {
         .expect("B's waiting card");
     let at = col_at(&grid, card + 1, "second");
     assert!(at < RAIL_MAX_COLS, "the click lands on the rail");
-    run.write(
+    let switch_mark = run.write(
         format!(
             "\x1b[<0;{};{}M\x1b[<0;{};{}m",
             at + 1,
@@ -481,18 +487,18 @@ fn two_sessions_approvals_share_one_queue_and_esc_steps_then_badges() {
         .as_bytes(),
     );
     // The switch opens B's request, queued behind A's: 2 of 2.
-    run.wait_screen("B's approval panel", |grid| {
+    run.wait_screen(switch_mark, "B's approval panel", |grid| {
         grid.contents.contains("Approval 2 of 2 · second")
     });
     // B is the last waiting request, so one Esc closes the panel.
-    run.write(b"\x1b[27u");
-    run.wait_screen("the badge for both", |grid| {
+    let badge_both_mark = run.write(b"\x1b[27u");
+    run.wait_screen(badge_both_mark, "the badge for both", |grid| {
         grid.contents
             .contains("2 approvals waiting · click to reopen")
     });
     // `/approvals` reopens the queue at its first request: A's.
-    run.write(b"/approvals\r");
-    let grid = run.wait_screen("the queue back at A", |grid| {
+    let approvals_mark = run.write(b"/approvals\r");
+    let grid = run.wait_screen(approvals_mark, "the queue back at A", |grid| {
         grid.contents.contains("Approval 1 of 2")
     });
     let header = row_with(&grid, "Approval 1 of 2");
@@ -508,18 +514,18 @@ fn two_sessions_approvals_share_one_queue_and_esc_steps_then_badges() {
         grid.contents
     );
     // Esc steps to the next waiting request: B's.
-    run.write(b"\x1b[27u");
-    run.wait_screen("the queue stepped to B", |grid| {
+    let step_mark = run.write(b"\x1b[27u");
+    run.wait_screen(step_mark, "the queue stepped to B", |grid| {
         grid.contents.contains("Approval 2 of 2 · second")
     });
     // A second Esc puts both aside behind the badge.
-    run.write(b"\x1b[27u");
-    run.wait_screen("the badge for both again", |grid| {
+    let badge_both_again_mark = run.write(b"\x1b[27u");
+    run.wait_screen(badge_both_again_mark, "the badge for both again", |grid| {
         grid.contents
             .contains("2 approvals waiting · click to reopen")
     });
-    run.write(b"/approvals\r");
-    let grid = run.wait_screen("the queue at A again", |grid| {
+    let queue_again_mark = run.write(b"/approvals\r");
+    let grid = run.wait_screen(queue_again_mark, "the queue at A again", |grid| {
         grid.contents.contains("Approval 1 of 2")
     });
     let header = row_with(&grid, "Approval 1 of 2");
@@ -547,8 +553,8 @@ fn two_sessions_approvals_share_one_queue_and_esc_steps_then_badges() {
         .to_owned();
     subscribe(&control, &a);
     // Allow A: the queue drops it and shows B alone.
-    run.write(b"\r");
-    let grid = run.wait_screen("B's request alone", |grid| {
+    let allow_a_mark = run.write(b"\r");
+    let grid = run.wait_screen(allow_a_mark, "B's request alone", |grid| {
         grid.contents.contains("Approval 1 of 1 · second")
     });
     let header = row_with(&grid, "Approval 1 of 1");
@@ -564,8 +570,8 @@ fn two_sessions_approvals_share_one_queue_and_esc_steps_then_badges() {
             && line["payload"]["decided_by"] == "person"
     });
     // Allow B: the queue empties and the panel closes.
-    run.write(b"\r");
-    run.wait_screen("the queue emptied", |grid| {
+    let allow_b_mark = run.write(b"\r");
+    run.wait_screen(allow_b_mark, "the queue emptied", |grid| {
         !grid.contents.contains("Approval 1 of 1")
     });
     // Quitting waits for the hub to exit, which needs no client open:
