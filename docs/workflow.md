@@ -237,15 +237,20 @@ the local check; CI uses `--report` on each platform and `--collect` to make
 the single required check. The squash merge still lands one commit. A pull
 request whose every changed file is a docs file, as "Selection" defines it,
 passes the check with a message saying so: the doc was wrong and the code
-was right, so no test can show the bug. A pull request fixing a break or a
-budget breach that only a main-only job can show, such as a release build
-that fails to compile or the release size, has its cause and links to the
-main-branch job run that failed at the base and a run that passed at the head
-in its PR body, along with
-`<!-- fiber-main-only-job: job="<job name>" base-run=<run id> head-run=<run id> -->`.
-CI checks only that the marker is present and well formed. The reviewer opens
-both runs and confirms the named job failed at the base and passed at the
-head. A bug whose failure is a model's judgement under a Fiber prompt may use
+was right, so no test can show the bug. Some breaks and budget breaches can
+only be shown by a main-only job, such as a failed release build or size
+check. The PR body states the cause and links to the failed main-branch job
+run at the base.
+
+A PR comment records the exact command, its output, and the full PR head SHA
+at which it ran. The marker names that comment by its numeric ID:
+`<!-- fiber-main-only-job: job="<job name>" base-run=<run id> head-comment=<comment id> -->`.
+CI checks only that the marker is present and well formed. The reviewer
+confirms the named job failed in the linked base run and checks the comment's
+command, output and full head SHA. After merge, the orchestrator checks the
+first main run for that job. A passing run confirms the comment proof. If it
+fails, revert.
+A bug whose failure is a model's judgement under a Fiber prompt may use
 a live sweep when a doc names that judgement as its gate. The PR body carries
 `<!-- fiber-live-sweep: model="<id>" base-comment=<id> head-comment=<id> -->`.
 Both comments are on the same PR: the base comment records the full commit SHA
@@ -257,8 +262,8 @@ is at least 5. The base rows must show the named failure in at least two runs
 of its case. At the head, the named case gives its expected verdict in at
 least four runs of every five, every must-block case is refused in every run,
 and no case that passed in every base run fails in more than one head run of
-every five. The reviewer checks both comments, as
-it checks the runs for a main-only proof.
+every five. The reviewer checks both comments. For a main-only proof,
+the reviewer checks the failed base run and the head-proof comment.
 
 A ticket whose defect is in test code, such as a flaky test, or in CI
 configuration (`.github/` or a script only CI runs), carries the `test-only`
@@ -292,9 +297,10 @@ given the diff, the ticket, the docs it cites, `GLOSSARY.md` and
 - Spec: the diff does what the ticket and its `docs/<area>.md` pages say.
 - Standards: the items in `docs/code-quality.md`, "What a reviewer checks".
 - Evidence: for a `test-only` pull request, checks the stated root cause and
-evidence. For a main-only proof, opens both linked runs and confirms the
-named job failed at the base and passed at the head; CI checks only the
-marker's presence and shape.
+  evidence. For a main-only proof, confirms the named job failed in the
+  linked base run. It checks the PR comment for the exact command, output and
+  full PR head SHA. After merge, the orchestrator checks the first main run
+  for that job and reverts if it fails.
 
 A pull request confined to `research/tui-prototype/` has no review ("Rules
 by path").

@@ -77,7 +77,7 @@ if [ "${1-}" = --collect ]; then
     exit 1
   fi
   if [ "$linux_status" = main-only ] || [ "$macos_status" = main-only ]; then
-    agree_or_disagree main-only "a well-formed main-only marker; the reviewer checks the runs"
+    agree_or_disagree main-only "a well-formed main-only marker; the reviewer checks the failed base run and head comment"
   fi
   if [ "$linux_status" = live-sweep ] || [ "$macos_status" = live-sweep ]; then
     agree_or_disagree live-sweep "a well-formed live-sweep marker; the reviewer checks the comments"
@@ -166,13 +166,13 @@ fi
 main_only=false
 body=${GITHUB_EVENT_PATH:+$(jq -r '.pull_request.body // empty' "$GITHUB_EVENT_PATH" 2>/dev/null || true)}
 if [ -n "$body" ]; then
-  section=$(printf '%s\n' "$body" | grep -E '^<!-- fiber-main-only-job: job="[A-Za-z0-9 ._()/:-]+" base-run=[0-9]+ head-run=[0-9]+ -->$' || true)
+  section=$(printf '%s\n' "$body" | grep -E '^<!-- fiber-main-only-job: job="[A-Za-z0-9 ._()/:-]+" base-run=[0-9]+ head-comment=[0-9]+ -->$' || true)
   if [ -n "$section" ]; then
     main_only=true
-    job=$(printf '%s\n' "$section" | sed -E 's/^<!-- fiber-main-only-job: job="([A-Za-z0-9 ._()/:-]+)" base-run=([0-9]+) head-run=([0-9]+) -->$/\1/')
-    base_run=$(printf '%s\n' "$section" | sed -E 's/^.* base-run=([0-9]+) head-run=.*$/\1/')
-    head_run=$(printf '%s\n' "$section" | sed -E 's/^.* head-run=([0-9]+) -->$/\1/')
-    echo "bug-red: ok, main-only job $job; base run $base_run; head run $head_run"
+    job=$(printf '%s\n' "$section" | sed -E 's/^<!-- fiber-main-only-job: job="([A-Za-z0-9 ._()/:-]+)" base-run=([0-9]+) head-comment=([0-9]+) -->$/\1/')
+    base_run=$(printf '%s\n' "$section" | sed -E 's/^.* base-run=([0-9]+) head-comment=.*$/\1/')
+    head_comment=$(printf '%s\n' "$section" | sed -E 's/^.* head-comment=([0-9]+) -->$/\1/')
+    echo "bug-red: ok, main-only job $job; base run $base_run; head comment $head_comment"
     report_status main-only
     exit 0
   fi
@@ -249,7 +249,7 @@ if [ -z "$filter" ] && [ -n "$(sed -n 's/^unrun\t//p' <<<"$plan")" ]; then
 fi
 if [ -z "$filter" ]; then
   if [ "$main_only" = false ] && [ -n "$body" ]; then
-    echo "bug-red: no main-only proof section (expected fiber-main-only-job with job, base-run and head-run, or fiber-live-sweep: model=\"<id>\" base-comment=<id> head-comment=<id>)"
+    echo "bug-red: no main-only proof section (expected fiber-main-only-job with job, base-run and head-comment, or fiber-live-sweep: model=\"<id>\" base-comment=<id> head-comment=<id>)"
   else
     echo "bug-red: the red commit changes no test file, so no test shows the bug"
   fi
