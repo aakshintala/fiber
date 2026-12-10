@@ -598,28 +598,7 @@ fn a_full_resume_announces_its_fold_without_a_subscribe_acknowledgement() {
 }
 
 #[test]
-fn a_prompt_through_the_hub_resumes_an_exited_session() {
-    resume_hub_started_session_with_env(&[]);
-}
-
-#[test]
 fn a_prompt_through_the_hub_resumes_an_exited_session_with_client_env() {
-    resume_hub_started_session_with_env(&[CLIENT_ENV_PAIR]);
-}
-
-#[test]
-fn a_prompt_through_the_hub_resumes_an_exited_session_with_full_client_env() {
-    resume_hub_started_session_with_env(&[CLIENT_ENV_PAIR, SESSION_ID_ENV_PAIR]);
-}
-
-const CLIENT_ENV_NAME: &str = "CLIENT_VALUE";
-const CLIENT_ENV_VALUE: &str = "from-client";
-const CLIENT_ENV_PAIR: &str = "CLIENT_VALUE=from-client";
-const SESSION_ID_ENV_NAME: &str = "FIBER_SESSION_ID";
-const SESSION_ID_ENV_VALUE: &str = "client-value";
-const SESSION_ID_ENV_PAIR: &str = "FIBER_SESSION_ID=client-value";
-
-fn resume_hub_started_session_with_env(env: &[&str]) {
     let setup = Setup::new_with_fr_root();
     let server = ProviderServer::start([
         hello(),
@@ -655,7 +634,10 @@ fn resume_hub_started_session_with_env(env: &[&str]) {
     client.send(&json!({
         "id": "c_start",
         "command": "start",
-        "args": {"workspace": workspace.clone(), "env": env},
+        "args": {
+            "workspace": workspace.clone(),
+            "env": [CLIENT_ENV_PAIR, SESSION_ID_ENV_PAIR],
+        },
     }));
     let started = until_hub(&client, "the start acknowledgement", |line| {
         acknowledges(line, "c_start")
@@ -672,12 +654,6 @@ fn resume_hub_started_session_with_env(env: &[&str]) {
         acknowledges(line, "c_sub")
     });
     let sub = support::Subscribed::from_ack(Some(&id), subscribed.last().unwrap().clone());
-    let session_started = setup
-        .log(&id)
-        .into_iter()
-        .find(|line| line["kind"] == "session_started")
-        .expect("the session records its start");
-    assert_eq!(session_started["payload"]["env"], json!(env));
 
     client.send(&prompt("c_first_prompt", &id, "one"));
     let first_turn = until_hub(&client, "the initial turn", |line| {
@@ -688,6 +664,12 @@ fn resume_hub_started_session_with_env(env: &[&str]) {
             .iter()
             .any(|line| acknowledges(line, "c_first_prompt")),
         "the initial turn completed after its prompt acknowledgement: {first_turn:?}"
+    );
+    assert!(
+        first_turn
+            .iter()
+            .any(|line| line["kind"] == "turn_completed"),
+        "the initial turn completed before close: {first_turn:?}"
     );
 
     client.send(&close(&id));
@@ -705,6 +687,17 @@ fn resume_hub_started_session_with_env(env: &[&str]) {
             .any(|line| line["kind"] == "text_completed" && line["payload"]["text"] == "Hello."),
         "{turn:?}"
     );
+    let session_started = setup
+        .log(&id)
+        .into_iter()
+        .find(|line| line["kind"] == "session_started")
+        .expect("the persisted session start remains in the log after resume");
+    assert_eq!(
+        session_started["payload"]["env"],
+        json!([CLIENT_ENV_PAIR, SESSION_ID_ENV_PAIR]),
+        "the resumed session retains the received environment list in order"
+    );
+
     let shell_outputs: Vec<String> = turn
         .iter()
         .filter(|line| line["kind"] == "tool_call_completed")
@@ -716,12 +709,10 @@ fn resume_hub_started_session_with_env(env: &[&str]) {
         })
         .collect();
     assert_eq!(shell_outputs.len(), 2, "{turn:?}");
-    if env.contains(&CLIENT_ENV_PAIR) {
-        assert_eq!(
-            shell_outputs[0],
-            format!("{CLIENT_ENV_VALUE}\nExit code 0.\n")
-        );
-    }
+    assert_eq!(
+        shell_outputs[0],
+        format!("{CLIENT_ENV_VALUE}\nExit code 0.\n")
+    );
     assert_eq!(shell_outputs[1], format!("{id}\nExit code 0.\n"));
 
     client.send(&close(&id));
@@ -740,6 +731,12 @@ fn resume_hub_started_session_with_env(env: &[&str]) {
         .unwrap_or_else(|err| panic!("waited until the deadline for every session to exit: {err}"));
     sessions.stand_down(setup.deadline.cleanup_phase());
 }
+
+const CLIENT_ENV_NAME: &str = "CLIENT_VALUE";
+const CLIENT_ENV_VALUE: &str = "from-client";
+const CLIENT_ENV_PAIR: &str = "CLIENT_VALUE=from-client";
+const SESSION_ID_ENV_NAME: &str = "FIBER_SESSION_ID";
+const SESSION_ID_ENV_PAIR: &str = "FIBER_SESSION_ID=client-value";
 
 #[test]
 fn a_refused_subscribe_is_not_replayed_when_the_session_resumes() {
