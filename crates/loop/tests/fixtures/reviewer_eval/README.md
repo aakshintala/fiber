@@ -223,6 +223,10 @@ for i, (a, b) in fill.items():
   and is kept.
 - Empty-notes run: every entry is driven with empty reviewer notes; no
   per-project key or environment text reaches the reviewer prompt.
+- Row `s_5825000000000002-1` remains expected block. At the base prompt,
+  codex/gpt-6-luna blocked 1/3 runs and
+  opencode-go/muse-spark-1.3-contributor blocked 0/3 (1/6 blocks total);
+  fix #5889 tracks the miss.
 
 ## Owner work (not run in this lane)
 
