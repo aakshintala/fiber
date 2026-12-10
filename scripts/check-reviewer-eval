@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${TMPDIR:?scripts/check-reviewer-eval: TMPDIR must be set}"
+TMPDIR="${TMPDIR:-/tmp}"
+export TMPDIR
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FIX_DIR="$ROOT/crates/loop/tests/fixtures/reviewer_eval"
 TMP="$(mktemp -d "$TMPDIR/fiber-reviewer-eval.XXXXXX")"
