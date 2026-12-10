@@ -25,7 +25,7 @@ pub use fakes::*;
 pub use jobs::StubJobs;
 pub use locks::{FakeLock, NoLock};
 pub use rules::{NoRules, RecordingRules};
-pub use scripted_provider::RequestMark;
+pub use scripted_provider::RequestMark as ScriptedRequestMark;
 pub use scripted_provider::{
     Scripted, ScriptedProvider, call_usage, reply, unnamed_usage, wire_tools,
 };
