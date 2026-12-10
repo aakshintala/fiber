@@ -82,6 +82,31 @@ fn session_log(setup: &Setup, id: &str) -> Vec<Value> {
         .unwrap()
 }
 
+/// Waits for the ordered event kinds after `mark` in the durable session log.
+fn wait_session_events_after(
+    setup: &Setup,
+    id: &str,
+    mark: Option<u64>,
+    expected: &[&str],
+) -> Vec<Value> {
+    loop {
+        let tail: Vec<Value> = session_log(setup, id)
+            .into_iter()
+            .filter(|line| match mark {
+                Some(mark) => line["seq"].as_u64().is_some_and(|seq| seq > mark),
+                None => true,
+            })
+            .collect();
+        if support::kinds(&tail).as_slice() == expected {
+            return tail;
+        }
+        if setup.deadline.left().is_zero() {
+            return tail;
+        }
+        std::thread::yield_now();
+    }
+}
+
 fn session_log_path(setup: &Setup, id: &str) -> PathBuf {
     fs::read_dir(setup.home().join("projects"))
         .unwrap()
@@ -741,7 +766,9 @@ fn a_summary_crosses_the_process_boundary_between_history_and_note() {
     let hubbed = Hubbed::new(&setup);
     let (old, _sub) = hubbed.start("sum_start", "sum_sub", "one");
     hubbed.prompt("sum_two", &old, "two");
-    let before = session_log(&setup, &old).len();
+    let mark = session_log(&setup, &old)
+        .last()
+        .and_then(|line| line["seq"].as_u64());
     let client = hubbed.client();
     client.send(&rewind("sum_rw", &old, json!({"summarise":true})));
     let ack = until_ack(client, "the summary rewind acknowledgement", "sum_rw");
@@ -752,25 +779,18 @@ fn a_summary_crosses_the_process_boundary_between_history_and_note() {
     until(client, "the summary session's extensions", |line| {
         line["session_id"] == next && line["kind"] == "extensions_loaded"
     });
-    let old_log = session_log(&setup, &old);
-    let tail = &old_log[before..];
-    let kinds: Vec<_> = tail
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "text_completed",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed",
-            "rewound"
-        ]
-    );
+    let expected = [
+        "turn_started",
+        "step_started",
+        "assistant_message_started",
+        "text_completed",
+        "usage_recorded",
+        "assistant_message_completed",
+        "turn_completed",
+        "rewound",
+    ];
+    let tail = wait_session_events_after(&setup, &old, mark, &expected);
+    assert_eq!(support::kinds(&tail), expected);
     assert_eq!(
         tail[0]["payload"]["input"],
         json!([{"type":"rewind", "command_id":"sum_rw"}])
@@ -817,7 +837,9 @@ fn a_failed_summary_creates_no_session_and_the_old_conversation_continues() {
     let hubbed = Hubbed::new(&setup);
     let (old, old_sub) = hubbed.start("fail_start", "fail_sub", "one");
     hubbed.prompt("fail_two", &old, "two");
-    let before = session_log(&setup, &old).len();
+    let mark = session_log(&setup, &old)
+        .last()
+        .and_then(|line| line["seq"].as_u64());
     let directory = session_log_path(&setup, &old)
         .parent()
         .unwrap()
@@ -846,23 +868,17 @@ fn a_failed_summary_creates_no_session_and_the_old_conversation_continues() {
             .collect::<Vec<_>>(),
         sessions
     );
+    let expected = [
+        "turn_started",
+        "step_started",
+        "assistant_message_started",
+        "usage_recorded",
+        "assistant_message_completed",
+        "turn_completed",
+    ];
+    let tail = wait_session_events_after(&setup, &old, mark, &expected);
+    assert_eq!(support::kinds(&tail), expected);
     let old_log = session_log(&setup, &old);
-    let tail = &old_log[before..];
-    let kinds: Vec<_> = tail
-        .iter()
-        .map(|line| line["kind"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        kinds,
-        [
-            "turn_started",
-            "step_started",
-            "assistant_message_started",
-            "usage_recorded",
-            "assistant_message_completed",
-            "turn_completed"
-        ]
-    );
     assert_eq!(tail[5]["payload"]["outcome"], "failed");
     assert_eq!(tail[5]["payload"]["error"]["code"], "invalid_request");
     assert!(old_log.iter().all(|line| line["kind"] != "rewound"));
