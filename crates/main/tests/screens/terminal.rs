@@ -2139,7 +2139,14 @@ fn resume_with_a_credential_switches_a_running_session_at_the_next_turn() {
     // waits for the turn boundary.
     let mut second = resume_with(&setup, &id, "work");
     second.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    second.ready();
+    let first_title = second.ready();
+    // Force the attached title to arrive before the offset below, without
+    // relying on process speed or a clock delay.
+    second.wait_bytes(
+        first_title,
+        TITLE,
+        "the attached session's title before its offset is taken",
+    );
     // The open attaches before the held turn finishes: the attached
     // session's title proves the open, while the turn is still running
     // and its prompt has not reached history yet.
