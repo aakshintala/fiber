@@ -745,7 +745,6 @@ fn debug_ask_records_a_hook_http_call_as_extension() {
     for kind in hook_kinds() {
         assert!(kinds.contains(&kind), "{kind} in {kinds:?}");
     }
-    let mut after = requests_before;
     for (method, path) in [
         ("GET", "/lua-models"),
         ("POST", "/lua-token"),
@@ -753,14 +752,13 @@ fn debug_ask_records_a_hook_http_call_as_extension() {
         ("GET", "/lua-quota"),
         ("POST", "/v1/responses"),
     ] {
-        let (_, cursor) = server
+        server
             .await_request(
-                &after,
+                &requests_before,
                 |request| request.method == method && request.path == path,
                 setup.deadline,
             )
             .unwrap_or_else(|| panic!("waited for {method} {path}"));
-        after = cursor;
     }
     let id = run.session_id().to_owned();
     let lines = diagnostic_file(&setup, &format!("ask-{id}.log"));
