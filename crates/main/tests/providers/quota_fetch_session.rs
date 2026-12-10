@@ -990,6 +990,101 @@ fn quota_view_renders_pace_on_a_narrow_screen() {
 }
 
 #[test]
+fn a_second_quota_open_fetches_after_the_older_answer() {
+    let setup = Setup::new();
+    let quota_gate = Arc::new(Mutex::new(QuotaGate { armed: false }));
+    let (release_tx, release_rx) = mpsc::channel();
+    let release_rx = Arc::new(Mutex::new(release_rx));
+    let release_at = setup.deadline;
+    let (held, held_rx) = mpsc::channel();
+    let quota_response = Arc::new(Mutex::new("25".to_owned()));
+    let server = ProviderServer::start_responding({
+        let quota_gate = Arc::clone(&quota_gate);
+        let quota_response = Arc::clone(&quota_response);
+        let release_rx = Arc::clone(&release_rx);
+        move |request| match request.path.as_str() {
+            "/lua-models" | "/lua-token" => Response::status(200, "{}"),
+            "/lua-quota" => {
+                // Capture the value before holding the reply. Changing the
+                // fixture later cannot make this older request look fresh.
+                let body = quota_response.lock().unwrap().clone();
+                let guard = quota_gate.lock().unwrap();
+                if guard.armed {
+                    let _sent = held.send(body.clone());
+                    drop(guard);
+                    let gate = release_rx.lock().unwrap();
+                    let _released = release_at.recv(&gate).is_ok();
+                }
+                Response::status(200, body)
+            }
+            "/v1/responses" => hello(),
+            _ => Response::status(500, "unrouted"),
+        }
+    })
+    .unwrap();
+    // The test-owned sender drops before the server joins any held request.
+    let release = release_tx;
+    install_test_provider_with_reset_and_name(&setup, &server.url(), None, "weekly", None);
+    configure_quota_screen(&setup);
+    let mut run = support::pty::Run::spawn(&setup, 72, 48, &[], &TRUECOLOUR);
+    run.ready();
+    let from = run.output().len();
+    run.write(b"hi\r");
+    run.wait_screen("the answered turn", |grid| grid.contents.contains("Hello."));
+    run.turn_finished(from);
+    run.wait_screen("the initial quota card at 75% left", |grid| {
+        grid.contents.contains("Q test 75%")
+    });
+
+    // The first view fetch captures 50% used, then stays in flight while
+    // the test leaves and reopens the view. Its answer is deliberately old.
+    *quota_response.lock().unwrap() = "50".to_owned();
+    quota_gate.lock().unwrap().armed = true;
+    run.write(b"/quota\r");
+    run.wait_screen("the first view fetch mark", |grid| {
+        grid.contents.contains("/quota · fetching") && grid.contents.contains("Esc close")
+    });
+    assert_eq!(
+        setup
+            .deadline
+            .recv_or_fail(&held_rx, "the first quota fetch held by the fake server"),
+        "50"
+    );
+    run.write(b"\x1b[27u");
+    run.wait_screen("the conversation after the first quota view", |grid| {
+        grid.contents.contains("Hello.")
+    });
+
+    *quota_response.lock().unwrap() = "90".to_owned();
+    run.write(b"/quota\r");
+    run.wait_screen(
+        "the reopened quota view while the old fetch is held",
+        |grid| grid.contents.contains("/quota · fetching") && grid.contents.contains("Esc close"),
+    );
+    release.send(()).unwrap();
+
+    // The old 50%-used answer must not clear the second open's fetching
+    // state. This wait fails on the old code with 50% left and no marker.
+    run.wait_screen("the second open fetching after the older answer", |grid| {
+        grid.contents.contains("50% left") && grid.contents.contains("/quota · fetching")
+    });
+    assert_eq!(
+        setup.deadline.recv_or_fail(
+            &held_rx,
+            "the fresh quota fetch held after the older answer"
+        ),
+        "90"
+    );
+    release.send(()).unwrap();
+    run.wait_screen("the second open's fresh quota answer", |grid| {
+        grid.contents.contains("10% left") && !grid.contents.contains("fetching")
+    });
+
+    run.write(b"\x1b[27u");
+    quit(run);
+}
+
+#[test]
 fn quota_view_shows_credit_amount_and_limit() {
     let setup = Setup::new();
     let server = ProviderServer::start_responding(|request| match request.path.as_str() {
