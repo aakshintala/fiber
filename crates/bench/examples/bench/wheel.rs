@@ -414,6 +414,7 @@ fn write_read_log(home: &Home, id: &SessionId) -> Result<(), String> {
                         origin: Origin::Driver,
                         command_id: Some(CommandId("c_1".to_owned())),
                     },
+                    git: None,
                     changed_by: None,
                 }],
             }),
