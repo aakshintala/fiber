@@ -26,7 +26,7 @@ pub use jobs::StubJobs;
 pub use locks::{FakeLock, NoLock};
 pub use rules::{NoRules, RecordingRules};
 pub use scripted_provider::{
-    Scripted, ScriptedProvider, call_usage, reply, unnamed_usage, wire_tools,
+    RequestMark, Scripted, ScriptedProvider, call_usage, reply, unnamed_usage, wire_tools,
 };
 pub use skills::NoSkills;
 pub use tool_io::{text_of, tool_args};
