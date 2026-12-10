@@ -70,34 +70,10 @@ fn send(app: &mut App, text: &str, now: std::time::Instant) -> Effect {
 
 /// The single line an effect sends.
 fn one_line(effect: Effect) -> String {
-    match effect {
-        Effect::Send(lines) => {
-            assert_eq!(lines.len(), 1);
-            lines.into_iter().next().unwrap_or_default()
-        }
-        Effect::SendTracked(sents) => {
-            assert_eq!(sents.len(), 1);
-            sents
-                .into_iter()
-                .next()
-                .map(|sent| sent.line)
-                .unwrap_or_default()
-        }
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => {
-            panic!("expected one line")
-        }
-    }
+    let mut lines =
+        crate::app::testkit::sent_lines(effect).unwrap_or_else(|_| panic!("expected one line"));
+    assert_eq!(lines.len(), 1);
+    lines.pop().map(|(_, line)| line).unwrap_or_default()
 }
 
 /// Parses one command line.

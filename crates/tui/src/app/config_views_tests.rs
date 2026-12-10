@@ -958,31 +958,14 @@ fn slash_rules(app: &mut App) -> Effect {
 
 /// The command lines an effect sends, parsed.
 fn sent(effect: Effect) -> Vec<serde_json::Value> {
-    match effect {
-        Effect::Send(lines) => lines
-            .iter()
-            .map(|line| serde_json::from_str(line).unwrap_or_default())
-            .collect(),
-        Effect::SendTracked(sents) => sents
-            .iter()
-            .map(|sent| {
-                let line = &sent.line;
-                serde_json::from_str(line).unwrap_or_default()
-            })
-            .collect(),
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => Vec::new(),
-    }
+    crate::app::testkit::sent_lines(effect)
+        .map(|lines| {
+            lines
+                .into_iter()
+                .map(|(_, line)| serde_json::from_str(&line).unwrap_or_default())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// Opens `/tools` on a connected app and returns the sent command's id.

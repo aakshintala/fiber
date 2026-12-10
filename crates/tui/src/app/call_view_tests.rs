@@ -130,30 +130,13 @@ fn open_inline(app: &mut App, id: usize) {
 
 /// The command lines an effect sends, parsed.
 fn sent(effect: Effect) -> Vec<Value> {
-    match effect {
-        Effect::Send(lines) => lines
-            .iter()
-            .map(|line| serde_json::from_str(line).unwrap_or_default())
+    match crate::app::testkit::sent_lines(effect) {
+        Ok(lines) => lines
+            .into_iter()
+            .map(|(_, line)| serde_json::from_str(&line).unwrap_or_default())
             .collect(),
-        Effect::SendTracked(sents) => sents
-            .iter()
-            .map(|sent| {
-                let line = &sent.line;
-                serde_json::from_str(line).unwrap_or_default()
-            })
-            .collect(),
-        Effect::None => Vec::new(),
-        Effect::Quit
-        | Effect::ExitTracked(_)
-        | Effect::ListFiles
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::Copy(_)
-        | Effect::FindPause { .. }
-        | Effect::OpenLink(_)
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::OpenFile(_) => panic!("no lines in {effect:?}"),
+        Err(Effect::None) => Vec::new(),
+        Err(effect) => panic!("no lines in {effect:?}"),
     }
 }
 

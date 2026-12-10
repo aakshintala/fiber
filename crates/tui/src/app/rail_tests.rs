@@ -432,22 +432,9 @@ fn press(app: &mut App, key: Key) -> Effect {
 
 /// The lines an effect sends, parsed; none for any other effect.
 fn sent(effect: Effect) -> Vec<Value> {
-    match effect {
-        Effect::Send(lines) => commands(lines),
-        Effect::SendTracked(sents) => commands(sents.into_iter().map(|sent| sent.line).collect()),
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => Vec::new(),
-    }
+    crate::app::testkit::sent_lines(effect)
+        .map(|lines| commands(lines.into_iter().map(|(_, line)| line).collect()))
+        .unwrap_or_default()
 }
 
 /// A session `command_accepted` for `id` from `session`.

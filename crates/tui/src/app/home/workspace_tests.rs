@@ -130,28 +130,13 @@ fn commands(lines: Vec<String>) -> Vec<Value> {
 }
 
 /// The `(id, path)` of every `directories` line an effect sends.
-fn directories_of(effect: &Effect) -> Vec<(String, String)> {
-    match effect {
-        Effect::Send(lines) => sent_directories(lines),
-        Effect::SendTracked(sents) => sent_directories(
-            &sents
-                .iter()
-                .map(|sent| sent.line.clone())
-                .collect::<Vec<_>>(),
-        ),
-        Effect::None
-        | Effect::Quit
-        | Effect::ExitTracked(_)
-        | Effect::ListFiles
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::Copy(_)
-        | Effect::FindPause { .. }
-        | Effect::OpenLink(_)
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::OpenFile(_) => Vec::new(),
-    }
+fn directories_of(effect: Effect) -> Vec<(String, String)> {
+    let lines = crate::app::testkit::sent_lines(effect)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect::<Vec<_>>();
+    sent_directories(&lines)
 }
 
 /// The `(id, path)` of every `directories` line in `lines`.
@@ -180,7 +165,7 @@ fn key(app: &mut App, key: Key) -> Effect {
 fn type_path(app: &mut App, text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for ch in text.chars() {
-        out.extend(directories_of(&key(app, Key::Char(ch))));
+        out.extend(directories_of(key(app, Key::Char(ch))));
     }
     out
 }
@@ -334,7 +319,7 @@ fn picker_typed(app: &App) -> Option<&str> {
 #[test]
 fn fork_picker_walks_to_the_nearest_existing_hub_ancestor() {
     let mut app = read_only_remote("/parent/work/gone");
-    let root = directories_of(&app.home_click(Spot::Workspace));
+    let root = directories_of(app.home_click(Spot::Workspace));
     assert_eq!(
         root.iter()
             .map(|(_, path)| path.as_str())
@@ -375,7 +360,7 @@ fn fork_picker_walks_to_the_nearest_existing_hub_ancestor() {
 #[test]
 fn fork_picker_stops_ancestor_probe_at_the_source_workspace_boundary() {
     let mut app = read_only_remote("/parent/work/gone");
-    let root = directories_of(&app.home_click(Spot::Workspace));
+    let root = directories_of(app.home_click(Spot::Workspace));
     let parent = sent_directories(&app.on_line(accepted(
         &root[0].0,
         json!({"directories": ["parent"], "path": "/"}),
@@ -419,7 +404,7 @@ fn fork_picker_stops_ancestor_probe_at_the_source_workspace_boundary() {
 #[test]
 fn fork_picker_uses_home_when_root_is_the_only_existing_ancestor() {
     let mut app = read_only_remote("/gone/work");
-    let root = directories_of(&app.home_click(Spot::Workspace));
+    let root = directories_of(app.home_click(Spot::Workspace));
     assert_eq!(
         root.iter()
             .map(|(_, path)| path.as_str())
@@ -443,7 +428,7 @@ fn fork_picker_uses_home_when_root_is_the_only_existing_ancestor() {
 #[test]
 fn fork_picker_uses_home_for_a_non_absolute_source_path() {
     let mut app = read_only_remote("relative/work");
-    let home = directories_of(&app.home_click(Spot::Workspace));
+    let home = directories_of(app.home_click(Spot::Workspace));
     assert_eq!(picker_typed(&app), Some("~/"));
     assert_eq!(
         home.iter()
@@ -457,7 +442,7 @@ fn fork_picker_uses_home_for_a_non_absolute_source_path() {
 #[test]
 fn fork_picker_for_root_starts_at_home() {
     let mut app = read_only_remote("/");
-    let home = directories_of(&app.home_click(Spot::Workspace));
+    let home = directories_of(app.home_click(Spot::Workspace));
     assert_eq!(picker_typed(&app), Some("~/"));
     assert_eq!(
         home.iter()
@@ -470,7 +455,7 @@ fn fork_picker_for_root_starts_at_home() {
 #[test]
 fn failed_fork_ancestor_listing_falls_back_without_a_notice() {
     let mut app = read_only_remote("/parent/work/gone");
-    let root = directories_of(&app.home_click(Spot::Workspace));
+    let root = directories_of(app.home_click(Spot::Workspace));
     let next = app.on_line(refused(&root[0].0, "listing failed"));
     assert_eq!(picker_typed(&app), Some("~/"));
     assert_eq!(
@@ -489,7 +474,7 @@ fn failed_fork_ancestor_listing_falls_back_without_a_notice() {
 #[test]
 fn fork_picker_for_a_single_missing_component_uses_home() {
     let mut app = read_only_remote("/gone");
-    let home = directories_of(&app.home_click(Spot::Workspace));
+    let home = directories_of(app.home_click(Spot::Workspace));
     assert_eq!(picker_typed(&app), Some("~/"));
     assert_eq!(
         home.iter()
@@ -502,7 +487,7 @@ fn fork_picker_for_a_single_missing_component_uses_home() {
 #[test]
 fn fork_picker_uses_the_parent_of_a_single_missing_child() {
     let mut app = read_only_remote("/parent/gone");
-    let root = directories_of(&app.home_click(Spot::Workspace));
+    let root = directories_of(app.home_click(Spot::Workspace));
     let next = app.on_line(accepted(
         &root[0].0,
         json!({"directories": ["parent"], "path": "/"}),
@@ -520,7 +505,7 @@ fn fork_picker_uses_the_parent_of_a_single_missing_child() {
 #[test]
 fn fork_picker_stops_at_the_nearest_existing_parent_when_a_middle_component_is_missing() {
     let mut app = read_only_remote("/parent/missing/deep");
-    let root = directories_of(&app.home_click(Spot::Workspace));
+    let root = directories_of(app.home_click(Spot::Workspace));
     let parent = app.on_line(accepted(
         &root[0].0,
         json!({"directories": ["parent"], "path": "/"}),
@@ -924,7 +909,7 @@ fn tab_completes_the_focused_completion_and_lists_it() {
     open(&mut app);
     let sent = type_path(&mut app, "/");
     answer(&mut app, &sent[0].0, &["a1", "a2"], "/");
-    let sent = directories_of(&key(&mut app, Key::Tab));
+    let sent = directories_of(key(&mut app, Key::Tab));
     assert_eq!(typed_text(&app), Some("/a1/".to_owned()));
     assert_eq!(
         sent.iter().map(|(_, dir)| dir.as_str()).collect::<Vec<_>>(),
@@ -1088,7 +1073,7 @@ fn one_listing_per_directory_typed_through_two_path_segments() {
     open(&mut app);
     let mut sent = Vec::new();
     for ch in "/tmp/fi".chars() {
-        let asked = directories_of(&key(&mut app, Key::Char(ch)));
+        let asked = directories_of(key(&mut app, Key::Char(ch)));
         for (id, dir) in &asked {
             match dir.as_str() {
                 "/" => answer(&mut app, id, &["tmp"], "/"),
@@ -1110,7 +1095,7 @@ fn retyping_a_held_directory_sends_nothing_until_tab() {
     open(&mut app);
     let mut sent = Vec::new();
     for ch in "/tmp/fi".chars() {
-        let asked = directories_of(&key(&mut app, Key::Char(ch)));
+        let asked = directories_of(key(&mut app, Key::Char(ch)));
         for (id, dir) in &asked {
             match dir.as_str() {
                 "/" => answer(&mut app, id, &["tmp"], "/"),
@@ -1140,7 +1125,7 @@ fn retyping_a_held_directory_sends_nothing_until_tab() {
     let sent = type_path(&mut app, "tmp/");
     assert!(sent.is_empty());
     assert_eq!(focused(&app), Some("fi".to_owned()));
-    let sent = directories_of(&key(&mut app, Key::Tab));
+    let sent = directories_of(key(&mut app, Key::Tab));
     assert_eq!(
         sent.iter().map(|(_, dir)| dir.as_str()).collect::<Vec<_>>(),
         vec!["/tmp/fi/"]
@@ -1496,7 +1481,7 @@ fn local_and_remote_pickers_share_one_layout() {
         let sent = sent_directories(&app.on_line(hello()));
         app.on_line(live("s_aaaaaaaaaaaaaaaa", "row", "/a"));
         if !picker_open(app) {
-            let more = directories_of(&app.home_click(Spot::Workspace));
+            let more = directories_of(app.home_click(Spot::Workspace));
             assert!(sent.is_empty());
             answer(app, &more[0].0, &["x", "y"], "/listed");
             assert_eq!(more[0].1, root);
@@ -1566,7 +1551,7 @@ fn remote_with_no_recents_opens_on_the_home_row_and_waits_for_it() {
 fn remote_home_row_tab_descends_into_the_focused_completion() {
     let (mut app, id) = remote_linked();
     answer(&mut app, &id, &["work"], "/home/me");
-    let sent = directories_of(&key(&mut app, Key::Tab));
+    let sent = directories_of(key(&mut app, Key::Tab));
     assert_eq!(typed_text(&app), Some("~/work/".to_owned()));
     assert_eq!(
         sent.iter().map(|(_, dir)| dir.as_str()).collect::<Vec<_>>(),
@@ -1628,7 +1613,7 @@ fn a_remote_reopening_lists_home_again_with_its_recents_below() {
     key(&mut app, Key::Enter);
     assert!(!picker_open(&app));
     // The root is now the last pick.
-    let sent = directories_of(&app.home_click(Spot::Workspace));
+    let sent = directories_of(app.home_click(Spot::Workspace));
     assert_eq!(
         sent.iter().map(|(_, dir)| dir.as_str()).collect::<Vec<_>>(),
         vec!["/remote/w/"]
@@ -1920,11 +1905,11 @@ fn a_stale_directories_tag_does_not_fold_into_a_reopened_picker() {
     linked(&mut app);
     // The first opening asks the root's listing; closing the picker
     // leaves that ask unanswered.
-    let first = directories_of(&app.home_click(Spot::Workspace));
+    let first = directories_of(app.home_click(Spot::Workspace));
     assert_eq!(first.len(), 1);
     assert_eq!(key(&mut app, Key::Esc), Effect::None);
     assert!(!picker_open(&app));
-    let second = directories_of(&app.home_click(Spot::Workspace));
+    let second = directories_of(app.home_click(Spot::Workspace));
     assert_eq!(second.len(), 1);
     assert_eq!(second[0].1, first[0].1);
     assert_ne!(second[0].0, first[0].0);

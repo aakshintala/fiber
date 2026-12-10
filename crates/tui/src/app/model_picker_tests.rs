@@ -2237,22 +2237,11 @@ fn type_draft(app: &mut App, text: &str) {
 
 /// The `start` line an Enter on home sent, parsed.
 fn started(effect: Effect) -> serde_json::Value {
-    let lines = match effect {
-        Effect::Send(lines) => lines,
-        Effect::SendTracked(sents) => sents.into_iter().map(|sent| sent.line).collect(),
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => panic!("Enter on home sends the start"),
-    };
+    let lines = crate::app::testkit::sent_lines(effect)
+        .unwrap_or_else(|_| panic!("Enter on home sends the start"))
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect::<Vec<_>>();
     let start = lines
         .iter()
         .find_map(|line| {

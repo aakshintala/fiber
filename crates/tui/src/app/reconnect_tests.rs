@@ -380,22 +380,11 @@ fn write(app: &mut App, lines: Vec<String>) -> Vec<String> {
 /// What `act` sends, written.
 fn sent(app: &mut App, act: impl FnOnce(&mut App) -> Effect) -> Vec<String> {
     let effect = act(app);
-    let lines = match effect {
-        Effect::Send(lines) => lines,
-        Effect::SendTracked(sents) => sents.into_iter().map(|sent| sent.line).collect(),
-        Effect::None
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_) => panic!("expected lines to send"),
-    };
+    let lines = crate::app::testkit::sent_lines(effect)
+        .unwrap_or_else(|_| panic!("expected lines to send"))
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect();
     write(app, lines)
 }
 

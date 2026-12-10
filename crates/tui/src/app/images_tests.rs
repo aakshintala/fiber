@@ -219,22 +219,11 @@ fn image_id(app: &App, session: &str, path: &str) -> u32 {
 
 /// The command lines `effect` sends, panicking for any other effect.
 fn sent(effect: Effect) -> Vec<String> {
-    match effect {
-        Effect::Send(lines) => lines,
-        Effect::SendTracked(sents) => sents.into_iter().map(|sent| sent.line).collect(),
-        Effect::None
-        | Effect::Quit
-        | Effect::ExitTracked(_)
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. }
-        | Effect::OpenFile(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_) => panic!("expected a send"),
-    }
+    crate::app::testkit::sent_lines(effect)
+        .unwrap_or_else(|_| panic!("expected a send"))
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect()
 }
 
 /// Clicks the first image and returns its `read_file` line's id.

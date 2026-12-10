@@ -130,31 +130,14 @@ fn type_text(app: &mut App, text: &str) {
 
 /// The lines an effect sends, parsed; none for any other effect.
 fn sent(effect: Effect) -> Vec<Value> {
-    match effect {
-        Effect::Send(lines) => lines
-            .iter()
-            .map(|line| serde_json::from_str(line).unwrap_or_default())
-            .collect(),
-        Effect::SendTracked(sents) => sents
-            .iter()
-            .map(|sent| {
-                let line = &sent.line;
-                serde_json::from_str(line).unwrap_or_default()
-            })
-            .collect(),
-        Effect::None
-        | Effect::ExitTracked(_)
-        | Effect::Copy(_)
-        | Effect::OpenLink(_)
-        | Effect::OpenFile(_)
-        | Effect::Quit
-        | Effect::ListFiles
-        | Effect::ReadImage(_)
-        | Effect::Feedback { .. }
-        | Effect::FindPause { .. }
-        | Effect::Search { .. }
-        | Effect::Editor { .. } => Vec::new(),
-    }
+    crate::app::testkit::sent_lines(effect)
+        .map(|lines| {
+            lines
+                .into_iter()
+                .map(|(_, line)| serde_json::from_str(&line).unwrap_or_default())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The one `prompt_history` line in `lines`.

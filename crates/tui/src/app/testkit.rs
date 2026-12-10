@@ -111,6 +111,19 @@ pub(crate) fn launch_remote(hub: &str) -> Launch {
     launch
 }
 
+/// Extracts raw command lines from send effects without choosing how callers
+/// handle non-send effects or parse failures.
+pub(crate) fn sent_lines(effect: Effect) -> Result<Vec<(Option<String>, String)>, Effect> {
+    match effect {
+        Effect::Send(lines) => Ok(lines.into_iter().map(|line| (None, line)).collect()),
+        Effect::SendTracked(sents) => Ok(sents
+            .into_iter()
+            .map(|sent| (Some(sent.id.0), sent.line))
+            .collect()),
+        effect => Err(effect),
+    }
+}
+
 /// A session envelope with the common test metadata.
 pub(crate) fn envelope(
     session: &str,
