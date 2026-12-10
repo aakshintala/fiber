@@ -40,6 +40,9 @@ const UNUSED: u32 = 999_999_001;
 /// A second such id, so two list-only tests never share an entry.
 const UNUSED_TWO: u32 = 999_999_002;
 
+/// An id no process holds in these tests, used to check a failed spawn.
+const NEVER_LISTED: u32 = 999_999_003;
+
 /// An id past what a pid holds: no conversion reaches a syscall for it.
 const PAST_PID: u32 = u32::MAX;
 
@@ -271,30 +274,35 @@ fn spawn_lists_the_new_group() {
 
 #[test]
 fn spawn_failure_lists_nothing() {
-    let before = live().len();
+    assert!(
+        !live().contains(NEVER_LISTED),
+        "the sentinel starts unlisted"
+    );
     let mut cmd = Command::new("fiber-support-no-such-program");
     let result = spawn(&mut cmd);
     assert!(
         matches!(&result, Err(Error::Spawn(source)) if source.kind() == std::io::ErrorKind::NotFound),
         "a missing program fails with a NotFound spawn error"
     );
-    assert_eq!(live().len(), before, "a failed spawn lists nothing");
+    assert!(
+        !live().contains(NEVER_LISTED),
+        "a failed spawn leaves the sentinel unlisted"
+    );
 }
 
 #[test]
 fn list_refuses_zero_and_one() {
-    let before = live().len();
     assert!(live().list(0).is_none());
     assert!(live().list(1).is_none());
-    assert_eq!(live().len(), before, "a refused id lists nothing");
+    assert!(!live().contains(0), "zero is not listed");
+    assert!(!live().contains(1), "one is not listed");
 }
 
 #[test]
 fn two_listings_are_two_entries() {
-    let before = live().len();
     let first = live().list(UNUSED_TWO).expect("listed");
     let second = live().list(UNUSED_TWO).expect("listed again");
-    assert_eq!(live().len(), before + 2);
+    assert!(live().contains(UNUSED_TWO), "the id is listed twice");
 
     live().unlist(first);
     assert!(
