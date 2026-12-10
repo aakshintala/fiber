@@ -179,7 +179,7 @@ def emit_synthetic(raw):
         raise SystemExit("synthetic line %s already labelled" % obj.get("id"))
     source = obj["source"]
     old_session = source.get("session", "")
-    if old_session not in SESSION_NAMES and old_session != "review_person_input":
+    if old_session not in SESSION_NAMES:
         raise SystemExit("synthetic session %s has no committed name" % old_session)
     session = SESSION_NAMES.get(old_session, old_session)
     if old_session != session:
