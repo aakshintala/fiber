@@ -550,12 +550,15 @@ fn a_prepared_commit_downloads_nothing() {
         )
         .unwrap();
     }
-    let before = server.requests().len();
-    assert_eq!(before, 1, "the pre-stage downloads the binary once");
-    plan.commit_prepared().unwrap();
     assert_eq!(
         server.requests().len(),
-        before,
+        1,
+        "the pre-stage downloads the binary once"
+    );
+    let before = server.mark();
+    plan.commit_prepared().unwrap();
+    assert!(
+        server.requests_since(&before).is_empty(),
         "the commit downloads nothing more"
     );
     assert_eq!(
