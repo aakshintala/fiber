@@ -57,7 +57,7 @@ fn loop_with_viewer(
     }));
     app.attach(contract::SessionId(SESSION.to_owned()));
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::TurnStarted,
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -76,8 +76,7 @@ fn loop_with_viewer(
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
     let (ours, theirs) = UnixStream::pair().unwrap_or_else(|err| panic!("pair: {err}"));
     let screen =
@@ -277,7 +276,7 @@ fn a_failed_viewer_draws_the_notice() {
 /// converter is available.
 fn turn_started_jpeg() -> contract::Envelope {
     {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::TurnStarted,
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -296,8 +295,7 @@ fn turn_started_jpeg() -> contract::Envelope {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }
 }
 

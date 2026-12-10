@@ -38,7 +38,7 @@ const PAGE_DOWN: &[u8] = b"\x1b[6~";
 /// One line of the session.
 fn line(kind: &str, seq: Option<u64>, action: Option<&str>, payload: Value) -> Envelope {
     {
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -46,8 +46,7 @@ fn line(kind: &str, seq: Option<u64>, action: Option<&str>, payload: Value) -> E
             action.map(|id| contract::ActionId(id.to_owned())),
             seq.map(contract::Seq),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     }
 }
 

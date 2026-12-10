@@ -50,7 +50,7 @@ fn long_session(turns: usize) -> Vec<Input> {
     let mut seq = 0u64;
     let mut push = |kind: &str, action: Option<String>, payload: serde_json::Value| {
         inputs.push(Input::Hub(Line::Session({
-            let test_value = crate::app::testkit::envelope_with_metadata(
+            crate::app::testkit::envelope_with_metadata(
                 EventKind::from_name(kind),
                 contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
                 0,
@@ -58,8 +58,7 @@ fn long_session(turns: usize) -> Vec<Input> {
                 action.map(contract::ActionId),
                 Some(contract::Seq(seq)),
                 payload.as_object().cloned().unwrap_or_default(),
-            );
-            test_value
+            )
         })));
         seq += 1;
     };
@@ -177,7 +176,7 @@ fn wheeling_up_pages_history_like_page_up() {
 /// the rail's live rows (`docs/tui.md`, "The rail").
 fn status(session: &str, name: &str) -> Input {
     Input::Hub(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             contract::SessionId(session.to_owned()),
             0,
@@ -195,8 +194,7 @@ fn status(session: &str, name: &str) -> Input {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }))
 }
 
@@ -239,7 +237,7 @@ fn wide() -> super::Loop<TestBackend> {
             status("s_aaaaaaaaaaaaaaaa", "one"),
             status("s_bbbbbbbbbbbbbbbb", "two"),
             Input::Hub(Line::Session({
-                let test_value = crate::app::testkit::envelope_with_metadata(
+                crate::app::testkit::envelope_with_metadata(
                     EventKind::ExtensionUi,
                     contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
                     0,
@@ -251,8 +249,7 @@ fn wide() -> super::Loop<TestBackend> {
                     .as_object()
                     .cloned()
                     .unwrap_or_default(),
-                );
-                test_value
+                )
             })),
         ],
     );
@@ -638,7 +635,7 @@ fn the_wheel_under_the_offer_leaves_the_conversation() {
     feed(
         &mut lp,
         vec![Input::Hub(Line::Session({
-            let test_value = crate::app::testkit::envelope_with_metadata(
+            crate::app::testkit::envelope_with_metadata(
                 EventKind::RepositoryCodeOffered,
                 contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
                 0,
@@ -651,8 +648,7 @@ fn the_wheel_under_the_offer_leaves_the_conversation() {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-            );
-            test_value
+            )
         }))],
     );
     assert!(lp.app.offer_open());
@@ -704,7 +700,7 @@ fn a_press_and_release_split_across_reads_still_click() {
 /// One envelope of session `s_aaaaaaaaaaaaaaaa`.
 fn session(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Input {
     Input::Hub(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -712,8 +708,7 @@ fn session(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Inpu
             action.map(|id| contract::ActionId(id.to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     }))
 }
 
@@ -1405,7 +1400,7 @@ fn hover_never_tints_a_turn() {
     app.set_size(60, 12);
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::TurnStarted,
             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -1417,11 +1412,10 @@ fn hover_never_tints_a_turn() {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
     app.on_line(Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::AssistantMessageDelta,
             contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
             0,
@@ -1432,8 +1426,7 @@ fn hover_never_tints_a_turn() {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-        );
-        test_value
+        )
     }));
     let area = Rect::new(0, 0, 60, 12);
     let mut plain = Buffer::empty(area);
@@ -1652,7 +1645,7 @@ fn reads(turns: usize) -> Vec<Input> {
     let mut seq = 0u64;
     let mut push = |kind: &str, action: Option<String>, payload: serde_json::Value| {
         inputs.push(Input::Hub(Line::Session({
-            let test_value = crate::app::testkit::envelope_with_metadata(
+            crate::app::testkit::envelope_with_metadata(
                 EventKind::from_name(kind),
                 contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
                 0,
@@ -1660,8 +1653,7 @@ fn reads(turns: usize) -> Vec<Input> {
                 action.map(contract::ActionId),
                 Some(contract::Seq(seq)),
                 payload.as_object().cloned().unwrap_or_default(),
-            );
-            test_value
+            )
         })));
         seq += 1;
     };
@@ -1822,7 +1814,7 @@ fn wheel_over_a_call_view_with_a_missing_page_sends_through_on_mouse() {
     // calls' own returns.
     fn hub_line(kind: &str, action: Option<&str>, payload: serde_json::Value) -> Line {
         Line::Session({
-            let test_value = crate::app::testkit::envelope_with_metadata(
+            crate::app::testkit::envelope_with_metadata(
                 EventKind::from_name(kind),
                 contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
                 0,
@@ -1830,8 +1822,7 @@ fn wheel_over_a_call_view_with_a_missing_page_sends_through_on_mouse() {
                 action.map(|action| contract::ActionId(action.to_owned())),
                 None,
                 payload.as_object().cloned().unwrap_or_default(),
-            );
-            test_value
+            )
         })
     }
     let envelope = hub_line;

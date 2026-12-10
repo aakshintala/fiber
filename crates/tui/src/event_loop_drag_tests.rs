@@ -59,7 +59,7 @@ fn wide(seam: Arc<Fake>) -> super::Loop<TestBackend> {
 /// A live idle `session_status` for `session`.
 fn live(session: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::SessionStatus,
             contract::SessionId(session.to_owned()),
             0,
@@ -77,8 +77,7 @@ fn live(session: &str) -> Line {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

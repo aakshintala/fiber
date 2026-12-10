@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 fn envelope(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             0,
@@ -24,8 +24,7 @@ fn envelope(kind: &str, payload: serde_json::Value, action: Option<&str>) -> Lin
             action.map(|id| contract::ActionId(id.to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -1404,7 +1403,7 @@ fn the_notice_overlay_hides_the_turn_stops() {
 /// One sequenced line of a session whose first turn spans pages.
 fn seq_line(seq: u64, kind: &str, payload: serde_json::Value, action: Option<&str>) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(SESSION.to_owned()),
             seq.saturating_mul(1_000),
@@ -1412,8 +1411,7 @@ fn seq_line(seq: u64, kind: &str, payload: serde_json::Value, action: Option<&st
             action.map(|id| contract::ActionId(id.to_owned())),
             Some(contract::Seq(seq)),
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

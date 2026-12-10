@@ -28,7 +28,7 @@ fn wheel(col: u16, row: u16) -> Input {
 /// One envelope of `session`.
 fn envelope(session: &str, kind: &str, payload: serde_json::Value) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             EventKind::from_name(kind),
             contract::SessionId(session.to_owned()),
             0,
@@ -36,8 +36,7 @@ fn envelope(session: &str, kind: &str, payload: serde_json::Value) -> Line {
             Some(contract::ActionId("a_1".to_owned())),
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 

@@ -54,7 +54,7 @@ fn wide() -> super::Loop<TestBackend> {
 /// `since`.
 fn live(session: &str, since: u64) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::SessionStatus,
             contract::SessionId(session.to_owned()),
             0,
@@ -72,8 +72,7 @@ fn live(session: &str, since: u64) -> Line {
             .as_object()
             .cloned()
             .unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -164,7 +163,7 @@ fn named(session: &str, name: &str, state: serde_json::Value) -> Line {
         payload[key] = value;
     }
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::SessionStatus,
             contract::SessionId(session.to_owned()),
             0,
@@ -172,8 +171,7 @@ fn named(session: &str, name: &str, state: serde_json::Value) -> Line {
             None,
             None,
             payload.as_object().cloned().unwrap_or_default(),
-        );
-        test_value
+        )
     })
 }
 
@@ -181,7 +179,7 @@ fn named(session: &str, name: &str, state: serde_json::Value) -> Line {
 /// it: an inert event, never a card.
 fn archived(session: &str) -> Line {
     Line::Session({
-        let test_value = crate::app::testkit::envelope_with_metadata(
+        crate::app::testkit::envelope_with_metadata(
             contract::events::EventKind::Archived,
             contract::SessionId(session.to_owned()),
             0,
@@ -189,8 +187,7 @@ fn archived(session: &str) -> Line {
             None,
             None,
             serde_json::Map::new(),
-        );
-        test_value
+        )
     })
 }
 

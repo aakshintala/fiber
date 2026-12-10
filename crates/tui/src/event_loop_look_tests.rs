@@ -255,7 +255,7 @@ fn the_rail_and_panel_regions_paint_in_the_panel_tint() {
     // Two live sessions, so the rail draws.
     for session in ["s_aaaaaaaaaaaaaaaa", "s_bbbbbbbbbbbbbbbb"] {
         app.on_line(crate::link::Line::Session({
-            let test_value = crate::app::testkit::envelope_with_metadata(
+            crate::app::testkit::envelope_with_metadata(
                 EventKind::SessionStatus,
                 contract::SessionId(session.to_owned()),
                 0,
@@ -273,8 +273,7 @@ fn the_rail_and_panel_regions_paint_in_the_panel_tint() {
                 .as_object()
                 .cloned()
                 .unwrap_or_default(),
-            );
-            test_value
+            )
         }));
     }
     let layout = app.chrome().layout().expect("a layout");
