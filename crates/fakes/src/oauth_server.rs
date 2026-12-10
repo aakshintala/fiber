@@ -9,7 +9,8 @@
 use serde_json::json;
 
 use crate::deadline::Deadline;
-use crate::provider_server::{ProviderServer, Response};
+use crate::provider_server::{ProviderServer, Request, RequestMark, Response};
+use crate::within::MUST_SUCCEED_WITHIN;
 
 /// One scripted reply of the token endpoint.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -134,15 +135,37 @@ impl OauthServer {
 
     /// Every request received so far, in arrival order.
     pub fn requests(&self) -> Vec<OauthRequest> {
+        self.inner.requests().iter().map(oauth_request).collect()
+    }
+
+    /// Marks the end of the current request arrival history.
+    pub fn mark(&self) -> RequestMark {
+        self.inner.mark()
+    }
+
+    /// Every request recorded after `after`, in arrival order.
+    pub fn requests_since(&self, after: &RequestMark) -> Vec<OauthRequest> {
         self.inner
-            .requests()
-            .into_iter()
-            .map(|request| OauthRequest {
-                path: request.path,
-                body: String::from_utf8_lossy(&request.body).into_owned(),
-                form: decode_form(&String::from_utf8_lossy(&request.body)),
-            })
+            .requests_since(after)
+            .iter()
+            .map(oauth_request)
             .collect()
+    }
+
+    /// Waits for the first matching request after `after`, using the standard
+    /// fakes wait bound. The returned mark is immediately after the match.
+    pub fn await_request(
+        &self,
+        after: &RequestMark,
+        predicate: impl Fn(&OauthRequest) -> bool,
+    ) -> Option<(OauthRequest, RequestMark)> {
+        self.inner
+            .await_request(
+                after,
+                |request| predicate(&oauth_request(request)),
+                Deadline::after(MUST_SUCCEED_WITHIN),
+            )
+            .map(|(request, mark)| (oauth_request(&request), mark))
     }
 
     /// How many requests have been received.
@@ -166,6 +189,15 @@ impl OauthServer {
     /// Sends the replies [`OauthServer::hold`] is holding.
     pub fn release(&self) {
         self.inner.release();
+    }
+}
+
+fn oauth_request(request: &Request) -> OauthRequest {
+    let body = String::from_utf8_lossy(&request.body).into_owned();
+    OauthRequest {
+        path: request.path.clone(),
+        form: decode_form(&body),
+        body,
     }
 }
 
