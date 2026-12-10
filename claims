@@ -218,3 +218,4 @@ crates/loop/tests/fixtures/reviewer_eval/calls.jsonl	fiber-5885	plan	2026-12-10T
 crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5885	plan	2026-12-10T17:43:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5885-eval-extract	
 scripts/check-reviewer-eval	fiber-5885	plan	2026-12-10T17:43:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5885-eval-extract	
 scripts/check	fiber-5885	plan	2026-12-10T17:43:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5885-eval-extract	
+docs/ci.md	fiber-5885	plan	2026-12-10T17:57:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5885-eval-extract	
