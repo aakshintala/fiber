@@ -2139,18 +2139,10 @@ fn resume_with_a_credential_switches_a_running_session_at_the_next_turn() {
     // waits for the turn boundary.
     let mut second = resume_with(&setup, &id, "work");
     second.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    let first_title = second.ready();
-    // Force the attached title to arrive before the offset below, without
-    // relying on process speed or a clock delay.
-    second.wait_bytes(
-        first_title,
-        TITLE,
-        "the attached session's title before its offset is taken",
-    );
+    let attached = second.ready();
     // The open attaches before the held turn finishes: the attached
     // session's title proves the open, while the turn is still running
     // and its prompt has not reached history yet.
-    let attached = second.output().len();
     second.wait_bytes(attached, TITLE, "the attached session's title");
     // The held turn finishes on the old key; the switch is queued ahead
     // of any later prompt on the opening connection.
@@ -2275,8 +2267,7 @@ fn resume_with_a_credential_second_turn_outlives_a_stale_completed_paint() {
     let id = only_session(&setup);
     let mut second = resume_with(&setup, &id, "work");
     second.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    second.ready();
-    let attached = second.output().len();
+    let attached = second.ready();
     second.wait_bytes(attached, TITLE, "the attached session's title");
     // Taken while turn 1 is still held, so before any completion
     // marker reaches this terminal: it matches turn 1's paint and
