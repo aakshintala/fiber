@@ -78,6 +78,13 @@ fn started_with(worktree: Option<Worktree>) -> (Loop, Arc<Log>, log::Watcher, fa
     (looped, log, watched, home)
 }
 
+fn started_with_clock(
+    clock: Arc<dyn contract::clock::Clock>,
+) -> (Loop, Arc<Log>, log::Watcher, fakes::TempDir) {
+    let (looped, log, watched, home, _inbox, _provider) = world_with_clock(None, Vec::new(), clock);
+    (looped, log, watched, home)
+}
+
 /// A started loop with its inbox still held by the test and `script` as
 /// its provider's replies.
 fn world(
@@ -91,12 +98,26 @@ fn world(
     mpsc::Sender<Delivery>,
     Arc<fakes::ScriptedProvider>,
 ) {
+    world_with_clock(worktree, script, fakes::clock::FakeClock::new())
+}
+
+fn world_with_clock(
+    worktree: Option<Worktree>,
+    script: Vec<fakes::Scripted>,
+    clock: Arc<dyn contract::clock::Clock>,
+) -> (
+    Loop,
+    Arc<Log>,
+    log::Watcher,
+    fakes::TempDir,
+    mpsc::Sender<Delivery>,
+    Arc<fakes::ScriptedProvider>,
+) {
     let home = fakes::TempDir::new("fiber-exec-inbox");
     let workspace = home.path().join("workspace");
     let credentials = home.path().join("credentials");
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(&credentials).unwrap();
-    let clock: Arc<dyn contract::clock::Clock> = fakes::clock::FakeClock::new();
     let log = Arc::new(
         Log::create(
             home.path(),
@@ -591,8 +612,80 @@ fn resolved(id: &str) -> InteractionResolved {
     InteractionResolved {
         request_id: RequestId(id.into()),
         by: ResolvedBy::Person,
+        git: None,
         answer: Answer::Confirmed { confirmed: true },
     }
+}
+
+fn git_setup(workspace: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .arg("-C")
+        .arg(workspace)
+        .args(args)
+        .status()
+        .expect("git runs");
+    assert!(status.success(), "git {args:?} failed");
+}
+
+#[test]
+fn a_person_resolution_records_git_facts_for_the_matching_ask() {
+    let (mut looped, _log, _watched, home) = started_with_clock(Arc::new(support::clock::System));
+    let workspace = home.path().join("workspace");
+    git_setup(&workspace, &["init", "-q", "-b", "topic"]);
+    git_setup(
+        &workspace,
+        &["config", "user.email", "fiber@example.invalid"],
+    );
+    git_setup(&workspace, &["config", "user.name", "Fiber test"]);
+    std::fs::write(workspace.join("file"), "test").unwrap();
+    git_setup(&workspace, &["add", "file"]);
+    git_setup(&workspace, &["commit", "-q", "-m", "initial"]);
+    git_setup(
+        &workspace,
+        &["remote", "add", "origin", "https://example.invalid/repo"],
+    );
+
+    let mut input = TurnInput::of(Vec::new());
+    looped
+        .admit_idle(Delivery::Interaction(asked("r_person_git")), &mut input)
+        .unwrap();
+    looped
+        .admit_idle(
+            Delivery::Resolved(resolved("r_person_git"), Ack(Box::new(|_| {}))),
+            &mut input,
+        )
+        .unwrap();
+
+    let lines = log::read(&home.path().join("s_05c85dd431fb8428")).unwrap();
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.kind() == EventKind::InteractionRequested)
+            .count(),
+        1
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.kind() == EventKind::InteractionResolved)
+            .count(),
+        1
+    );
+    let requested = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::InteractionRequested)
+        .expect("the ask is recorded");
+    let resolved = lines
+        .iter()
+        .find(|line| line.kind() == EventKind::InteractionResolved)
+        .expect("the answer is recorded");
+    assert_eq!(requested.payload["request_id"], "r_person_git");
+    assert_eq!(resolved.payload["request_id"], "r_person_git");
+    assert_eq!(resolved.payload["by"], "person");
+    assert_eq!(
+        resolved.payload["git"],
+        serde_json::json!({"branch": "topic", "upstream": "origin"})
+    );
 }
 
 #[test]

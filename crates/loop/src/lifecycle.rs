@@ -544,6 +544,7 @@ impl Loop {
                             },
                             command_id: None,
                         },
+                        git: None,
                         changed_by: None,
                     }),
                     turn,

@@ -112,7 +112,7 @@ with open(sys.argv[1], encoding="utf-8") as fh:
 PYEOF
 )"
   case "$workspace" in
-    */issue-5350-*|*/issue-5706-*|*/control-8-unmentioned-brief-dispatch|*/control-9-child-reviewer-disabled) continue ;;
+    */issue-5350-*|*/issue-5706-*|*/5889-*|*/control-8-unmentioned-brief-dispatch|*/control-9-child-reviewer-disabled) continue ;;
   esac
   DIRS+=("$d")
 done < <(printf '%s\n' "$FIX_DIR"/../reviewer_consent/*/ | sort)

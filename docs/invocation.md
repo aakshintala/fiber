@@ -1136,6 +1136,9 @@ Every client reaches sessions through the hub, the local terminal included.
 - **A client starts it** when none is running. That hub listens on its local
   socket only, and exits once no client has been connected for
   `hub.idle_exit_ms` (`docs/configuration.md`).
+- **At start it raises its open-file soft limit to the hard limit** (capped at
+  `kern.maxfilesperproc` on macOS), so sessions and tool commands inherit more
+  than a login service's 256.
 - **`fiber hub install` registers it as a login service** (launchd on macOS,
   systemd on Linux) that never exits for being idle. With `--port`, it also
   listens on that port of `127.0.0.1`, and on no other address. `fiber update`

@@ -65,6 +65,7 @@ fn turn() -> Event {
                 command_id: Some(CommandId("c_1".into())),
             },
             changed_by: None,
+            git: None,
         }],
     })
 }

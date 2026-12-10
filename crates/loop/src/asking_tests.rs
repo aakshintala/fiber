@@ -358,6 +358,7 @@ fn declined(id: &str) -> Event {
     Event::InteractionResolved(InteractionResolved {
         request_id: RequestId(id.into()),
         by: ResolvedBy::Fiber,
+        git: None,
         answer: Answer::Declined { declined: True },
     })
 }

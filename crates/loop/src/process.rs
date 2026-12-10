@@ -346,6 +346,7 @@ fn decline_extension_asks(
         let resolved = Event::InteractionResolved(InteractionResolved {
             request_id: request_id.clone(),
             by: ResolvedBy::Fiber,
+            git: None,
             answer: Answer::Declined { declined: True },
         });
         append(&resolved)?;

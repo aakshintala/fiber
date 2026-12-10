@@ -113,6 +113,7 @@ fn idle_notes_send_only_evidence_and_write_usage_before_answering() {
                     origin: contract::shapes::Origin::Driver,
                     command_id: None,
                 },
+                git: None,
                 changed_by: None,
             }],
         }),

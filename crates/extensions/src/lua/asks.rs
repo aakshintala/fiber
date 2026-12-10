@@ -217,6 +217,7 @@ impl Shared {
         let resolved = InteractionResolved {
             request_id: request.clone(),
             by: ResolvedBy::Fiber,
+            git: None,
             answer: Answer::Declined { declined: True },
         };
         self.router.route(Delivery::Resolved(resolved, noop()))
@@ -270,6 +271,7 @@ impl Hub {
         let resolved = InteractionResolved {
             request_id: reply.request_id.clone(),
             by: ResolvedBy::Person,
+            git: None,
             answer: answer.clone(),
         };
         let hub = Arc::clone(self);

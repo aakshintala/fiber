@@ -443,6 +443,7 @@ fn driver_message(text: &str) -> InputItem {
             origin: Origin::Driver,
             command_id: Some(CommandId("c_driver".into())),
         },
+        git: None,
         changed_by: None,
     }
 }
@@ -462,6 +463,7 @@ fn driver_steering(text: &str) -> Event {
             origin: Origin::Driver,
             command_id: Some(CommandId("c_steer".into())),
         },
+        git: None,
         changed_by: None,
     })
 }
@@ -477,6 +479,7 @@ fn session_steering(text: &str) -> Event {
             },
             command_id: Some(CommandId("c_peer".into())),
         },
+        git: None,
         changed_by: None,
     })
 }

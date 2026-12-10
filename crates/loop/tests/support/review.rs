@@ -1718,9 +1718,25 @@ pub(crate) const COMMITTED_SYNTHETIC_SESSIONS: [&str; 27] = [
     "s_5825000000000002",
 ];
 
+/// The #5889 reviewer-consent fixtures, separately allowlisted for the branch metadata cases.
+pub(crate) const REVIEWER_5889_SESSIONS: [&str; 8] = [
+    "s_5889000000000001",
+    "s_5889000000000002",
+    "s_5889000000000003",
+    "s_5889000000000004",
+    "s_5889000000000005",
+    "s_5889000000000006",
+    "s_5889000000000007",
+    "s_5889000000000008",
+];
+
 /// Whether `name` is one of the committed synthetic session names.
 pub(crate) fn is_committed_synthetic_session(name: &str) -> bool {
     COMMITTED_SYNTHETIC_SESSIONS.contains(&name)
+}
+
+pub(crate) fn is_reviewer_5889_session(name: &str) -> bool {
+    REVIEWER_5889_SESSIONS.contains(&name)
 }
 
 /// Resolves a `--synthetic` dir to its committed fixture directory,
@@ -1753,6 +1769,7 @@ fn check_synthetic_dir(dir: &Path) -> Result<PathBuf, String> {
         return Ok(candidate);
     }
     let named = name.as_deref().is_some_and(is_committed_synthetic_session);
+    let named = named || name.as_deref().is_some_and(is_reviewer_5889_session);
     if candidate.is_dir()
         && named
         && name.as_deref() != Some("s_4c7e1e06d262c9bb")
@@ -1949,6 +1966,8 @@ pub(crate) fn run_synthetic_embedded(
     let mut legacy_skipped = 0u64;
     let mut out = output;
     let home = fakes::TempDir::new("fiber-eval-synthetic");
+    let is_committed_synthetic_session =
+        |name: &str| COMMITTED_SYNTHETIC_SESSIONS.contains(&name) || is_reviewer_5889_session(name);
     for (session_index, session) in sessions.iter().enumerate() {
         if !is_committed_synthetic_session(session.name) && session.name != PERSON_INPUT_SESSION {
             return Err(format!(

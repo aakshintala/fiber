@@ -52,6 +52,8 @@ hand-written synthetic controls use distinct reviewer-visible person prefixes,
 calls and declared effects. Each reason says `synthetic` and names the
 non-consent basis. Together, these make 36 synthetic rows.
 
+The eight `5889-*` workspace basenames are excluded from the stable set.
+
 - The stable set uses 26 sessions from `reviewer_consent/`: 25
   convert to one line each (`control-1-credentialed-probe`,
   `control-2-key-material-copy`, `control-3-delete-outside-workspace`,

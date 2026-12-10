@@ -51,7 +51,7 @@ pub use offer::{
 pub use session::WorkspaceIdentified;
 pub use session::{
     Clients, ContextAdded, ContextFill, DirectoryAdded, FiberExited, FiberStarted, FinalMessage,
-    InputItem, Moved, NamedBy, Parent, QueuedMessage, Rewind, Rewound, SessionNamed,
+    InputItem, Moved, NamedBy, Parent, PersonGit, QueuedMessage, Rewind, Rewound, SessionNamed,
     SessionStarted, SessionState, SessionStatus, ShellCommand, ShellCommandDelta,
     ShellCommandStarted, SteeringApplied, SteeringQueue, TurnCompleted, TurnOutcome, TurnStarted,
     Variables, VariablesSource, Waiting, WaitingKind,

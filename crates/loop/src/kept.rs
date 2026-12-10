@@ -79,6 +79,7 @@ impl Loop {
                 command_id: None,
             },
             changed_by: (!changed_by.is_empty()).then_some(changed_by),
+            git: None,
         }))
     }
 }

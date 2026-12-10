@@ -368,6 +368,7 @@ impl Loop {
                     let resolved = InteractionResolved {
                         request_id: reply.request_id.clone(),
                         by: ResolvedBy::Person,
+                        git: crate::status::person_git(&self.workspace, self.log.clock().as_ref()),
                         answer: answer.clone(),
                     };
                     self.append(&Event::InteractionResolved(resolved), turn, None)?;
@@ -389,6 +390,7 @@ impl Loop {
         let resolved = InteractionResolved {
             request_id: request,
             by: ResolvedBy::Fiber,
+            git: None,
             answer: Answer::Declined { declined: True },
         };
         self.write(&Event::InteractionResolved(resolved), turn, None)
