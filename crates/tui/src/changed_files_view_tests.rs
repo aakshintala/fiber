@@ -100,25 +100,24 @@ fn app_with_files() -> App {
         payload: serde_json::Map::new(),
     }));
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::ToolCallCompleted;
-        test_value.session_id = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({
-            "status": "completed", "content": [],
-            "changes": [
-                {"path": "src/a.rs", "added": 4, "removed": 2},
-                {"path": "src/b.rs", "added": 1, "removed": 0},
-            ],
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::ToolCallCompleted,
+            SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            Some(ActionId("a_1".to_owned())),
+            None,
+            serde_json::json!({
+                "status": "completed", "content": [],
+                "changes": [
+                    {"path": "src/a.rs", "added": 4, "removed": 2},
+                    {"path": "src/b.rs", "added": 1, "removed": 0},
+                ],
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }));
     let Effect::Send(lines) = app.open_session_view(SessionView::ChangedFiles) else {
         panic!("opening the list sends its queries");
@@ -158,23 +157,22 @@ fn app_with_diff() -> App {
     let request: serde_json::Value = serde_json::from_str(&lines[0])
         .unwrap_or_else(|error| panic!("shell request JSON: {error}"));
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandAccepted;
-        test_value.session_id = SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({
-            "command_id": request["id"],
-            "result": {"output": "diff --git a/src/a.rs b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n",
-                "process": {"exit_code": 1, "timed_out": false}},
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            Some(ActionId("a_1".to_owned())),
+            None,
+            serde_json::json!({
+                "command_id": request["id"],
+                "result": {"output": "diff --git a/src/a.rs b/src/a.rs\n@@ -1 +1 @@\n-old\n+new\n",
+                    "process": {"exit_code": 1, "timed_out": false}},
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }));
     app
 }

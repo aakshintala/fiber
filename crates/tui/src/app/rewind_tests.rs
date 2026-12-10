@@ -29,16 +29,15 @@ fn history_line(
     payload: Value,
 ) -> Envelope {
     {
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = turn.map(|id| TurnId(id.to_owned()));
-        test_value.action_id = action.map(|id| ActionId(id.to_owned()));
-        test_value.seq = Some(contract::Seq(seq));
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(session.to_owned()),
+            0,
+            turn.map(|id| TurnId(id.to_owned())),
+            action.map(|id| ActionId(id.to_owned())),
+            Some(contract::Seq(seq)),
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     }
 }
 

@@ -372,16 +372,15 @@ fn rule_row(screen: &str) -> usize {
 /// One session envelope for the box's keyboard tests.
 fn session_line(session: &str, kind: &str, payload: serde_json::Value) -> crate::link::Line {
     crate::link::Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::from_name(kind);
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::from_name(kind),
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
@@ -1028,18 +1027,7 @@ fn with_card(width: u16, height: u16) -> App {
     });
     app.set_size(width, height);
     app.attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
-    app.on_line(session_line(
-        "s_aaaaaaaaaaaaaaaa",
-        "session_status",
-        serde_json::json!({
-            "name": "fix the parser", "workspace": "/w", "project": "-w",
-            "state": "idle", "started": 0, "calls": 0, "since": 0,
-            "spend": {"tokens": {"input": 1, "cache_read": 0,
-                "cache_write": {}, "output": 2},
-                "cost": 0.0, "subscription_cost": 0.0},
-            "model": "test/model", "delegates": 0, "jobs": 0, "clients": 0,
-        }),
-    ));
+    app.on_line(crate::app::testkit::status("s_aaaaaaaaaaaaaaaa"));
     app
 }
 
@@ -1268,16 +1256,15 @@ fn item_opened(app: &mut App) {
         serde_json::Value::String(id.clone()),
     );
     app.on_line(crate::link::Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::CommandAccepted;
-        test_value.session_id = SessionId(ITEM_SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload.clone();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            SessionId(ITEM_SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.clone(),
+        )
     }));
     let line = app.take_raise().unwrap_or_else(|| panic!("a raise"));
     let raise: serde_json::Value =
@@ -1288,16 +1275,15 @@ fn item_opened(app: &mut App) {
         .to_owned();
     payload.insert("command_id".to_owned(), serde_json::Value::String(raise_id));
     app.on_line(crate::link::Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = contract::events::EventKind::CommandAccepted;
-        test_value.session_id = SessionId(ITEM_SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload;
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            contract::events::EventKind::CommandAccepted,
+            SessionId(ITEM_SESSION.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload,
+        )
     }));
 }
 

@@ -329,16 +329,15 @@ fn attached() -> crate::app::App {
 fn feed(app: &mut crate::app::App, queue: &SteeringQueue) {
     let payload = serde_json::to_value(queue).unwrap_or(serde_json::json!({"messages": []}));
     let line = crate::link::Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::SteeringQueue;
-        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SteeringQueue,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     });
     assert!(app.on_line(line).is_empty());
 }

@@ -24,16 +24,15 @@ impl Log {
     fn line(&mut self, kind: &str, action: Option<&str>, payload: Value) {
         let seq = u64::try_from(self.lines.len()).unwrap_or(u64::MAX);
         self.lines.push({
-            let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-            test_value.kind = EventKind::from_name(kind);
-            test_value.session_id = SessionId(SESSION.to_owned());
-            test_value.ts = 1_000 + seq * 700;
-            test_value.schema_version = contract::SCHEMA_VERSION;
-            test_value.turn_id = None;
-            test_value.action_id = action.map(|id| ActionId(id.to_owned()));
-            test_value.seq = Some(Seq(seq));
-            test_value.payload = payload.as_object().cloned().unwrap_or_default();
-            test_value
+            crate::app::testkit::envelope_with_metadata(
+                EventKind::from_name(kind),
+                SessionId(SESSION.to_owned()),
+                1_000 + seq * 700,
+                None,
+                action.map(|id| ActionId(id.to_owned())),
+                Some(Seq(seq)),
+                payload.as_object().cloned().unwrap_or_default(),
+            )
         });
     }
 
@@ -276,16 +275,15 @@ fn a_late_usage_line_on_a_dropped_page_counts_the_padded_closing_rows() {
     {
         let mut line = |kind: &str, action: Option<&str>, payload: Value| {
             lines.push({
-                let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-                test_value.kind = EventKind::from_name(kind);
-                test_value.session_id = SessionId(SESSION.to_owned());
-                test_value.ts = 0;
-                test_value.schema_version = contract::SCHEMA_VERSION;
-                test_value.turn_id = None;
-                test_value.action_id = action.map(|id| ActionId(id.to_owned()));
-                test_value.seq = Some(Seq(seq));
-                test_value.payload = payload.as_object().cloned().unwrap_or_default();
-                test_value
+                crate::app::testkit::envelope_with_metadata(
+                    EventKind::from_name(kind),
+                    SessionId(SESSION.to_owned()),
+                    0,
+                    None,
+                    action.map(|id| ActionId(id.to_owned())),
+                    Some(Seq(seq)),
+                    payload.as_object().cloned().unwrap_or_default(),
+                )
             });
             seq += 1;
         };
@@ -328,21 +326,20 @@ fn a_late_usage_line_on_a_dropped_page_counts_the_padded_closing_rows() {
     assert_eq!(crate::rows::fitted(&closing, crate::surface::inset(20)), 2);
     pages.residency.drop_slot_for_test(0);
     lines.push({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::UsageRecorded;
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(ActionId("a_c0".to_owned()));
-        test_value.seq = Some(Seq(seq));
-        test_value.payload = json!({"generation_id": "g0", "model": "fake/m",
-            "tokens": {"input": 987_654_321, "cache_read": 0, "cache_write": {}, "output": 40},
-            "input_bytes": 0, "cost": 12.5})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::UsageRecorded,
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            Some(ActionId("a_c0".to_owned())),
+            Some(Seq(seq)),
+            json!({"generation_id": "g0", "model": "fake/m",
+                        "tokens": {"input": 987_654_321, "cache_read": 0, "cache_write": {}, "output": 40},
+                        "input_bytes": 0, "cost": 12.5})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+        )
     });
     let late = lines
         .last()
@@ -368,16 +365,15 @@ fn a_late_usage_line_with_new_rows_on_a_held_page_counts_it_again() {
     {
         let mut line = |kind: &str, action: Option<&str>, payload: Value| {
             lines.push({
-                let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-                test_value.kind = EventKind::from_name(kind);
-                test_value.session_id = SessionId(SESSION.to_owned());
-                test_value.ts = 0;
-                test_value.schema_version = contract::SCHEMA_VERSION;
-                test_value.turn_id = None;
-                test_value.action_id = action.map(|id| ActionId(id.to_owned()));
-                test_value.seq = Some(Seq(seq));
-                test_value.payload = payload.as_object().cloned().unwrap_or_default();
-                test_value
+                crate::app::testkit::envelope_with_metadata(
+                    EventKind::from_name(kind),
+                    SessionId(SESSION.to_owned()),
+                    0,
+                    None,
+                    action.map(|id| ActionId(id.to_owned())),
+                    Some(Seq(seq)),
+                    payload.as_object().cloned().unwrap_or_default(),
+                )
             });
             seq += 1;
         };
@@ -418,21 +414,20 @@ fn a_late_usage_line_with_new_rows_on_a_held_page_counts_it_again() {
     let head = pages.summaries.first().expect("the first turn's totals");
     assert_eq!(head.closed_on, 0, "the first turn ends on the first page");
     lines.push({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::UsageRecorded;
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(ActionId("a_c0".to_owned()));
-        test_value.seq = Some(Seq(seq));
-        test_value.payload = json!({"generation_id": "g0", "model": "fake/m",
-            "tokens": {"input": 987_654_321, "cache_read": 0, "cache_write": {}, "output": 40},
-            "input_bytes": 0, "cost": 12.5})
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::UsageRecorded,
+            SessionId(SESSION.to_owned()),
+            0,
+            None,
+            Some(ActionId("a_c0".to_owned())),
+            Some(Seq(seq)),
+            json!({"generation_id": "g0", "model": "fake/m",
+                        "tokens": {"input": 987_654_321, "cache_read": 0, "cache_write": {}, "output": 40},
+                        "input_bytes": 0, "cost": 12.5})
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+        )
     });
     let late = lines
         .last()

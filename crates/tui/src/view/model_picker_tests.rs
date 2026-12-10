@@ -42,23 +42,22 @@ fn attached(width: u16, height: u16) -> App {
 /// Sets the attached session's current model.
 fn current_model(app: &mut App, reference: &str) {
     app.on_line(crate::link::Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::PreambleBuilt;
-        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({
-            "reason": "start", "model": reference, "context_window": 200000,
-            "trigger_at": 150000, "thinking": null, "tool_choice": "auto",
-            "cache_lifetime": "5m", "system_prompt": "", "tools": [],
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::PreambleBuilt,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({
+                "reason": "start", "model": reference, "context_window": 200000,
+                "trigger_at": 150000, "thinking": null, "tool_choice": "auto",
+                "cache_lifetime": "5m", "system_prompt": "", "tools": [],
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }));
 }
 
@@ -270,23 +269,22 @@ fn priced_session(usage: Option<u64>) -> App {
 fn priced_session_with(usage: Option<u64>, catalogue: Catalogue) -> App {
     let mut app = attached(160, 48);
     let mut event = {
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::PreambleBuilt;
-        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({
-            "reason": "start", "model": "acme/p1", "context_window": 200000,
-            "trigger_at": 150000, "thinking": null, "tool_choice": "auto",
-            "cache_lifetime": "5m", "system_prompt": "", "tools": [],
-        })
-        .as_object()
-        .unwrap()
-        .clone();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::PreambleBuilt,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({
+                "reason": "start", "model": "acme/p1", "context_window": 200000,
+                "trigger_at": 150000, "thinking": null, "tool_choice": "auto",
+                "cache_lifetime": "5m", "system_prompt": "", "tools": [],
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        )
     };
     app.on_line(crate::link::Line::Session(event.clone()));
     if let Some(input) = usage {
@@ -459,44 +457,42 @@ fn narrow_list() {
 fn levels_current_and_saved() {
     let mut app = attached(160, 48);
     app.on_line(crate::link::Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::PreambleBuilt;
-        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({
-            "reason": "start", "model": "acme/m1", "context_window": 200000,
-            "trigger_at": 150000, "thinking": "high",
-            "tool_choice": "auto", "cache_lifetime": "5m",
-            "system_prompt": "", "tools": [],
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::PreambleBuilt,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({
+                "reason": "start", "model": "acme/m1", "context_window": 200000,
+                "trigger_at": 150000, "thinking": "high",
+                "tool_choice": "auto", "cache_lifetime": "5m",
+                "system_prompt": "", "tools": [],
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }));
     app.on_line(crate::link::Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::UsageRecorded;
-        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = serde_json::json!({
-            "generation_id": "g_1", "model": "acme/m1",
-            "tokens": {"input": 1000, "cache_read": 200000,
-                "cache_write": {"1h": 34}, "output": 5},
-            "input_bytes": 1, "cost": null,
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::UsageRecorded,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            serde_json::json!({
+                "generation_id": "g_1", "model": "acme/m1",
+                "tokens": {"input": 1000, "cache_read": 200000,
+                    "cache_write": {"1h": 34}, "output": 5},
+                "input_bytes": 1, "cost": null,
+            })
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        )
     }));
     app.on_models(Ok(catalogue()));
     open(&mut app);
@@ -770,18 +766,17 @@ fn choose_session_only(app: &mut App) {
     let line: serde_json::Value = serde_json::from_str(&lines[0]).unwrap();
     let id = line["id"].as_str().expect("a command id").to_owned();
     app.on_line(crate::link::Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandAccepted;
-        test_value.session_id = contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = [("command_id".to_owned(), serde_json::json!(id))]
-            .into_iter()
-            .collect();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandAccepted,
+            contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [("command_id".to_owned(), serde_json::json!(id))]
+                .into_iter()
+                .collect(),
+        )
     }));
     open(app);
 }

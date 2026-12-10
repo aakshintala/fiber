@@ -253,25 +253,24 @@ fn home_app() -> App {
 /// One live `session_status` line naming `name`.
 fn status_line(session: &str, name: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::SessionStatus;
-        test_value.session_id = contract::SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({
-            "name": name, "workspace": "/w", "project": "p",
-            "state": "idle", "since": 0, "started": 0, "calls": 0,
-            "delegates": 0, "jobs": 0, "clients": 0,
-            "model": "test/model",
-            "spend": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": {}}, "cost": 0.0, "subscription_cost": 0.0},
-        })
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::SessionStatus,
+            contract::SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            json!({
+                        "name": name, "workspace": "/w", "project": "p",
+                        "state": "idle", "since": 0, "started": 0, "calls": 0,
+                        "delegates": 0, "jobs": 0, "clients": 0,
+                        "model": "test/model",
+                        "spend": {"tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": {}}, "cost": 0.0, "subscription_cost": 0.0},
+                    })
+                    .as_object()
+                    .cloned()
+                    .unwrap_or_default(),
+        )
     })
 }
 

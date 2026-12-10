@@ -27,41 +27,39 @@ const DELEGATE_B: &str = "s_eeeeeeeeeeeeeeee";
 /// One envelope of another session.
 fn other_line(session: &str, kind: &str, payload: Value) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::from_name(kind);
-        test_value.session_id = SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = Some(contract::ActionId("a_1".to_owned()));
-        test_value.seq = None;
-        test_value.payload = payload.as_object().cloned().unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::from_name(kind),
+            SessionId(session.to_owned()),
+            0,
+            None,
+            Some(contract::ActionId("a_1".to_owned())),
+            None,
+            payload.as_object().cloned().unwrap_or_default(),
+        )
     })
 }
 
 /// A session `command_rejected` for `id` from `session` with `code`.
 fn session_refused(session: &str, id: &str, code: &str) -> Line {
     Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::CommandRejected;
-        test_value.session_id = SessionId(session.to_owned());
-        test_value.ts = 0;
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = [
-            ("command_id".to_owned(), Value::String(id.to_owned())),
-            ("code".to_owned(), Value::String(code.to_owned())),
-            (
-                "message".to_owned(),
-                Value::String("no such session".to_owned()),
-            ),
-        ]
-        .into_iter()
-        .collect();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::CommandRejected,
+            SessionId(session.to_owned()),
+            0,
+            None,
+            None,
+            None,
+            [
+                ("command_id".to_owned(), Value::String(id.to_owned())),
+                ("code".to_owned(), Value::String(code.to_owned())),
+                (
+                    "message".to_owned(),
+                    Value::String("no such session".to_owned()),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        )
     })
 }
 
@@ -1157,19 +1155,18 @@ fn completed_job_keeps_its_output_and_loses_its_stop() {
     assert!(app.item_open());
     let started = wall_ms(&clock).saturating_sub(11_000);
     app.on_line(Line::Session({
-        let mut test_value = crate::app::testkit::envelope("", "", serde_json::json!({}));
-        test_value.kind = EventKind::JobCompleted;
-        test_value.session_id = SessionId(SESSION.to_owned());
-        test_value.ts = started.saturating_add(5_000);
-        test_value.schema_version = contract::SCHEMA_VERSION;
-        test_value.turn_id = None;
-        test_value.action_id = None;
-        test_value.seq = None;
-        test_value.payload = json!({"job_id": "j_2", "status": "completed"})
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
-        test_value
+        crate::app::testkit::envelope_with_metadata(
+            EventKind::JobCompleted,
+            SessionId(SESSION.to_owned()),
+            started.saturating_add(5_000),
+            None,
+            None,
+            None,
+            json!({"job_id": "j_2", "status": "completed"})
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+        )
     }));
     let (rows, targets) = rendered(&app, 80, 24);
     assert!(rows.iter().any(|row| row.contains("completed")));
