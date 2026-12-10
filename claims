@@ -142,3 +142,9 @@ crates/main/tests/providers/quota.rs	fiber-5879	plan	2026-12-10T08:20:45Z	roundh
 crates/main/tests/providers/quota_fetch_session.rs	fiber-5879	plan	2026-12-10T08:20:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
 crates/fakes/src/lib.rs	fiber-5879	grant	2026-12-10T08:21:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
 crates/mcp/src/http.rs	fiber-5879	grant	2026-12-10T09:04:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5879-mcp-request-marks	
+.gitattributes	fiber-5890	plan	2026-12-10T09:04:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5890-no-lfs	
+research/ci-probe-logs/runs.zip	fiber-5890	plan	2026-12-10T09:04:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5890-no-lfs	
+research/ci-probe-logs/README.md	fiber-5890	plan	2026-12-10T09:04:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5890-no-lfs	
+scripts/check	fiber-5890	plan	2026-12-10T09:04:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5890-no-lfs	
+scripts/test-script-selftests	fiber-5890	plan	2026-12-10T09:04:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5890-no-lfs	
+scripts/test-no-lfs	fiber-5890	plan	2026-12-10T09:04:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5890-no-lfs	
