@@ -32,6 +32,10 @@ check_start=$(date +%s)
 export FIBER_CHECK_START=$check_start
 trap 'rc=$?; if [ $rc -eq 0 ]; then rm -f "$log"; fi; if [ "$scan_leaks" = 1 ]; then echo "== leak scan"; if scripts/leak-scan "$FIBER_CHECK_RUN" "$check_start"; then :; else leak_rc=$?; echo "scripts/check: leaked processes (exit $leak_rc)" >&2; if [ "$rc" -eq 0 ]; then rc=$leak_rc; fi; fi; fi; if [ $rc -eq 0 ]; then echo "scripts/check: PASS"; else [ -n "$log" ] && [ -s "$log" ] && echo "scripts/check: full output in $log"; if [ -n "$resource_cause" ]; then echo "scripts/check: FAIL (exit $rc): $resource_cause"; else echo "scripts/check: FAIL (exit $rc)"; fi; fi; exit $rc' EXIT
 cd "$(git rev-parse --show-toplevel)"
+if awk '!/^#/ && /(^|[[:space:]])filter=lfs([[:space:]]|$)/ { found=1 } END { exit !found }' .gitattributes; then
+  echo "scripts/check: .gitattributes grants filter=lfs (see #5890)." >&2
+  exit 1
+fi
 
 base=origin/main
 scope=all
