@@ -120,7 +120,18 @@ pub(crate) fn sent_lines(effect: Effect) -> Result<Vec<(Option<String>, String)>
             .into_iter()
             .map(|sent| (Some(sent.id.0), sent.line))
             .collect()),
-        effect => Err(effect),
+        effect @ Effect::None
+        | effect @ Effect::Quit
+        | effect @ Effect::ExitTracked(_)
+        | effect @ Effect::ListFiles
+        | effect @ Effect::Search { .. }
+        | effect @ Effect::Editor { .. }
+        | effect @ Effect::Copy(_)
+        | effect @ Effect::FindPause { .. }
+        | effect @ Effect::OpenLink(_)
+        | effect @ Effect::ReadImage(_)
+        | effect @ Effect::Feedback { .. }
+        | effect @ Effect::OpenFile(_) => Err(effect),
     }
 }
 
