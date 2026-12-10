@@ -27,7 +27,7 @@ use support::{Setup, connect_hub, run_to_exit};
 /// headless text without the report differing.
 fn home_run(setup: &Setup) -> Run {
     let mut run = Run::spawn(setup, 1000, 48, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
-    run.ready();
+    let __pty_mark_1 = run.ready();
     run
 }
 
@@ -47,7 +47,7 @@ const ESC: &[u8] = b"\x1b[27u";
 
 /// Quits the run's terminal and waits for it.
 fn quit(mut run: Run) {
-    run.write(b"\x03\x03\r");
+    let __pty_mark_2 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -68,10 +68,10 @@ fn doctor_view_matches_headless_doctor_output() {
     let (watch, _) = connect_hub(&setup, &hub);
     let mut run = home_run(&setup);
     // Home, not the model picker: the seeded model is configured.
-    run.wait_screen("home with its chips", |grid| shows(grid, "[fake/m]"));
+    run.wait_screen_any("home with its chips", |grid| shows(grid, "[fake/m]"));
     // Type `/doctor`: the view opens holding the capture.
-    run.write(b"/doctor\r");
-    let view = run.wait_screen("the doctor view", doctor_open);
+    let __pty_mark_3 = run.write(b"/doctor\r");
+    let view = run.wait_screen(__pty_mark_3, "the doctor view", doctor_open);
     // Every visible body line below the top row, trailing blanks cut:
     // the report rows and footer the frame drew, in order.
     let top = view
@@ -162,14 +162,14 @@ fn doctor_view_matches_headless_doctor_output() {
     run.click_where("the doctor's Esc close footer", |grid| {
         grid.text_at("Esc close")
     });
-    run.wait_screen("home again after the click", |grid| {
+    run.wait_screen(__pty_mark_3, "home again after the click", |grid| {
         !doctor_open(grid) && shows(grid, "[fake/m]")
     });
     // Re-open, and Esc returns to the prior screen too.
-    run.write(b"/doctor\r");
-    run.wait_screen("the doctor view again", doctor_open);
-    run.write(ESC);
-    run.wait_screen("home again after Esc", |grid| {
+    let __pty_mark_4 = run.write(b"/doctor\r");
+    run.wait_screen(__pty_mark_4, "the doctor view again", doctor_open);
+    let __pty_mark_5 = run.write(ESC);
+    run.wait_screen(__pty_mark_5, "home again after Esc", |grid| {
         !doctor_open(grid) && shows(grid, "[fake/m]")
     });
     drop(watch);

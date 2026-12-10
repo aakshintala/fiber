@@ -943,8 +943,8 @@ impl Release {
             "tree/extensions/memory/extension.json",
             manifest("memory", "extensions").as_bytes(),
         );
-        release.write("tree/docs/README.md", b"fixture docs");
-        release.write("tree/docs/guide.md", b"guide");
+        let __pty_mark_1 = release.write("tree/docs/README.md", b"fixture docs");
+        let __pty_mark_2 = release.write("tree/docs/guide.md", b"guide");
         release.write(
             "tree/bin/fiber",
             include_bytes!("../fixtures/release_pack/fiber"),
@@ -963,7 +963,7 @@ impl Release {
             fs::Permissions::from_mode(0o755),
         )
         .unwrap();
-        release.write("tree/bin/THIRD-PARTY-NOTICES", b"notices");
+        let __pty_mark_3 = release.write("tree/bin/THIRD-PARTY-NOTICES", b"notices");
         for args in [
             vec!["pack-target", "tree/bin", host_target(), "out"],
             vec!["pack-docs", "tree", "out"],

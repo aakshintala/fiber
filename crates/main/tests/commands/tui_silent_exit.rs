@@ -18,10 +18,10 @@ fn tui_normal_exit_keeps_its_status_and_leaves_no_failure_message() {
         &serde_json::json!({"hub": {"idle_exit_ms": 200}}),
     );
     let mut run = support::pty::Run::spawn(&setup, 120, 32, &[], &[]);
-    run.wait_screen("the terminal's first frame", |grid| {
+    run.wait_screen_any("the terminal's first frame", |grid| {
         grid.contents.contains("No sessions yet.")
     });
-    run.write(b"\x03\x03\r");
+    let __pty_mark_1 = run.write(b"\x03\x03\r");
     let exited = run.wait();
     assert_eq!(exited.status.code(), Some(0));
     assert!(
