@@ -47,7 +47,7 @@ fn tint(grid: &Grid, name: &str) -> Colour {
 
 /// Quits the terminal and waits for it.
 fn quit(mut run: Run) {
-    run.write(b"\x03\x03\r");
+    let __pty_mark_1 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -91,13 +91,13 @@ fn rail_cards_tint_by_state() {
     // The terminal's own turn puts its session on screen, leaving the
     // working and retrying cards unfocused.
     let mut run = Run::spawn(&setup, 160, 48, &[], &[]);
-    run.ready();
-    run.write(b"go\r");
+    let __pty_mark_2 = run.ready();
+    let __pty_mark_3 = run.write(b"go\r");
     assert!(
         server.await_requests(3, setup.deadline),
         "all three turns run"
     );
-    let grid = run.wait_screen("a working and a retrying card", |grid| {
+    let grid = run.wait_screen(__pty_mark_3, "a working and a retrying card", |grid| {
         grid.contents.contains("steady work")
             && grid.contents.contains("retry work")
             && grid.contents.contains("WORKING")

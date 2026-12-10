@@ -166,11 +166,13 @@ fn scrolling_back_down_leaves_the_screen_a_full_repaint_would_draw() {
             "tui": {"rail": {"shown": false}}}),
     );
     let mut run = Run::spawn(&setup, 100, 30, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
-    run.ready();
-    run.write(b"go\r");
-    run.wait_screen("the final reply", |grid| grid.contents.contains("Done."));
-    run.wait_bytes(0, FINISHED_TITLE, "the turn's finished title");
-    let end = run.wait_screen("the finished turn drawn", |grid| {
+    let __pty_mark_1 = run.ready();
+    let __pty_mark_2 = run.write(b"go\r");
+    run.wait_screen(__pty_mark_2, "the final reply", |grid| {
+        grid.contents.contains("Done.")
+    });
+    let __pty_mark_3 = run.wait_bytes_any(FINISHED_TITLE, "the turn's finished title");
+    let end = run.wait_screen(__pty_mark_3, "the finished turn drawn", |grid| {
         grid.contents.contains("Done.")
             && !grid.contents.contains("Esc to interrupt")
             && item_number(&grid.rows[0]).is_some()
@@ -185,10 +187,10 @@ fn scrolling_back_down_leaves_the_screen_a_full_repaint_would_draw() {
         b <= 185,
         "top row holds N{b:04}, the screen must hold run rows above N0191"
     );
-    let ups = run.output().len();
-    run.write("\x1b[<64;21;11M".repeat(40).as_bytes());
-    run.wait_bytes(ups, b"\x1b[?2026l", "the wheel-ups' frame end");
+    let __pty_mark_4 = run.write("\x1b[<64;21;11M".repeat(40).as_bytes());
+    let __pty_mark_5 = run.wait_bytes(__pty_mark_4, b"\x1b[?2026l", "the wheel-ups' frame end");
     run.wait_screen(
+        __pty_mark_5,
         &format!("top row N{:04} after 40 wheel-ups of 3 rows", b - 120),
         |grid| {
             grid.rows
@@ -197,10 +199,10 @@ fn scrolling_back_down_leaves_the_screen_a_full_repaint_would_draw() {
                 .is_some_and(|row| item_number(row) == Some(b - 120))
         },
     );
-    let down39 = run.output().len();
-    run.write("\x1b[<65;21;11M".repeat(39).as_bytes());
-    run.wait_bytes(down39, b"\x1b[?2026l", "the wheel-downs' frame end");
+    let __pty_mark_6 = run.write("\x1b[<65;21;11M".repeat(39).as_bytes());
+    let __pty_mark_7 = run.wait_bytes(__pty_mark_6, b"\x1b[?2026l", "the wheel-downs' frame end");
     run.wait_screen(
+        __pty_mark_7,
         &format!("top row N{:04} after 39 wheel-downs", b - 3),
         |grid| {
             grid.rows
@@ -209,35 +211,41 @@ fn scrolling_back_down_leaves_the_screen_a_full_repaint_would_draw() {
                 .is_some_and(|row| item_number(row) == Some(b - 3))
         },
     );
-    let down1 = run.output().len();
-    run.write(b"\x1b[<65;21;11M");
-    run.wait_bytes(down1, b"\x1b[?2026l", "the wheel-down's frame end");
-    run.wait_screen(&format!("the bottom again, top row N{b:04}"), |grid| {
-        grid.rows
-            .first()
-            .is_some_and(|row| item_number(row) == Some(b))
-            && grid.contents.contains("Done.")
-    });
+    let __pty_mark_8 = run.write(b"\x1b[<65;21;11M");
+    let __pty_mark_9 = run.wait_bytes(__pty_mark_8, b"\x1b[?2026l", "the wheel-down's frame end");
+    run.wait_screen(
+        __pty_mark_9,
+        &format!("the bottom again, top row N{b:04}"),
+        |grid| {
+            grid.rows
+                .first()
+                .is_some_and(|row| item_number(row) == Some(b))
+                && grid.contents.contains("Done.")
+        },
+    );
     // settled: the grid wait just above and no input since
     let scrolled = run.output().len();
-    let from = run.output().len();
     // The resize stays at the spawn size (100 by 30): the replay parses the whole stream at that size.
     run.resize(100, 30);
-    let clear = run.wait_bytes(from, b"\x1b[J", "the resize's clear");
+    let clear = run.wait_bytes(__pty_mark_9, b"\x1b[J", "the resize's clear");
     let redraw = run.wait_bytes(clear, b"\x1b[?2026l", "the redraw's end");
     // The redraw paints the same bottom frame, so the top row and Done.
     // still show: the grid wait below sees the redraw's effect.
-    run.wait_screen(&format!("the repainted bottom, top row N{b:04}"), |grid| {
-        grid.rows
-            .first()
-            .is_some_and(|row| item_number(row) == Some(b))
-            && grid.contents.contains("Done.")
-    });
+    run.wait_screen(
+        redraw,
+        &format!("the repainted bottom, top row N{b:04}"),
+        |grid| {
+            grid.rows
+                .first()
+                .is_some_and(|row| item_number(row) == Some(b))
+                && grid.contents.contains("Done.")
+        },
+    );
     // settled: the redraw's end marker above, shown by the grid wait just above, no input since
-    let repainted = run.output()[..redraw].to_vec();
+    let repainted = run.output()[..redraw.byte()].to_vec();
     // settled: scrolled bytes end at the bottom-again frame the grid wait showed; repainted bytes end at the redraw's end marker the repainted-bottom wait shows
     assert_same_grid(&replay(&run.output()[..scrolled]), &replay(&repainted));
-    run.write(b"\x03\x03\r");
+    let __pty_mark_10 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }

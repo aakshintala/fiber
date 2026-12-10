@@ -29,7 +29,9 @@ use support::journey::{
     install_vendor_picker_provider, only_session, provider_full, provider_heading, reply, shows,
     shows_row, stalled, tui_off, working_elapsed,
 };
-use support::pty::{Grid, KITTY_PUSH, MOTION, Run, WAITING_TITLE, drag_bytes, until_hub_exits};
+use support::pty::{
+    Grid, KITTY_PUSH, MOTION, Mark, Run, WAITING_TITLE, drag_bytes, until_hub_exits,
+};
 use support::{PIXEL, PIXEL_BASE64, Setup, TRUECOLOUR, write_json};
 
 /// `grid_text` over one row, without its cursor line.
@@ -597,20 +599,23 @@ fn journey_model_picker_by_name_switch_answer_quit_from_picker() {
     let ids: Vec<String> = Vec::new();
     // The end of the first frame proves the input reader runs before the
     // prompt goes out.
-    run.ready();
-    let from = run.output().len();
-    run.write(b"say hi\r");
-    run.wait_screen("the reply", |screen| shows(screen, "Hel"));
-    run.turn_finished(from);
+    let __pty_mark_1 = run.ready();
+    let __pty_mark_2 = run.write(b"say hi\r");
+    run.wait_screen(__pty_mark_2, "the reply", |screen| shows(screen, "Hel"));
+    let __pty_mark_3 = run.turn_finished(__pty_mark_2);
     // Ctrl+L opens the picker: the open picker's catalogue proves the key
     // is taken. Both models list before any filter.
-    run.write(b"\x0c");
-    let opened = run.wait_screen("the open picker with its catalogue", |screen| {
-        shows(screen, "Type to search")
-            && shows(screen, "alpha-1")
-            && shows(screen, "beta-2")
-            && !shows(screen, "refreshing…")
-    });
+    let __pty_mark_4 = run.write(b"\x0c");
+    let opened = run.wait_screen(
+        __pty_mark_4,
+        "the open picker with its catalogue",
+        |screen| {
+            shows(screen, "Type to search")
+                && shows(screen, "alpha-1")
+                && shows(screen, "beta-2")
+                && !shows(screen, "refreshing…")
+        },
+    );
     assert!(
         shows(&opened, "Type to search"),
         "the picker shows its filter"
@@ -627,8 +632,8 @@ fn journey_model_picker_by_name_switch_answer_quit_from_picker() {
         ))
     );
     // What only the display name carries narrows the list to `alpha-1`.
-    run.write(b"opus 5.5");
-    let filtered = run.wait_screen("the name-filtered list", |screen| {
+    let __pty_mark_5 = run.write(b"opus 5.5");
+    let filtered = run.wait_screen(__pty_mark_5, "the name-filtered list", |screen| {
         shows(screen, "1 of 2 models") && shows(screen, "alpha-1") && !shows(screen, "beta-2")
     });
     assert!(
@@ -647,29 +652,30 @@ fn journey_model_picker_by_name_switch_answer_quit_from_picker() {
         ))
     );
     // Clear the query, find `beta-2` and choose it: the picker closes.
-    run.write(b"\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7fbeta");
-    run.wait_screen("the beta-filtered list", |screen| {
+    let __pty_mark_6 = run.write(b"\x7f\x7f\x7f\x7f\x7f\x7f\x7f\x7fbeta");
+    run.wait_screen(__pty_mark_6, "the beta-filtered list", |screen| {
         shows(screen, "1 of 2 models") && shows(screen, "beta-2") && !shows(screen, "opus 5.5")
     });
-    run.write(b"\r");
-    run.wait_screen("the closed picker", |screen| {
+    let __pty_mark_7 = run.write(b"\r");
+    run.wait_screen(__pty_mark_7, "the closed picker", |screen| {
         !shows(screen, "Type to search") && shows(screen, "›")
     });
     // The switch after a counted turn warns of a cache rebuild; click the
     // notice away before the next prompt so no snapshot holds it.
-    let notice = run.wait_screen("the cache-rebuild notice", |screen| {
+    let notice = run.wait_screen(__pty_mark_7, "the cache-rebuild notice", |screen| {
         shows(screen, "cache_rebuild") && shows(screen, "✕")
     });
     dismiss_cache_rebuild(&mut run, &notice);
-    run.wait_screen("the dismissed notice", |screen| {
+    run.wait_screen(__pty_mark_7, "the dismissed notice", |screen| {
         !shows(screen, "cache_rebuild")
     });
     // The next prompt is answered on the chosen model.
-    let from = run.output().len();
-    run.write(b"again\r");
-    run.wait_screen("the second reply", |screen| shows(screen, "Beta here."));
-    run.turn_finished(from);
-    let answered = run.wait_screen("the second closed turn", |screen| {
+    let __pty_mark_8 = run.write(b"again\r");
+    run.wait_screen(__pty_mark_8, "the second reply", |screen| {
+        shows(screen, "Beta here.")
+    });
+    let __pty_mark_9 = run.turn_finished(__pty_mark_8);
+    let answered = run.wait_screen(__pty_mark_9, "the second closed turn", |screen| {
         shows(screen, "Beta here.")
             && screen
                 .rows
@@ -692,16 +698,16 @@ fn journey_model_picker_by_name_switch_answer_quit_from_picker() {
     let second: Value = serde_json::from_slice(&requests[1].body).unwrap();
     assert_eq!(second["model"], "beta-2", "the second turn ran on beta-2");
     // Quit from an open picker filtered by the name.
-    run.write(b"\x0c");
-    run.wait_screen("the reopened picker", |screen| {
+    let __pty_mark_10 = run.write(b"\x0c");
+    run.wait_screen(__pty_mark_10, "the reopened picker", |screen| {
         shows(screen, "Type to search") && shows(screen, "alpha-1")
     });
-    run.write(b"opus 5.5");
-    run.wait_screen("the name-filtered list again", |screen| {
+    let __pty_mark_11 = run.write(b"opus 5.5");
+    run.wait_screen(__pty_mark_11, "the name-filtered list again", |screen| {
         shows(screen, "1 of 2 models") && shows(screen, "alpha-1")
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored terminal", |screen| {
+    let __pty_mark_12 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_12, "the restored terminal", |screen| {
         !screen.alternate_screen && !screen.hide_cursor
     });
     let finished = run.wait();
@@ -798,17 +804,17 @@ fn journey_vendor_only_model_runs_a_turn() {
     );
     let ids = vec!["known".to_owned(), "vendor-only".to_owned()];
 
-    run.ready();
-    let from = run.output().len();
-    run.write(b"first turn\r");
-    run.wait_screen("the initial provider answer", |screen| {
+    let __pty_mark_13 = run.ready();
+    let __pty_mark_14 = run.write(b"first turn\r");
+    run.wait_screen(__pty_mark_14, "the initial provider answer", |screen| {
         shows(screen, "Initial.")
     });
-    run.turn_finished(from);
+    let __pty_mark_15 = run.turn_finished(__pty_mark_14);
 
-    run.write(b"\x0c");
+    let __pty_mark_16 = run.write(b"\x0c");
     let tui_pid = run.id();
     let opened = run.wait_screen_reporting(
+        __pty_mark_16,
         "the picker with the vendor-only model",
         |screen| {
             shows(screen, "Type to search")
@@ -839,22 +845,21 @@ fn journey_vendor_only_model_runs_a_turn() {
         ))
     );
 
-    run.write(b"vendor-only");
-    run.wait_screen("the filtered vendor-only model", |screen| {
+    let __pty_mark_17 = run.write(b"vendor-only");
+    run.wait_screen(__pty_mark_17, "the filtered vendor-only model", |screen| {
         shows(screen, "1 of 2 models") && shows(screen, "vendor-only") && shows(screen, "· new")
     });
-    run.write(b"\r");
-    run.wait_screen("the closed model picker", |screen| {
+    let __pty_mark_18 = run.write(b"\r");
+    run.wait_screen(__pty_mark_18, "the closed model picker", |screen| {
         !shows(screen, "Type to search")
     });
 
-    let from = run.output().len();
-    run.write(b"second turn\r");
-    run.wait_screen("the vendor-only model answer", |screen| {
+    let __pty_mark_19 = run.write(b"second turn\r");
+    run.wait_screen(__pty_mark_19, "the vendor-only model answer", |screen| {
         shows(screen, "Vendor answer.")
     });
-    run.turn_finished(from);
-    let answered = run.wait_screen("the completed vendor-only turn", |screen| {
+    let __pty_mark_20 = run.turn_finished(__pty_mark_19);
+    let answered = run.wait_screen(__pty_mark_20, "the completed vendor-only turn", |screen| {
         shows(screen, "Vendor answer.")
             && screen
                 .rows
@@ -876,8 +881,8 @@ fn journey_vendor_only_model_runs_a_turn() {
     let second: Value = serde_json::from_slice(&requests[1].body).unwrap();
     assert_eq!(first["model"], "known");
     assert_eq!(second["model"], "vendor-only");
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored terminal", |screen| {
+    let __pty_mark_21 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_21, "the restored terminal", |screen| {
         !screen.alternate_screen && !screen.hide_cursor
     });
     let finished = run.wait();
@@ -926,45 +931,51 @@ fn journey_question_form_answered_then_declined() {
     );
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     let ids: Vec<String> = Vec::new();
-    run.ready();
-    let from = run.output().len();
-    run.write(b"run it\r");
-    run.wait_screen("the question form", form_drawn);
+    let __pty_mark_22 = run.ready();
+    let __pty_mark_23 = run.write(b"run it\r");
+    run.wait_screen(__pty_mark_23, "the question form", form_drawn);
     // The waiting title orders the session's Waiting state before the
     // grid with no working line.
-    run.wait_bytes(from, WAITING_TITLE, "the question turn waiting");
-    let open = run.wait_screen("the open form without a working line", |screen| {
-        form_drawn(screen) && !shows(screen, "Esc to interrupt")
-    });
+    let __pty_mark_24 = run.wait_bytes(__pty_mark_23, WAITING_TITLE, "the question turn waiting");
+    let open = run.wait_screen(
+        __pty_mark_24,
+        "the open form without a working line",
+        |screen| form_drawn(screen) && !shows(screen, "Esc to interrupt"),
+    );
     insta::assert_snapshot!(
         "question_form_open",
         grid_text(&open.rows, open.cursor, open.hide_cursor, &ids)
     );
     // Answer the first form: a digit chooses an option, → and Tab move
     // between questions, Enter on Submit answers.
-    run.write(b"2");
-    run.wait_screen("the toggled option", |screen| shows(screen, "2 [x] tui"));
-    run.write(b"\x1b[C");
-    run.wait_screen("the Tests tab", |screen| {
+    let __pty_mark_25 = run.write(b"2");
+    run.wait_screen(__pty_mark_25, "the toggled option", |screen| {
+        shows(screen, "2 [x] tui")
+    });
+    let __pty_mark_26 = run.write(b"\x1b[C");
+    run.wait_screen(__pty_mark_26, "the Tests tab", |screen| {
         shows(screen, "Which tests cover it?")
     });
-    run.write(b"\t");
-    run.wait_screen("the Docs words row", |screen| {
+    let __pty_mark_27 = run.write(b"\t");
+    run.wait_screen(__pty_mark_27, "the Docs words row", |screen| {
         shows(screen, "Which docs change?") && shows(screen, "Type an answer")
     });
-    run.write(b"2");
-    run.wait_screen("the typed answer", |screen| shows(screen, "✎ 2"));
-    run.write(b"\t");
-    run.wait_screen("the Submit tab", |screen| shows(screen, "Review"));
-    let from = run.output().len();
-    run.write(b"\r");
-    let card = run.wait_screen("the answered card", |screen| {
+    let __pty_mark_28 = run.write(b"2");
+    run.wait_screen(__pty_mark_28, "the typed answer", |screen| {
+        shows(screen, "✎ 2")
+    });
+    let __pty_mark_29 = run.write(b"\t");
+    run.wait_screen(__pty_mark_29, "the Submit tab", |screen| {
+        shows(screen, "Review")
+    });
+    let __pty_mark_30 = run.write(b"\r");
+    let card = run.wait_screen(__pty_mark_30, "the answered card", |screen| {
         shows(screen, "you answered") && shows(screen, "Thanks.")
     });
     assert!(shows(&card, "you answered"), "the answers land in the card");
     assert!(shows(&card, "Thanks."), "the turn goes on to its text");
-    run.turn_finished(from);
-    let answered = run.wait_screen("the closed turn", |screen| {
+    let __pty_mark_31 = run.turn_finished(__pty_mark_30);
+    let answered = run.wait_screen(__pty_mark_31, "the closed turn", |screen| {
         shows(screen, "Thanks.")
             && shows(screen, "▣ completed")
             && !shows(screen, "Esc to interrupt")
@@ -979,27 +990,28 @@ fn journey_question_form_answered_then_declined() {
         ))
     );
     // The session's second form, snapshotted open before Esc declines it.
-    let decline_from = run.output().len();
-    run.write(b"again\r");
-    run.wait_screen("the second form", |screen| {
+    let __pty_mark_32 = run.write(b"again\r");
+    run.wait_screen(__pty_mark_32, "the second form", |screen| {
         form_drawn(screen) && shows(screen, "Thanks.")
     });
     run.wait_bytes(
-        decline_from,
+        __pty_mark_32,
         WAITING_TITLE,
         "the second question turn waiting",
     );
-    let second = run.wait_screen("the second form without a working line", |screen| {
-        form_drawn(screen) && !shows(screen, "Esc to interrupt")
-    });
+    let second = run.wait_screen(
+        __pty_mark_32,
+        "the second form without a working line",
+        |screen| form_drawn(screen) && !shows(screen, "Esc to interrupt"),
+    );
     insta::assert_snapshot!(
         "question_form_second_open",
         grid_text(&second.rows, second.cursor, second.hide_cursor, &ids)
     );
     // The declined answer starts a free-text model call; quitting right
     // after the decline leaves that call's reply unwaited and unsnapshotted.
-    run.write(b"\x1b[27u");
-    let declined = run.wait_screen("the declined form", |screen| {
+    let __pty_mark_33 = run.write(b"\x1b[27u");
+    let declined = run.wait_screen(__pty_mark_33, "the declined form", |screen| {
         shows(screen, "declined") && !shows(screen, "Question from")
     });
     assert!(
@@ -1007,10 +1019,12 @@ fn journey_question_form_answered_then_declined() {
         "{}",
         declined.contents
     );
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |screen| {
-        !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume")
-    });
+    let __pty_mark_34 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_34,
+        "the primary screen with the resume line",
+        |screen| !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume"),
+    );
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -1153,12 +1167,14 @@ fn journey_image_paste_answer_close_resume() {
     }
     let mut run = Run::spawn(&setup, 120, 32, &[], &env);
     let mut ids: Vec<String> = Vec::new();
-    run.wait_screen("the first frame", |screen| shows(screen, "›"));
-    run.ready();
-    run.write(&[0x16]);
-    run.wait_screen("the pasted image", |screen| shows(screen, "[Image #1]"));
-    run.write(b" what is this");
-    let pasted = run.wait_screen("the image beside its text", |screen| {
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    let __pty_mark_35 = run.ready();
+    let __pty_mark_36 = run.write(&[0x16]);
+    run.wait_screen(__pty_mark_36, "the pasted image", |screen| {
+        shows(screen, "[Image #1]")
+    });
+    let __pty_mark_37 = run.write(b" what is this");
+    let pasted = run.wait_screen(__pty_mark_37, "the image beside its text", |screen| {
         shows(screen, "[Image #1] what is this")
     });
     insta::assert_snapshot!(
@@ -1168,11 +1184,14 @@ fn journey_image_paste_answer_close_resume() {
             env!("CARGO_PKG_VERSION")
         )
     );
-    let from = run.output().len();
-    run.write(b"\r");
-    run.wait_screen("the answer with its image line", pixel_answered);
-    run.turn_finished(from);
-    let answered = run.wait_screen("the closed turn", |screen| {
+    let __pty_mark_38 = run.write(b"\r");
+    run.wait_screen(
+        __pty_mark_38,
+        "the answer with its image line",
+        pixel_answered,
+    );
+    let __pty_mark_39 = run.turn_finished(__pty_mark_38);
+    let answered = run.wait_screen(__pty_mark_39, "the closed turn", |screen| {
         pixel_answered(screen) && shows(screen, "▣ completed") && !shows(screen, "Esc to interrupt")
     });
     // The box row carries the fixture's temporary directory, whose length
@@ -1206,15 +1225,15 @@ fn journey_image_paste_answer_close_resume() {
     // line, so the restored primary screen is the quit.
     let id = only_session(&setup);
     ids.push(id.clone());
-    run.write(b"/close\r");
+    let __pty_mark_40 = run.write(b"/close\r");
     until_hub_exits(
         setup.deadline,
         &setup.session_socket(&id),
         Path::new(""),
         "the closed session to exit",
     );
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored primary screen", |screen| {
+    let __pty_mark_41 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_41, "the restored primary screen", |screen| {
         !screen.alternate_screen && !screen.hide_cursor
     });
     let output = run.wait();
@@ -1222,30 +1241,31 @@ fn journey_image_paste_answer_close_resume() {
     // Resume lists the closed session by its first prompt; Enter opens it,
     // and the image line, the answer and the close draw from the log.
     let mut run = Run::spawn(&setup, 120, 32, &["resume"], &env);
-    run.wait_screen("the first frame", |screen| shows(screen, "›"));
-    run.ready();
-    run.wait_screen("the session list", |screen| shows(screen, "what is this"));
-    let attached = run.output().len();
-    run.write(b"\r");
-    let drawn = |screen: &Grid| {
-        screen.alternate_screen && pixel_answered(screen) && shows(screen, "▣ completed")
-    };
-    run.wait_screen("the resumed conversation", drawn);
-    // The attach title orders the open before the grid is read.
-    run.wait_bytes(
-        attached,
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    let __pty_mark_42 = run.ready();
+    run.wait_screen(__pty_mark_42, "the session list", |screen| {
+        shows(screen, "what is this")
+    });
+    let __pty_mark_43 = run.write(b"\r");
+    let attached = run.wait_bytes(
+        __pty_mark_43,
         support::pty::TITLE,
         "the attached session's title",
     );
-    let resumed = run.wait_screen("the resumed conversation, attached", drawn);
+    let drawn = |screen: &Grid| {
+        screen.alternate_screen && pixel_answered(screen) && shows(screen, "▣ completed")
+    };
+    let resumed = run.wait_screen(attached, "the resumed conversation, attached", drawn);
     insta::assert_snapshot!(
         "image_paste_resumed",
         grid_text(&resumed.rows, resumed.cursor, resumed.hide_cursor, &ids)
     );
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |screen| {
-        !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume")
-    });
+    let __pty_mark_44 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_44,
+        "the primary screen with the resume line",
+        |screen| !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume"),
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -1285,10 +1305,10 @@ fn the_working_line_shows_mcp_startup_progress() {
         }),
     );
     let mut run = Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
-    run.wait_screen("the first frame", |screen| shows(screen, "›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    let __pty_mark_45 = run.ready();
     let model_mark = model.mark();
-    run.write(b"say hi\r");
+    let __pty_mark_46 = run.write(b"say hi\r");
     // The report rides only a failure: the owned fixture directories and
     // shared reads of the model fake and the session home go in per wait,
     // never the run's own grid.
@@ -1297,6 +1317,7 @@ fn the_working_line_shows_mcp_startup_progress() {
     alpha.wait_held(setup.deadline, "alpha");
     beta.wait_held(setup.deadline, "beta");
     run.wait_screen_reporting(
+        __pty_mark_46,
         "both MCP servers connecting",
         |screen| shows(screen, "Connecting 2 MCP servers…"),
         || mcp_stall_report(&alpha_dir, &beta_dir, &model, &model_mark, &setup),
@@ -1304,12 +1325,14 @@ fn the_working_line_shows_mcp_startup_progress() {
 
     alpha.release(setup.deadline, "alpha");
     run.wait_screen_reporting(
+        __pty_mark_46,
         "one MCP server connecting",
         |screen| shows(screen, "Connecting 1 MCP server…"),
         || mcp_stall_report(&alpha_dir, &beta_dir, &model, &model_mark, &setup),
     );
     beta.release(setup.deadline, "beta");
     run.wait_screen_reporting(
+        __pty_mark_46,
         "the model request running",
         |screen| working_elapsed(&screen.contents),
         || mcp_stall_report(&alpha_dir, &beta_dir, &model, &model_mark, &setup),
@@ -1318,10 +1341,12 @@ fn the_working_line_shows_mcp_startup_progress() {
         model.await_partial(1, setup.deadline),
         "the first model request started"
     );
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |screen| {
-        !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume")
-    });
+    let __pty_mark_47 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_47,
+        "the primary screen with the resume line",
+        |screen| !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume"),
+    );
     assert_eq!(run.wait().status.code(), Some(0));
 }
 
@@ -1341,15 +1366,15 @@ fn journey_interrupt_then_retried_answer() {
     );
     let mut run = Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
     let ids: Vec<String> = Vec::new();
-    run.wait_screen("the first frame", |screen| shows(screen, "›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |screen| shows(screen, "›"));
+    let __pty_mark_48 = run.ready();
     // The loop pushes kitty's flags only after it processes the harness's
     // reply, so this also keeps the responder's pty write ahead of input.
-    run.wait_bytes(0, KITTY_PUSH, "kitty keyboard flags pushed");
-    run.write(b"say hi\r");
+    let __pty_mark_49 = run.wait_bytes_any(KITTY_PUSH, "kitty keyboard flags pushed");
+    let __pty_mark_50 = run.write(b"say hi\r");
     // The elapsed count proves `turn_started` folded, which opens the
     // turn: Esc goes out as `cancel` only while the turn is busy.
-    run.wait_screen("the running turn", |screen| {
+    run.wait_screen(__pty_mark_50, "the running turn", |screen| {
         working_elapsed(&screen.contents)
     });
     // The stalled response has reached the fake server before it is
@@ -1362,11 +1387,11 @@ fn journey_interrupt_then_retried_answer() {
     // the terminal drew it: Esc races that path, so wait for the reply
     // row itself before interrupting. The match is a whole trimmed row,
     // so the working status line never satisfies it.
-    run.wait_screen("the partial reply Working", |screen| {
+    run.wait_screen(__pty_mark_50, "the partial reply Working", |screen| {
         shows_row(screen, "Working")
     });
-    run.write(b"\x1b[27u");
-    let interrupted = run.wait_screen("the interrupted turn", |screen| {
+    let __pty_mark_51 = run.write(b"\x1b[27u");
+    let interrupted = run.wait_screen(__pty_mark_51, "the interrupted turn", |screen| {
         screen.alternate_screen
             && shows(screen, "▣ interrupted")
             && !shows(screen, "Esc to interrupt")
@@ -1386,19 +1411,24 @@ fn journey_interrupt_then_retried_answer() {
         server.await_closed(1, setup.deadline),
         "the cancelled response closed"
     );
-    let from = run.output().len();
-    run.write(b"again\r");
-    run.wait_screen("the recovered answer", |screen| shows(screen, "Recovered."));
-    run.turn_finished(from);
+    let __pty_mark_52 = run.write(b"again\r");
+    run.wait_screen(__pty_mark_52, "the recovered answer", |screen| {
+        shows(screen, "Recovered.")
+    });
+    let __pty_mark_53 = run.turn_finished(__pty_mark_52);
     // The context figure folds in after the completed attention, so the
     // snapshot waits for the drawn size: until it lands the status row
     // shows the unset segment where the snapshot pins the figure.
-    let answered = run.wait_screen("the closed turn with its folded context figure", |screen| {
-        shows(screen, "Recovered.")
-            && shows(screen, "▣ completed")
-            && !shows(screen, "Esc to interrupt")
-            && ctx_size_drawn(screen)
-    });
+    let answered = run.wait_screen(
+        __pty_mark_53,
+        "the closed turn with its folded context figure",
+        |screen| {
+            shows(screen, "Recovered.")
+                && shows(screen, "▣ completed")
+                && !shows(screen, "Esc to interrupt")
+                && ctx_size_drawn(screen)
+        },
+    );
     insta::assert_snapshot!(
         "interrupt_retry_answered",
         fold_fixture_tmp(&grid_text(
@@ -1430,10 +1460,12 @@ fn journey_interrupt_then_retried_answer() {
         failed[0]["payload"]["error"]["code"],
         "provider_unavailable"
     );
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |screen| {
-        !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume")
-    });
+    let __pty_mark_54 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_54,
+        "the primary screen with the resume line",
+        |screen| !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume"),
+    );
     let output = run.wait();
     assert_eq!(output.status.code(), Some(0));
 }
@@ -1483,10 +1515,10 @@ fn osc_52_example_payload_decodes() {
 /// The OSC 52 copy the release emitted after `from`: the `\x1b]52;c;`
 /// bytes the test's capture holds, base64-decoded to the unwrapped
 /// text.
-fn osc52_copy(run: &mut Run, from: usize) -> String {
+fn osc52_copy(run: &mut Run, from: Mark) -> String {
     let start = run.wait_bytes(from, b"\x1b]52;c;", "the OSC 52 copy");
     let output = run.output();
-    let rest = &output[start..];
+    let rest = &output[start.byte()..];
     let end = rest
         .iter()
         .position(|byte| *byte == 0x07)
@@ -1511,17 +1543,17 @@ fn journey_drag_input_box_copies_its_text() {
             ("FIBER_TEST_FAKE_KEY", "sk-test"),
         ],
     );
-    run.ready();
-    run.wait_bytes(0, MOTION, "mouse motion enabled");
-    let typed = run.output().len();
-    run.write(b"hello");
+    let __pty_mark_55 = run.ready();
+    let __pty_mark_56 = run.wait_bytes_any(MOTION, "mouse motion enabled");
+    let __pty_mark_57 = run.write(b"hello");
     // The frame drawing the typed draft settles the input box's rows
     // before the pointer goes out (`docs/testing/screens.md`,
     // "Screens").
-    run.wait_bytes(typed, b"hello", "the typed draft drew");
-    run.wait_screen("the typed draft", |screen| shows(screen, "hello"));
-    let from = run.output().len();
-    run.mouse_where(
+    let __pty_mark_58 = run.wait_bytes(__pty_mark_57, b"hello", "the typed draft drew");
+    run.wait_screen(__pty_mark_58, "the typed draft", |screen| {
+        shows(screen, "hello")
+    });
+    let from = run.mouse_where(
         "the input draft",
         |grid| grid.text_at("hello"),
         |from| drag_bytes(from, (from.0 + 5, from.1)),
@@ -1548,50 +1580,55 @@ fn journey_drag_notice_copies_its_text() {
             ("FIBER_TEST_FAKE_KEY", "sk-test"),
         ],
     );
-    run.ready();
-    run.wait_bytes(0, MOTION, "mouse motion enabled");
-    let turn_from = run.output().len();
-    run.write(b"say hi\r");
+    let __pty_mark_59 = run.ready();
+    let __pty_mark_60 = run.wait_bytes_any(MOTION, "mouse motion enabled");
+    let __pty_mark_61 = run.write(b"say hi\r");
     // One step is one round-trip that sends a request (`docs/loop.md`,
     // "One step"), so one held request proves the turn started.
     assert!(
         server.await_requests(1, setup.deadline),
         "the first request to reach the held provider"
     );
-    run.wait_screen("the running turn", |screen| {
+    run.wait_screen(__pty_mark_61, "the running turn", |screen| {
         working_elapsed(&screen.contents)
     });
 
-    run.write(b"\x0c");
-    run.wait_screen("the open picker", |screen| {
+    let __pty_mark_62 = run.write(b"\x0c");
+    run.wait_screen(__pty_mark_62, "the open picker", |screen| {
         shows(screen, "Type to search") && shows(screen, "alpha-1")
     });
-    run.write(b"beta");
-    run.wait_screen("the beta-filtered list", |screen| {
+    let __pty_mark_63 = run.write(b"beta");
+    run.wait_screen(__pty_mark_63, "the beta-filtered list", |screen| {
         shows(screen, "1 of 2 models") && shows(screen, "beta-2")
     });
-    let selection_from = run.output().len();
-    run.write(b"\r");
-    run.wait_bytes(selection_from, b"\x1b[?2026l", "the switch_pending frame");
-    let before_resize = run.wait_screen("the switch_pending notice before resize", |screen| {
-        shows(screen, "switch_pending") && shows(screen, "beta-2 applies when this turn ends")
-    });
+    let __pty_mark_64 = run.write(b"\r");
+    let __pty_mark_65 = run.wait_bytes(__pty_mark_64, b"\x1b[?2026l", "the switch_pending frame");
+    let before_resize = run.wait_screen(
+        __pty_mark_65,
+        "the switch_pending notice before resize",
+        |screen| {
+            shows(screen, "switch_pending") && shows(screen, "beta-2 applies when this turn ends")
+        },
+    );
     let (before_x, before_y) = find_cell(&before_resize, "switch_pending");
     let before_row = usize::from(before_y);
 
-    let resized_from = run.output().len();
     run.resize(120, 38);
-    run.wait_bytes(resized_from, b"\x1b[?2026l", "the resized frame");
-    let resized = run.wait_screen("the switch_pending notice after resize", |screen| {
-        screen.size() == (120, 38)
-            && shows(screen, "switch_pending")
-            && shows(screen, "beta-2 applies when this turn ends")
-            && screen
-                .rows
-                .iter()
-                .position(|row| row.contains("switch_pending"))
-                .is_some_and(|row| row != before_row)
-    });
+    let __pty_mark_66 = run.wait_bytes(__pty_mark_65, b"\x1b[?2026l", "the resized frame");
+    let resized = run.wait_screen(
+        __pty_mark_66,
+        "the switch_pending notice after resize",
+        |screen| {
+            screen.size() == (120, 38)
+                && shows(screen, "switch_pending")
+                && shows(screen, "beta-2 applies when this turn ends")
+                && screen
+                    .rows
+                    .iter()
+                    .position(|row| row.contains("switch_pending"))
+                    .is_some_and(|row| row != before_row)
+        },
+    );
     let (x, y) = find_cell(&resized, "switch_pending");
     assert_ne!(
         (x, y),
@@ -1599,31 +1636,38 @@ fn journey_drag_notice_copies_its_text() {
         "the resize moved the notice cell"
     );
 
-    let copy_from = run.output().len();
-    run.mouse_where(
+    let copy_from = run.mouse_where(
         "the resized notice",
         |grid| grid.text_at("switch_pending"),
         |from| drag_bytes(from, (from.0 + 14, from.1)),
     );
     assert_eq!(osc52_copy(&mut run, copy_from), "switch_pending");
-    run.wait_screen("the switch_pending notice after copy", |screen| {
-        shows(screen, "switch_pending")
-            && shows(screen, "beta-2 applies when this turn ends")
-            && screen.size() == (120, 38)
-            && screen
-                .rows
-                .iter()
-                .position(|row| row.contains("switch_pending"))
-                == Some(usize::from(y))
-    });
+    run.wait_screen(
+        __pty_mark_66,
+        "the switch_pending notice after copy",
+        |screen| {
+            shows(screen, "switch_pending")
+                && shows(screen, "beta-2 applies when this turn ends")
+                && screen.size() == (120, 38)
+                && screen
+                    .rows
+                    .iter()
+                    .position(|row| row.contains("switch_pending"))
+                    == Some(usize::from(y))
+        },
+    );
 
     server.release_one();
-    run.wait_screen("the released reply", |screen| shows(screen, "Hello."));
-    run.turn_finished(turn_from);
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |screen| {
-        !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume")
+    run.wait_screen(__pty_mark_66, "the released reply", |screen| {
+        shows(screen, "Hello.")
     });
+    let __pty_mark_67 = run.turn_finished(__pty_mark_66);
+    let __pty_mark_68 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_68,
+        "the primary screen with the resume line",
+        |screen| !screen.alternate_screen && !screen.hide_cursor && shows(screen, "fiber resume"),
+    );
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -1646,21 +1690,19 @@ fn journey_drag_panel_card_copies_its_text() {
             ("FIBER_TEST_FAKE_KEY", "sk-test"),
         ],
     );
-    run.ready();
-    run.wait_bytes(0, MOTION, "mouse motion enabled");
-    let from = run.output().len();
-    run.write(b"say hi\r");
-    run.turn_finished(from);
+    let __pty_mark_69 = run.ready();
+    let __pty_mark_70 = run.wait_bytes_any(MOTION, "mouse motion enabled");
+    let __pty_mark_71 = run.write(b"say hi\r");
+    let __pty_mark_72 = run.turn_finished(__pty_mark_71);
     // Coordinates come from a grid settled after the turn: the turn's
     // end moves rows, so an earlier grid points at the wrong cells.
-    run.wait_screen("the session card name", |screen| {
+    run.wait_screen(__pty_mark_72, "the session card name", |screen| {
         screen
             .rows
             .iter()
             .any(|row| row.get(100..).is_some_and(|side| side.contains("say hi")))
     });
-    let from = run.output().len();
-    run.mouse_where(
+    let from = run.mouse_where(
         "the session card name",
         |grid| {
             let point = grid.text_at("say hi")?;
@@ -1689,23 +1731,20 @@ fn journey_drag_overlay_copies_its_text() {
             ("FIBER_TEST_FAKE_KEY", "sk-test"),
         ],
     );
-    run.ready();
-    run.wait_bytes(0, MOTION, "mouse motion enabled");
-    let from = run.output().len();
-    run.write(b"say hi\r");
-    run.wait_screen("the reply", |screen| shows(screen, "Hel"));
-    run.turn_finished(from);
-    let opened = run.output().len();
-    run.write(b"\x0c");
+    let __pty_mark_73 = run.ready();
+    let __pty_mark_74 = run.wait_bytes_any(MOTION, "mouse motion enabled");
+    let __pty_mark_75 = run.write(b"say hi\r");
+    run.wait_screen(__pty_mark_75, "the reply", |screen| shows(screen, "Hel"));
+    let __pty_mark_76 = run.turn_finished(__pty_mark_75);
+    let __pty_mark_77 = run.write(b"\x0c");
     // The frame drawing the picker settles its rows before the pointer
     // goes out (`docs/testing/screens.md`, "Screens"): the finished
     // turn sends nothing more, so nothing moves them after this frame.
-    run.wait_bytes(opened, b"alpha-1", "the open picker drew");
-    run.wait_screen("the open picker", |screen| {
+    let __pty_mark_78 = run.wait_bytes(__pty_mark_77, b"alpha-1", "the open picker drew");
+    run.wait_screen(__pty_mark_78, "the open picker", |screen| {
         shows(screen, "Type to search") && shows(screen, "alpha-1")
     });
-    let from = run.output().len();
-    run.mouse_where(
+    let from = run.mouse_where(
         "the picker row",
         |grid| grid.text_at("alpha-1"),
         |from| drag_bytes(from, (from.0 + 7, from.1)),
@@ -1762,19 +1801,17 @@ fn journey_drag_approval_copies_its_text() {
     configure_approval(&setup, json!({}));
     ask_rule(&setup, "cargo");
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
-    run.ready();
-    run.wait_bytes(0, MOTION, "mouse motion enabled");
-    let asking = run.output().len();
-    run.write(b"run it\r");
+    let __pty_mark_79 = run.ready();
+    let __pty_mark_80 = run.wait_bytes_any(MOTION, "mouse motion enabled");
+    let __pty_mark_81 = run.write(b"run it\r");
     // The waiting title proves the turn waits on a person before the
     // pointer goes out (`docs/testing/screens.md`, "Screens"): nothing
     // streams while it waits, so the panel's rows hold still.
-    run.wait_bytes(asking, WAITING_TITLE, "the waiting turn");
-    run.wait_screen("the approval panel", |grid| {
+    let __pty_mark_82 = run.wait_bytes(__pty_mark_81, WAITING_TITLE, "the waiting turn");
+    run.wait_screen(__pty_mark_82, "the approval panel", |grid| {
         grid.contents.contains("Approval 1 of 1 · run it")
     });
-    let from = run.output().len();
-    run.mouse_where(
+    let from = run.mouse_where(
         "the approval row",
         |grid| grid.text_at("run it"),
         |from| drag_bytes(from, (from.0 + 6, from.1)),
