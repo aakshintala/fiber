@@ -53,3 +53,5 @@ crates/jobs/src/registry/runs.rs:542-563	fiber-3323	plan	2026-12-09T23:34:11Z	ro
 crates/jobs/src/registry/runs.rs:564-565	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
 crates/jobs/src/registry/runs.rs:566-566	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
 crates/jobs/src/registry_tests.rs:631-632	fiber-3323	plan	2026-12-09T23:34:11Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3323-usage-after-completed	
+crates/mcp/src/start_tests.rs	fiber-3274	grant	2026-12-10T00:16:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3274-mcp-start-bound	
+crates/mcp/src/test_support.rs	fiber-3274	grant	2026-12-10T00:16:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/3274-mcp-start-bound	
