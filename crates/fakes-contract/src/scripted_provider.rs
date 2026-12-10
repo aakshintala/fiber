@@ -155,6 +155,13 @@ pub fn wire_tools(tools: &[ToolDefinition]) -> Vec<Map<String, Value>> {
         .collect()
 }
 
+/// A position in one `ScriptedProvider` request log. Its private count
+/// prevents callers from manufacturing a request baseline from a length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RequestMark {
+    count: usize,
+}
+
 /// Answers each call with the next scripted one, in order. A call past the
 /// end of the script fails with code `script_exhausted`.
 #[derive(Debug, Default)]
@@ -217,6 +224,22 @@ impl ScriptedProvider {
     /// Every request it was given, in order.
     pub fn requests(&self) -> Vec<ModelRequest> {
         lock(&self.requests).clone()
+    }
+
+    /// The current end of this provider's request log.
+    pub fn request_mark(&self) -> RequestMark {
+        RequestMark {
+            count: lock(&self.requests).len(),
+        }
+    }
+
+    /// Requests recorded after `mark`, in call order.
+    pub fn requests_since(&self, mark: RequestMark) -> Vec<ModelRequest> {
+        lock(&self.requests)
+            .iter()
+            .skip(mark.count)
+            .cloned()
+            .collect()
     }
 
     /// Runs `hook` with each request inside [`Provider::call`], before the
