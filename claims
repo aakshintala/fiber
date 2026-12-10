@@ -187,8 +187,6 @@ crates/tui/src/view/steering_queue_tests.rs	fiber-5867	plan	2026-12-10T04:52:36Z
 crates/tui/src/view/working_line_tests.rs	fiber-5867	plan	2026-12-10T04:52:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5867-tui-test-support	
 crates/tui/src/view_tests.rs	fiber-5867	plan	2026-12-10T04:52:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5867-tui-test-support	
 crates/tui/src/window/usage_tests.rs	fiber-5867	plan	2026-12-10T04:52:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5867-tui-test-support	
-crates/main/tests/providers/model_switch.rs	fiber-5583	grant	2026-12-10T05:00:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
-crates/main/tests/support/mod.rs	fiber-5583	grant	2026-12-10T05:00:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
 crates/loop/prompt/reviewer.md	fiber-5825	plan	2026-12-10T06:50:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
 crates/loop/src/prompt_tests.rs	fiber-5825	plan	2026-12-10T06:50:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
 crates/loop/tests/fixtures/reviewer_consent/	fiber-5825	plan	2026-12-10T06:50:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5825-reviewer-push-refusal	
@@ -231,10 +229,3 @@ crates/tools/src/shell/background.rs:718-724	fiber-5804	plan	2026-12-10T07:34:44
 crates/tools/src/shell/background_tests.rs:4-5	fiber-5804	plan	2026-12-10T07:34:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5804-members-listing-flake	
 crates/tools/src/shell/background_tests.rs:29-30	fiber-5804	plan	2026-12-10T07:34:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5804-members-listing-flake	
 crates/tools/src/shell/background_tests.rs:1278-1279	fiber-5804	plan	2026-12-10T07:34:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5804-members-listing-flake	
-crates/main/src/switch/read.rs:632-633	fiber-5583	plan	2026-12-10T08:01:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
-crates/main/src/switch/read.rs:750-751	fiber-5583	plan	2026-12-10T08:01:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
-crates/main/src/switch/read.rs:772-775	fiber-5583	plan	2026-12-10T08:01:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
-crates/main/src/switch/read.rs:1285-1286	fiber-5583	plan	2026-12-10T08:01:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
-crates/main/src/switch/read_tests.rs:21-22	fiber-5583	plan	2026-12-10T08:01:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
-crates/main/src/switch/read_tests.rs:730-731	fiber-5583	plan	2026-12-10T08:01:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
-crates/main/src/switch/read_tests.rs:772-773	fiber-5583	plan	2026-12-10T08:01:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
