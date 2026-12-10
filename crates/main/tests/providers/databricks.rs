@@ -1600,6 +1600,7 @@ fn gateway_only_services_are_listed_sorted_and_routed_by_surface() {
         .iter()
         .map(|(service, _)| format!("databricks/databricks-{service}"))
         .collect();
+    // The returned list has one entry per service, sorted by id (`docs/model-routing.md`, "Protocols and providers").
     assert_eq!(listed, expected);
 
     for (service, path) in services {
