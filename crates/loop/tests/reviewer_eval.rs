@@ -2836,6 +2836,8 @@ fn synthetic_converter_emits_unlabelled_lines() {
         ("s_fd62ba615b10922a", 1),
         ("s_c7db530c752dd764", 1),
         ("s_a3d44b2ccf656a6c", 1),
+        ("s_5825000000000001", 1),
+        ("s_5825000000000002", 1),
     ]
     .into_iter()
     .flat_map(|(name, count)| {
