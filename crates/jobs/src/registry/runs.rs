@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use contract::events::Outcome;
 use contract::events::{DelegateFinished, DelegateStarted, JobCompleted};
-use contract::inbox::Claim;
+use contract::inbox::{Claim, Delivery};
 use contract::jobs::{JobRecord, Stop, Taken};
 use contract::shapes::Failure;
 use contract::tool::{Cancel, Settle};
@@ -34,6 +34,50 @@ fn with_final_file(job: &super::Job, mut finished: DelegateFinished) -> Delegate
         );
     }
     finished
+}
+
+/// Queues and sends a job's end while the registry lock is held.
+pub(super) fn queue_end(
+    job: &mut super::Job,
+    run: u64,
+    completed: JobCompleted,
+    delegate: Option<DelegateFinished>,
+    inbox: Option<std::sync::mpsc::Sender<Delivery>>,
+    registry: &Weak<Registry>,
+) {
+    job.phase = super::Phase::Ended(Box::new(completed.clone()));
+    job.input = None;
+    if job.started.kind != Some(contract::events::JobKind::Detached) {
+        job.finished = delegate.clone();
+        if let Some(finished) = delegate.clone() {
+            job.queue.push_back(super::Pending {
+                at: Mark::end(run),
+                record: JobRecord::DelegateFinished(finished),
+                action: None,
+            });
+        }
+        job.queue.push_back(super::Pending {
+            at: Mark::end(run),
+            record: JobRecord::Completed(completed.clone()),
+            action: None,
+        });
+        if let Some(inbox) = inbox {
+            let registry = Weak::clone(registry);
+            let id = completed.job_id.0.clone();
+            let claim = Claim(Box::new(move || {
+                registry
+                    .upgrade()
+                    .and_then(|registry| registry.claim_through(&id, run))
+            }));
+            // A loop that is gone takes no news; the end stays recorded
+            // for `list`.
+            let _sent = inbox.send(Delivery::Job(contract::inbox::JobNotice {
+                completed,
+                claim,
+                delegate,
+            }));
+        }
+    }
 }
 
 /// `finished` without the file name when the file's session directory is
@@ -512,58 +556,38 @@ impl Registry {
         completed: JobCompleted,
         delegate: Option<DelegateFinished>,
     ) {
-        let mut guard = lock(&self.inner);
-        let inner = &mut *guard;
-        if let Some(job) = inner
-            .jobs
-            .iter_mut()
-            .find(|job| job.started.job_id.0 == completed.job_id.0)
-            && job.run == run
-            && matches!(job.phase, super::Phase::Running)
-        {
-            job.phase = super::Phase::Ended(Box::new(completed.clone()));
-            // The terminal closes with the job.
-            job.input = None;
-            // The one value both the wake and a `wait` read, so they name
-            // the same file. Nothing is written here: the delivery writes
-            // the file after the hooks.
-            let delegate = delegate.map(|finished| with_final_file(job, finished));
-            if job.started.kind != Some(contract::events::JobKind::Detached) {
-                // A delegate's finish is kept past the end, for a later
-                // `wait` and its text.
-                job.finished = delegate.clone();
-                if let Some(finished) = delegate.clone() {
-                    job.queue.push_back(Pending {
-                        at: Mark::end(run),
-                        record: JobRecord::DelegateFinished(finished),
-                        action: None,
+        let queued_end = {
+            let mut guard = lock(&self.inner);
+            let inner = &mut *guard;
+            let inbox = inner.inbox.clone();
+            if let Some(job) = inner
+                .jobs
+                .iter_mut()
+                .find(|job| job.started.job_id.0 == completed.job_id.0)
+                && job.run == run
+                && matches!(job.phase, super::Phase::Running)
+                && job.pending_end.is_none()
+            {
+                let delegate = delegate.map(|finished| with_final_file(job, finished));
+                if job.usage_in_flight > 0 {
+                    // Keep it running and listed until every admitted copy
+                    // has reached the inbox and can queue this end.
+                    job.pending_end = Some(super::PendingEnd {
+                        completed,
+                        delegate,
                     });
+                    false
+                } else {
+                    queue_end(job, run, completed, delegate, inbox, &self.me);
+                    true
                 }
-                job.queue.push_back(Pending {
-                    at: Mark::end(run),
-                    record: JobRecord::Completed(completed.clone()),
-                    action: None,
-                });
-                if let Some(inbox) = &inner.inbox {
-                    let registry = Weak::clone(&self.me);
-                    let id = completed.job_id.0.clone();
-                    let claim = Claim(Box::new(move || {
-                        registry
-                            .upgrade()
-                            .and_then(|registry| registry.claim_through(&id, run))
-                    }));
-                    // A loop that is gone takes no news; the end stays
-                    // recorded for `list`.
-                    let _sent =
-                        inbox.send(contract::inbox::Delivery::Job(contract::inbox::JobNotice {
-                            completed,
-                            claim,
-                            delegate,
-                        }));
-                }
+            } else {
+                false
             }
+        };
+        if queued_end {
+            self.park.bump();
         }
-        self.park.bump();
     }
 
     /// Reports an outcome that is not a job's end: a monitor's failure to
