@@ -25,12 +25,17 @@ impl Loop {
     /// Appends an extension ask's answer, then accepts its ack.
     pub(crate) fn record_resolved(
         &mut self,
-        mut resolved: InteractionResolved,
+        resolved: InteractionResolved,
         ack: Ack,
     ) -> Result<(), Error> {
-        if resolved.by == contract::events::ResolvedBy::Person {
-            resolved.git = crate::status::person_git(&self.workspace, self.log.clock().as_ref());
-        }
+        let resolved = if resolved.by == contract::events::ResolvedBy::Person {
+            InteractionResolved {
+                git: crate::status::person_git(&self.workspace, self.log.clock().as_ref()),
+                ..resolved
+            }
+        } else {
+            resolved
+        };
         let event = Event::InteractionResolved(resolved);
         self.log.append(&event, None, None)?;
         self.summary.observe(&event, None);

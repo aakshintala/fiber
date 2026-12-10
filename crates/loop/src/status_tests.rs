@@ -188,79 +188,6 @@ fn advance_git_clock_until<T>(
     }
 }
 
-fn person_git_with_clock(
-    workspace: std::path::PathBuf,
-    clock: Arc<fakes::clock::FakeClock>,
-) -> Option<contract::events::PersonGit> {
-    let reader_clock = Arc::clone(&clock);
-    let (done_tx, done_rx) = std::sync::mpsc::channel();
-    let reader = std::thread::spawn(move || {
-        let result = super::person_git(&workspace, reader_clock.as_ref());
-        match done_tx.send(result) {
-            Ok(()) | Err(_) => {}
-        }
-    });
-    let result = advance_person_git_clock_until(
-        &clock,
-        Deadline::after(fakes::WHOLE_SUBSYSTEM_WITHIN),
-        &done_rx,
-    );
-    fakes::within(
-        "the person Git facts reader thread",
-        Deadline::after(fakes::MUST_SUCCEED_WITHIN),
-        move || reader.join().unwrap(),
-    );
-    result
-}
-
-fn advance_person_git_clock_until<T>(
-    clock: &fakes::clock::FakeClock,
-    deadline: Deadline,
-    result: &std::sync::mpsc::Receiver<T>,
-) -> T {
-    loop {
-        match result.try_recv() {
-            Ok(value) => return value,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                panic!("the person Git facts probe disconnected")
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => {}
-        }
-        let (_, parked) = clock.parked_offsets();
-        let Some(wait) = parked.into_iter().flatten().min() else {
-            assert!(
-                !deadline.left().is_zero(),
-                "the person Git facts probe hung"
-            );
-            std::thread::yield_now();
-            continue;
-        };
-        if wait.is_zero() {
-            assert!(
-                !deadline.left().is_zero(),
-                "the person Git facts probe hung"
-            );
-            std::thread::yield_now();
-            continue;
-        }
-        let pause = wait.min(deadline.left());
-        assert!(!pause.is_zero(), "the person Git facts probe hung");
-        let expected = clock.now() + wait;
-        let Some(mark) = clock.mark_parked(expected, Deadline::after(fakes::MUST_SUCCEED_WITHIN))
-        else {
-            continue;
-        };
-        let threads = mark.threads();
-        let Some(thread) = threads.into_iter().next() else {
-            continue;
-        };
-        match clock.try_advance_when_parked(Some(expected), Some(thread), wait, pause) {
-            Ok(_) | Err(Miss::NoPark) => {}
-            Err(miss) => panic!("the person Git facts probe parked unexpectedly: {miss}"),
-        }
-    }
-}
-
 fn git_setup(workspace: &std::path::Path, args: &[&str]) {
     let status = std::process::Command::new("git")
         .arg("-C")
@@ -293,8 +220,8 @@ fn person_git_uses_origin_and_local_default_fallbacks_and_omits_unknowns() {
         &origin,
         &["remote", "add", "origin", "https://example.invalid/repo"],
     );
-    let git = person_git_with_clock(origin, fakes::clock::FakeClock::with_sleep(Sleep::Waits))
-        .expect("branch metadata is available");
+    let clock = support::clock::System;
+    let git = super::person_git(&origin, &clock).expect("branch metadata is available");
     assert_eq!(git.upstream.as_deref(), Some("origin"));
     assert_eq!(git.default, Vec::<String>::new());
 
@@ -302,35 +229,22 @@ fn person_git_uses_origin_and_local_default_fallbacks_and_omits_unknowns() {
     person_git_repo(&local_defaults, "topic");
     git_setup(&local_defaults, &["branch", "main"]);
     git_setup(&local_defaults, &["branch", "master"]);
-    let git = person_git_with_clock(
-        local_defaults,
-        fakes::clock::FakeClock::with_sleep(Sleep::Waits),
-    )
-    .expect("branch metadata is available");
+    let git = super::person_git(&local_defaults, &clock).expect("branch metadata is available");
     assert_eq!(git.upstream, None);
     assert_eq!(git.default, ["main", "master"]);
 
     let detached = root.path().join("detached");
     person_git_repo(&detached, "topic");
     git_setup(&detached, &["checkout", "-q", "--detach"]);
-    assert!(
-        person_git_with_clock(detached, fakes::clock::FakeClock::with_sleep(Sleep::Waits),)
-            .is_none()
-    );
+    assert!(super::person_git(&detached, &clock).is_none());
 
     let not_a_repo = root.path().join("not-a-repo");
     std::fs::create_dir_all(&not_a_repo).unwrap();
-    assert!(
-        person_git_with_clock(
-            not_a_repo,
-            fakes::clock::FakeClock::with_sleep(Sleep::Waits),
-        )
-        .is_none()
-    );
+    assert!(super::person_git(&not_a_repo, &clock).is_none());
 }
 
 #[test]
-fn person_git_captures_upstream_and_default_with_an_injected_clock() {
+fn person_git_captures_upstream_and_default_with_the_system_clock() {
     let root = fakes::TempDir::new("status-person-git");
     let workspace = root.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
@@ -395,11 +309,8 @@ fn person_git_captures_upstream_and_default_with_an_injected_clock() {
         "upstream/topic"
     );
 
-    let git = person_git_with_clock(
-        workspace.clone(),
-        fakes::clock::FakeClock::with_sleep(Sleep::Waits),
-    )
-    .expect("a repository has person Git facts");
+    let clock = support::clock::System;
+    let git = super::person_git(&workspace, &clock).expect("a repository has person Git facts");
     assert_eq!(git.branch.as_deref(), Some("topic"));
     assert_eq!(git.upstream.as_deref(), Some("upstream"));
     assert_eq!(git.default, ["main"]);
@@ -412,7 +323,7 @@ fn person_git_captures_upstream_and_default_with_an_injected_clock() {
             "refs/remotes/origin/missing",
         ],
     );
-    let git = person_git_with_clock(workspace, fakes::clock::FakeClock::with_sleep(Sleep::Waits))
+    let git = super::person_git(&workspace, &clock)
         .expect("the repository branch remains available with an unresolved origin/HEAD");
     assert_eq!(git.default, ["main", "master"]);
 }
