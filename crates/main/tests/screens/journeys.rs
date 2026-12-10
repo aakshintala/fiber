@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 #[cfg(target_os = "macos")]
 use std::time::Duration;
 
-use fakes::{ProviderServer, Request as ProviderRequest, Response};
+use fakes::{ProviderServer, Request as ProviderRequest, RequestMark, Response};
 use serde_json::{Value, json};
 use support::journey::{
     ctx_size_drawn, dismiss_cache_rebuild, grid_text, install_picker_provider,
@@ -203,11 +203,12 @@ fn mcp_stall_report(
     alpha_dir: &Path,
     beta_dir: &Path,
     model: &ProviderServer,
+    model_mark: &RequestMark,
     setup: &Setup,
 ) -> String {
     let alpha = mcp_server_report("alpha", alpha_dir);
     let beta = mcp_server_report("beta", beta_dir);
-    let model_requests = model.requests().len();
+    let model_requests = model.requests_since(model_mark).len();
     let tail = session_mcp_tail(setup);
     format!("{alpha}\n{beta}\nmodel requests received: {model_requests}\n{tail}")
 }
@@ -1286,6 +1287,7 @@ fn the_working_line_shows_mcp_startup_progress() {
     let mut run = Run::spawn(&setup, 120, 32, &[], &[("FIBER_TEST_FAKE_KEY", "sk-test")]);
     run.wait_screen("the first frame", |screen| shows(screen, "›"));
     run.ready();
+    let model_mark = model.mark();
     run.write(b"say hi\r");
     // The report rides only a failure: the owned fixture directories and
     // shared reads of the model fake and the session home go in per wait,
@@ -1297,20 +1299,20 @@ fn the_working_line_shows_mcp_startup_progress() {
     run.wait_screen_reporting(
         "both MCP servers connecting",
         |screen| shows(screen, "Connecting 2 MCP servers…"),
-        || mcp_stall_report(&alpha_dir, &beta_dir, &model, &setup),
+        || mcp_stall_report(&alpha_dir, &beta_dir, &model, &model_mark, &setup),
     );
 
     alpha.release(setup.deadline, "alpha");
     run.wait_screen_reporting(
         "one MCP server connecting",
         |screen| shows(screen, "Connecting 1 MCP server…"),
-        || mcp_stall_report(&alpha_dir, &beta_dir, &model, &setup),
+        || mcp_stall_report(&alpha_dir, &beta_dir, &model, &model_mark, &setup),
     );
     beta.release(setup.deadline, "beta");
     run.wait_screen_reporting(
         "the model request running",
         |screen| working_elapsed(&screen.contents),
-        || mcp_stall_report(&alpha_dir, &beta_dir, &model, &setup),
+        || mcp_stall_report(&alpha_dir, &beta_dir, &model, &model_mark, &setup),
     );
     assert!(
         model.await_partial(1, setup.deadline),

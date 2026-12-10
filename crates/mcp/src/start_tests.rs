@@ -91,11 +91,11 @@ fn two_names_share_a_url_token_but_a_changed_url_does_not() {
         ),
         ("a", format!("{}/other", fake.url()), None),
     ] {
-        let offset = fake.requests().len();
+        let after = fake.mark();
         let started = setup.start(vec![setup.remote_spec_with(name, &url, files.clone())]);
         assert!(started.failed.is_empty(), "{:?}", started.failed);
         assert_eq!(
-            fake.requests()[offset].header("authorization"),
+            fake.requests_since(&after)[0].header("authorization"),
             expected.as_deref()
         );
         fakes::within("remote stop", Deadline::after(WITHIN), move || {
