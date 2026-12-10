@@ -64,7 +64,7 @@ pub(crate) fn raise(diag: &log::diag::Diag) {
 #[cfg(target_os = "macos")]
 #[allow(
     unsafe_code,
-    reason = "the macOS sysctl call reads the system open-file limit"
+    reason = "the macOS sysctl calls and sysconf fallback read the system open-file limit"
 )]
 fn macos_cap() -> Option<u64> {
     let name = b"kern.maxfilesperproc\0";
@@ -105,7 +105,8 @@ fn macos_cap() -> Option<u64> {
     };
 
     sysctl().or_else(|| {
-        let value = libc::sysconf(libc::_SC_OPEN_MAX);
+        // SAFETY: `_SC_OPEN_MAX` is a valid limit query and `sysconf` takes no pointers.
+        let value = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) };
         u64::try_from(value).ok().filter(|value| *value > 0)
     })
 }
