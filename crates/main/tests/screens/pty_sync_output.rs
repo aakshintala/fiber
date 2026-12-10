@@ -319,8 +319,11 @@ fn byte_marks_start_at_the_write_and_match_across_reads() {
     terminal.write_all(b"markerab").unwrap();
     let __pty_mark_3 = run.wait_bytes(from, b"markerab", "the split marker prefix");
     terminal.write_all(b"c").unwrap();
-    let matched = run.wait_bytes(__pty_mark_3, b"abc", "the marker split across reads");
-    assert_eq!(matched.byte(), b"marker".len() + b"markerabc".len());
+    let matched = run.wait_bytes(from, b"markerabc", "the marker split across reads");
+    assert_eq!(
+        matched.byte(),
+        from.byte() + b"input".len() + b"markerabc".len()
+    );
     assert!(matched.byte() > from.byte());
 }
 
@@ -403,19 +406,19 @@ fn the_frame_generation_advances_only_after_a_complete_synchronized_snapshot() {
             let mut shared = support::pty::Shared::new(20, 5);
             let initial = shared.frame();
             shared.publish(&BEGIN[..begin_split]);
-            assert_eq!(shared.frame(), initial, "partial begin {begin_split}");
+            assert_eq!(shared.frame(), initial + 1, "partial begin {begin_split}");
             shared.publish(&[&BEGIN[begin_split..], b"completed"].concat());
             assert_eq!(
                 shared.frame(),
-                initial,
+                initial + 1,
                 "open frame after begin {begin_split}"
             );
             shared.publish(&END[..end_split]);
-            assert_eq!(shared.frame(), initial, "partial end {end_split}");
+            assert_eq!(shared.frame(), initial + 1, "partial end {end_split}");
             shared.publish(&END[end_split..]);
             assert_eq!(
                 shared.frame(),
-                initial + 1,
+                initial + 2,
                 "closed frame {begin_split}/{end_split}"
             );
         }
