@@ -687,6 +687,8 @@ pub(crate) fn frame(
     Frame {
         footer_action: false,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: Some(Chrome {
             top: Vec::new(),
             draft: None,
@@ -842,7 +844,7 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
     let target = "Open in editor ›";
     let gap = {
         let gap_w = usize::from(width)
-            .saturating_sub(4)
+            .saturating_sub(crate::swapped::FRAME_INSET)
             .saturating_sub(crate::text::width(&safe_line(path)) + crate::text::width(target))
             .max(2);
         " ".repeat(gap_w)
@@ -860,6 +862,8 @@ fn diff_frame(path: &str, diff: &Diff, list: List, width: u16) -> Frame {
     Frame {
         footer_action: false,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: format!("Changed files › {} · diff against HEAD", safe_line(path)),
         command: "diff against HEAD".to_owned(),

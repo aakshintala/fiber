@@ -106,7 +106,12 @@ impl Keyboard {
         let map = self.keymap.as_mut()?;
         // The frame docks full width, so the inner columns are the
         // conversation's less the frame's four blank ones.
-        match map.press(key, keyset, width.saturating_sub(4), height) {
+        match map.press(
+            key,
+            keyset,
+            width.saturating_sub(crate::text::to_u16(crate::swapped::FRAME_INSET)),
+            height,
+        ) {
             KeyPress::Close => self.keymap = None,
             KeyPress::Through => return None,
             KeyPress::Handled => {}

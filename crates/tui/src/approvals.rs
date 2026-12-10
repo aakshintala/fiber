@@ -665,6 +665,7 @@ impl Queue {
             | EventKind::JobsPendingNotified
             | EventKind::KeeperStarted
             | EventKind::KeeperBound
+            | EventKind::WorkspaceIdentified
             | EventKind::CommandAccepted
             | EventKind::CommandRejected
             | EventKind::Unknown(_) => {}

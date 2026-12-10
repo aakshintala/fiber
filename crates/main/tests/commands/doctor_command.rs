@@ -84,7 +84,7 @@ fn doctor_view_matches_headless_doctor_output() {
         .map(|row| row.trim_end().to_owned())
         .collect();
     let footer = body.pop().expect("the doctor footer row");
-    assert_eq!(footer, "↑↓/PgUp/PgDn move · Esc close");
+    assert_eq!(footer, "↑↓/PgUp/PgDn move · Enter open · Esc close");
     while body.last().is_some_and(|row| row.is_empty()) {
         body.pop();
     }
@@ -93,15 +93,19 @@ fn doctor_view_matches_headless_doctor_output() {
     body = body
         .into_iter()
         .map(|row| {
-            row.strip_prefix("  ")
-                .expect("the body has a two-column inset")
-                .to_owned()
+            if row.is_empty() {
+                row
+            } else {
+                row.strip_prefix("  ")
+                    .expect("the body has a two-column inset")
+                    .to_owned()
+            }
         })
         .collect();
     assert!(!body.is_empty(), "the view shows the report lines");
-    // The same home's headless report, while the pty and its hub stay
-    // up with no session started: the capture reads the same hub, the
-    // same key and the same files, so the lines match in full.
+    // The same home's headless report reads the same hub, key and files.
+    // The view groups and formats those facts for its screen, so compare
+    // shared values and the documented group order rather than row text.
     let mut doctor = setup.fiber(&["doctor"]);
     doctor.current_dir(setup.workspace());
     let output = run_to_exit(setup.deadline, "headless doctor", doctor);
@@ -116,10 +120,39 @@ fn doctor_view_matches_headless_doctor_output() {
         .lines()
         .map(str::to_owned)
         .collect();
-    assert_eq!(
-        body, headless,
-        "every visible report line equals the headless output in order"
-    );
+    let version = format!("fiber {}", env!("CARGO_PKG_VERSION"));
+    let facts = [
+        "✓ A session can start.",
+        "No key is checked against its server.",
+        version.as_str(),
+        "permissions: auto",
+        "MCP servers: 0",
+        "model: fake/m (provider fake)",
+        "credential default: environment variable FIBER_TEST_FAKE_KEY (key found)",
+        "fake: key found",
+        "hub: running",
+        "PATH:",
+        "newest error: none",
+        "newest crash: none",
+    ];
+    let groups = ["Fiber", "Model", "Providers", "Hub", "Logs"];
+    for (consumer, rows) in [("view", &body), ("CLI", &headless)] {
+        for fact in facts {
+            assert!(
+                rows.iter().any(|line| line.contains(fact)),
+                "{consumer} is missing {fact:?}: {rows:#?}"
+            );
+        }
+        let positions = groups.map(|group| {
+            rows.iter()
+                .position(|line| line == group)
+                .unwrap_or_else(|| panic!("{consumer} is missing {group:?}: {rows:#?}"))
+        });
+        assert!(
+            positions.windows(2).all(|pair| pair[0] < pair[1]),
+            "{consumer} group order: {positions:?}"
+        );
+    }
     assert!(
         server.requests().is_empty(),
         "neither capture runs a provider request"

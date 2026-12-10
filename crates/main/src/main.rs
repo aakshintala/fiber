@@ -131,6 +131,18 @@ fn main() -> ExitCode {
 
 #[allow(
     clippy::print_stderr,
+    reason = "reports failures from the optional workspace identity writer"
+)]
+// Exempt from mutation testing: the stderr line is a diagnostic aid no doc
+// promises and no test observes (no seam reaches stderr text), so replacing
+// it with `()` changes no asserted behaviour (docs/testing/mutants.md).
+#[cfg_attr(false, mutants::skip)]
+fn report_workspace_identity_failure(message: impl std::fmt::Display) {
+    eprintln!("fiber: {message}");
+}
+
+#[allow(
+    clippy::print_stderr,
     reason = "prints the usage sentence (docs/code-quality.md, \"Lints\")"
 )]
 fn run() -> i32 {
@@ -769,16 +781,15 @@ fn ask(
     }
 }
 
-/// The `doctor` output both feedback doors capture: the production
-/// report through the same `run` seam `doctor` prints, mapped into the
-/// report writer's error.
+/// Builds the structured report consumed by the `/doctor` reader. The
+/// feedback writer uses `cli::capture`, which renders this same report type.
 fn doctor_report(
     home: &Path,
     workspace: &Path,
     version: &str,
     clock: &dyn contract::clock::Clock,
-) -> Result<String, ::cli::FeedbackError> {
-    ::cli::capture(home, workspace, version, clock, &McpClient)
+) -> Result<contract::feedback::DoctorReport, ::cli::FeedbackError> {
+    ::cli::capture_report(home, workspace, version, clock, &McpClient)
         .map_err(|error| ::cli::FeedbackError::Doctor(error.to_string()))
 }
 
@@ -824,7 +835,10 @@ fn feedback(
         version: &version,
         cwd: &workspace,
         clock: clock.as_ref(),
-        doctor: &|| doctor_report(&home, &workspace, &version, clock.as_ref()),
+        doctor: &|| {
+            ::cli::capture(&home, &workspace, &version, clock.as_ref(), &McpClient)
+                .map_err(|error| ::cli::FeedbackError::Doctor(error.to_string()))
+        },
         diagnostics: &|id| ::cli::diagnostics(&home, clock.as_ref(), id),
         // The headless door draws no frames, so its ring is empty.
         frames: &[],
@@ -997,6 +1011,7 @@ fn run_turn(
     cancel: Arc<r#loop::TurnCancel>,
     diag: &Arc<log::diag::Diag>,
     current: &Arc<session_extensions::Current>,
+    identity_write: Option<Arc<session_command::WorkspaceIdentityWrite>>,
     run: impl FnOnce(
         Receiver<Delivery>,
         Arc<r#loop::TurnCancel>,
@@ -1068,10 +1083,16 @@ fn run_turn(
     // Nothing was written to the session log for this process: the commit found a recorded
     // signal, so the log stays as it was and the code is the exit code.
     if let Some(code) = committed {
+        if let Some(identity_write) = &identity_write {
+            identity_write.finish();
+        }
         return code;
     }
     // `fiber_exited` is the last line: nothing on the door side follows it.
     session.quiesce();
+    if let Some(identity_write) = &identity_write {
+        identity_write.finish();
+    }
     let written = write_state_at_exit(log, dir, &current.get());
     let ran = ran.and(written.map_err(|error| failed(error.code(), error)));
     // The exit line belongs to the session-end drain, not the live fan-out:
@@ -1263,10 +1284,9 @@ fn terminal(
     let blocker_workspace = workspace.clone();
     let feedback_version = cli::bare_version();
     let feedback_clock = Arc::clone(&clock);
-    // The `doctor` output both the feedback writer and the `/doctor`
-    // view read: one closure over the launch directory, home, version
-    // and clock, so the view shows the report the headless door would
-    // print.
+    // The CLI and `/doctor` consume the same structured report facts. The
+    // feedback API keeps its text boundary and uses `cli::capture` to render
+    // that value for its saved report.
     let report_home = home.clone();
     let report_workspace = workspace.clone();
     let report_version = cli::bare_version();
@@ -1306,18 +1326,24 @@ fn terminal(
         sources,
         Arc::clone(&clock),
     )));
-    // The interactive door's report writer: `cli::feedback::write`
-    // behind the contract seam, beside the model-list reader. It captures
-    // the launch directory, so a later `/feedback` reports the same
-    // `doctor` output the headless door would.
-    let feedback_report = std::sync::Arc::clone(&report);
+    // The interactive feedback writer keeps its existing text boundary;
+    // `cli::capture` renders the shared structured report for the saved file.
     let feedback: tui::WriteFeedback = std::sync::Arc::new(
         move |description: &str, session: Option<&SessionId>, shapes: &[tui::FrameShape]| {
             let context = ::cli::ReportContext {
                 version: &feedback_version,
                 cwd: &feedback_workspace,
                 clock: feedback_clock.as_ref(),
-                doctor: &|| feedback_report(),
+                doctor: &|| {
+                    ::cli::capture(
+                        &feedback_home,
+                        &feedback_workspace,
+                        &feedback_version,
+                        feedback_clock.as_ref(),
+                        &McpClient,
+                    )
+                    .map_err(|error| ::cli::FeedbackError::Doctor(error.to_string()))
+                },
                 diagnostics: &|id| ::cli::diagnostics(&feedback_home, feedback_clock.as_ref(), id),
                 frames: shapes,
             };
@@ -1325,10 +1351,8 @@ fn terminal(
         },
     );
     launch.feedback = Some(feedback);
-    // The `/doctor` view's report reader: `cli::doctor`'s capture
-    // behind the contract seam, beside the report writer. It shares the
-    // feedback writer's report closure, so the view shows the same
-    // `doctor` output the headless door prints.
+    // The `/doctor` view receives the structured report through the
+    // contract reader; it never parses the CLI's formatted text.
     let doctor: contract::feedback::ReadDoctor =
         std::sync::Arc::new(move || report().map_err(|error| error.to_string()));
     launch.doctor = Some(doctor);

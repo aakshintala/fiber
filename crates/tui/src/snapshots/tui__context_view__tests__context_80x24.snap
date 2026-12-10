@@ -1,5 +1,6 @@
 ---
 source: crates/tui/src/context_view_tests.rs
+assertion_line: 962
 expression: screen
 ---
  Context  /context

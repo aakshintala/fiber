@@ -840,7 +840,17 @@ fn a_windowless_model_blocks_through_the_window_check() {
         let mut checked = Checked {
             lines: Vec::new(),
             blocker: None,
+            blockers: Vec::new(),
             chosen: None,
+            selected_label: None,
+            model: contract::feedback::DoctorModel {
+                name: None,
+                provider: None,
+                credential: None,
+            },
+            providers: Vec::new(),
+            permissions: None,
+            mcp_servers: None,
             workspace: &workspace,
             config: &config,
             inventory: &providers,

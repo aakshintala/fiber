@@ -19,6 +19,8 @@ pub(crate) fn frame(rows: &[HookInfo], list: List, width: u16) -> Frame {
     Frame {
         footer_action: false,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: "Hooks".to_owned(),
         command: "/hooks".to_owned(),
@@ -77,7 +79,7 @@ fn policy_ink(policy: &str) -> Ink {
 fn row_cells(row: &HookInfo, width: usize) -> Vec<(String, Option<crate::swapped::Spot>, Ink)> {
     let (source_full, middle_full, policy) = columns(row);
     // The gutter, the two ` · ` separators and the whole policy column.
-    let fixed = 4 + crate::swapped::GUTTER + policy.len() + 6;
+    let fixed = crate::swapped::FRAME_INSET + crate::swapped::GUTTER + policy.len() + 6;
     let room = width.saturating_sub(fixed);
     let source_room = room / 2;
     let middle_room = room.saturating_sub(source_room);

@@ -12,12 +12,12 @@ use crate::keys::{Edit, Key};
 use crate::local_time::utc_minute;
 use crate::model_picker::age;
 use crate::settings_view::{Act, Ctx};
-use crate::swapped::{Frame, GUTTER, Ink, List, Spot, rows_height};
+use crate::swapped::{FRAME_INSET, Frame, GUTTER, Ink, List, Spot, rows_height};
 use crate::text;
 use crate::theme::Role;
 
 /// The columns beside a rule's text: ` · `, the ✕ and the focus gutter.
-const BESIDE_TEXT: usize = 4 + GUTTER + 4;
+const BESIDE_TEXT: usize = FRAME_INSET + GUTTER + FRAME_INSET;
 
 /// One row of the view: a section's heading, one of its rules, or the
 /// note in place of its rules.
@@ -270,6 +270,8 @@ impl Rules {
         Frame {
             footer_action: true,
             joins: Vec::new(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
             title: "Rules".to_owned(),
             command: "/rules".to_owned(),
@@ -283,7 +285,8 @@ impl Rules {
             gutter_mark: ratatui::style::Style::default(),
             below: self.said.clone(),
             field: None,
-            footer: "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close".to_owned(),
+            footer: "↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
+                .to_owned(),
         }
     }
 

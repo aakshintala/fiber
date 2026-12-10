@@ -2014,6 +2014,7 @@ fn isolated_delegate_spawn_runs_cleans_up_and_reports_the_selected_workspace() {
         child.release();
         let (status, lines, stderr) = running.wait();
         assert_eq!(status.code(), Some(0), "{mode}: {stderr}");
+        let lines = support::workspace_identity::without_optional_workspace_identity(&lines);
         // The scripted providers fix the replies, so the spawn turn, the
         // ending-notice turn and the wake turn hold exactly these durable
         // kinds as a set; the delegate pair keeps its cited order below
@@ -2042,6 +2043,8 @@ fn isolated_delegate_spawn_runs_cleans_up_and_reports_the_selected_workspace() {
             DELEGATE_END_DOC,
         );
         let child_lines = read_lines(&child_log);
+        let child_lines =
+            support::workspace_identity::without_optional_workspace_identity(&child_lines);
         // `docs/events.md`, "Process boundary"/"extensions_loaded"/"Opening
         // message": the startup prefix precedes the first turn; the held
         // child answers once, so its run holds exactly these durable kinds
@@ -4105,29 +4108,36 @@ fn a_delegate_spend_tripping_the_budget_stops_the_whole_tree() {
                     _ => cstream(&[ctext_id("c_done", "done"), cusage_id("c_done", 0.0)]),
                 };
             }
-            // The grandchild's reply costs past the budget on its own.
-            if deep {
-                let at = stage.load(std::sync::atomic::Ordering::SeqCst);
-                route(at, at, "g_cost");
-                return cstream(&[
-                    ctext_id("g_cost", "deep scan done"),
-                    cusage_id("g_cost", 100.0),
-                ]);
-            }
             let at = stage.load(std::sync::atomic::Ordering::SeqCst);
             route(at, at, "c_spawn");
             cstream(&[
                 ccall_id(
                     "c_spawn",
                     "delegate_spawn",
-                    &json!({"description": "scan", "prompt": "scan deep", "model": "fiber:pb/m"}),
+                    &json!({"description": "scan", "prompt": "scan deep", "model": "fiber:pc/m"}),
                 ),
                 cusage_id("c_spawn", 0.0),
             ])
         }
     })
     .unwrap();
+    let grandchild = ProviderServer::start_responding(|_request: &Request| {
+        cstream(&[
+            ctext_id("g_cost", "deep scan done"),
+            cusage_id("g_cost", 100.0),
+        ])
+    })
+    .unwrap();
+    grandchild.hold();
     providers_url(&setup, &parent.url(), &child.url(), "openai-completions");
+    install_url(
+        &setup,
+        "pc",
+        &grandchild.url(),
+        "openai-completions",
+        &json!({}),
+        None,
+    );
     standing_allow(&setup);
     support::write_json(
         &setup.home().join("config.json"),
@@ -4231,7 +4241,7 @@ fn a_delegate_spend_tripping_the_budget_stops_the_whole_tree() {
         |line| line["kind"] == "tool_call_started" && line["action_id"] == child_wait_action,
     ));
     assert!(
-        child.await_requests(3, setup.deadline),
+        grandchild.await_requests(1, setup.deadline),
         "the costly grandchild call is held"
     );
     let grandchild_socket =
@@ -4262,7 +4272,7 @@ fn a_delegate_spend_tripping_the_budget_stops_the_whole_tree() {
         );
         child_exit_tx.send(lines).unwrap();
     });
-    child.release();
+    grandchild.release_one();
     // The crossing copy trips the budget while the root waits: the wait
     // ends, the next request is refused, and the turn ends failed.
     let first = running.wait_line("the budget end", |line| {
@@ -9323,14 +9333,12 @@ fn an_isolated_fork_records_and_holds_its_own_worktree_and_explains_its_workspac
     let parent_id = lines[0]["session_id"].as_str().unwrap();
     let fork_lines = read_lines(&fork_log);
     // `docs/events.md`, "Kinds", defines these lines; cross-trigger order
-    // is open, so the durable lines are asserted as a multiset.
-    support::assert_kinds_multiset(
-        &durable_lines(&fork_lines),
-        &FORK_DURABLE_SEGMENTS.concat(),
-        &[],
-        None,
-        COUNT_DOC,
-    );
+    // is open, so the durable lines are asserted as a multiset. The fork
+    // runs in its own worktree, so the background identity write lands
+    // before the exit (`docs/events.md`, "`workspace_identified`").
+    let mut expected = FORK_DURABLE_SEGMENTS.concat();
+    expected.push("workspace_identified");
+    support::assert_kinds_multiset(&durable_lines(&fork_lines), &expected, &[], None, COUNT_DOC);
     let parent_body = fork_call_request(&server, "scan the tree");
     let fork_body = fork_first(&server);
     let (parent_input, fork_input) = assert_continues(&parent_body, &fork_body, parent_id);

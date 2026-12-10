@@ -191,9 +191,10 @@ fn hub_start_with_worktree_runs_in_a_new_worktree_and_removes_it_clean() {
         .filter(|line| line["kind"] == "clients")
         .count();
     assert_eq!(clients, 1, "{stream:?}");
-    // The stream as a set, with the one `clients` line counted: the hub
-    // writes it when the `full` subscribe attaches, which races the
-    // session's own `fiber_started` and `extensions_loaded`.
+    // The hub writes `clients` when the `full` subscribe attaches, which
+    // races the session's own `fiber_started` and `extensions_loaded`.
+    // The stream as a set counts that line; the helper checks the optional
+    // identity event's count and order, then sets it aside.
     let mut expected = vec!["clients"];
     expected.extend([
         "session_started",
@@ -202,7 +203,8 @@ fn hub_start_with_worktree_runs_in_a_new_worktree_and_removes_it_clean() {
         "command_accepted",
         "fiber_exited",
     ]);
-    support::assert_kinds_multiset(&stream, &expected, &["clients"], None, COUNT_DOC);
+    let session_events = support::workspace_identity::without_optional_workspace_identity(&stream);
+    support::assert_kinds_multiset(&session_events, &expected, &["clients"], None, COUNT_DOC);
     fakes::event_kinds::assert_order(
         &support::kinds(&stream),
         ("session_started", "fiber_started"),

@@ -286,17 +286,18 @@ fn tools_ready(grid: &Grid, project: &str, everywhere: &str, on_everywhere: bool
     let Some(advice) = find_row(grid, "a change rebuilds the cache") else {
         return false;
     };
-    let Some(footer) = find_row(grid, "↑↓ move · ←→ switch · Space toggle · Esc close")
-    else {
+    let Some(footer) = find_row(
+        grid,
+        "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close",
+    ) else {
         return false;
     };
     grid.rows
         .first()
         .is_some_and(|row| row.trim() == "Tools  /tools")
-        && grid
-            .rows
-            .get(usize::from(footer))
-            .is_some_and(|row| row.trim() == "↑↓ move · ←→ switch · Space toggle · Esc close")
+        && grid.rows.get(usize::from(footer)).is_some_and(|row| {
+            row.trim() == "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close"
+        })
         && is_bold(grid, footer, "↑↓")
         && is_dim(grid, footer, "move")
         && is_bold(grid, footer, "Esc")
@@ -391,7 +392,7 @@ fn the_tools_view_matches_the_doc() {
         ) else {
             return false;
         };
-        let Some(footer) = find_row(grid, "↑↓ move · Esc close") else {
+        let Some(footer) = find_row(grid, "↑↓/PgUp/PgDn move · Esc close") else {
             return false;
         };
         let Some(heading) = find_row(grid, "Built-in") else {
@@ -403,7 +404,7 @@ fn the_tools_view_matches_the_doc() {
             && grid
                 .rows
                 .get(usize::from(footer))
-                .is_some_and(|row| row.trim() == "↑↓ move · Esc close")
+                .is_some_and(|row| row.trim() == "↑↓/PgUp/PgDn move · Esc close")
             && is_bold(grid, heading, "Built-in")
             && is_dim(
                 grid,
@@ -459,11 +460,11 @@ fn the_rules_view_matches_the_doc() {
             && find_row(grid, "This project").is_some_and(|h| is_bold(grid, h, "This project"))
             && find_row(
                 grid,
-                "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close",
+                "↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc close",
             )
             .is_some_and(|footer| {
                 grid.rows.last().is_some_and(|row| {
-                    row.trim() == "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
+                    row.trim() == "↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc close"
                 }) && is_bold(grid, footer, "↑↓")
                     && is_dim(grid, footer, "move")
                     && is_bold(grid, footer, "Esc")
@@ -1201,15 +1202,16 @@ fn the_changed_files_open_in_editor_click_runs_the_same_path_as_ctrl_g() {
 }
 
 /// A setup with same-name repo and personal `review` skills: the repo
-/// copy wins and shadows the personal one. The scripted provider only
-/// needs to keep the session alive, as for `/rules`.
+/// copy wins and shadows the personal one. Two repository skills cover the
+/// hidden and switched-off marks, and the scripted provider keeps the
+/// session alive as for `/rules`.
 fn skills_setup() -> Setup {
     let setup = Setup::new();
     write_json(
         &setup.workspace().join("s.json"),
         &json!({"steps": [{"text": ["Done."]}]}),
     );
-    config(&setup, json!({}));
+    config(&setup, json!({"skills": {"disabled": ["zz-disabled"]}}));
     for (dir, description) in [
         (
             setup.workspace().join(".agents/skills/review"),
@@ -1227,78 +1229,114 @@ fn skills_setup() -> Setup {
         )
         .unwrap();
     }
+    let hidden = setup.workspace().join(".agents/skills/template");
+    fs::create_dir_all(&hidden).unwrap();
+    fs::write(
+        hidden.join("SKILL.md"),
+        "---\nname: template\ndescription: A template.\ndisable-model-invocation: true\n---\nBody.\n",
+    )
+    .unwrap();
+    let disabled = setup.workspace().join(".agents/skills/zz-disabled");
+    fs::create_dir_all(&disabled).unwrap();
+    fs::write(
+        disabled.join("SKILL.md"),
+        "---\nname: zz-disabled\ndescription: Disabled skill.\n---\nBody.\n",
+    )
+    .unwrap();
     setup
 }
 
-/// The `/skills` row for the winning `review` skill, with the documented
-/// cells in order (`docs/tui.md`, "Swapped views").
-/// Only the row's own cells are read: the view does not span the full
-/// grid, so a side panel may draw to its right.
-fn skill_row(grid: &Grid) -> Option<(u16, String)> {
-    let want = "review · Checks a diff. · repo · seen · this project [on] · everywhere [on] · shadows personal";
-    let y = find_row(grid, "shadows personal")?;
-    let x = col_at_or(grid, y, "review · Checks a diff.")?;
-    let end = x.checked_add(want.chars().count() as u16)?;
-    if end > 160 {
-        return None;
-    }
-    let text: String = (x..end).map(|x| grid.cell(x, y).symbol.clone()).collect();
-    Some((y, text))
+/// The documented footer wraps only between its action segments.
+fn skills_footer_in_order(grid: &Grid) -> bool {
+    let labels = [
+        "↑↓ move",
+        "←→ switch",
+        "Enter/Space toggle",
+        "PgUp PgDn scroll text",
+        "/ filter",
+        "Ctrl+G open file",
+        "Esc close",
+    ];
+    let rows: Vec<_> = labels
+        .iter()
+        .filter_map(|label| find_row(grid, label))
+        .collect();
+    rows.len() == labels.len() && rows.windows(2).all(|pair| pair[0] <= pair[1])
 }
 
-/// Whether `text` reads the doc's row: `review · Checks a diff. · repo ·
-/// seen · this project [on] · everywhere [on] · shadows personal`, the
-/// row marker outside the cells, with both switches unmarked, and the
-/// shadows clause past both switches.
-fn reads_as_skill_row(text: &str) -> bool {
-    text == "review · Checks a diff. · repo · seen · this project [on] · everywhere [on] · shadows personal"
-}
-
-/// The `/skills` screen once every property the test reads has drawn:
-/// the winner's row with its two `[on]` switches, the "› " gutter on it
-/// and the dim last row.
-fn skills_ready(grid: &Grid) -> bool {
-    let Some((y, text)) = skill_row(grid) else {
-        return false;
-    };
-    if !reads_as_skill_row(&text) {
-        return false;
-    }
-    let Some(x) = col_at_or(grid, y, "review · Checks a diff.") else {
-        return false;
-    };
-    if x < 2 || grid.cell(x - 2, y).symbol != "›" || grid.cell(x - 1, y).symbol != " " {
-        return false;
-    }
-    let after = |label: &str| col_at_or(grid, y, label).map(|x| x + label.chars().count() as u16);
-    let (Some(at_project), Some(at_everywhere)) = (after("this project"), after("everywhere"))
-    else {
-        return false;
-    };
-    // The row is focused at open, so both switch marks are plain spaces
-    // and remain unmarked.
-    let project = grid.cell(at_project, y);
-    let everywhere = grid.cell(at_everywhere, y);
-    if project.symbol != " " || project.bold || everywhere.symbol != " " || everywhere.bold {
-        return false;
-    }
-    if !(switch_weighs(grid, y, at_project + 1, "[on]")
-        && switch_weighs(grid, y, at_everywhere + 1, "[on]"))
-    {
-        return false;
-    }
-    let Some(footer) = find_row(
-        grid,
-        "↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G open · Esc close",
+/// The wide skills view once the grouped list and every property read from
+/// its detail pane and footer have drawn (`docs/testing/screens.md`,
+/// "Screens").
+fn skills_ready(grid: &Grid, repo_path: &str, personal_path: &str) -> bool {
+    let (Some(repo), Some(personal), Some(review), Some(hidden), Some(off)) = (
+        find_row(grid, "Repo"),
+        find_row(grid, "Personal"),
+        find_row(grid, "● review"),
+        find_row(grid, "◌ template"),
+        find_row(grid, "○ zz-disabled"),
     ) else {
         return false;
     };
-    is_dim(grid, footer, "move")
+    if !(repo < review && review < hidden && hidden < off && off < personal) {
+        return false;
+    }
+    if !is_bold(grid, repo, "Repo") || !is_bold(grid, personal, "Personal") {
+        return false;
+    }
+    let Some(metadata) = find_row(grid, "review · repo · seen by the model") else {
+        return false;
+    };
+    let repo_prefix: String = repo_path.chars().take(20).collect();
+    let Some(path) = find_row(grid, &repo_prefix) else {
+        return false;
+    };
+    let Some(shadow) = find_row(grid, "⤳ shadows personal review") else {
+        return false;
+    };
+    let personal_prefix: String = personal_path.chars().take(20).collect();
+    let Some(shadow_path) = shadow.checked_add(1) else {
+        return false;
+    };
+    let Some(shadow_path_line) = grid.rows.get(usize::from(shadow_path)) else {
+        return false;
+    };
+    if !shadow_path_line.contains(&personal_prefix) {
+        return false;
+    }
+    let (Some(switches), Some(rule), Some(body)) = (
+        find_row(grid, "this project"),
+        find_row(grid, "rule"),
+        find_row(grid, "Body."),
+    ) else {
+        return false;
+    };
+    if !(metadata < path && path < shadow && shadow < shadow_path && shadow_path < switches) {
+        return false;
+    }
+    if !grid.rows[usize::from(switches)].contains("everywhere")
+        || !grid.rows[usize::from(switches)].contains("[on] · everywhere")
+        || grid.rows[usize::from(switches)].matches("[on]").count() < 2
+        || !(switches < rule && rule < body)
+    {
+        return false;
+    }
+    skills_footer_in_order(grid)
 }
 
 #[test]
 fn the_skills_view_matches_the_doc() {
     let setup = skills_setup();
+    let repo_path = setup
+        .workspace()
+        .join(".agents/skills/review/SKILL.md")
+        .display()
+        .to_string();
+    let personal_path = setup
+        .root
+        .path()
+        .join(".agents/skills/review/SKILL.md")
+        .display()
+        .to_string();
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
     // `/skills` reads the session on screen, so start one first.
@@ -1306,41 +1344,20 @@ fn the_skills_view_matches_the_doc() {
     run.write(b"go\r");
     run.turn_finished(from);
     run.write(b"/skills\r");
-    let grid = run.wait_screen("the skills rows", skills_ready);
-    // The winner's row reads exactly as the doc says it does.
-    let (y, text) = skill_row(&grid).expect("the skill row");
-    assert!(reads_as_skill_row(&text), "{text}");
-    let x = col_at(&grid, y, "review · Checks a diff.");
-    assert_eq!(grid.cell(x - 2, y).symbol, "›");
-    assert!(!grid.cell(x - 2, y).inverse);
-    assert!(is_plain_of_reverse(&grid, y, "review · Checks a diff. · "));
-    assert!(is_plain_of_reverse(&grid, y, "[on] · everywhere [on]"));
-    // `[on]` is bold and not dim on both switches.
-    assert!(is_bold(&grid, y, "[on]"));
-    let after = |label: &str| col_at(&grid, y, label) + label.chars().count() as u16;
-    assert!(switch_weighs(&grid, y, after("this project") + 1, "[on]"));
-    assert!(switch_weighs(&grid, y, after("everywhere") + 1, "[on]"));
-    // The shadowed personal copy keeps its own row with no clause. Only
-    // the row's own cells are read, as above.
-    let loser = row_with(&grid, "personal · hidden");
-    let loser_x = col_at(&grid, loser, "review · Personal notes.");
-    let loser_text: String = (loser_x..loser_x + 100)
-        .map(|x| grid.cell(x, loser).symbol.clone())
-        .collect::<String>()
-        .to_owned();
+    let grid = run.wait_screen("the grouped two-pane skills view", |grid| {
+        skills_ready(grid, &repo_path, &personal_path)
+    });
+
+    let repo = row_with(&grid, "Repo");
+    let personal = row_with(&grid, "Personal");
     assert!(
-        loser_text.contains("review · Personal notes."),
-        "{loser_text}"
+        repo < personal,
+        "groups follow source order: {}",
+        grid.contents
     );
-    assert!(!loser_text.contains("shadows"), "{loser_text}");
-    // The last row is the doc's hint line, dim.
-    assert!(!grid.contents.contains("↑↓ move"), "{}", grid.contents);
-    assert!(!grid.contents.contains("choose a switch"));
-    let footer = row_with(
-        &grid,
-        "↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G open · Esc close",
-    );
-    assert!(is_dim(&grid, footer, "move"));
+    assert!(row_with(&grid, "● review") < personal);
+    assert!(row_with(&grid, "◌ template") < personal);
+    assert!(row_with(&grid, "○ zz-disabled") < personal);
     run.write(b"\x03\x03\r");
     assert_eq!(run.wait().status.code(), Some(0));
 }
@@ -1386,106 +1403,55 @@ fn narrow_skills_setup() -> Setup {
     setup
 }
 
-/// The narrow `/skills` screen once the winner's row has drawn with its
-/// shadows clause tail-cut past both whole switches. The conversation
-/// column leaves its last cell to the scroll bar, so the 100-wide pty
-/// draws the view 99 wide. The predicate checks every cell property the
-/// test reads — the exact row, the gutter, the switch weights and the dim
-/// footer — so a partial redraw can't satisfy it (`docs/testing/screens.md`,
-/// "Screens"). Only then is the view ready for Enter.
+/// The narrow `/skills` screen once the selected row's complete switch
+/// fields are drawn with the shadows clause cut at the row edge. The
+/// predicate checks every property the test reads: source-group order,
+/// all three status marks, the cut row, the missing detail pane and the
+/// wrapped footer (`docs/testing/screens.md`, "Screens").
 fn narrow_skills_ready(grid: &Grid) -> bool {
-    let want = "review · Checks a diff. · repo · seen · this project [on] · everywhere [on] · shadows pers…";
-    let Some(y) = find_row(grid, "shadows pers…") else {
+    let extension_title = format!("Extension · {LONG_EXTENSION}");
+    let (Some(repo), Some(personal), Some(extension)) = (
+        find_row(grid, "Repo"),
+        find_row(grid, "Personal"),
+        find_row(grid, &extension_title),
+    ) else {
         return false;
     };
-    let Some(x) = col_at_or(grid, y, "review · Checks a diff.") else {
-        return false;
-    };
-    let text: String = (x..100)
-        .map(|x| grid.cell(x, y).symbol.clone())
-        .collect::<String>()
-        .trim_end()
-        .to_owned();
-    if text != want {
+    if !(repo < personal && personal < extension) {
         return false;
     }
-    if x < 2 || grid.cell(x - 2, y).symbol != "›" || grid.cell(x - 1, y).symbol != " " {
-        return false;
-    }
-    if grid.cell(x - 2, y).inverse {
-        return false;
-    }
-    if !(0..100).all(|x| !grid.cell(x, y).inverse) {
-        return false;
-    }
-    let after = |label: &str| col_at_or(grid, y, label).map(|x| x + label.chars().count() as u16);
-    let (Some(at_project), Some(at_everywhere)) = (after("this project"), after("everywhere"))
-    else {
-        return false;
-    };
-    let project = grid.cell(at_project, y);
-    let everywhere = grid.cell(at_everywhere, y);
-    if project.symbol != " " || project.bold || everywhere.symbol != " " || everywhere.bold {
-        return false;
-    }
-    if !(switch_weighs(grid, y, at_project + 1, "[on]")
-        && switch_weighs(grid, y, at_everywhere + 1, "[on]"))
+    if !grid.contents.contains("●") || !grid.contents.contains("◌") || !grid.contents.contains("○")
     {
         return false;
     }
-    let Some(loser) = find_row(grid, "review · Personal notes.") else {
+    let (Some(switches), Some(extension)) =
+        (find_row(grid, "this project"), find_row(grid, "Extension"))
+    else {
         return false;
     };
-    let Some(loser_row) = grid.rows.get(usize::from(loser)) else {
+    let Some(switch_row) = grid.rows.get(usize::from(switches)) else {
         return false;
     };
-    if loser_row.contains("shadows") {
+    if !switch_row.contains("everywhere")
+        || switch_row.matches("[on]").count() < 2
+        || !switch_row.contains('…')
+    {
         return false;
     }
-    let Some(footer) = find_row(
-        grid,
-        "↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G open · Esc close",
-    ) else {
-        return false;
-    };
-    is_dim(grid, footer, "move")
-}
-
-/// Every property read after Enter has drawn: both complete shadow paths in
-/// source-precedence order, the blank separator, and the skill text
-/// (`docs/tui.md`, "Swapped views"; `docs/testing/screens.md`, "Screens").
-fn shadow_list_ready(grid: &Grid, personal_path: &str, extension_path: &str) -> bool {
-    let pane: String = grid
-        .rows
-        .iter()
-        .map(|row| row.trim())
-        .collect::<Vec<_>>()
-        .join("");
-    if !pane.contains(personal_path) || !pane.contains(extension_path) {
+    if grid.contents.contains("seen by the model")
+        || grid.contents.contains("Enter to read it")
+        || grid.contents.contains("/w/.agents/skills/review/SKILL.md")
+        || !(personal < extension)
+    {
         return false;
     }
-    let extension_label = format!("shadows {LONG_EXTENSION} ·");
-    let (Some(personal), Some(extension), Some(fence), Some(body)) = (
-        find_row(grid, "shadows personal ·"),
-        find_row(grid, &extension_label),
-        find_row(grid, "---"),
-        find_row(grid, "Body."),
-    ) else {
-        return false;
-    };
-    if !(personal < extension && extension < fence && fence < body) {
-        return false;
-    }
-    fence
-        .checked_sub(1)
-        .and_then(|row| grid.rows.get(usize::from(row)))
-        .is_some_and(|row| row.trim().is_empty())
+    skills_footer_in_order(grid)
 }
 
 #[test]
 fn the_skills_view_keeps_switches_whole_on_a_narrow_screen() {
     let setup = narrow_skills_setup();
-    let mut run = Run::spawn(&setup, 100, 24, &[], &TRUECOLOUR);
+    let mut run = Run::spawn(&setup, 79, 24, &[], &TRUECOLOUR);
     run.ready();
     // `/skills` reads the session on screen, so start one first.
     let from = run.output().len();
@@ -1498,19 +1464,15 @@ fn the_skills_view_keeps_switches_whole_on_a_narrow_screen() {
         b"\x1b[?2026l",
         "the end of the skills view frame",
     );
-    run.wait_screen("the narrow skills rows", narrow_skills_ready);
-    // The wait predicate checks the full shadow block before the test reads
-    // it (`docs/testing/screens.md`, "Screens").
-    run.write(b"\r");
-    let personal_path = setup.root.path().join(".agents/skills/review/SKILL.md");
-    let extension_path = installed_extension_dir(&setup).join("skills/review/SKILL.md");
-    run.wait_screen("the shadow list", |grid| {
-        shadow_list_ready(
-            grid,
-            personal_path.to_str().unwrap(),
-            extension_path.to_str().unwrap(),
-        )
-    });
+    let grid = run.wait_screen("the narrow grouped skills rows", narrow_skills_ready);
+    assert!(row_with(&grid, "Repo") < row_with(&grid, "Personal"));
+    assert!(row_with(&grid, "Personal") < row_with(&grid, "Extension · "));
+    assert!(grid.contents.contains("●"));
+    assert!(grid.contents.contains("◌"));
+    assert!(grid.contents.contains("○"));
+    assert!(grid.contents.contains("…"));
+    assert!(!grid.contents.contains("seen by the model"));
+    assert!(skills_footer_in_order(&grid), "{}", grid.contents);
     run.write(b"\x03\x03\r");
     assert_eq!(run.wait().status.code(), Some(0));
 }

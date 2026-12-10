@@ -2,18 +2,16 @@
 source: crates/tui/src/skills_view_tests.rs
 expression: "text.join(\"\\n\")"
 ---
- Skill tdd  /skills
+ Skills  /skills                                                       1 skills
 
-  shadows /home/skills/tdd/SKILL.md
-
-  Test first, then write the test.
-  A second paragraph.
-
-
-
-
-
-
+    Repo                                  tdd · repo · seen by the model
+  › ● tdd ⤳                               /w/.fiber/skills/tdd/SKILL.md
+                                            ⤳ shadows /home/skills/tdd/SKILL.m
+                                            /home/skills/tdd/SKILL.md · Enter
+                                          this project   [on] · everywhere   [
+                                          rule
+                                          Test first, then write the test. A
+                                          second paragraph.
 
 
 
@@ -25,4 +23,6 @@ expression: "text.join(\"\\n\")"
 
 
 
-↑↓/PgUp/PgDn scroll · Ctrl+G open file · Esc back
+
+↑↓ move · ←→ switch · Enter/Space toggle · PgUp PgDn scroll text · / filter
+Ctrl+G open file · Esc close

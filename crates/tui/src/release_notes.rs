@@ -70,6 +70,8 @@ pub(crate) fn frame(
     let mut frame = Frame {
         footer_action: false,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: "Release notes".to_owned(),
         command: "/release-notes".to_owned(),
@@ -114,7 +116,7 @@ fn push_line(rows: &mut Vec<Vec<(String, Option<Spot>, Ink)>>, line: &str, width
     if let Some(body) = line.strip_prefix(SOURCE_BULLET) {
         // The marker's display width, not its bytes: `•` takes one cell.
         let body_width = width
-            .saturating_sub(4 + crate::format::width(BULLET))
+            .saturating_sub(crate::swapped::FRAME_INSET + crate::format::width(BULLET))
             .max(1);
         let mut wrapped = crate::format::wrap(body, body_width).into_iter();
         match wrapped.next() {
@@ -136,7 +138,7 @@ fn push_line(rows: &mut Vec<Vec<(String, Option<Spot>, Ink)>>, line: &str, width
         }
         return;
     }
-    let body_width = width.saturating_sub(4).max(1);
+    let body_width = crate::swapped::body_width(width).max(1);
     for row in crate::format::wrap(line, body_width) {
         rows.push(vec![(row, None, Ink::Plain)]);
     }

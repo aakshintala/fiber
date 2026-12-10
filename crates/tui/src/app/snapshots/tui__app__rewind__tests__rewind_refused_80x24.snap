@@ -25,4 +25,4 @@ expression: shot(&app)
   Calls that may have changed files: none
   None of it is undone.
   Jobs that stop: none
-↑↓ move · Enter open/send · Space follows Enter · Esc close
+↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close

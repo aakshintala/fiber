@@ -7,7 +7,9 @@
 use fakes::Response;
 use serde_json::{Value, json};
 
-use crate::busy::{READY, TURN, count, expect, filler, in_home, read_log, session, text_reply};
+use crate::busy::{
+    READY, TURN, count, expect, filler, in_home, note_reply, read_log, session, text_reply,
+};
 use crate::home::Home;
 use crate::idle::{Ctx, Samples, Workload};
 use crate::linux;
@@ -92,7 +94,7 @@ impl Fixture {
             script.push(text_reply(&reply, context));
             context += reply.len();
             if turn < self.compactions {
-                script.push(text_reply(NOTE, context));
+                script.push(note_reply(NOTE, context));
                 context = NOTE.len();
             }
         }

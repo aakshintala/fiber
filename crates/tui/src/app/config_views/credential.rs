@@ -219,6 +219,8 @@ impl Picker {
         Frame {
             footer_action: false,
             joins: Vec::new(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
             title: "Credentials".to_owned(),
             command: "/credential".to_owned(),
@@ -227,7 +229,8 @@ impl Picker {
             gutter_mark: ratatui::style::Style::default(),
             below: vec![below],
             field: None,
-            footer: "↑↓ move · Enter choose · Ctrl+S this session · Esc close".to_owned(),
+            footer: "↑↓/PgUp/PgDn move · Enter/Space choose · Ctrl+S this session · Esc close"
+                .to_owned(),
         }
     }
 }

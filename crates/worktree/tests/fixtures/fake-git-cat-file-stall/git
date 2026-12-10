@@ -1,0 +1,5 @@
+#!/bin/sh
+# A `git` stand-in whose identity read stalls: every invocation sleeps past
+# the injected-clock bound, so `check_identity` reports a timeout instead of
+# a repository verdict.
+exec sleep 600

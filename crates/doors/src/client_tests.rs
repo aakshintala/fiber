@@ -1135,11 +1135,19 @@ mod attribution_tests {
         let Attribution::Local {
             session_process_pids,
             ..
-        } = command_attribution(&gate, Some(&caller), "prompt").unwrap()
+        } = command_attribution(&gate, Some(&caller), "prompt", false).unwrap()
         else {
             panic!("a complete boundary walk is local");
         };
         assert_eq!(session_process_pids, [support::peer::Pid(20)]);
+        assert_eq!(
+            command_attribution(&gate, Some(&caller), "reply", true),
+            Some(Attribution::Local {
+                peer_pid: support::peer::Pid(10),
+                session_process_pids: vec![support::peer::Pid(20)],
+            }),
+            "approval attribution remains bounded by a known hub"
+        );
         let incomplete = Attribution::Incomplete {
             peer_pid: None,
             pid: None,
@@ -1147,7 +1155,7 @@ mod attribution_tests {
             walk: None,
         };
         assert_eq!(
-            command_attribution(&gate, Some(&incomplete), "prompt"),
+            command_attribution(&gate, Some(&incomplete), "prompt", false),
             Some(incomplete)
         );
         drop(gate);
@@ -1155,7 +1163,7 @@ mod attribution_tests {
     }
 
     #[test]
-    fn a_missing_hub_keeps_the_existing_connection_attribution() {
+    fn a_missing_hub_does_not_attribute_sessions_from_an_unknown_hub() {
         let opened = super::support::Opened::open(Vec::new());
         let gate = std::sync::Arc::clone(opened.session.gate_for_test());
         *::support::lock(&gate.hub_pid) = None;
@@ -1164,8 +1172,16 @@ mod attribution_tests {
             session_process_pids: vec![support::peer::Pid(20), support::peer::Pid(40)],
         };
         assert_eq!(
-            command_attribution(&gate, Some(&caller), "prompt"),
-            Some(caller)
+            command_attribution(&gate, Some(&caller), "prompt", false),
+            Some(Attribution::Local {
+                peer_pid: support::peer::Pid(10),
+                session_process_pids: Vec::new(),
+            })
+        );
+        assert_eq!(
+            command_attribution(&gate, Some(&caller), "reply", true),
+            Some(caller.clone()),
+            "approval attribution survives when the hub boundary is unavailable"
         );
         drop(gate);
         opened.close();
@@ -2591,5 +2607,74 @@ mod refusal_tests {
             "{}",
             refused.message
         );
+    }
+
+    #[test]
+    fn refusal_nested_hub_ignores_a_shared_other_hub_session_host() {
+        use super::super::{Conn, Sink, command_attribution, dispatch_with_attribution};
+        use contract::commands::CommandLine;
+        use contract::inbox::Ack;
+        use contract::shapes::Origin;
+
+        let opened = super::support::Opened::open(Vec::new());
+        let gate = std::sync::Arc::clone(opened.session.gate_for_test());
+        let target_pid = support::peer::Pid(std::process::id());
+        let read: std::sync::Arc<dyn support::peer::ProcessRead + Send + Sync> =
+            std::sync::Arc::new(fakes::process_read::ProcessReadScript::scripted(Script {
+                current: support::peer::EffectiveUid(1000),
+                parents: [
+                    (PEER, HOST),
+                    (target_pid, HOST),
+                    (HOST, support::peer::Pid(1)),
+                    (support::peer::Pid(1), support::peer::Pid(0)),
+                ]
+                .into_iter()
+                .collect(),
+                euids: [
+                    (HOST, support::peer::EffectiveUid(1000)),
+                    (support::peer::Pid(1), support::peer::EffectiveUid(1000)),
+                ]
+                .into_iter()
+                .collect(),
+                argvs: [
+                    (HOST, session_argv(OWNED)),
+                    (support::peer::Pid(1), vec![b"/sbin/init".to_vec()]),
+                ]
+                .into_iter()
+                .collect(),
+                ..Default::default()
+            }));
+        *support::lock(&gate.test_read) = Some(std::sync::Arc::clone(&read));
+        *support::lock(&gate.hub_pid) = None;
+
+        let peer_attribution = attribute_peer(Ok(PEER), read.as_ref());
+        let attribution = command_attribution(&gate, Some(&peer_attribution), "prompt", false)
+            .expect("a local peer keeps its attribution");
+        let (answer_tx, answer_rx) = std::sync::mpsc::channel();
+        let mut conn = Conn {
+            id: 1,
+            gate,
+            sink: Sink::Driven {
+                answer: Ack(Box::new(move |answer| {
+                    answer_tx.send(answer).unwrap_or(());
+                })),
+                origin: Origin::Driver,
+            },
+            full: false,
+            gone: false,
+            attribution: Some(attribution.clone()),
+        };
+        let line = CommandLine {
+            id: contract::CommandId("c_nested".to_owned()),
+            command: prompt(),
+        };
+        dispatch_with_attribution(&mut conn, line, "prompt", Some(&attribution));
+        let answer = answer_rx.try_recv();
+        assert!(
+            !matches!(answer, Ok(Err(ref rejection)) if rejection.code == contract::ErrorCode::FromSession),
+            "a foreign-hub session host must not reject this prompt: {answer:?}"
+        );
+        drop(conn);
+        opened.close();
     }
 }

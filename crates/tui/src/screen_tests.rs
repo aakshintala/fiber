@@ -746,6 +746,8 @@ fn crossterm_paints_the_swapped_page_background_at_each_depth() {
             below: Vec::new(),
             field: None,
             footer: String::new(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
         };
         let draw = |screen: &mut Screen<CrosstermBackend<Bytes>>, app: &mut App| {

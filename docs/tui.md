@@ -680,7 +680,9 @@ row is marked with a bold "›" in `accent` on the `surface` tint, in a
 two-column gutter; it never uses an inverted selection bar.
 
 A swapped view's body is inset 2 columns from the frame on both sides, with
-one blank row under the title row.
+one blank row under the title row. A frame may set `split_body` for a second
+pane and `title_accessory` for styled, right-aligned title text; leaving both
+unset preserves the existing layout.
 
 Rows sit under group headings, bold in `accent`, with one blank row between
 groups. A view with one group may omit its heading.
@@ -963,20 +965,32 @@ install still running.
   "fake", or "Reading the labels…" before the answer, or
   "<provider> has no credential labels" for an empty answer. A rejected
   query shows its message instead. The dim footer on the last row is
-  "↑↓ move · Enter choose · Ctrl+S this session · Esc close".
+  "↑↓/PgUp/PgDn move · Enter/Space choose · Ctrl+S this session · Esc close".
   ↑ and ↓ move between rows. Enter or a click chooses a label and saves
   it; Ctrl+S, `session_only`'s key, chooses it for this session only.
   Esc closes. Typing does nothing: there is no filter. Choosing from an
   empty list does nothing. A session-only choice adds no extra row.
-- **The usage view,** `/usage`: the session's `usage` (`docs/events.md`) broken
-  down by turn, by model and by delegate, each with tokens by kind, cost billed
-  and cost on subscription, and the budget left when `budget.usd` is set.
-  "By turn", "By model" and "By delegate" are bold headings, then one row
-  each: "turn 3 · 120k in · 15k out · $1.35 billed · $0.00 subscription".
-  The final body row is "budget left $17.90 of $20.00", dim. Its top row reads
-  "Usage" bold and "/usage" dim. The footer reads
-  "↑↓/PgUp/PgDn move · Esc close". Esc closes the view,
-  and clicking "Esc close" does the same.
+- **The usage view,** `/usage`: aligned tables group the session's `usage`
+  (`docs/events.md`) by turn, model and delegate, with tokens by kind and cost.
+  The top row reads "Usage" bold and "/usage" dim. The first body row carries
+  the session total on the right: "session total" dim, counts bold, and cost.
+  Each section has a bold `accent` heading: "By turn", "By model" and, only
+  when a delegate ran, "By delegate". One dim label row names the columns:
+  "in", "out", "cache read", "cache write", "billed" and "subscription";
+  when only one cost column is non-zero, its label is "cost". Numbers align
+  right and row labels align left: "turn 3", a model id, "this session" or
+  "◆ <delegate description>". "outside a turn" and "session <id>" labels stay.
+  All-zero columns are left out with a dim note on the heading line: "all on
+  subscription · nothing billed", "nothing on subscription" or "nothing
+  billed · nothing on subscription". A zero in a kept column reads "–". An
+  unknown billed cost reads "unknown" dim; totals with unknown rows show the
+  known sum plus dim " + unknown". A bold total row follows a `rule` line,
+  except for a one-row table, and blank rows separate sections. Selection uses
+  the shared list style. Enter on a turn row closes the view and scrolls to
+  that turn's start (turns start at 1); Enter elsewhere does nothing, and a
+  click does the same as Enter. The final row reads "budget left $17.90 of
+  $20.00" dim, or "no budget set (budget.usd)" when there is no budget. The
+  footer reads "↑↓/PgUp/PgDn move · Enter go to turn · Esc close".
 - **The quota view,** `/quota`: one row per entry of the `quota` answer
   (`docs/events.md`), in its order. Each provider is a heading: the
   provider bold in `accent`, then " · <credential>" dim, with a blank row
@@ -1051,42 +1065,92 @@ install still running.
   `session_status`, and "credential" from its latest `preamble_built` or
   `model_changed` (`docs/events.md`). A value not received yet reads "not
   known yet", dim. The view redraws as they change.
-- **The doctor view,** `/doctor`: the report `fiber doctor` prints
-  (`docs/invocation.md`, "Commands and flags"), captured when the view
-  opens and shown one plain row per line, from the same code that prints
-  it, so the two never differ. The top row reads "Doctor" bold and
-  "/doctor" dim, with no Esc label. The footer reads
-  "↑↓/PgUp/PgDn move · Esc close". ↑↓ and PageUp/PageDown scroll; Esc or
-  a click on the footer's "Esc close" closes the view. The report is captured
-  in the terminal's own process, so
-  on a remote terminal it describes the client machine, not the hub.
-  When the capture fails, a notice says so and no view opens.
+- The doctor view, `/doctor`: the CLI and view consume one structured report.
+  Neither reads or parses formatted text. The report starts with its verdict.
+  A blocked verdict is followed directly by each blocking line and its fix.
+  The groups follow in this order: Fiber, Model, Providers, Extensions, Hub,
+  Logs. Extensions appears only when an enabled extension declares a missing
+  or unreadable secret. Its row names `fiber login <name>`.
+
+  Fiber shows the version and commit, permissions, MCP server count and the
+  guide-install command when `docs/` is missing. Model shows the default model,
+  provider, credential label and source. Providers put the default-model
+  provider first. Other providers sort by readiness: key found, not checked,
+  then no key. Names are alphabetical within each readiness class. A
+  credential from an environment variable is present only when the variable
+  is set and non-empty. Doctor never runs a credential command or extension
+  code, and never validates a key over the network.
+
+  The body sits 2 columns inside the frame, with one blank row below the
+  verdict. Group headings are bold in `accent`; one blank row separates groups.
+  Long values never wrap. Names truncate at the end and paths in the middle.
+  Only PATH, variables, the newest error and the newest crash take focus. Enter
+  opens PATH and variables as detail pages. Each page scrolls and shows the
+  whole leading entries that fit; if none fit, it shows the entry count and
+  `…`. Enter on the newest error or crash opens its file. The root footer is
+  exactly `↑↓/PgUp/PgDn move · Enter open · Esc close`. A detail page's footer is exactly
+  `↑↓/PgUp/PgDn scroll · Esc back`. Esc returns from details, then closes the view. A
+  matching click target performs each action. The report describes the
+  terminal's machine, including from a remote hub. If capture fails, a notice
+  says so and no view opens.
 - **The context breakdown:** one bar of context by category against the
   compaction point, with the largest tool results. The categories are the
   system prompt, tool definitions, tool results since the compaction in force,
   and messages, which takes the rest of the session's context total. Each
   of the first three is estimated from its bytes at the session's own
-  tokens-per-byte rate, and the view says the sizes are approximate.
-  Until a request gives a rate, and when the session logged no
-  `preamble_built` of its own, it shows the total alone. After attaching,
-  the terminal uses context totals and windows only from that session's
-  `session_status`, and uses that status's reported window when there is
-  no own preamble; it does not reuse the previous session's context. A
-  `session_started` also clears preamble-derived category estimates, so a
+  tokens-per-byte rate. Until a request gives a rate, or when the session
+  logged no `preamble_built` of its own, it shows the total alone. After
+  attaching, the terminal uses context totals and windows only from that
+  session's `session_status`, and uses that status's reported window when
+  there is no own preamble; it does not reuse the previous session's context.
+  A `session_started` also clears preamble-derived category estimates, so a
   fork cannot reuse its parent's. Largest results stay in bytes until this
   session has its own first-request rate; the view never reuses a prior
-  session's rate. It is drawn indented two columns: "268k tokens" bold,
-  then " · 26% of the 1M window · automatic compaction at 400k" dim; the bar,
+  session's rate. When it shows the categories, it draws a dim note that
+  sizes are approximate.
+
+  The breakdown is indented two columns: "268k tokens" bold, then
+  " · 26% of the 1M window · automatic compaction at 400k" dim; the bar,
   one █ run per category in its colour, ▁ in `rule` for the room left, and │
-  in `attention` at the compaction
-  point, with "compaction 400k" in `attention` right-aligned under the marker;
-  one row per category, "■ " in its colour, the name padded to 20 columns,
-  the size and its share dim; then "Largest tool results" bold, one row
-  each, what it was dim and its size; and the note that sizes are
-  approximate, dim. Each category has its own colour; tool results are
-  `error`. The top row is `Context` bold and `/context` dim, with no Esc
-  label; the footer reads `↑↓/PgUp/PgDn move · Esc close`, and clicking its
-  `Esc close` label closes the view.
+  in `attention` at the compaction point, with "compaction 400k" in
+  `attention` right-aligned under the marker. Each category row shows "■ "
+  in its colour, the name padded to 20 columns, its size and share dim; tool
+  results use `error`. The view then shows "Largest tool results" bold and
+  one dim row per result, with its tool, call summary and size.
+
+  Enter or clicking a category row opens its page. System prompt, tool
+  definitions and tool results take focus; messages have no action and take
+  no focus. The root footer reads `↑↓/PgUp/PgDn move · Enter/Space open · Esc close` when the
+  selected row has an action, and `↑↓/PgUp/PgDn move · Esc close` otherwise. Clicking
+  the footer's "Esc close" label closes the view.
+
+  - **System prompt:** the exact text sent in the latest preamble, wrapped and
+    scrolled with ↑↓ and PgUp/PgDn. Its top row gives the approximate size. An
+    empty prompt shows muted "(empty)". The footer reads
+    "↑↓/PgUp/PgDn scroll · Esc back".
+  - **Tool definitions:** one row per tool, grouped by `registered_by` under
+    bold "Built-in", "MCP · <server>" or "Extension · <name>" headings.
+    Fiber uses `registered_by: "builtin"` for Built-in, and uses an MCP
+    heading only when the tool name starts with
+    `mcp__<registered_by>__`. Other non-empty owners are Extensions; missing
+    or empty owners are grouped under muted "Unknown". Within each group,
+    definitions are largest first, with source order for equal sizes. A
+    deferred tool has a dim "deferred" label. Enter or clicking a tool with
+    a definition opens its pretty-printed JSON, wrapped and scrollable. The
+    list footer adds "Enter/Space open" only when the selected row has a definition;
+    the definition footer reads "↑↓/PgUp/PgDn scroll · Esc back".
+  - **Tool results:** every result since the compaction in force, largest
+    first, with arrival order for equal sizes. Each row names the tool, then
+    its call summary as the ledger does, then the size. A shell summary shows
+    its command, cut with "…" when needed. Enter or clicking a result with an
+    observed originating call closes the view and scrolls the conversation to
+    that call. A result without an observed call has no action. An empty
+    result or empty text part shows muted "(empty)". Each non-text part gets
+    its own muted line such as "[image]", without a size. The footer adds
+    "Enter/Space open" only when the selected result has an originating call;
+    otherwise it reads "↑↓/PgUp/PgDn move · Esc back".
+
+  The top row is `Context` bold and `/context` dim, with no Esc label.
 - **Changed files:** the files Fiber changed, grouped by folder, with the
   chosen file's hunks. The hunks are the workspace's current diff against
   `HEAD`, read when the file is chosen, so they include changes Fiber did
@@ -1197,10 +1261,10 @@ install still running.
   takes the place of the space before the switch, so columns do not move. It
   shows on the focused row only. When a row takes a switch, the body's last
   row is "a change rebuilds the cache (~84k tokens · $0.31) on reload", dim,
-  and the footer is "↑↓ move · ←→ switch · Space toggle · Esc close". When no
+  and the footer is "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close". When no
   row takes a switch, the body's last row is "Built-in tools are always on.
   Tools from MCP servers and extensions get switches here.", dim, instead;
-  the footer is "↑↓ move · Esc close". Footer keys are bold, words dim, joined
+  the footer is "↑↓/PgUp/PgDn move · Esc close". Footer keys are bold, words dim, joined
   by " · ".
 - **The hooks view,** `/hooks`: one row per hook and watcher the session
   registered, hooks first in hook-point table order and run order, then
@@ -1239,7 +1303,7 @@ install still running.
   remote terminal it opens the hub's file instead ("Swapped views"). "Global"
   and "This project" are bold headings; a rule's row is "allow
   shell:git status · added 2d ago in review #688 · " and the ✕ in `error`.
-  The footer is "↑↓ move · Delete/Backspace revoke · Ctrl+G open file · Esc
+  The footer is "↑↓/PgUp/PgDn move · Delete/Backspace revoke · Ctrl+G open file · Esc
   close"; keys are bold and words dim, joined by " · ". Clicking "Esc close"
   closes the view.
 - **`/settings`:** every configuration key with no `*` in its path, sorted
@@ -1388,9 +1452,8 @@ install still running.
       read-only, so the checklist does not open on it; a `tui.*` key
       offers only the client's global layer, so the checklist saves
       there. Esc goes back to `/settings` with the key's row focused.
-      The page has no search. The top row is the key's label with
-      "Esc back" at its right; the footer
-      is "Enter/Space tick · ⌥↑⌥↓ move". Applies when the terminal
+      The page has no search. The top row is only the key's label; the footer
+      is "Enter/Space tick · ⌥↑⌥↓ move · Esc back". Applies when the terminal
       starts again.
     - A list of paths or addresses (`sandbox.allow_write`,
       `sandbox.deny_read`, `repository_extensions`, `hub.allowed_origins`)
@@ -1403,7 +1466,8 @@ install still running.
         the sandbox lists start in the home directory but are not bounded
         by it; `repository_extensions` starts in the workspace, where the
         repository's `.fiber/config.json` is read, and cannot leave it. ↑↓ move, → opens the focused folder, ← goes up, and Enter
-        picks the focused folder. Only folders that exist are shown. Enter on
+        picks the focused folder. The folder browser footer reads
+        "↑↓/PgUp/PgDn move · → open · ← up · Enter pick · Esc back". Only folders that exist are shown. Enter on
         an entry opens the browser at that entry. With no home folder, the
         sandbox lists' browser doesn't open, and with no repository the
         `repository_extensions` browser doesn't. In either case the row says
@@ -1445,8 +1509,9 @@ install still running.
     config.").
   - **Search:** `/`, or typing a letter, opens a search across every tab.
     It matches labels and key paths, hides the tab bar and adds each
-    match's tab, dim, at the right. Esc clears the search. Deleting the
-    query to empty closes the search, as Esc does. Focus stays on the match
+    match's tab, dim, at the right. Esc clears the search. Deleting the query to empty closes the search, as Esc does. While the query is
+    non-empty, the footer ends "Esc cancel"; once it is empty, it ends
+    "Esc close". Focus stays on the match
     it was on, in that match's tab; with no match, it goes back
     to the row focused when the search opened. A second Esc returns.
   - **Footer:** the main view names `↑↓/PgUp/PgDn` move, `←→` tab, `/` search,
@@ -1472,36 +1537,44 @@ install still running.
   reviewer.model · set in global · Applies at /reload (~4k tokens).
   ```
 - **`/keys`:** the rebinding screen ("Bindings").
-- **`/skills`:** one row per skill with its name, one-line description, where
-  it comes from (`repo`, `personal`, an extension by its bare name, or
-  `built in`; an extension named `repo`, `personal` or `built in` reads
-  `extension <name>`), whether the model can see it (`seen` or `hidden`),
-  and any skill it shadows, plus whether it is switched off. A switch turns
-  a skill off or on for this project or everywhere, writing
-  `skills.disabled` in that layer; the change reaches the model at the next
-  turn start. Enter shows the skill's text, after every skill it shadows
-  with its source and path, Ctrl+G opens its file
+- **`/skills`:** a grouped list with the focused skill's Markdown in a right
+  pane. Groups appear in this order: Repo, Personal, one `Extension · <name>`
+  group per extension, then Built in. Names are alphabetical within each group.
+  Group headings use bold `added`, `accent`, `secondary` and `heading`, in
+  that order. Each skill row starts with one mark: `●` in `added` when enabled
+  and not declared hidden, `○` in `error` when switched off in either layer,
+  or `◌` in `muted` when enabled but declared hidden. A shadowed skill keeps
+  the mark for its own state; `⤳` in `warning` marks a skill that shadows
+  another, and `shadowed` appears dim on a shadowed row. The focused row has
+  a bold `›` in `accent` on the `surface` tint. The title is
+  `Skills  /skills`; its right-aligned `muted` counts show the total skills,
+  skills off, and skills hidden, omitting any zero count.
+
+  The pane header shows the skill name, source and whether the model can see
+  it, followed by its muted path. Shadow links appear most-specific first,
+  with a muted path below each; focus a link and press Enter to read that
+  shadowed skill's text. The pane then shows the project's and everywhere's
+  switches, the `rule` row, and the skill text rendered as Markdown. PgUp and
+  PgDn scroll the text independently; when it overflows, a muted `↓ N more
+  lines` marker shows how much remains. The project's and everywhere's
+  switches each write only `skills.disabled` in their own layer. A switch
+  turns the skill off or on for that layer; the change reaches the model at
+  the next turn start.
+
+  Press `/` to filter by skill name or description, without regard to case;
+  empty groups disappear and no matches shows `No skills match.` Space inserts
+  a space in the query. Esc clears a non-empty query; with an empty query it closes the filter,
+  then closes `/skills`. Ctrl+G opens the focused skill's file
   (`docs/system-prompt.md`, "Skills"); on a remote terminal it opens the
-  hub's copy instead ("Swapped views").
-  With row focus, Enter or Space shows its text; with a focused switch,
-  Enter or Space toggles that switch. A row is "review · checks a diff
-  · repo · seen · this project " and its switch, then " · everywhere " and
-  its switch, as on `/tools`; a shadowing skill adds " · shadows <source>,
-  …" after the switches, cut with "…" so both switches stay whole.
-  Several shadowed sources list after one "shadows", separated by ", ",
-  most specific first (repo, personal, extensions by extension name, then
-  built in), each source once. An unresolved shadow path — no matching
-  skill entry, or an extension entry with no extension name — leaves out
-  the whole "shadows …" clause. When the row runs out of width
-  the description is cut first, then the name, then the skill's own source,
-  keeping room for " · shadows …"; the clause is left out only when the
-  fixed fields and both switches leave less than that minimum. With row
-  focus, the title is "Skills  /skills" and the footer is
-  "↑↓/PgUp/PgDn move · ←→ focus · Enter/Space open/toggle · Ctrl+G
-  open · Esc close". The text pane title is "Skill <name>  /skills" and
-  its footer is
-  "↑↓/PgUp/PgDn scroll · Ctrl+G open file · Esc back". Footer keys are
-  bold and words dim.
+  hub's copy instead ("Swapped views"). Enter or Space opens a focused shadow
+  link or toggles a focused switch; on a skill row they leave the selected
+  skill in view. The list footer uses bold keys and muted words; it shows
+  `↑↓ move`, `←→ switch`, `Enter/Space toggle`, `PgUp PgDn scroll text`,
+  `/ filter`, `Ctrl+G open file` and `Esc close` (or `Esc back` when
+  reading a shadowed skill). While the filter is open, its footer names
+  `Space type` instead of `Enter toggle` and ends `Esc cancel` for a non-empty
+  query, or `Esc close` when the query is empty. Below 80 columns, the right
+  pane is hidden and list rows are cut to fit.
 - **`/rewind`** ("Rewind").
 - **`/fork`:** rewinds to the end of the conversation ("Rewind").
 - **A repository's offer**, before a new session's first request ("Approving
@@ -2075,7 +2148,7 @@ pins it (`docs/tools.md`, "Naming the session"). A name is drawn with each contr
   job that still runs, all of which stop.
 - The history and its details follow the swapped-view margins, with a blank
   row under the top row. The summary checkbox and Rewind button are separate
-  controls below the history. The footer is `↑↓ move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox.
+  controls below the history. The footer is `↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close`. Within the body and footer, only its actions and the Esc label take clicks; `↑↓/PgUp/PgDn` moves, Enter opens a turn or chooses the point, and Space follows Enter or toggles the summary checkbox.
 - An optional summary, then Rewind. The conversation is cut at the point, and a
   ⟲ line names the new session and says what was not restored and which jobs
   stopped. The new session waits for a prompt.
@@ -3657,7 +3730,7 @@ Each built-in swapped view has a `view:<name>` slot. It receives source values a
 |---|---|
 | `skills` | Skill source rows returned by the configure seam |
 | `disabled` | Project and everywhere disabled skill names |
-| `text` | Whether a skill text view is open and, when open, its name, path and source text |
+| `text` | The selected skill's source text, name and path, when available |
 
 **`view:rules`** draws `/rules`.
 
@@ -3683,7 +3756,8 @@ Each built-in swapped view has a `view:<name>` slot. It receives source values a
 
 | Field | What it holds |
 |---|---|
-| `lines` | The captured report, one source line per row |
+| `version` | The report's Fiber version |
+| `ready` | Whether the report says a session can start |
 
 **`view:keys`** draws `/keys`.
 
@@ -3713,9 +3787,12 @@ Each built-in swapped view has a `view:<name>` slot. It receives source values a
 
 | Field | What it holds |
 |---|---|
-| `preamble`, `system`, `tools`, `results` | Folded source byte counts |
-| `largest` | The largest results, each with its tool name and byte count |
-| `names` | Tool names by action id |
+| `preamble`, `system`, `tools`, `results` | Whether a preamble is known and the folded source byte counts |
+| `system_prompt` | The exact prompt sent in the latest preamble, when present |
+| `tool_definitions` | The latest preamble's raw `tools` records, in source order, including `name`, `registered_by`, `deferred` and `definition` |
+| `largest` | The five largest results, ordered by size with arrival order for ties, each with its tool, call summary, optional action id and text-byte count |
+| `results_history` | Every result since the latest completed compaction, in arrival order, with its tool, summary, optional action id, raw content parts and text-byte count |
+| `names`, `summaries` | Pending tool names and call summaries by action id; an absent call leaves its result without an action target |
 | `forked` | Whether the session was forked |
 | `rate` | `input_bytes` and `input_tokens` when known |
 | `sized` | When known, `total`, `window` and `trigger` (`at` with `tokens`, `off` or `unknown`) |

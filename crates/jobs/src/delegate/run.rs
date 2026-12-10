@@ -45,6 +45,7 @@ fn classify_job_kind(kind: EventKind) -> Option<JobEventKind> {
         Kind::FiberExited => Some(JobEventKind::FiberExited),
         Kind::UsageRecorded => Some(JobEventKind::UsageRecorded),
         Kind::FiberStarted
+        | Kind::WorkspaceIdentified
         | Kind::Rewound
         | Kind::Moved
         | Kind::TurnStarted

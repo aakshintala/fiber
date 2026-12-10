@@ -1,0 +1,28 @@
+---
+source: crates/tui/src/context_view_tests.rs
+expression: screen
+---
+ Tool results  /context
+
+      tool  ~13 tokens
+    orphan output
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+↑↓/PgUp/PgDn move · Esc back

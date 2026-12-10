@@ -171,32 +171,30 @@ credential a session uses"). A new session takes its label from
 | `help [<command>]` | Prints the menu, or a command's help. |
 | `version` | Prints the version. |
 
-`doctor` prints the version, the default model and the provider it needs, each
-installed provider with one line per credential label and where its key comes
-from, the selected label marked, the permission mode, the
-number of MCP servers, and whether the hub is running. When it is, `doctor`
-also prints the environment its sessions get: the `PATH`, the names of the
-other variables and whether the login-shell capture succeeded ("A session's
-environment"). When a cached models.dev catalog lists a provider's source
-but matches none of its models, `doctor` prints
-`models.dev: 0 of N <provider> models matched`. A line that stops a
-session from starting carries its fix, such as
-`` no key for openrouter: run `fiber login openrouter` ``. A provider whose
-data declares `credential_label` (`docs/model-routing.md`, "What a provider
-extension declares") has one line, for its selected label, naming what that
-label reads, such as `` * work  AWS profile work, read by credential() (not
-checked) ``: doctor runs no extension code, so the line never stops a session
-from starting, and no file stored under that provider is listed, since it
-reads none. It also names each
-secret an enabled extension declares that is not stored, with the
-`fiber login <name>` that stores it; a missing secret does not stop a
-session from starting. It exits non-zero
-when a session cannot start. It also prints where the diagnostic logs are, the
-newest line at `error` level among them, and the newest crash file, with its
-age (`docs/state.md`, "What each part holds"). When `docs/` is missing from
-Fiber home, it says `` user guide not installed: run `fiber update` ``
-(`docs/releasing.md`). It never touches the network, so it does not check that
-a key is valid.
+`doctor` builds one structured startup report. It prints that report as plain text.
+The `/doctor` view draws the same facts from the report, without parsing the
+printed output. Both begin with a ready or blocked verdict. A blocked verdict
+is followed directly by each startup blocker and its fix. The remaining groups
+appear in this order: Fiber, Model, Providers, Extensions, Hub and Logs.
+Extensions appears only when an enabled extension declares a missing or
+unreadable secret. Each secret row gives the `fiber login <name>` command.
+
+Fiber reports the version and commit, permission mode, MCP server count and a
+guide-install command when Fiber home has no `docs/` directory. Model reports
+the default model, its provider, selected credential label and source.
+Providers report each credential label and source, never its value. The
+provider used by the default model appears first. Other providers are ordered
+by readiness: key found, not checked, then no key. Names are alphabetical
+within each readiness class. An environment variable counts as present only
+when it is set and non-empty.
+
+Hub reports whether the local hub is running. When available, it reports the
+hub's environment source, PATH and names of other variables. Logs reports the
+log directory, newest error and newest crash with their ages. Doctor may query
+the local hub socket, but it never contacts credential providers, validates a
+key over the network, runs a credential command or runs extension code. Its
+exit status is unchanged: 0 when a session can start, 1 for a startup blocker,
+and the existing nonzero codes for other failures.
 
 `fiber feedback` takes its description as `fiber ask` takes its prompt
 ("Getting a prompt in"): the argument is the description, else stdin, and `-`
@@ -776,6 +774,17 @@ is gone too. When it is unrecoverable, the hub rejects the resume with
 repository: "<path> no longer exists". A recorded Fiber worktree whose
 repository still exists is made again, as "Isolation" says. A live session
 is attached as before, without the check.
+
+**A resume refuses a workspace that now holds a different repository.** When
+a session has `workspace_identified` roots, `fiber resume`,
+`fiber ask --resume` and a hub resume compare those roots with the repository
+at the recorded path. If the existing path is no longer a Git repository, or
+its root commits share none with the recorded roots, the resume is refused
+`io_failed` with "<path> now holds a different repository". Fiber checks
+whether the path exists first, so a missing path keeps the "<path> no longer
+exists" refusal. Sessions without recorded roots keep legacy resume behavior.
+Start a new session, or use `change_workspace` ("Change workspace") to
+continue in the other repository.
 
 **A session whose workspace is gone and cannot be made again is still
 readable.** A `full` `subscribe` for it is not refused: the hub replays its

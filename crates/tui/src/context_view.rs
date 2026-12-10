@@ -2,7 +2,11 @@
 //! (`docs/tui.md`, "Swapped views").
 
 use contract::events::EventKind;
+use flate2::Compression;
+use flate2::read::ZlibDecoder;
+use flate2::write::ZlibEncoder;
 use std::collections::BTreeMap;
+use std::io::{Read as _, Write as _};
 
 use contract::Envelope;
 use diag::Rate;
@@ -26,19 +30,34 @@ pub(crate) enum Category {
     Messages,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Page {
+    #[default]
+    Breakdown,
+    SystemPrompt,
+    ToolDefinitions,
+    ToolResults,
+    ToolDefinition(usize),
+}
+
 /// The context sizes folded from the attached session's events.
 #[derive(Debug, Default)]
 pub(crate) struct ContextFold {
+    pub(crate) page: Page,
     /// Whether a `preamble_built` named the preamble sizes: without one
     /// — a rewind, a fork or a workspace change continues another log —
     /// a zero size is unknown, not known zero, and the view shows the
     /// total alone (`docs/tui.md`, "Swapped views").
     preamble: bool,
+    system_prompt: Option<String>,
+    tool_definitions: Vec<serde_json::Value>,
     system: u64,
     tools: u64,
     results: u64,
+    results_history: Vec<ResultHistory>,
     largest: Vec<Largest>,
     names: BTreeMap<String, String>,
+    summaries: BTreeMap<String, String>,
     forked: bool,
 }
 
@@ -47,12 +66,17 @@ impl ContextFold {
     pub(crate) fn fold(&mut self, envelope: &Envelope) {
         match envelope.kind() {
             EventKind::SessionStarted => {
+                self.page = Page::Breakdown;
                 self.preamble = false;
+                self.system_prompt = None;
+                self.tool_definitions.clear();
                 self.system = 0;
                 self.tools = 0;
                 self.results = 0;
+                self.results_history.clear();
                 self.largest.clear();
                 self.names.clear();
+                self.summaries.clear();
                 self.forked = envelope
                     .payload
                     .get("forked_from")
@@ -60,17 +84,24 @@ impl ContextFold {
             }
             EventKind::PreambleBuilt => {
                 self.preamble = true;
-                self.system = envelope
+                self.system_prompt = envelope
                     .payload
                     .get("system_prompt")
                     .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned);
+                self.system = self
+                    .system_prompt
+                    .as_ref()
                     .map_or(0, |prompt| byte_count(prompt.len()));
-                self.tools = envelope
+                self.tool_definitions = envelope
                     .payload
                     .get("tools")
                     .and_then(serde_json::Value::as_array)
-                    .into_iter()
-                    .flatten()
+                    .cloned()
+                    .unwrap_or_default();
+                self.tools = self
+                    .tool_definitions
+                    .iter()
                     .filter(|tool| {
                         tool.get("deferred").and_then(serde_json::Value::as_bool) == Some(false)
                     })
@@ -88,6 +119,13 @@ impl ContextFold {
                         .and_then(serde_json::Value::as_str),
                 ) {
                     self.names.insert(action.0.clone(), name.to_owned());
+                    let arguments = envelope
+                        .payload
+                        .get("arguments")
+                        .cloned()
+                        .unwrap_or(serde_json::Value::Null);
+                    self.summaries
+                        .insert(action.0.clone(), crate::format::summary(name, &arguments));
                 }
             }
             EventKind::ToolCallCompleted => self.tool_completed(envelope),
@@ -99,9 +137,12 @@ impl ContextFold {
                     == Some("completed") =>
             {
                 self.results = 0;
+                self.results_history.clear();
                 self.largest.clear();
                 self.names.clear();
+                self.summaries.clear();
             }
+            EventKind::WorkspaceIdentified => {}
             EventKind::FiberStarted
             | EventKind::FiberExited
             | EventKind::Rewound
@@ -179,24 +220,40 @@ impl ContextFold {
     }
 
     fn tool_completed(&mut self, envelope: &Envelope) {
-        let bytes = envelope
+        let content = envelope
             .payload
             .get("content")
             .and_then(serde_json::Value::as_array)
-            .into_iter()
-            .flatten()
+            .cloned()
+            .unwrap_or_default();
+        let bytes = content
+            .iter()
             .filter(|part| part.get("type").and_then(serde_json::Value::as_str) == Some("text"))
             .filter_map(|part| part.get("text").and_then(serde_json::Value::as_str))
             .fold(0u64, |total, text| {
                 total.saturating_add(byte_count(text.len()))
             });
         self.results = self.results.saturating_add(bytes);
-        let tool = envelope
-            .action_id
+        let action = envelope.action_id.as_ref().map(|action| action.0.as_str());
+        let requested_tool = action.and_then(|action| self.names.remove(action));
+        let summary = action
+            .and_then(|action| self.summaries.remove(action))
+            .unwrap_or_default();
+        let call = requested_tool
             .as_ref()
-            .and_then(|action| self.names.remove(&action.0))
-            .unwrap_or_else(|| "tool".to_owned());
-        self.keep_largest(Largest { tool, bytes });
+            .and_then(|_| action.map(str::to_owned));
+        let tool = requested_tool.unwrap_or_else(|| "tool".to_owned());
+        let result = Largest {
+            tool,
+            summary,
+            action: call,
+            bytes,
+        };
+        self.results_history.push(ResultHistory {
+            largest: result.clone(),
+            content: StoredContent::compress(content),
+        });
+        self.keep_largest(result);
     }
 
     fn keep_largest(&mut self, result: Largest) {
@@ -208,19 +265,135 @@ impl ContextFold {
 
     /// The source fields the swapped-view slot reads, without formatted
     /// rows or terminal-owned interaction state.
+    pub(crate) fn definition_at_action(&self, action: usize) -> Option<usize> {
+        definition_groups(self)
+            .into_iter()
+            .flat_map(|(_, mut definitions)| {
+                definitions.sort_by_key(|at| {
+                    std::cmp::Reverse(self.tool_definitions.get(*at).map_or(0, definition_bytes))
+                });
+                definitions
+            })
+            .filter(|at| {
+                self.tool_definitions
+                    .get(*at)
+                    .is_some_and(|tool| tool.get("definition").is_some())
+            })
+            .nth(action)
+    }
+
+    /// The originating call for an actionable result row, by its displayed row.
+    pub(crate) fn result_action_at_row(
+        &self,
+        row: usize,
+        rate: Rate,
+        sized: Option<Sized>,
+        width: u16,
+    ) -> Option<String> {
+        match self.page {
+            Page::Breakdown => {
+                let displayed = frame(self, rate, sized, List::default().blur(), width);
+                let heading = displayed.rows.iter().position(|cells| {
+                    cells
+                        .iter()
+                        .any(|(text, _, _)| text.trim() == "Largest tool results")
+                })?;
+                self.largest
+                    .get(row.checked_sub(heading.saturating_add(1))?)?
+                    .action
+                    .clone()
+            }
+            Page::ToolResults => tool_results_rows(self, rate, width)
+                .get(row)
+                .and_then(|(_, action)| action.clone()),
+            Page::SystemPrompt | Page::ToolDefinitions | Page::ToolDefinition(_) => None,
+        }
+    }
+
+    /// The source fields the swapped-view slot reads, without formatted
+    /// rows or terminal-owned interaction state.
     pub(crate) fn slot_value(&self) -> serde_json::Value {
         serde_json::json!({
             "preamble": self.preamble,
+            "system_prompt": self.system_prompt,
+            "tool_definitions": self.tool_definitions,
             "system": self.system,
             "tools": self.tools,
             "results": self.results,
+            "results_history": self.results_history.iter().map(|result| serde_json::json!({
+                "tool": result.largest.tool,
+                "summary": result.largest.summary,
+                "action": result.largest.action,
+                "content": result.content.decode(),
+                "bytes": result.largest.bytes,
+            })).collect::<Vec<_>>(),
             "largest": self.largest.iter().map(|largest| serde_json::json!({
                 "tool": largest.tool,
+                "summary": largest.summary,
+                "action": largest.action,
                 "bytes": largest.bytes,
             })).collect::<Vec<_>>(),
             "names": self.names,
+            "summaries": self.summaries,
             "forked": self.forked,
         })
+    }
+}
+
+#[derive(Debug)]
+struct ResultHistory {
+    largest: Largest,
+    content: StoredContent,
+}
+
+#[derive(Debug)]
+enum StoredContent {
+    Compressed(Box<[u8]>),
+    Empty,
+    Plain(Vec<serde_json::Value>),
+}
+
+impl StoredContent {
+    fn compress(content: Vec<serde_json::Value>) -> Self {
+        if content.is_empty() {
+            return Self::Empty;
+        }
+        let bytes = match serde_json::to_vec(&content) {
+            Ok(bytes) => bytes,
+            Err(_) => return Self::Plain(content),
+        };
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+        if encoder.write_all(&bytes).is_err() {
+            return Self::Plain(content);
+        }
+        match encoder.finish() {
+            Ok(compressed) => Self::Compressed(compressed.into_boxed_slice()),
+            Err(_) => Self::Plain(content),
+        }
+    }
+
+    fn decode(&self) -> Vec<serde_json::Value> {
+        match self {
+            Self::Compressed(bytes) => {
+                let mut decoder = ZlibDecoder::new(bytes.as_ref());
+                let mut json = Vec::new();
+                match decoder.read_to_end(&mut json) {
+                    Ok(_) => serde_json::from_slice(&json).unwrap_or_default(),
+                    Err(_) => Vec::new(),
+                }
+            }
+            Self::Empty => Vec::new(),
+            Self::Plain(content) => content.clone(),
+        }
+    }
+
+    #[cfg(test)]
+    fn resident_bytes(&self) -> Option<usize> {
+        match self {
+            Self::Compressed(bytes) => Some(bytes.len()),
+            Self::Empty => Some(0),
+            Self::Plain(_) => None,
+        }
     }
 }
 
@@ -229,6 +402,10 @@ impl ContextFold {
 pub(crate) struct Largest {
     /// The tool name, or `tool` when it is unknown.
     pub(crate) tool: String,
+    /// The call's ledger summary, when known.
+    pub(crate) summary: String,
+    /// The originating tool-call action id, when the request was observed.
+    pub(crate) action: Option<String>,
     /// The result's text size in bytes.
     pub(crate) bytes: u64,
 }
@@ -367,7 +544,325 @@ pub(crate) struct Sized {
     pub(crate) trigger: Compaction,
 }
 
-/// The context rows and footer for the swapped view.
+fn tool_definitions_frame(fold: &ContextFold, rate: Rate, list: List, width: u16) -> Frame {
+    let mut rows = Vec::new();
+    let body_width = crate::swapped::body_width(usize::from(width));
+    for (group, definitions) in definition_groups(fold) {
+        rows.push(vec![(group.heading(), None, group.ink())]);
+        let mut definitions = definitions;
+        definitions.sort_by_key(|at| {
+            std::cmp::Reverse(fold.tool_definitions.get(*at).map_or(0, definition_bytes))
+        });
+        for at in definitions {
+            let Some(tool) = fold.tool_definitions.get(at) else {
+                continue;
+            };
+            let name = tool
+                .get("name")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("tool");
+            let size = rate.tokens(definition_bytes(tool)).map_or_else(
+                || format!("{} bytes", about(definition_bytes(tool))),
+                |tokens| format!("~{} tokens", about(tokens)),
+            );
+            let deferred = tool.get("deferred").and_then(serde_json::Value::as_bool) == Some(true);
+            let suffix_width = crate::format::width(&size).saturating_add(if deferred {
+                crate::format::width("  deferred  ")
+            } else {
+                2
+            });
+            let name = crate::text::cut(name, body_width.saturating_sub(suffix_width), "…");
+            let mut cells = vec![
+                ("  ".to_owned(), None, Ink::Plain),
+                (
+                    format!("{name}  "),
+                    tool.get("definition").map(|_| Spot::Row(rows.len())),
+                    Ink::Plain,
+                ),
+            ];
+            if deferred {
+                cells.push(("deferred".to_owned(), None, Ink::Muted));
+                cells.push(("  ".to_owned(), None, Ink::Plain));
+            }
+            cells.push((size, None, Ink::Plain));
+            rows.push(cells);
+        }
+    }
+    let selected_has_action = has_selected_action(&rows, list);
+    Frame {
+        title: "Tool definitions".to_owned(),
+        command: "/context".to_owned(),
+        rows,
+        joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
+        list: if selected_has_action {
+            list
+        } else {
+            list.blur()
+        },
+        gutter_mark: ratatui::style::Style::default(),
+        below: Vec::new(),
+        field: None,
+        footer: if selected_has_action {
+            "↑↓/PgUp/PgDn move · Enter/Space open · Esc back".to_owned()
+        } else {
+            "↑↓/PgUp/PgDn move · Esc back".to_owned()
+        },
+        footer_action: true,
+        chrome: None,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DefinitionGroup {
+    Builtin,
+    Mcp(String),
+    Extension(String),
+    Unknown,
+}
+
+impl DefinitionGroup {
+    fn heading(&self) -> String {
+        match self {
+            Self::Builtin => "Built-in".to_owned(),
+            Self::Mcp(server) => format!("MCP · {server}"),
+            Self::Extension(name) => format!("Extension · {name}"),
+            Self::Unknown => "Unknown".to_owned(),
+        }
+    }
+
+    fn ink(&self) -> Ink {
+        if *self == Self::Unknown {
+            Ink::Muted
+        } else {
+            Ink::Heading
+        }
+    }
+}
+
+fn definition_groups(fold: &ContextFold) -> Vec<(DefinitionGroup, Vec<usize>)> {
+    let mut groups: Vec<(DefinitionGroup, Vec<usize>)> = Vec::new();
+    for (at, tool) in fold.tool_definitions.iter().enumerate() {
+        let name = tool
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        let owner = tool
+            .get("registered_by")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        let group = if owner == "builtin" {
+            DefinitionGroup::Builtin
+        } else if !owner.is_empty() && name.starts_with(&format!("mcp__{owner}__")) {
+            DefinitionGroup::Mcp(owner.to_owned())
+        } else if owner.is_empty() {
+            DefinitionGroup::Unknown
+        } else {
+            DefinitionGroup::Extension(owner.to_owned())
+        };
+        if let Some((_, definitions)) = groups.iter_mut().find(|(known, _)| *known == group) {
+            definitions.push(at);
+        } else {
+            groups.push((group, vec![at]));
+        }
+    }
+    groups
+}
+
+fn definition_bytes(tool: &serde_json::Value) -> u64 {
+    tool.get("definition")
+        .map(|definition| byte_count(definition.to_string().len()))
+        .unwrap_or_default()
+}
+
+fn has_selected_action(rows: &[Vec<(String, Option<Spot>, Ink)>], list: List) -> bool {
+    rows.iter().any(|row| {
+        row.iter()
+            .any(|(_, spot, _)| matches!(spot, Some(Spot::Row(at)) if *at == list.selected()))
+    })
+}
+
+type ResultRows = Vec<(Vec<(String, Option<Spot>, Ink)>, Option<String>)>;
+
+fn tool_results_rows(fold: &ContextFold, rate: Rate, width: u16) -> ResultRows {
+    let mut rows = Vec::new();
+    let mut results: Vec<&ResultHistory> = fold.results_history.iter().collect();
+    results.sort_by_key(|result| std::cmp::Reverse(result.largest.bytes));
+    for result in results {
+        let largest = &result.largest;
+        let size = rate.tokens(largest.bytes).map_or_else(
+            || format!("{} bytes", about(largest.bytes)),
+            |tokens| format!("~{} tokens", about(tokens)),
+        );
+        let name = if largest.summary.is_empty() {
+            largest.tool.clone()
+        } else {
+            format!("{} {}", largest.tool, largest.summary)
+        };
+        let row_width = usize::from(width.saturating_sub(10));
+        let name = crate::text::cut(
+            &name,
+            row_width.saturating_sub(crate::format::width(&size)),
+            "…",
+        );
+        let at = rows.len();
+        rows.push((
+            indented(vec![
+                ("  ".to_owned(), None, Ink::Plain),
+                (
+                    name,
+                    largest.action.as_ref().map(|_| Spot::Row(at)),
+                    Ink::Muted,
+                ),
+                ("  ".to_owned(), None, Ink::Plain),
+                (size, None, Ink::Plain),
+            ]),
+            largest.action.clone(),
+        ));
+        let content = result.content.decode();
+        if content.is_empty() {
+            rows.push((indented(row("(empty)", Ink::Muted)), None));
+            continue;
+        }
+        for part in &content {
+            if part.get("type").and_then(serde_json::Value::as_str) == Some("text") {
+                let content = part
+                    .get("text")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default();
+                if content.is_empty() {
+                    rows.push((indented(row("(empty)", Ink::Muted)), None));
+                } else {
+                    rows.extend(
+                        crate::format::wrap(
+                            content,
+                            crate::swapped::body_width(usize::from(width)).max(1),
+                        )
+                        .into_iter()
+                        .map(|line| (indented(row(line, Ink::Plain)), None)),
+                    );
+                }
+            } else {
+                let kind = part
+                    .get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("content");
+                rows.push((indented(row(format!("[{kind}]"), Ink::Muted)), None));
+            }
+        }
+    }
+    if rows.is_empty() {
+        rows.push((
+            indented(row("none since the last compaction", Ink::Muted)),
+            None,
+        ));
+    }
+    rows
+}
+
+fn tool_results_frame(fold: &ContextFold, rate: Rate, list: List, width: u16) -> Frame {
+    let sourced = tool_results_rows(fold, rate, width);
+    let rows: Vec<_> = sourced.iter().map(|(row, _)| row.clone()).collect();
+    let selected_has_action = has_selected_action(&rows, list);
+    Frame {
+        title: "Tool results".to_owned(),
+        command: "/context".to_owned(),
+        rows,
+        joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
+        list: if selected_has_action {
+            list
+        } else {
+            list.blur()
+        },
+        gutter_mark: ratatui::style::Style::default(),
+        below: Vec::new(),
+        field: None,
+        footer: if selected_has_action {
+            "↑↓/PgUp/PgDn move · Enter/Space open · Esc back".to_owned()
+        } else {
+            "↑↓/PgUp/PgDn move · Esc back".to_owned()
+        },
+        footer_action: true,
+        chrome: None,
+    }
+}
+
+fn tool_definition_frame(fold: &ContextFold, at: usize, list: List, width: u16) -> Frame {
+    let tool = fold.tool_definitions.get(at);
+    let name = tool
+        .and_then(|tool| tool.get("name"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("tool");
+    let definition = tool
+        .and_then(|tool| tool.get("definition"))
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    let pretty =
+        serde_json::to_string_pretty(&definition).unwrap_or_else(|_| definition.to_string());
+    let rows = crate::format::wrap(
+        &pretty,
+        crate::swapped::body_width(usize::from(width)).max(1),
+    )
+    .into_iter()
+    .map(|line| vec![(line, None, Ink::Plain)])
+    .collect();
+    Frame {
+        title: format!("Tool definition · {name}"),
+        command: "/context".to_owned(),
+        rows,
+        joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
+        list: list.blur(),
+        gutter_mark: ratatui::style::Style::default(),
+        below: Vec::new(),
+        field: None,
+        footer: "↑↓/PgUp/PgDn scroll · Esc back".to_owned(),
+        footer_action: true,
+        chrome: None,
+    }
+}
+
+fn system_prompt_frame(fold: &ContextFold, rate: Rate, list: List, width: u16) -> Frame {
+    let prompt = fold.system_prompt.as_deref().unwrap_or_default();
+    let size = rate.tokens(byte_count(prompt.len())).map_or_else(
+        || format!("{} bytes", about(byte_count(prompt.len()))),
+        |tokens| format!("~{} tokens", about(tokens)),
+    );
+    let mut rows = vec![vec![(size, None, Ink::Muted)]];
+    let (lines, ink) = if prompt.is_empty() {
+        (vec!["(empty)".to_owned()], Ink::Muted)
+    } else {
+        (
+            crate::format::wrap(
+                prompt,
+                crate::swapped::body_width(usize::from(width)).max(1),
+            ),
+            Ink::Plain,
+        )
+    };
+    rows.extend(lines.into_iter().map(|line| vec![(line, None, ink)]));
+    Frame {
+        title: "System prompt".to_owned(),
+        command: "/context".to_owned(),
+        rows,
+        joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
+        list: list.blur(),
+        gutter_mark: ratatui::style::Style::default(),
+        below: Vec::new(),
+        field: None,
+        footer: "↑↓/PgUp/PgDn scroll · Esc back".to_owned(),
+        footer_action: true,
+        chrome: None,
+    }
+}
+
+/// One context page uses the shared frame and scrollable body.
 pub(crate) fn frame(
     fold: &ContextFold,
     rate: Rate,
@@ -375,8 +870,19 @@ pub(crate) fn frame(
     list: List,
     width: u16,
 ) -> Frame {
-    // A continuation without its own preamble has no rate for its results.
     let rate = if fold.preamble { rate } else { Rate::default() };
+    if fold.page == Page::SystemPrompt {
+        return system_prompt_frame(fold, rate, list, width);
+    }
+    if fold.page == Page::ToolDefinitions {
+        return tool_definitions_frame(fold, rate, list, width);
+    }
+    if fold.page == Page::ToolResults {
+        return tool_results_frame(fold, rate, list, width);
+    }
+    if let Page::ToolDefinition(at) = fold.page {
+        return tool_definition_frame(fold, at, list, width);
+    }
     let mut rows = Vec::new();
     let mut below = Vec::new();
     if let Some(sized) = sized {
@@ -413,8 +919,8 @@ pub(crate) fn frame(
         };
         let span = trigger.unwrap_or(sized.window);
         // The bar follows the shared body width, then leaves the row indent's two columns.
-        let body_width = width.saturating_sub(4);
-        let cells = usize::from(body_width.saturating_sub(2));
+        let body_width = crate::swapped::body_width(usize::from(width));
+        let cells = body_width.saturating_sub(2);
         let runs = if sized.window == 0 {
             Vec::new()
         } else {
@@ -460,9 +966,14 @@ pub(crate) fn frame(
                 } else {
                     u128::from(tokens) * 100 / u128::from(sized.total)
                 };
+                let at = rows.len();
                 rows.push(indented(vec![
                     ("■ ".to_owned(), None, Ink::Role(role_of(category))),
-                    (format!("{:<20}", label(category)), None, Ink::Plain),
+                    (
+                        format!("{:<20}", label(category)),
+                        (category != Category::Messages).then_some(Spot::Row(at)),
+                        Ink::Plain,
+                    ),
                     (format!("~{} {}%", compact(tokens), share), None, Ink::Muted),
                 ]));
             }
@@ -497,9 +1008,25 @@ pub(crate) fn frame(
                     || format!("{} bytes", about(result.bytes)),
                     |tokens| format!("~{} tokens", about(tokens)),
                 );
+                let name = if result.summary.is_empty() {
+                    result.tool.clone()
+                } else {
+                    format!("{} {}", result.tool, result.summary)
+                };
+                let row_width = usize::from(width.saturating_sub(10));
+                let name = crate::text::cut(
+                    &name,
+                    row_width.saturating_sub(crate::format::width(&size)),
+                    "…",
+                );
+                let at = rows.len();
                 rows.push(indented(vec![
                     ("  ".to_owned(), None, Ink::Plain),
-                    (result.tool.clone(), None, Ink::Muted),
+                    (
+                        name,
+                        result.action.as_ref().map(|_| Spot::Row(at)),
+                        Ink::Muted,
+                    ),
                     ("  ".to_owned(), None, Ink::Plain),
                     (size, None, Ink::Plain),
                 ]));
@@ -511,9 +1038,17 @@ pub(crate) fn frame(
             Ink::Muted,
         )));
     }
+    let selected_has_action = has_selected_action(&rows, list);
+    let list = if selected_has_action {
+        list
+    } else {
+        list.blur()
+    };
     Frame {
         footer_action: true,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: "Context".to_owned(),
         command: "/context".to_owned(),
@@ -522,7 +1057,11 @@ pub(crate) fn frame(
         gutter_mark: ratatui::style::Style::default(),
         below,
         field: None,
-        footer: "↑↓/PgUp/PgDn move · Esc close".to_owned(),
+        footer: if selected_has_action {
+            "↑↓/PgUp/PgDn move · Enter/Space open · Esc close".to_owned()
+        } else {
+            "↑↓/PgUp/PgDn move · Esc close".to_owned()
+        },
     }
 }
 

@@ -846,6 +846,16 @@ owner runs the workflow once from `main`
 (`gh workflow run release.yml -R aakshintala/fiber --ref main`); a branch
 cannot dispatch it.
 
+### Nightly failures
+
+When a scheduled nightly has a failed or cancelled job, other than the update
+check, which files its own issue, the `nightly-failure` job in
+`.github/workflows/release.yml` opens a `Nightly release failed` issue
+labelled `bug`, naming the run, the commit and the jobs that were not green,
+or comments on the open one. It holds only `issues: write`, checks nothing out
+and runs no Fiber code. A manual nightly files nothing: the person who started
+it is watching.
+
 What the artifacts are, how a release is triggered and how it is signed is
 `docs/releasing.md`.
 

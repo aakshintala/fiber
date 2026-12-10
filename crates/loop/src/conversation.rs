@@ -325,6 +325,7 @@ impl Rendered {
             | Event::JobsPendingNotified(_)
             | Event::KeeperStarted(_)
             | Event::KeeperBound(_)
+            | Event::WorkspaceIdentified(_)
             | Event::FiberExited(_)
             | Event::Rewound(_)
             | Event::Moved(_)
@@ -839,6 +840,7 @@ pub(crate) fn render(
         | Event::JobCompleted(_)
         | Event::KeeperStarted(_)
         | Event::KeeperBound(_)
+        | Event::WorkspaceIdentified(_)
         | Event::CommandAccepted(_)
         | Event::CommandRejected(_) => {}
     }

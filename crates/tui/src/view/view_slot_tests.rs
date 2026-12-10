@@ -66,6 +66,8 @@ fn frame() -> Frame {
         field: None,
         footer: "footer".to_owned(),
         footer_action: false,
+        split_body: None,
+        title_accessory: None,
         chrome: None,
     }
 }

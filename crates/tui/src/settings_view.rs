@@ -16,7 +16,9 @@ use crate::configure::{Configure, Layer, SettingRow, Shown, WriteScope};
 use crate::input::Draft;
 use crate::keys::{Edit, Key};
 use crate::layout::{PANEL_CEILING, PANEL_FLOOR, RAIL_CEILING, RAIL_FLOOR, share_of};
-use crate::swapped::{Chrome, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_height};
+use crate::swapped::{
+    Chrome, FRAME_INSET, Frame, GUTTER, Ink, Inline, List, Span, Spot, rows_height,
+};
 use crate::text;
 use crate::theme::Role;
 use crate::view::panel::{
@@ -2437,7 +2439,7 @@ impl Settings {
                 vec![(
                     text::cut(
                         &path.file_name().unwrap_or_default().to_string_lossy(),
-                        width.saturating_sub(4 + GUTTER),
+                        width.saturating_sub(FRAME_INSET + GUTTER),
                         "…",
                     ),
                     None,
@@ -2457,7 +2459,7 @@ impl Settings {
             ("→", " open · "),
             ("←", " up · "),
             ("Enter", " pick · "),
-            ("Esc", " cancel"),
+            ("Esc", " back"),
         ]);
         let mut list = browser.list;
         list.select(
@@ -2481,6 +2483,8 @@ impl Settings {
             below,
             field: None,
             footer,
+            split_body: None,
+            title_accessory: None,
             chrome: Some(Chrome {
                 top: Vec::new(),
                 draft: None,
@@ -2979,20 +2983,6 @@ fn footer(parts: &[(&str, &str)]) -> (String, Vec<Span>) {
     (plain, spans)
 }
 
-/// The panel-cards checklist's top row, rendered locally: the key's
-/// label with `Esc back` at its right (`docs/tui.md`, "Swapped views",
-/// `/settings`). It is the frame's title, padded to the draw width so
-/// the shared top row draws it whole: with no room left, the shared
-/// row's own `Esc returns` gives way, as it does on a narrow screen.
-/// Every other view keeps the shared row.
-fn cards_top_row(label: &str, width: usize) -> String {
-    const ESC: &str = "Esc back";
-    let room = width.saturating_sub(1);
-    let label = text::cut(label, room.saturating_sub(ESC.len() + 1), "…");
-    let pad = room.saturating_sub(text::width(&label) + ESC.len());
-    format!("{label}{}Esc back", " ".repeat(pad))
-}
-
 impl Settings {
     pub(crate) fn slot_name(&self) -> &'static str {
         self.opener.slot()
@@ -3137,6 +3127,8 @@ impl Settings {
                 below: self.said.clone(),
                 field: None,
                 footer: "↑↓/PgUp/PgDn move · Enter/Space choose · Esc back".to_owned(),
+                split_body: None,
+                title_accessory: None,
                 chrome: None,
             },
             Mode::Rows | Mode::Field(_) => self.rows_frame(width, height, usage, suffix_width),
@@ -3200,7 +3192,19 @@ impl Settings {
                 ("Tab", " layer · "),
                 ("Delete", " reset · "),
                 ("Ctrl+G", " open file · "),
-                ("Backspace", " erase"),
+                ("Backspace", " erase · "),
+                (
+                    "Esc",
+                    if self
+                        .search
+                        .as_ref()
+                        .is_some_and(|search| !search.query.is_empty())
+                    {
+                        " cancel"
+                    } else {
+                        " close"
+                    },
+                ),
             ])
         } else {
             let horizontal = if self.selected().is_some_and(|row| {
@@ -3236,6 +3240,8 @@ impl Settings {
             below: layout.below,
             field: None,
             footer: plain,
+            split_body: None,
+            title_accessory: None,
             chrome: Some(Chrome {
                 top: layout.top,
                 draft,
@@ -3377,7 +3383,13 @@ impl Settings {
         let suffix_room = suffix.as_ref().map_or(0, |suffix| text::width(suffix));
         let room = width
             .saturating_sub(
-                GUTTER + 4 + layout.label_col + GAP + tag_room + annotation_room + suffix_room,
+                GUTTER
+                    + FRAME_INSET
+                    + layout.label_col
+                    + GAP
+                    + tag_room
+                    + annotation_room
+                    + suffix_room,
             )
             .max(1);
         let shown = text::cut(&value, room, "…");
@@ -3395,7 +3407,7 @@ impl Settings {
             ));
         }
         if let Some(name) = annotation {
-            let gap = width.saturating_sub(4 + used + text::width(&name));
+            let gap = width.saturating_sub(FRAME_INSET + used + text::width(&name));
             cells.push((format!("{}{name}", " ".repeat(gap)), None, Ink::Muted));
         }
         cells
@@ -3481,9 +3493,14 @@ impl Settings {
                 ("Esc", " back"),
             ])
         } else {
+            let enter = if is_path_list(&page.key) {
+                "Enter"
+            } else {
+                "Enter/Space"
+            };
             footer(&[
                 ("↑↓/PgUp/PgDn", " move · "),
-                ("Enter/Space", " edit · "),
+                (enter, " edit · "),
                 ("Delete", " remove · "),
                 ("⌥↑⌥↓", " move · "),
                 ("Esc", " back"),
@@ -3509,6 +3526,8 @@ impl Settings {
             below,
             field: None,
             footer: plain,
+            split_body: None,
+            title_accessory: None,
             chrome: Some(Chrome {
                 top: Vec::new(),
                 draft,
@@ -3521,9 +3540,8 @@ impl Settings {
     /// ticked and `[ ]` when not, bold on the focused row and dim when
     /// unticked, as on `/scoped-models`. A name that is neither a
     /// built-in card nor an installed widget shows ticked in its place,
-    /// dim with "(not installed)" after it. The top row is the key's
-    /// label with `Esc back` at its right; Esc goes back to `/settings`
-    /// with the key's row focused.
+    /// dim with "(not installed)" after it. The top row is the key's label;
+    /// Esc goes back to `/settings` with the key's row focused.
     fn cards_frame(&self, cards: &Cards, width: usize, height: usize) -> Frame {
         let rows_data = card_rows(&cards.saved, &cards.widgets);
         let rows = rows_data
@@ -3534,7 +3552,7 @@ impl Settings {
                 if !row.known() {
                     text.push_str(" (not installed)");
                 }
-                let text = text::cut(&text, width.saturating_sub(4 + GUTTER), "…");
+                let text = text::cut(&text, width.saturating_sub(FRAME_INSET + GUTTER), "…");
                 // The focused row's mark draws in `accent`, bold.
                 let ink = if at == cards.list.selected() {
                     Ink::Bold(Role::Accent)
@@ -3563,7 +3581,7 @@ impl Settings {
         Frame {
             footer_action: false,
             joins: Vec::new(),
-            title: cards_top_row(&cards.label, width),
+            title: cards.label.clone(),
             command: "/settings".to_owned(),
             rows,
             list,
@@ -3574,6 +3592,8 @@ impl Settings {
             below,
             field: None,
             footer: plain,
+            split_body: None,
+            title_accessory: None,
             chrome: Some(Chrome {
                 top: Vec::new(),
                 draft: None,

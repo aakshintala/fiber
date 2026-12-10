@@ -487,29 +487,106 @@ fn copied_sits_below_the_search_box() {
 /// compaction clears them before the views open.
 const REPLY: &str = "The quay ledger balances.";
 
-fn setup_with_read() -> Setup {
-    let setup = Setup::new();
-    // One line is enough: the test only checks that the read appears
-    // among the largest tool results.
+fn setup_with_read() -> (Setup, fakes::ProviderServer) {
+    let setup = Setup::new_with_mcp_fixture();
     fs::write(
         setup.workspace().join("a.txt"),
         "ledger line with padding to fill bytes\n",
     )
     .unwrap();
+    let server = fakes::ProviderServer::start([
+        fakes::wire::stream_with_usage(
+            &[fakes::wire::function_call(
+                "call_read",
+                "read",
+                &json!({"path": "a.txt"}),
+            )],
+            json!({"input_tokens": 200000, "output_tokens": 10}),
+        ),
+        fakes::wire::stream_with_usage(
+            &[fakes::wire::function_call(
+                "call_a",
+                "shell",
+                &json!({"command": "printf A"}),
+            )],
+            json!({"input_tokens": 200000, "output_tokens": 10}),
+        ),
+        fakes::wire::stream_with_usage(
+            &[fakes::wire::function_call(
+                "call_b",
+                "shell",
+                &json!({"command": "printf B"}),
+            )],
+            json!({"input_tokens": 200000, "output_tokens": 10}),
+        ),
+        fakes::wire::stream_with_usage(
+            &[fakes::wire::function_call(
+                "call_c",
+                "shell",
+                &json!({"command": "printf C"}),
+            )],
+            json!({"input_tokens": 200000, "output_tokens": 10}),
+        ),
+        fakes::wire::stream_with_usage(
+            &[fakes::wire::function_call(
+                "call_d",
+                "shell",
+                &json!({"command": "printf D"}),
+            )],
+            json!({"input_tokens": 200000, "output_tokens": 10}),
+        ),
+        fakes::wire::stream_with_usage(
+            &[
+                json!({"type": "response.output_text.delta", "delta": REPLY}),
+                json!({"type": "response.output_item.done", "item": {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": REPLY}]
+                }}),
+            ],
+            json!({"input_tokens": 300000, "output_tokens": 5}),
+        ),
+    ])
+    .unwrap();
+    setup.provider_with_deferral(&server, true);
+    // Keep the fixture's 400k compaction point below the model window.
+    for path in [
+        setup.home().join("extensions/fake/providers/fake.json"),
+        setup.root.path().join("test-provider/providers/fake.json"),
+    ] {
+        let mut provider: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        provider["models"][0]["context_window"] = json!(1_000_000);
+        write_json(&path, &provider);
+    }
+    let fixture = setup.root.path().join("fx");
+    fs::create_dir_all(&fixture).unwrap();
     write_json(
-        &setup.workspace().join("s.json"),
-        &json!({"steps": [
-            {"tool_calls": [{"name": "read", "arguments": {"path": "a.txt"}}],
-             "usage": {"input": 200000, "output": 10}},
-            {"text": [REPLY], "usage": {"input": 300000, "output": 5}},
-        ]}),
+        &fixture.join("tools.json"),
+        &json!([{
+            "name": "peek",
+            "description": "Return a short fixture result.",
+            "inputSchema": {"type": "object", "properties": {}},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        }]),
     );
+    fs::write(
+        setup.home().join("rules"),
+        format!(
+            "{}\n",
+            json!({"decision": "allow", "tool": "shell", "prefix": "printf"})
+        ),
+    )
+    .unwrap();
     write_json(
         &setup.home().join("config.json"),
-        &json!({"model": "scripted/s.json", "compaction": {"tokens": 400000},
-            "budget": {"usd": 20}, "hub": {"idle_exit_ms": 1000}}),
+        &json!({"model": "fake/m", "compaction": {"tokens": 400000},
+        "budget": {"usd": 20}, "hub": {"idle_exit_ms": 1000},
+        "mcp": {"servers": {"fx": {
+            "command": fakes::mcp_fixture().display().to_string(),
+            "args": [fixture.display().to_string()]
+        }}}}),
     );
-    setup
+    (setup, server)
 }
 
 /// The top row's `surface` run around the view's title: row 0 holds
@@ -607,7 +684,7 @@ fn esc_closes(run: &mut Run) {
 
 #[test]
 fn the_context_usage_and_tools_top_rows_match_the_doc() {
-    let setup = setup_with_read();
+    let (setup, _server) = setup_with_read();
     let mut run = turned(&setup, "go");
     // `/context`: the top row, the bold sizes, tool results in
     // `error`, and the compaction marker and label in `attention`.
@@ -664,6 +741,129 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     for dx in 0..4 {
         assert!(grid.cell(at + dx, read).dim, "the tool name is dim");
     }
+    // settled: the "view" wait shows the completed context frame.
+    assert!(grid.contents.contains("Sizes are approximate"));
+    let approximate = row_with(&grid, "Sizes are approximate");
+    let approximate_at = col_at(&grid, approximate, "Sizes are approximate");
+    for dx in 0.."Sizes are approximate".chars().count() as u16 {
+        // settled: the "view" wait shows the completed context frame.
+        assert!(grid.cell(approximate_at + dx, approximate).dim);
+    }
+    // settled: the "view" wait shows the completed context frame.
+    assert!(
+        // settled: the "view" wait shows the completed context frame.
+        grid.contents
+            .contains("↑↓/PgUp/PgDn move · Enter/Space open · Esc close")
+    );
+    // Enter opens the exact prompt captured from the latest preamble.
+    run.write(b"\r");
+    let prompt = run.wait_screen("the system prompt page", |grid| {
+        grid.contents.contains("System prompt") && grid.contents.contains("Esc back")
+    });
+    assert!(
+        prompt
+            // settled: the "system prompt page" wait shows the complete page.
+            .contents
+            .contains("You are an expert software engineer"),
+        "the prompt text is visible: {}",
+        // settled: the "system prompt page" wait shows the complete page.
+        prompt.contents
+    );
+    assert!(
+        // settled: the "system prompt page" wait shows the complete page.
+        !prompt.contents.contains("Enter open"),
+        "{}",
+        // settled: the "system prompt page" wait shows the complete page.
+        prompt.contents
+    );
+    run.write(b"\x1b[27u");
+    run.wait_screen("the context breakdown again", |grid| {
+        grid.contents.contains("Context") && grid.contents.contains("Sizes are approximate")
+    });
+    // The tool definitions page includes built-in and MCP sources, and Enter
+    // opens the selected definition as JSON.
+    run.write(b"\x1b[B\r");
+    let definitions = run.wait_screen("the tool definitions page", |grid| {
+        grid.contents.contains("Tool definitions") && grid.contents.contains("Built-in")
+    });
+    assert!(
+        // settled: the "tool definitions page" wait shows the complete page.
+        definitions.contents.contains("MCP · fx"),
+        "{}",
+        // settled: the "tool definitions page" wait shows the complete page.
+        definitions.contents
+    );
+    assert!(
+        // settled: the "tool definitions page" wait shows the complete page.
+        definitions.contents.contains("deferred"),
+        "{}",
+        // settled: the "tool definitions page" wait shows the complete page.
+        definitions.contents
+    );
+    assert!(
+        // settled: the "tool definitions page" wait shows the complete page.
+        definitions.contents.contains("Enter/Space open"),
+        "{}",
+        // settled: the "tool definitions page" wait shows the complete page.
+        definitions.contents
+    );
+    run.write(b"\r");
+    let definition = run.wait_screen("the selected definition", |grid| {
+        grid.contents.contains("Tool definition · shell")
+            && grid.contents.contains("\"name\": \"shell\"")
+            && grid.contents.contains("\"description\":")
+    });
+    assert!(
+        // settled: the "selected definition" wait shows the complete page.
+        definition.contents.contains("Esc back"),
+        "{}",
+        // settled: the "selected definition" wait shows the complete page.
+        definition.contents
+    );
+    run.write(b"\x1b[27u");
+    run.wait_screen("the definitions list again", |grid| {
+        grid.contents.contains("Tool definitions") && grid.contents.contains("MCP · fx")
+    });
+    run.write(b"\x1b[27u");
+    run.wait_screen("the context breakdown after definitions", |grid| {
+        grid.contents.contains("Context") && grid.contents.contains("Sizes are approximate")
+    });
+    // The results page shows every result and keeps the four shell call
+    // summaries distinct, even though their result sizes tie.
+    run.write(b"\x1b[B\x1b[B\r");
+    let results = run.wait_screen("the tool results page", |grid| {
+        grid.contents.contains("Tool results") && grid.contents.contains("shell")
+    });
+    let shell_rows: Vec<usize> = ["printf A", "printf B", "printf C", "printf D"]
+        .iter()
+        .map(|command| {
+            results
+                // settled: the "tool results page" wait shows all result rows.
+                .rows
+                .iter()
+                .position(|row| row.contains(command))
+                .unwrap_or_else(|| {
+                    // settled: the "tool results page" wait shows all result rows.
+                    panic!("missing {command:?} in {}", results.contents)
+                })
+        })
+        .collect();
+    assert!(
+        shell_rows.windows(2).all(|pair| pair[0] < pair[1]),
+        "equal-size results retain arrival order: {:?}",
+        // settled: the "tool results page" wait shows all result rows.
+        results.rows
+    );
+    assert!(
+        results
+            // settled: the "tool results page" wait shows the complete page.
+            .contents
+            .contains("↑↓/PgUp/PgDn move · Enter/Space open · Esc back")
+    );
+    run.write(b"\x1b[27u");
+    run.wait_screen("the context breakdown after results", |grid| {
+        grid.contents.contains("Context") && grid.contents.contains("Sizes are approximate")
+    });
     // The footer's Esc close label is the context view's close target.
     run.click_where("the context Esc close footer", |grid| {
         let y = row_with_or(&grid.rows, "Esc close")?;
@@ -676,17 +876,24 @@ fn the_context_usage_and_tools_top_rows_match_the_doc() {
     // The click leaves the pointer on row 0, where it would hover the
     // next view's top row off its tint: move it to a body row first.
     run.write(b"\x1b[<35;1;21M");
-    // `/usage`: the top row, the three bold group headings, and the
+    // `/usage`: the top row, the two required bold group headings,
+    // no delegate heading when this session ran no delegate, and the
     // dim budget row with `budget.usd` set.
     let grid = open_view(&mut run, "usage");
     assert_top_row(&grid, "Usage", "/usage");
-    for heading in ["By turn", "By model", "By delegate"] {
+    let body = &grid.contents;
+    for heading in ["By turn", "By model"] {
         let row = row_with(&grid, heading);
         let at = col_at(&grid, row, heading);
         for (dx, _cell) in heading.chars().enumerate() {
             assert!(grid.cell(at + dx as u16, row).bold, "{heading} is bold");
         }
     }
+    assert!(
+        !body.contains("By delegate"),
+        "By delegate is absent when no delegate ran\n{}",
+        body
+    );
     let budget = row_with(&grid, "budget left $20.00 of $20.00");
     let at = col_at(&grid, budget, "budget left $20.00 of $20.00");
     for dx in 0.."budget left $20.00 of $20.00".chars().count() as u16 {

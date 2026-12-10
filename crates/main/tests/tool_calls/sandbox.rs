@@ -1831,6 +1831,7 @@ fn a_confined_worktree_delegate_commits_branches_and_recovers_a_reflog() {
     let run = setup.fiber_run(&["ask", "-c", "sandbox.enabled=true", "delegate the commit"]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     let lines = sandbox_lines(&run.stdout);
+    let lines = support::workspace_identity::without_optional_workspace_identity(&lines);
     sandbox_call_counts(
         &lines,
         &[
@@ -1850,6 +1851,8 @@ fn a_confined_worktree_delegate_commits_branches_and_recovers_a_reflog() {
         .unwrap();
     let child_log = fs::read_to_string(job["payload"]["output_path"].as_str().unwrap()).unwrap();
     let child_lines = sandbox_lines(&child_log);
+    let child_lines =
+        support::workspace_identity::without_optional_workspace_identity(&child_lines);
     sandbox_call_counts(
         &child_lines,
         &[

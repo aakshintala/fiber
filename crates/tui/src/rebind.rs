@@ -10,7 +10,7 @@ use crate::keyset::Keyset;
 use crate::keyset::edit::Refused;
 use crate::rows::Join;
 use crate::stroke::{Code, Mods, Stroke};
-use crate::swapped::{Frame, GUTTER, Ink, List, Spot, rows_height};
+use crate::swapped::{FRAME_INSET, Frame, GUTTER, Ink, List, Spot, rows_height};
 
 /// The browse footer: the screen's fixed controls.
 const BROWSE_FOOTER: &str =
@@ -560,6 +560,8 @@ impl KeysScreen {
             below,
             field: None,
             footer: self.footer(),
+            split_body: None,
+            title_accessory: None,
             chrome: None,
         };
         let shown = rows_height(&frame, height);
@@ -599,7 +601,7 @@ pub(crate) fn columns(keys: &Keyset, width: usize) -> (usize, usize, usize) {
         wide.1 = wide.1.max(crate::format::width(binding.id));
         wide.2 = wide.2.max(crate::format::width(binding.description));
     }
-    let room = width.saturating_sub(4 + GUTTER).saturating_sub(2);
+    let room = width.saturating_sub(FRAME_INSET + GUTTER).saturating_sub(2);
     if wide.0 + wide.1 + wide.2 <= room {
         return wide;
     }

@@ -165,7 +165,11 @@ fn the_answer_to_the_sent_id_fills_the_view() {
     ));
     let frame = app.config_view_screen().expect("the view is open");
     assert!(
-        frame.rows.iter().any(|row| row[0].0.contains("tdd")),
+        frame
+            .rows
+            .iter()
+            .flatten()
+            .any(|(text, _, _)| text.contains("tdd")),
         "{frame:?}"
     );
 }
@@ -208,7 +212,11 @@ fn a_wrong_kind_or_older_answer_through_the_app_is_ignored() {
     ));
     let frame = app.config_view_screen().expect("the view is open");
     assert!(
-        frame.rows.iter().any(|row| row[0].0.contains("tdd")),
+        frame
+            .rows
+            .iter()
+            .flatten()
+            .any(|(text, _, _)| text.contains("tdd")),
         "{frame:?}"
     );
 }
@@ -265,7 +273,11 @@ fn opening_skills_closes_the_open_view() {
 #[test]
 fn file_closed_rereads_the_lists_and_the_text() {
     let seam = fake();
+    if let Ok(mut texts) = seam.texts.lock() {
+        *texts = Ok("Original text.".to_owned());
+    }
     let mut app = connected(Arc::clone(&seam));
+    app.set_size(120, 24);
     let id = open_skills(&mut app);
     app.on_line(session_line(
         "command_accepted",
@@ -273,34 +285,60 @@ fn file_closed_rereads_the_lists_and_the_text() {
     ));
     app.on_key(Key::Down, now());
     app.on_key(Key::Enter, now());
-    assert_eq!(
-        app.config_view_screen().map(|frame| frame.title),
-        Some("Skill tdd".to_owned())
+    let frame = app.config_view_screen().expect("the view is open");
+    assert_eq!(frame.title, "Skills");
+    assert!(
+        frame.split_body.as_ref().is_some_and(|split| {
+            split
+                .right_body
+                .iter()
+                .flatten()
+                .any(|(text, _, _)| text.contains("Original text."))
+        }),
+        "{frame:?}"
     );
+
     if let Ok(mut texts) = seam.texts.lock() {
         *texts = Ok("Edited text.".to_owned());
     }
     app.config_file_closed(Ok(()));
     let frame = app.config_view_screen().expect("the view is open");
+    assert_eq!(frame.title, "Skills");
     assert!(
-        frame.rows.iter().any(|row| row[0].0 == "Edited text."),
+        frame.split_body.as_ref().is_some_and(|split| {
+            split
+                .right_body
+                .iter()
+                .flatten()
+                .any(|(text, _, _)| text.contains("Edited text."))
+        }),
         "{frame:?}"
     );
-    // Back on the rows, the lists the file holds show.
+
+    // Returning from the editor rereads the disabled list while preserving
+    // the selected skill and its refreshed text in the pane.
     if let Ok(mut lists) = seam.skills_off.lock() {
         *lists = Ok(crate::configure::SkillsDisabled {
             project: vec!["tdd".to_owned()],
             everywhere: Vec::new(),
         });
     }
-    app.on_key(Key::Esc, now());
     app.config_file_closed(Ok(()));
     let frame = app.config_view_screen().expect("the view is open");
+    assert_eq!(frame.title, "Skills");
     assert!(
-        frame
-            .rows
-            .iter()
-            .any(|row| row.iter().any(|(text, _, _)| text.contains("hidden"))),
+        frame.split_body.as_ref().is_some_and(|split| {
+            split
+                .right_header
+                .iter()
+                .flatten()
+                .any(|(text, _, _)| text == "[off]")
+                && split
+                    .right_body
+                    .iter()
+                    .flatten()
+                    .any(|(text, _, _)| text.contains("Edited text."))
+        }),
         "{frame:?}"
     );
 }
@@ -312,18 +350,35 @@ fn row_click_opens_text_and_switch_click_toggles_through_the_app() {
         *texts = Ok("Test first.".to_owned());
     }
     let mut app = connected(Arc::clone(&seam));
+    app.set_size(120, 24);
     let id = open_skills(&mut app);
     app.on_line(session_line(
         "command_accepted",
         serde_json::json!({"command_id": id, "result": skills_answer()}),
     ));
-    app.on_click(TargetId::View(Spot::Row(0)));
-    assert_eq!(
-        app.config_view_screen().map(|frame| frame.title),
-        Some("Skill tdd".to_owned())
+    let frame = app.config_view_screen().expect("the view is open");
+    let skill_row = frame
+        .rows
+        .iter()
+        .position(|row| row.iter().any(|(text, _, _)| text.contains("tdd")))
+        .expect("the tdd action row");
+    app.on_click(TargetId::View(Spot::Row(skill_row)));
+    let frame = app.config_view_screen().expect("the view is open");
+    assert_eq!(frame.title, "Skills");
+    assert!(
+        frame.split_body.as_ref().is_some_and(|split| {
+            split
+                .right_body
+                .iter()
+                .flatten()
+                .any(|(text, _, _)| text.contains("Test first."))
+        }),
+        "{frame:?}"
     );
-    app.on_key(Key::Esc, now());
-    app.on_click(TargetId::View(Spot::Switch { row: 0, at: 0 }));
+    app.on_click(TargetId::View(Spot::Switch {
+        row: skill_row,
+        at: 0,
+    }));
     assert_eq!(seam.skill_switched.lock().unwrap().len(), 1);
 }
 

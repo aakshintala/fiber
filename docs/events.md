@@ -362,6 +362,28 @@ the envelope's `ts`.
 | `worktree` | object | no | when the session runs in a worktree Fiber created for it, or for the session a rewind, a fork, or a `start` `continues` continues: `path` and `branch` (strings), and `repository` (string), the absolute path of the repository's git common directory, which a resume recreates a removed worktree from; `path` is also `workspace` (`docs/invocation.md`, "Isolation") |
 | `supervised` | boolean | no | true when a program drives the session (`docs/permissions.md`, "Supervised sessions"): fixed at `start`, kept across a resume; absent means false |
 
+#### `workspace_identified`
+
+Durable. A new session writes this event after `session_started` from a
+background thread. It does not delay startup. Fiber reads the workspace's
+root commits with a 10-second limit.
+
+| Key | Type | Required | Meaning |
+|---|---|---|---|
+| `root_commits` | array of strings | yes | every root commit reachable from `HEAD`, as a full lowercase hexadecimal object id, sorted ascending with no duplicates |
+
+A fork, rewind or workspace move records roots from its own workspace; it
+does not copy its parent's event. A resume does not append another identity
+event.
+
+The event is absent when the workspace is not a Git repository, has no
+commits, is shallow, or Git cannot read its roots within 10 seconds. The
+background thread may also fail to start, or a `moved` or `rewound` line may
+be written before the identity event. On shutdown, Fiber waits up to 1 second
+for the read, then cancels and joins it before writing `fiber_exited` or
+removing a directory or worktree. The event may be absent if that wait ends
+first.
+
 #### `rewound`
 
 Durable. The last line of a session that was rewound ("Rewind" below).

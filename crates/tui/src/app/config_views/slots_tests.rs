@@ -81,6 +81,41 @@ fn app_with(fake: Arc<Fake>) -> App {
     app
 }
 
+fn doctor_report() -> contract::feedback::DoctorReport {
+    use contract::feedback::{
+        DoctorFiber, DoctorHub, DoctorHubState, DoctorLogs, DoctorModel, DoctorReport,
+        DoctorVerdict,
+    };
+
+    DoctorReport {
+        verdict: DoctorVerdict::Ready,
+        fiber: DoctorFiber {
+            version: "0.0.1".to_owned(),
+            permissions: Some("auto".to_owned()),
+            mcp_servers: Some(0),
+            user_guide_missing: false,
+        },
+        model: DoctorModel {
+            name: Some("fake/m".to_owned()),
+            provider: Some("fake".to_owned()),
+            credential: None,
+        },
+        providers: Vec::new(),
+        extensions: Vec::new(),
+        hub: DoctorHub {
+            state: DoctorHubState::NotRunning,
+            path: Vec::new(),
+            variables: Vec::new(),
+            source: None,
+        },
+        logs: DoctorLogs {
+            directory: PathBuf::from("/home/fiber/logs"),
+            newest_error: None,
+            newest_crash: None,
+        },
+    }
+}
+
 fn app() -> App {
     app_with(fake())
 }
@@ -293,12 +328,8 @@ fn slot_settings_decoration_keeps_row_targets_and_keyboard_action() {
 #[test]
 fn slot_doctor_scrolling_does_not_call_renderer_again() {
     let mut app = app();
-    app.set_doctor(Some(Arc::new(|| {
-        Ok((0..80)
-            .map(|line| format!("diagnostic line {line}"))
-            .collect::<Vec<_>>()
-            .join("\n"))
-    })));
+    let report = doctor_report();
+    app.set_doctor(Some(Arc::new(move || Ok(report.clone()))));
     app.open_config_view(ConfigView::Doctor);
     let frame = app.config_view_screen().expect("doctor view is open");
     let renderer = Rc::new(SlotRenderer::filling(
@@ -317,7 +348,8 @@ fn slot_doctor_scrolling_does_not_call_renderer_again() {
             .expect("doctor view handles paging");
     }
     let after = app.config_view_screen().expect("doctor view stays open");
-    assert!(after.list.top() > before.list.top());
+    // Part 1 keeps the transitional doctor frame to one row, so paging cannot advance it.
+    assert_eq!(after.list.top(), before.list.top());
     assert_eq!(projected(&app).1.value, before_input);
     let _ = draw(&app);
     assert_eq!(renderer.calls.borrow().len(), 1);
@@ -483,10 +515,12 @@ fn input_credential_omits_unknown_current_label() {
 }
 
 #[test]
-fn input_doctor_has_captured_report_lines() {
+fn input_doctor_exposes_typed_report_facts() {
     let mut app = app();
-    app.set_doctor(Some(Arc::new(|| Ok("first\nsecond".to_owned()))));
+    let report = doctor_report();
+    app.set_doctor(Some(Arc::new(move || Ok(report.clone()))));
     app.open_config_view(ConfigView::Doctor);
-    let input = assert_input(&app, "view:doctor", &["lines", "flat"]);
-    assert_eq!(input.value["lines"], json!(["first", "second"]));
+    let input = assert_input(&app, "view:doctor", &["ready", "version", "flat"]);
+    assert_eq!(input.value["ready"], json!(true));
+    assert_eq!(input.value["version"], json!("0.0.1"));
 }

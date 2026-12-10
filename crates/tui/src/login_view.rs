@@ -447,8 +447,7 @@ impl Login {
             .map(|label| format::width(&format!("  ✓ {label}")))
             .max()
             .unwrap_or(0);
-        let budget = usize::from(inner_w)
-            .saturating_sub(4)
+        let budget = crate::swapped::body_width(usize::from(inner_w))
             .saturating_sub(tag)
             .saturating_sub(mark);
         // One choice row per target, each exactly one row: the cut

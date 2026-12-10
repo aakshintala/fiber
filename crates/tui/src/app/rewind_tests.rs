@@ -1750,7 +1750,7 @@ fn the_opened_view_snapshot() {
     );
     assert_eq!(
         frame.footer,
-        "↑↓ move · Enter open/send · Space follows Enter · Esc close"
+        "↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close"
     );
     assert!(rows(&app).iter().any(|row| row.contains("before: first")));
     assert!(rows(&app).iter().any(|row| row.contains("after input")));
@@ -3528,7 +3528,7 @@ fn rewind_footer_ownership_and_body_targets_match_the_drawn_cells() {
     let frame = app.session_view_screen(80).expect("the view is open");
     assert_eq!(
         frame.footer,
-        "↑↓ move · Enter open/send · Space follows Enter · Esc close"
+        "↑↓/PgUp/PgDn move · Enter open/send · Space follows Enter · Esc close"
     );
     assert!(frame.footer_action, "the explicit footer owns Esc");
 

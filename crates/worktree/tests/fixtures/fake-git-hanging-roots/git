@@ -1,0 +1,20 @@
+#!/bin/sh
+# A `git` stand-in whose roots scan hangs: `rev-list` records the hung
+# child's pid in the repository `-C` names, then stalls, so the test can
+# cancel the scan and prove the child is reaped. Every other command runs
+# the real `git`.
+dir=
+previous=
+for arg in "$@"; do
+  if [ "$previous" = "-C" ]; then
+    dir=$arg
+  fi
+  previous=$arg
+done
+for arg in "$@"; do
+  if [ "$arg" = "rev-list" ]; then
+    printf '%s\n' "$$" > "$dir/.fake-roots.pid"
+    exec sleep 600
+  fi
+done
+exec git "$@"

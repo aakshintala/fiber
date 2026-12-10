@@ -1,0 +1,11 @@
+#!/bin/sh
+# A `git` stand-in whose roots scan fails: `rev-list` prints a root line yet
+# exits 1, while every other command reports a non-shallow repository, so the
+# failed read records no identity even though it printed output.
+for arg in "$@"; do
+  if [ "$arg" = "rev-list" ]; then
+    echo abcdef1234567890abcdef1234567890abcdef12
+    exit 1
+  fi
+done
+echo false

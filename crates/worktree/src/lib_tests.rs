@@ -20,6 +20,7 @@ use contract::ErrorCode;
 
 use super::*;
 use fakes::Deadline;
+use fakes::clock::FakeClock;
 use fakes::git::{branch_exists, git, repo};
 
 /// Adds a worktree on a new branch `branch` at `name` under the repository.
@@ -621,5 +622,414 @@ fn each_error_maps_to_its_code() {
         }
         .code(),
         ErrorCode::IoFailed
+    );
+}
+
+/// A repository with two independent roots joined by a merge.
+fn two_root_repo(prefix: &str) -> fakes::TempDir {
+    let home = repo(prefix);
+    git(home.path(), &["checkout", "--quiet", "--orphan", "other"]);
+    fs::write(home.path().join("other.txt"), "other").unwrap();
+    git(home.path(), &["add", "."]);
+    git(home.path(), &["commit", "--quiet", "-m", "other"]);
+    git(home.path(), &["checkout", "--quiet", "main"]);
+    git(
+        home.path(),
+        &[
+            "merge",
+            "--quiet",
+            "--allow-unrelated-histories",
+            "other",
+            "-m",
+            "merge",
+        ],
+    );
+    home
+}
+
+#[test]
+fn root_commits_are_sorted_lowercase_full_hex_and_unique() {
+    let home = two_root_repo("worktree-roots-sorted");
+    let roots = root_commits(home.path()).expect("two reachable roots");
+    let mut expected: Vec<_> = git(home.path(), &["rev-list", "--max-parents=0", "HEAD"])
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    expected.sort();
+    expected.dedup();
+    assert_eq!(roots, expected);
+    assert_eq!(roots.len(), 2);
+    for root in &roots {
+        assert!(!root.is_empty(), "root ids are full object ids");
+        assert!(root.chars().all(|c| c.is_ascii_hexdigit()), "{root}");
+        assert_eq!(root.to_lowercase(), *root, "{root}");
+    }
+}
+
+#[test]
+fn root_commits_skips_plain_empty_and_shallow_workspaces() {
+    let plain_parent = fakes::TempDir::new("worktree-roots-plain");
+    let plain = plain_parent.path().join("workspace");
+    fs::create_dir(&plain).unwrap();
+    assert_eq!(root_commits(&plain), None);
+
+    let empty = fakes::TempDir::new("worktree-roots-empty");
+    git(empty.path(), &["init", "--quiet"]);
+    assert_eq!(root_commits(empty.path()), None);
+
+    let source = repo("worktree-roots-shallow-source");
+    let shallow_parent = fakes::TempDir::new("worktree-roots-shallow");
+    let shallow = shallow_parent.path().join("clone");
+    let source_url = format!("file://{}", source.path().display());
+    let status = Command::new("git")
+        .args([
+            "-c",
+            "protocol.file.allow=always",
+            "clone",
+            "--quiet",
+            "--depth",
+            "1",
+        ])
+        .arg(source_url)
+        .arg(&shallow)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "the shallow clone is created");
+    assert_eq!(
+        git(&shallow, &["rev-parse", "--is-shallow-repository"]),
+        "true"
+    );
+    assert_eq!(root_commits(&shallow), None);
+}
+
+#[test]
+fn root_commits_cancelled_returns_roots_only_before_cancellation() {
+    let home = repo("worktree-roots-cancelled");
+    let roots = root_commits(home.path()).expect("fixture has a root");
+    assert!(!roots.is_empty());
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    assert_eq!(root_commits_cancelled(home.path(), &cancel), Some(roots));
+    cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(root_commits_cancelled(home.path(), &cancel), None);
+}
+
+#[test]
+fn check_identity_accepts_a_later_shared_root_not_only_the_first() {
+    let source = two_root_repo("worktree-identity-two-roots");
+    let roots = root_commits(source.path()).expect("two roots");
+    let shared_later = roots.last().expect("sorted roots have a last entry");
+    git(
+        source.path(),
+        &["branch", "identity-target", shared_later.as_str()],
+    );
+    let clone_parent = fakes::TempDir::new("worktree-identity-later-root");
+    let clone = clone_parent.path().join("clone");
+    let status = Command::new("git")
+        .args([
+            "clone",
+            "--quiet",
+            "--no-local",
+            "--single-branch",
+            "--branch",
+            "identity-target",
+        ])
+        .arg(source.path())
+        .arg(&clone)
+        .stdin(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "the one-root clone is created");
+    assert_eq!(root_commits(&clone), Some(vec![shared_later.clone()]));
+    assert_ne!(
+        root_commits(&clone).as_deref(),
+        Some(std::slice::from_ref(&roots[0]))
+    );
+    check_identity(&clone, &roots).expect("the later shared root is sufficient");
+}
+
+#[test]
+fn check_identity_refuses_no_common_roots_and_a_non_git_directory() {
+    let recorded = root_commits(repo("worktree-identity-recorded").path()).expect("recorded roots");
+    let other = fakes::TempDir::new("worktree-identity-other");
+    git(other.path(), &["init", "--quiet"]);
+    fs::write(other.path().join("other.txt"), "a different root").unwrap();
+    git(other.path(), &["add", "."]);
+    git(other.path(), &["commit", "--quiet", "-m", "different root"]);
+    let error = check_identity(other.path(), &recorded).expect_err("no common roots");
+    assert!(
+        matches!(error, IdentityError::DifferentRepository { .. }),
+        "{error}"
+    );
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "{} now holds a different repository",
+            other.path().display()
+        )
+    );
+
+    let plain_parent = fakes::TempDir::new("worktree-identity-not-git");
+    let plain = plain_parent.path().join("workspace");
+    fs::create_dir(&plain).unwrap();
+    let error = check_identity(&plain, &recorded).expect_err("not a repository");
+    assert!(
+        matches!(error, IdentityError::DifferentRepository { .. }),
+        "{error}"
+    );
+}
+
+#[test]
+fn check_identity_with_no_recorded_roots_does_not_run_git() {
+    let plain = fakes::TempDir::new("worktree-identity-empty-record");
+    check_identity_with(
+        "fiber-no-such-git",
+        &support::clock::System,
+        Duration::from_secs(1),
+        plain.path(),
+        &[],
+    )
+    .expect("legacy sessions skip the check");
+}
+
+#[test]
+fn check_identity_reports_a_stalled_git_as_timed_out() {
+    let home = repo("worktree-identity-timeout");
+    let roots = root_commits(home.path()).expect("fixture roots");
+    // The checked-in stall fixture stands in for `git`, so the test never
+    // executes a file it wrote in the same run (`docs/testing.md`, "Waits
+    // and timeouts").
+    let program =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-git-cat-file-stall/git");
+    let program = program.to_str().expect("the fixture path is UTF-8");
+
+    let clock = FakeClock::new();
+    let error = check_identity_with(
+        program,
+        &*clock,
+        Duration::from_secs(1),
+        home.path(),
+        &roots,
+    )
+    .expect_err("a stalled identity check reaches its injected-clock deadline");
+    match error {
+        IdentityError::Failed(Error::Git {
+            command, stderr, ..
+        }) => {
+            assert_eq!(command, "cat-file --batch-check");
+            assert_eq!(stderr, "git command did not finish before its bound");
+        }
+        IdentityError::DifferentRepository { path } => {
+            panic!("a stalled git is a different repository, not {path:?}");
+        }
+        IdentityError::Failed(error) => panic!("a stalled git failed unexpectedly: {error:?}"),
+    }
+}
+
+#[test]
+fn root_commits_skips_a_stalled_git_at_its_injected_deadline() {
+    let home = repo("worktree-roots-timeout");
+    // The checked-in stall fixture stands in for `git`, so the test never
+    // executes a file it wrote in the same run (`docs/testing.md`, "Waits
+    // and timeouts").
+    let program =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-git-rev-list-stall/git");
+    let program = program.to_str().expect("the fixture path is UTF-8");
+
+    let clock = FakeClock::new();
+    assert_eq!(
+        root_commits_with(program, &*clock, Duration::from_secs(1), home.path(),),
+        None,
+        "a root read past its bound records no identity"
+    );
+}
+
+#[test]
+fn root_commits_rejects_a_failed_rev_list_even_when_it_prints_roots() {
+    let home = fakes::TempDir::new("worktree-roots-failed-output");
+    // The checked-in failure fixture stands in for `git`, so the test never
+    // executes a file it wrote in the same run (`docs/testing.md`, "Waits
+    // and timeouts").
+    let program =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-git-rev-list-failure/git");
+    let program = program.to_str().expect("the fixture path is UTF-8");
+
+    // The process clock, as in production: a fake clock advances past the
+    // bound while polling a child that exits at once, so the read would
+    // time out instead of reporting the failure.
+    assert_eq!(
+        root_commits_with(
+            program,
+            &support::clock::System,
+            WORKSPACE_IDENTITY_BOUND,
+            home.path(),
+        ),
+        None,
+        "a failed root read records no identity even when it prints output"
+    );
+}
+
+#[test]
+fn stop_identity_child_kills_and_reaps_a_running_child() {
+    use std::process::Stdio;
+
+    let mut child = Command::new("sleep")
+        .arg("30")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "the sleep child is running before the stop"
+    );
+    stop_identity_child(&mut child);
+    assert!(
+        child.try_wait().unwrap().is_some(),
+        "the stopped child is reaped"
+    );
+}
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the test observes process time where a fake clock passes vacuously: it ends on the stopped child, and the bound only names the prompt-kill edge"
+)]
+#[test]
+fn stop_identity_child_kills_promptly_and_leaves_no_zombie() {
+    use std::process::Stdio;
+
+    let mut child = Command::new("sleep")
+        .arg("30")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "the sleep child is running before the stop"
+    );
+    // A fake clock cannot move a real child, so the suite observes the
+    // process clock: the stop ends on the reaped child, never on a wait.
+    let started = std::time::Instant::now();
+    stop_identity_child(&mut child);
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(10),
+        "the stop kills at once instead of waiting out the 30 s sleep: {elapsed:?}"
+    );
+    // `kill -0` names a zombie as living: only a reaped child is gone. The
+    // check reads the pid without touching the child, so it cannot reap
+    // what the stop left behind.
+    assert!(
+        process_exited(child.id()),
+        "the stopped child is reaped, not left as a zombie"
+    );
+}
+
+/// Whether the process is gone: the `0` probe succeeds for a zombie, so only a
+/// reaped child reads as gone. The probe goes through `fakes` (kill(2)
+/// directly, starting no process) per the signal-sites trust list.
+fn process_exited(pid: u32) -> bool {
+    !fakes::pid_alive(pid)
+}
+
+/// The checked-in `git` stand-in whose roots scan hangs, and the pid file it
+/// records beside the repository: the recorded pid proves the read reached
+/// the scan, and the stall lets the test cancel it there. The fixture is
+/// committed, so the test never executes a file it wrote in the same run
+/// (`docs/testing.md`, "Waits and timeouts").
+fn hanging_roots_git(home: &Path) -> (String, PathBuf) {
+    let program =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-git-hanging-roots/git");
+    let pid_file = home.join(".fake-roots.pid");
+    (
+        program
+            .to_str()
+            .expect("the fixture path is UTF-8")
+            .to_owned(),
+        pid_file,
+    )
+}
+
+/// Spins until the roots scan records its hung child: the recorded pid is
+/// the signal the scan started, so the test ends on it, never on a clock.
+/// The cap only fails a runaway scan instead of hanging on it.
+fn await_roots_scan(pid_file: &Path) {
+    for _ in 0..10_000_000 {
+        if let Ok(pid) = fs::read_to_string(pid_file)
+            && !pid.trim().is_empty()
+        {
+            return;
+        }
+        std::thread::yield_now();
+    }
+    panic!("the roots scan never recorded its child");
+}
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the test observes process time where a fake clock passes vacuously: it ends on the cancelled read's return, and the bound only names the prompt-cancel edge"
+)]
+#[test]
+fn root_commits_cancelled_mid_run_kills_its_git_and_reaps_it() {
+    let home = repo("worktree-roots-cancel-mid-run");
+    let (program, pid_file) = hanging_roots_git(home.path());
+    let cancel = std::sync::Arc::new(AtomicBool::new(false));
+    let thread_cancel = std::sync::Arc::clone(&cancel);
+    let pid_path = pid_file.clone();
+    let setter = thread::spawn(move || {
+        await_roots_scan(&pid_path);
+        thread_cancel.store(true, Ordering::SeqCst);
+    });
+    // A fake clock advances past the bound while polling a child that only
+    // the cancel stops, so the read would time out instead of cancelling:
+    // the process clock keeps the cancel as the only way out.
+    let started = std::time::Instant::now();
+    let roots = root_commits_with_cancel(
+        program.as_str(),
+        &support::clock::System,
+        WORKSPACE_IDENTITY_BOUND,
+        home.path(),
+        &cancel,
+    );
+    let elapsed = started.elapsed();
+    setter.join().unwrap();
+    assert_eq!(roots, None, "cancelling the roots scan records no roots");
+    assert!(
+        elapsed < WORKSPACE_IDENTITY_BOUND,
+        "the cancel stops the scan instead of waiting out its bound: {elapsed:?}"
+    );
+    let pid: u32 = fs::read_to_string(&pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .expect("the scan records its child's pid");
+    assert!(
+        process_exited(pid),
+        "the cancelled scan reaps its git child"
+    );
+}
+
+#[test]
+fn root_commits_cancelled_before_start_spawns_no_git() {
+    let home = repo("worktree-roots-cancel-before-start");
+    let (program, pid_file) = hanging_roots_git(home.path());
+    let cancel = AtomicBool::new(true);
+    assert_eq!(
+        root_commits_with_cancel(
+            program.as_str(),
+            &support::clock::System,
+            WORKSPACE_IDENTITY_BOUND,
+            home.path(),
+            &cancel,
+        ),
+        None,
+        "a scan cancelled before starting records no roots"
+    );
+    assert!(
+        !pid_file.exists(),
+        "a scan cancelled before starting spawns no git child"
     );
 }

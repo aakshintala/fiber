@@ -300,24 +300,7 @@ jobs:
       - name: Set the fiber crate version to the nightly version
         env:
           VERSION: ${{ needs.nightly-preflight.outputs.nightly-version }}
-        run: |
-          set -euo pipefail
-          # The checkout edit below is never committed: it sets the version
-          # the nightly binary reports before the locked build reads it.
-          [ -n "${VERSION:-}" ] || { printf 'release: %s\n' "no nightly version from nightly-preflight." >&2; exit 1; }
-          perl -pi -e 's/^version = ".*"/version = "$ENV{VERSION}"/' crates/main/Cargo.toml
-          perl -pi -e 's/^version = ".*"/version = "$ENV{VERSION}"/ if $last; $last = /^name = "main"$/' Cargo.lock
-          toml_version=$(awk '
-            /^\[package\]/{ package = 1; next }
-            /^\[/{ package = 0 }
-            package && /^version = "/{ gsub(/"/, ""); print $3; exit }
-          ' crates/main/Cargo.toml)
-          [ "$toml_version" = "$VERSION" ] || { printf 'release: %s\n' "crates/main/Cargo.toml holds $toml_version, not $VERSION; refusing to build 0.0.0." >&2; exit 1; }
-          lock_version=$(awk '
-            /^name = "main"$/{ found = 1; next }
-            found && /^version = "/{ gsub(/"/, ""); print $3; exit }
-          ' Cargo.lock)
-          [ "$lock_version" = "$VERSION" ] || { printf 'release: %s\n' "Cargo.lock holds $lock_version for package main, not $VERSION; refusing to build 0.0.0." >&2; exit 1; }
+        run: scripts/release-stamp-version "$VERSION"
       - name: Build the release binaries
         env:
           FIBER_RELEASE_BUILD: "1"
@@ -570,6 +553,8 @@ jobs:
           # The gate selects everything by diffing against the root commit,
           # which a shallow checkout does not hold.
           fetch-depth: 0
+      - name: Set the fiber crate version to the nightly version
+        run: scripts/release-stamp-version "$VERSION"
       - name: Install the toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
@@ -1370,6 +1355,51 @@ jobs:
             gh issue comment --repo "$GITHUB_REPOSITORY" "$number" --body-file body.md
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file body.md
+          fi
+
+  nightly-failure:
+    name: Nightly failure issue
+    # Every scheduled nightly job but the update check, which files its own
+    # issue (docs/ci.md, "Nightly failures").
+    needs:
+      - nightly-preflight
+      - nightly-build
+      - nightly-assets
+      - nightly-gate
+      - macos-sign
+      - nightly-publish
+      - nightly-site
+      - linux-x86_64-benchmarks
+      - benchmark-linux
+      - benchmark-macos
+    if: >-
+      always() && github.event_name == 'schedule' &&
+      (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    runs-on: ubuntu-24.04
+    # New, so a generous bound for two GitHub API calls (docs/ci.md, "Job time limits").
+    timeout-minutes: 5
+    # Only this job writes issues. It checks nothing out and runs no Fiber
+    # code, so nothing under test can reach the token.
+    permissions:
+      issues: write
+    steps:
+      - name: Open or comment on the nightly failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Nightly release failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "- `\(.key)`: \(.value.result)"')
+          # shellcheck disable=SC2016 # the backticks are literal markdown in the issue body.
+          printf 'The scheduled nightly at `%s` failed: %s\n\nJobs not green:\n\n%s\n\nRed main goes first (`docs/workflow.md`, "Merging").\n' \
+            "$GITHUB_SHA" "$RUN_URL" "$failed" > body.md
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "in:title \"$TITLE\"" --json number,title \
+            -q "map(select(.title == \"$TITLE\")) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment --repo "$GITHUB_REPOSITORY" "$number" --body-file body.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --label bug --body-file body.md
           fi
 
   rehearsal:

@@ -857,6 +857,13 @@ judge an answer it gave.
 
 ## Sessions on the sockets
 
+These refusals stop a session's agent from answering or steering its own
+session by accident, through a command that runs below the session, such as
+its shell tool or a `fiber ask` it started. They are not a boundary against an
+agent that sets out to get past them. The agent's tools run as the person's
+account, and a process they start can leave the session's process tree, for
+example through `setsid` or a detached server, and then counts as outside.
+
 When a process connects to the hub's local socket or a session's socket, the
 operating system says which process it is (`LOCAL_PEERPID` on macOS,
 `SO_PEERCRED` on Linux). The hub, or the session, walks that process's

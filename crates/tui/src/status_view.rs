@@ -82,6 +82,8 @@ pub(crate) fn frame(facts: &Facts<'_>, list: List) -> Frame {
     Frame {
         footer_action: true,
         joins: Vec::new(),
+        split_body: None,
+        title_accessory: None,
         chrome: None,
         title: "Status".to_owned(),
         command: "/status".to_owned(),

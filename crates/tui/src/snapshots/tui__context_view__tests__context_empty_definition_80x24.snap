@@ -1,0 +1,28 @@
+---
+source: crates/tui/src/context_view_tests.rs
+expression: definition_screen
+---
+ Tool definition · empty-definition  /context
+
+  {}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+↑↓/PgUp/PgDn scroll · Esc back

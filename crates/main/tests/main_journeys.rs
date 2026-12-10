@@ -1455,7 +1455,7 @@ fn wheel_read_call(n: usize, path: &str) -> fakes::Response {
 /// under the wheel, never the hidden conversation. Evidence for #3578,
 /// whose parent let the wheel reach the wrong surface.
 #[test]
-fn wheel_over_each_swapped_view_scrolls_that_view() {
+fn wheel_over_each_swapped_view_scrolls_that_view_and_context_result_enter_jumps_to_call() {
     const SWAPPED_HEADER_ROWS: u16 = 1;
     const OVERLAY_TOP_EDGE_AND_PAD_ROWS: u16 = 2;
     const PICKER_CONTROL_ROWS: u16 = 2;
@@ -1716,6 +1716,43 @@ fn wheel_over_each_swapped_view_scrolls_that_view() {
                 grid.rows[usize::from(mark_row)],
                 mark_text,
                 "the context wheel left the conversation's scroll"
+            );
+            // Reopen the view to exercise Enter on its largest-result row.
+            let context_frame = run.output().len();
+            run.write(b"/context\r");
+            run.wait_bytes(context_frame, FRAME_END, "the reopened context frame");
+            run.wait_screen("the reopened context", |grid| {
+                shows(grid, "Context") && shows(grid, "system prompt")
+            });
+            // The first focus stop is system prompt, then definitions, results,
+            // and the largest result. Enter must reveal the originating call.
+            for _ in 0..3 {
+                run.write(b"\x1b[B");
+            }
+            let selected = run.wait_screen("the largest context result selected", |grid| {
+                grid.text_at("read c5.txt")
+                    .is_some_and(|(_, row)| (0..120).any(|column| grid.cell(column, row).inverse))
+            });
+            assert!(
+                selected.text_at("read c5.txt").is_some_and(|(_, row)| {
+                    (0..120).any(|column| selected.cell(column, row).inverse)
+                }),
+                "the largest result is selected: {:?}",
+                selected.rows
+            );
+            run.write(b"\r");
+            let grid = run.wait_screen("the originating call after context closes", |grid| {
+                grid.rows
+                    .iter()
+                    .any(|row| row.contains("read") && row.contains("c5.txt"))
+                    && grid.rows.iter().all(|row| !row.contains("/context"))
+            });
+            assert!(
+                grid.rows
+                    .iter()
+                    .any(|row| row.contains("read") && row.contains("c5.txt")),
+                "the originating call is visible: {:?}",
+                grid.rows
             );
             quit_journey(run);
         }),

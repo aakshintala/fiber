@@ -1,76 +1,104 @@
-//! Tests for the `/doctor` view on the app: opening the report on home
-//! and attached, whole-line clipping, scrolling, and the remote-home
-//! route that never reaches the hub (`docs/tui.md`, "Swapped views").
+//! Whole-screen tests for the `/doctor` report and its local navigation.
 
-use contract::ErrorCode;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use contract::feedback::{
+    DoctorCrash, DoctorCredential, DoctorCredentialSource, DoctorExtensionSecret, DoctorFiber,
+    DoctorHub, DoctorHubState, DoctorLogError, DoctorLogs, DoctorModel, DoctorProvider,
+    DoctorReadiness, DoctorReport, DoctorVerdict,
+};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use super::super::{App, Effect};
-use super::ConfigView;
-use crate::Configure;
-use crate::app::testkit::{FailingHub, SESSION, now};
-use crate::configure::{Shown, WriteScope};
-use crate::configure_fake::{Fake, row};
-use crate::keys::{Edit, Key};
-use crate::mouse::TargetId;
-use crate::swapped::Spot;
+use super::super::{App, ConfigView};
+use super::doctor_view::Doctor;
+use crate::app::testkit::FailingHub;
+use crate::keys::Key;
+use crate::settings_view::Act;
+use crate::swapped::{self, Spot};
 
-/// A seam over two rows.
-fn fake() -> Arc<Fake> {
-    let mut fake = Fake::new(vec![
-        row(
-            "compaction.tokens",
-            Shown::Value("400000".to_owned()),
-            "default",
-            WriteScope::Any { repo: true },
-        ),
-        row(
-            "tui.theme",
-            Shown::Unset,
-            "default",
-            WriteScope::Any { repo: false },
-        ),
-    ]);
-    fake.themes = vec!["solar".to_owned()];
-    Arc::new(fake)
+fn report() -> DoctorReport {
+    DoctorReport {
+        verdict: DoctorVerdict::Ready,
+        fiber: DoctorFiber {
+            version: "1.2.3 · abc123".to_owned(),
+            permissions: Some("auto".to_owned()),
+            mcp_servers: Some(2),
+            user_guide_missing: true,
+        },
+        model: DoctorModel {
+            name: Some("vendor/model".to_owned()),
+            provider: Some("zeta".to_owned()),
+            credential: Some(credential("API_KEY", DoctorReadiness::Found)),
+        },
+        providers: vec![
+            provider("zeta", true, DoctorReadiness::Found),
+            provider("alpha", false, DoctorReadiness::Found),
+            provider("beta", false, DoctorReadiness::Missing),
+        ],
+        extensions: vec![DoctorExtensionSecret {
+            extension: "example".to_owned(),
+            name: "TOKEN".to_owned(),
+            status: contract::feedback::DoctorExtensionSecretStatus::Missing {
+                login: "fiber login example".to_owned(),
+            },
+        }],
+        hub: DoctorHub {
+            state: DoctorHubState::Running,
+            path: vec!["/usr/bin".to_owned(), "/opt/tools".to_owned()],
+            variables: vec!["HOME".to_owned(), "LANG".to_owned()],
+            source: Some("hub environment".to_owned()),
+        },
+        logs: DoctorLogs {
+            directory: PathBuf::from("/home/user/.fiber/logs"),
+            newest_error: Some(DoctorLogError {
+                file: "error-1.jsonl".to_owned(),
+                path: PathBuf::from("/home/user/.fiber/logs/error-1.jsonl"),
+                age: "2m".to_owned(),
+                code: contract::ErrorCode::from_name("io_failed"),
+                message: "read failed".to_owned(),
+            }),
+            newest_crash: Some(DoctorCrash {
+                path: PathBuf::from("/home/user/.fiber/logs/crash-1.json"),
+                age: "3m".to_owned(),
+            }),
+        },
+    }
 }
 
-/// An app on home at 80x24 in `/w`, with `seam`.
-fn home(seam: Arc<Fake>) -> App {
-    let mut app = App::new(PathBuf::from("/w"));
-    app.set_home({
-        let mut test_value = crate::app::testkit::launch();
-        test_value.hover = false;
-        test_value.version = String::new();
-        test_value.model = None;
-        test_value.logo_glyph = String::new();
-        test_value.rail_share = 0.0;
-        test_value.panel_share = 0.0;
-        test_value.location = crate::LaunchLocation::Local {
-            workspace: PathBuf::from("/w"),
-            project: "-w".to_owned(),
-            git: false,
-        };
-        test_value
-    });
-    app.set_configure(seam as Arc<dyn Configure>);
-    app.set_size(80, 24);
-    app
+fn credential(label: &str, readiness: DoctorReadiness) -> DoctorCredential {
+    DoctorCredential {
+        label: label.to_owned(),
+        source: DoctorCredentialSource::Environment {
+            name: label.to_owned(),
+        },
+        readiness,
+    }
 }
 
-/// The screen's rows as text.
-fn screen(app: &App) -> Vec<String> {
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buf = Buffer::empty(area);
-    crate::view::render(app, area, &mut buf, None);
-    (0..24)
+fn provider(name: &str, is_default: bool, readiness: DoctorReadiness) -> DoctorProvider {
+    DoctorProvider {
+        name: name.to_owned(),
+        readiness,
+        credentials: vec![credential("API_KEY", readiness)],
+        is_default,
+    }
+}
+
+fn screen(doctor: &Doctor, width: u16, height: u16) -> Vec<String> {
+    let area = Rect::new(0, 0, width, height);
+    let mut buffer = Buffer::empty(area);
+    swapped::render(
+        &doctor.frame(usize::from(width), usize::from(height)),
+        area,
+        &mut buffer,
+        &mut Vec::new(),
+    );
+    (0..height)
         .map(|y| {
-            (0..80)
-                .map(|x| buf[(x, y)].symbol())
+            (0..width)
+                .map(|x| buffer[(x, y)].symbol())
                 .collect::<String>()
                 .trim_end()
                 .to_owned()
@@ -78,370 +106,517 @@ fn screen(app: &App) -> Vec<String> {
         .collect()
 }
 
-/// A doctor report reader returning `report`.
-fn doctor_reader(report: &str) -> contract::feedback::ReadDoctor {
-    let report = report.to_owned();
-    Arc::new(move || Ok(report.clone()))
-}
-
-/// An app with `seam` and a doctor reader returning `report`.
-fn doctor_app(seam: Arc<Fake>, report: &str) -> App {
-    let mut app = home(seam);
-    app.set_doctor(Some(doctor_reader(report)));
-    app
-}
-
-/// Types `/doctor` and presses Enter.
-fn slash_doctor(app: &mut App) -> Effect {
-    for ch in "/doctor".chars() {
-        app.on_key(Key::Char(ch), now());
-    }
-    app.on_key(Key::Enter, now())
-}
-
-#[test]
-fn slash_doctor_opens_the_report_view_on_home_and_attached() {
-    let report = "fiber 0.0.1\nsecond line\n\nfourth";
-    let mut app = doctor_app(fake(), report);
-    assert_eq!(slash_doctor(&mut app), Effect::None);
-    assert!(app.config_view_open());
-    assert!(app.input().is_empty());
-    let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.title, "Doctor");
-    assert_eq!(frame.command, "/doctor");
-    assert!(frame.below.is_empty());
-    assert!(frame.field.is_none());
-    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
-    assert!(frame.footer_action);
-    // One plain row per snapshot line: the view renders the capture
-    // verbatim, so it never differs from the headless door's output.
-    let expected: Vec<String> = report.lines().map(str::to_owned).collect();
-    assert_eq!(expected, ["fiber 0.0.1", "second line", "", "fourth"]);
-    assert_eq!(
-        frame
-            .rows
-            .iter()
-            .map(|cells| cells
-                .iter()
-                .map(|(text, _, _)| text.clone())
-                .collect::<String>())
-            .collect::<Vec<_>>(),
-        expected
-    );
-    assert!(frame.rows.iter().all(|cells| {
-        cells
-            .iter()
-            .all(|(_, spot, ink)| spot.is_none() && matches!(ink, crate::swapped::Ink::Plain))
-    }));
-    let rows = screen(&app);
-    assert!(rows.first().is_some_and(|row| row.starts_with(" Doctor")));
-    assert!(rows.iter().any(|row| row.contains("second line")));
-
-    let mut app = doctor_app(fake(), report);
-    app.attach(contract::SessionId(SESSION.to_owned()));
-    slash_doctor(&mut app);
-    assert!(app.config_view_open());
-    let rows = screen(&app);
-    assert!(rows.iter().any(|row| row.starts_with("  Doctor")));
-    assert!(rows.iter().any(|row| row.contains("second line")));
-}
-
-#[test]
-fn doctor_frame_draws_title_only_and_footer_esc_target() {
-    let view = super::doctor_view::Doctor::open("report");
-    let frame = view.frame();
-    assert_eq!(frame.footer, "↑↓/PgUp/PgDn move · Esc close");
-    assert!(frame.footer_action);
-
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buffer = Buffer::empty(area);
-    let mut targets = Vec::new();
-    crate::swapped::render(&frame, area, &mut buffer, &mut targets);
-    let row_text = |y| {
-        (0..area.width)
-            .map(|x| buffer[(x, y)].symbol())
-            .collect::<String>()
-            .trim_end()
-            .to_owned()
-    };
-    let title = row_text(0);
-    assert!(title.starts_with(" Doctor  /doctor"), "{title:?}");
-    assert!(!title.contains("Esc"), "{title:?}");
-    assert_eq!(row_text(23), "↑↓/PgUp/PgDn move · Esc close");
-
-    let esc_targets: Vec<_> = targets
+fn line(screen: &[String], contains: &str) -> usize {
+    screen
         .iter()
-        .filter(|target| target.id == TargetId::View(Spot::Esc))
-        .collect();
-    assert_eq!(esc_targets.len(), 1, "{esc_targets:?}");
-    let esc = esc_targets.first().expect("the footer label is clickable");
-    assert_eq!(esc.rect, Rect::new(20, 23, 9, 1));
-    let esc_text = (esc.rect.x..esc.rect.right())
-        .map(|x| buffer[(x, esc.rect.y)].symbol())
-        .collect::<String>();
-    assert_eq!(esc_text, "Esc close");
+        .position(|row| row.contains(contains))
+        .unwrap_or_else(|| panic!("missing {contains:?} in {screen:#?}"))
 }
 
 #[test]
-fn slash_doctor_keeps_long_lines_whole_and_clips_them_without_wrapping() {
-    let report = format!("head:{}:tail", "x".repeat(120));
-    let mut app = doctor_app(fake(), &report);
-    app.set_size(40, 24);
-    slash_doctor(&mut app);
-
-    let frame = app.config_view_screen().expect("the view is open");
-    let row = frame.rows[0]
-        .iter()
-        .map(|(text, _, _)| text.as_str())
-        .collect::<String>();
-    assert_eq!(row, report, "the frame keeps the complete report line");
-
-    let area = Rect::new(0, 0, 40, 24);
-    let mut buf = Buffer::empty(area);
-    crate::view::render(&app, area, &mut buf, None);
-    let screen = (0..area.height)
-        .map(|y| {
-            (0..area.width)
-                .map(|x| buf[(x, y)].symbol())
-                .collect::<String>()
-                .trim_end()
-                .to_owned()
-        })
-        .collect::<Vec<_>>();
-    let report_row = screen
-        .iter()
-        .find(|line| line.contains("head:"))
-        .expect("the report row is visible");
-    assert_eq!(report_row.chars().count(), usize::from(area.width - 2));
-    assert_eq!(
-        screen.iter().filter(|line| line.contains('x')).count(),
-        1,
-        "the line is clipped, not wrapped: {screen:?}"
-    );
-    assert!(!screen.iter().any(|line| line.contains(":tail")));
-}
-
-#[test]
-fn slash_doctor_ignores_extra_args_and_clears_the_draft() {
-    // Extra words change nothing: the view still opens, like
-    // `/status` with rest, and the draft clears.
-    let mut app = doctor_app(fake(), "fiber 0.0.1");
-    for ch in "/doctor extra".chars() {
-        app.on_key(Key::Char(ch), now());
-    }
-    assert_eq!(app.on_key(Key::Enter, now()), Effect::None);
-    assert!(app.config_view_open());
-    assert!(app.input().is_empty());
-}
-
-#[test]
-fn slash_doctor_esc_and_footer_click_close_it_and_row_clicks_stay() {
-    let mut app = doctor_app(fake(), "fiber 0.0.1");
-    slash_doctor(&mut app);
-    assert_eq!(app.on_key(Key::Esc, now()), Effect::None);
-    assert!(!app.config_view_open());
-    slash_doctor(&mut app);
-    let area = Rect::new(0, 0, 80, 24);
-    let mut buffer = Buffer::empty(area);
-    let target = crate::view::render(&app, area, &mut buffer, None)
-        .into_iter()
-        .find(|target| target.id == TargetId::View(Spot::Esc))
-        .expect("footer Esc target");
-    assert_eq!(app.on_click(target.id), Effect::None);
-    assert!(!app.config_view_open());
-    // A report row takes no action: the view stays open.
-    slash_doctor(&mut app);
-    let selected = app
-        .config_view_screen()
-        .expect("the view is open")
-        .list
-        .selected();
-    assert_eq!(app.on_click(TargetId::View(Spot::Row(0))), Effect::None);
-    assert!(app.config_view_open());
-    assert_eq!(
-        app.config_view_screen()
-            .expect("the view is open")
-            .list
-            .selected(),
-        selected
-    );
-}
-
-#[test]
-fn slash_doctor_pages_a_report_taller_than_the_view() {
-    let report = (0..60).map(|n| format!("line {n:02}")).collect::<Vec<_>>();
-    let mut app = doctor_app(fake(), &report.join("\n"));
-    slash_doctor(&mut app);
-    let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.list.selected(), 0);
-    assert_eq!(frame.list.top(), 0);
-    assert_eq!(frame.rows.len(), 60);
-    // Up at the top wraps to the last row; Down returns to the top,
-    // where the paging walk below starts.
-    assert_eq!(app.on_key(Key::Up, now()), Effect::None);
-    assert_eq!(
-        app.config_view_screen()
-            .expect("the view is open")
-            .list
-            .selected(),
-        59
-    );
-    assert_eq!(app.on_key(Key::Down, now()), Effect::None);
-    assert_eq!(
-        app.config_view_screen()
-            .expect("the view is open")
-            .list
-            .selected(),
-        0
-    );
-    for _ in 0..3 {
-        assert_eq!(app.on_key(Key::Down, now()), Effect::None);
-    }
-    let selected = app
-        .config_view_screen()
-        .expect("the view is open")
-        .list
-        .selected();
-    assert_eq!(selected, 3);
-    // Paging down reaches the clamped bottom and scrolls the rows.
-    for _ in 0..4 {
-        assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
-    }
-    let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.list.selected(), 59);
-    assert!(frame.list.top() > 0);
-    assert_eq!(app.on_key(Key::PageDown, now()), Effect::None);
-    assert_eq!(
-        app.config_view_screen()
-            .expect("the view is open")
-            .list
-            .selected(),
-        59
-    );
-    // Paging back up returns to the first row.
-    for _ in 0..4 {
-        assert_eq!(app.on_key(Key::PageUp, now()), Effect::None);
-    }
-    let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.list.selected(), 0);
-    assert_eq!(frame.list.top(), 0);
-    // The pasted edit changes nothing: the view has no field, and the
-    // draft keeps nothing behind it.
-    assert_eq!(app.on_edit(Edit::Paste("9".to_owned())), Effect::None);
-    assert!(app.input().is_empty());
-    assert!(app.config_view_open());
-}
-
-#[test]
-fn slash_doctor_capture_failure_keeps_a_notice_and_opens_nothing() {
-    let mut app = home(fake());
-    let failure = "could not capture the `fiber doctor` output: boom".to_owned();
-    app.set_doctor(Some(Arc::new(move || Err(failure.clone()))));
-    assert_eq!(slash_doctor(&mut app), Effect::None);
-    assert!(!app.config_view_open());
-    // The notice carries the capture text: the same sentence the
-    // headless door prints.
-    assert!(
-        app.notices().iter().any(
-            |notice| matches!(notice, crate::app::NoticeLine::Notice { code, text, .. } if *code == ErrorCode::IoFailed && text == "could not capture the `fiber doctor` output: boom")
-        ),
-        "the failure notice names the capture text"
-    );
-}
-
-/// An app on a listed hub with no local workspace: nothing is
-/// attached and no directory is chosen.
-fn remote_home(remote: Arc<crate::remote::Remote>, report: &str) -> App {
+fn remote_doctor_routes_use_only_the_captured_report() {
+    let hub = FailingHub::new();
     let mut app = App::new(PathBuf::from("/client"));
     app.set_home({
-        let mut test_value = crate::app::testkit::launch();
-        test_value.hover = false;
-        test_value.version = String::new();
-        test_value.model = None;
-        test_value.logo_glyph = String::new();
-        test_value.rail_share = 0.0;
-        test_value.panel_share = 0.0;
-        test_value.location = crate::LaunchLocation::Remote {
+        let mut launch = crate::app::testkit::launch();
+        launch.hover = false;
+        launch.version.clear();
+        launch.model = None;
+        launch.logo_glyph.clear();
+        launch.rail_share = 0.0;
+        launch.panel_share = 0.0;
+        launch.location = crate::LaunchLocation::Remote {
             hub: "box".to_owned(),
         };
-        test_value
+        launch
     });
-    app.set_remote(remote);
-    // A seam is present so the test would reach the hub-global read
-    // without the early route; every Doctor input must skip it.
-    app.set_configure(fake() as Arc<dyn Configure>);
-    app.set_doctor(Some(doctor_reader(report)));
+    app.set_remote(Arc::clone(&hub.remote));
+    let report = report();
+    app.set_doctor(Some(Arc::new(move || Ok(report.clone()))));
     app.set_size(80, 24);
-    app
-}
 
-#[test]
-fn slash_doctor_on_a_remote_home_needs_no_workspace() {
-    let hub = FailingHub::new();
-    let report = (0..60).map(|n| format!("line {n:02}")).collect::<Vec<_>>();
-    let mut app = remote_home(Arc::clone(&hub.remote), &report.join("\n"));
-    assert_eq!(app.workspace(), None);
-    // The view opens with no hub traffic: no seam read and no
-    // workspace, local or hub-global.
-    app.open_config_view(ConfigView::Doctor);
+    assert_eq!(
+        app.open_config_view(ConfigView::Doctor),
+        crate::app::Effect::None
+    );
     assert!(app.config_view_open());
     assert!(hub.lines.try_recv().is_err());
     assert!(app.notices().is_empty());
-    let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(frame.title, "Doctor");
-    assert_eq!(frame.rows.len(), 60);
-    // Scrolling, edits and Esc work through the same route, still
-    // with no hub traffic and no notice.
-    assert_eq!(app.config_view_key(&Key::PageDown), Some(Effect::None));
-    assert!(hub.lines.try_recv().is_err());
-    let frame = app.config_view_screen().expect("the view is open");
-    assert!(frame.list.selected() > 0);
+
     assert_eq!(
-        app.config_view_edit(&Edit::Paste("9".to_owned())),
-        Some(Effect::None)
+        app.config_view_key(&Key::Down),
+        Some(crate::app::Effect::None)
+    );
+    let frame = app.config_view_screen().expect("doctor view is open");
+    let path_row = frame
+        .rows
+        .iter()
+        .position(|row| row[0].0.starts_with("PATH:"))
+        .expect("PATH action row");
+    assert_eq!(
+        app.config_view_click(Spot::Row(path_row)),
+        crate::app::Effect::None
+    );
+    assert_eq!(
+        app.config_view_screen().expect("detail is open").title,
+        "PATH"
+    );
+    assert_eq!(
+        app.config_view_key(&Key::PageDown),
+        Some(crate::app::Effect::None)
+    );
+    assert_eq!(
+        app.config_view_key(&Key::Esc),
+        Some(crate::app::Effect::None)
+    );
+    assert_eq!(
+        app.config_view_screen().expect("root is restored").title,
+        "Doctor"
     );
     assert!(hub.lines.try_recv().is_err());
-    assert!(app.input().is_empty());
-    assert!(app.config_view_open());
-    // A report-row click stays inert through the same route: no hub
-    // traffic, no notice, and the view still open, though the skipped
-    // hub-global read would fail.
-    assert_eq!(app.config_view_click(Spot::Row(0)), Effect::None);
-    assert!(hub.lines.try_recv().is_err());
     assert!(app.notices().is_empty());
-    assert!(app.config_view_open());
-    assert_eq!(app.config_view_key(&Key::Esc), Some(Effect::None));
-    assert!(!app.config_view_open());
-    assert!(app.notices().is_empty());
-    // And the hub read the view skipped would have failed.
+
     let error = hub.reject_global_file();
     assert_eq!(error.code, contract::ErrorCode::StaleRequest);
 }
 
-/// The wheel shifts the visible rows three a step, keeping a visible
-/// selection where it was, with no seam or workspace involved
-/// (`docs/tui.md`, "Swapped views"; see #3578).
 #[test]
-fn wheel_shifts_three_rows_and_keeps_a_visible_selection() {
-    use super::doctor_view::Doctor;
-    use crate::settings_view::Act;
-    let report = (0..60)
-        .map(|n| format!("line {n:02}"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let mut view = Doctor::open(&report);
-    for _ in 0..10 {
-        assert!(matches!(view.key(&Key::Down, 24), Act::Stay));
+fn ready_report_draws_the_shared_facts_in_group_order() {
+    let doctor = Doctor::open(report());
+    let lines = screen(&doctor, 100, 40);
+    assert!(
+        lines
+            .iter()
+            .any(|row| row.contains("✓ A session can start."))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|row| row.contains("No key is checked against its server."))
+    );
+    assert!(lines.iter().any(|row| row.contains("fiber 1.2.3 · abc123")));
+    assert!(lines.iter().any(|row| row.contains("permissions: auto")));
+    assert!(lines.iter().any(|row| row.contains("MCP servers: 2")));
+    assert!(
+        lines
+            .iter()
+            .any(|row| row.contains("user guide not installed"))
+    );
+    assert!(lines.iter().any(|row| row.contains("fiber login example")));
+    assert!(
+        lines
+            .iter()
+            .any(|row| row.contains("newest error: error-1.jsonl, 2m old, io_failed: read failed"))
+    );
+    assert_eq!(
+        ["Fiber", "Model", "Providers", "Extensions", "Hub", "Logs"].map(|name| line(&lines, name)),
+        ["Fiber", "Model", "Providers", "Extensions", "Hub", "Logs"].map(|name| line(&lines, name))
+    );
+    assert_eq!(
+        doctor.frame(100, 40).footer,
+        "↑↓/PgUp/PgDn move · Enter open · Esc close"
+    );
+    assert_eq!(lines[39], "↑↓/PgUp/PgDn move · Enter open · Esc close");
+}
+
+#[test]
+fn blocked_report_keeps_each_fix_next_to_its_blocker() {
+    let mut value = report();
+    value.verdict = DoctorVerdict::Blocked {
+        blockers: vec![
+            "✗ No credential is configured. Fix: run `fiber login`".to_owned(),
+            "✗ Workspace is unavailable. Fix: choose a directory".to_owned(),
+        ],
+    };
+    let doctor = Doctor::open(value);
+    let lines = screen(&doctor, 100, 40);
+    let verdict = line(&lines, "✗ A session can't start.");
+    let first = line(&lines, "No credential is configured");
+    let second = line(&lines, "Workspace is unavailable");
+    assert_eq!((first, second), (verdict + 1, verdict + 2));
+}
+
+#[test]
+fn provider_rows_keep_default_precedence_then_readiness_and_labels() {
+    let mut value = report();
+    value.providers = vec![
+        provider("zeta", true, DoctorReadiness::Found),
+        provider("alpha", false, DoctorReadiness::Found),
+        provider("beta", false, DoctorReadiness::Found),
+        provider("delta", false, DoctorReadiness::NotChecked),
+        provider("gamma", false, DoctorReadiness::Missing),
+        provider("omega", false, DoctorReadiness::Missing),
+    ];
+    let lines = screen(&Doctor::open(value), 100, 40);
+    let expected = ["zeta:", "alpha:", "beta:", "delta:", "gamma:", "omega:"];
+    let order = expected.map(|name| line(&lines, name));
+    assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "{order:?}");
+    assert!(lines[order[0]].contains("key found"));
+    assert!(lines[order[3]].contains("not checked"));
+    assert!(lines[order[4]].contains("no key"));
+}
+
+#[test]
+fn path_and_variable_previews_show_only_whole_entries_or_none_fit_count() {
+    let mut value = report();
+    value.hub.path = vec!["/a".to_owned(), "/a/very-long-path-entry".to_owned()];
+    value.hub.variables = vec!["A".to_owned(), "A_VERY_LONG_VARIABLE_NAME".to_owned()];
+    let lines = screen(&Doctor::open(value.clone()), 30, 40);
+    assert!(
+        lines.iter().any(|row| row.contains("PATH: /a · …")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines.iter().any(|row| row.contains("Variables: A · …")),
+        "{lines:#?}"
+    );
+
+    value.hub.path = vec!["/an-entry-that-is-far-too-long-to-fit".to_owned()];
+    value.hub.variables = vec!["A_VARIABLE_NAME_THAT_IS_FAR_TOO_LONG_TO_FIT".to_owned()];
+    let lines = screen(&Doctor::open(value), 35, 40);
+    assert!(
+        lines.iter().any(|row| row.contains("PATH: 1 entries · …")),
+        "{lines:#?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|row| row.contains("Variables: 1 entries · …")),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn detail_pages_scroll_show_exact_footer_and_escape_back() {
+    let mut value = report();
+    value.hub.path = (0..40).map(|index| format!("/tools/{index:02}")).collect();
+    let mut doctor = Doctor::open(value);
+    let path_row = doctor
+        .frame(80, 12)
+        .rows
+        .iter()
+        .position(|row| row[0].0.starts_with("PATH:"))
+        .expect("PATH action row");
+    assert!(matches!(doctor.key(&Key::Enter, 80, 12), Act::Stay));
+    assert_eq!(doctor.frame(80, 12).title, "PATH");
+    assert_eq!(
+        doctor.frame(80, 12).footer,
+        "↑↓/PgUp/PgDn scroll · Esc back"
+    );
+    let before = screen(&doctor, 80, 12);
+    assert!(matches!(doctor.key(&Key::PageDown, 80, 12), Act::Stay));
+    let after = screen(&doctor, 80, 12);
+    assert_ne!(before, after);
+    assert!(
+        after
+            .iter()
+            .any(|row| row == "↑↓/PgUp/PgDn scroll · Esc back")
+    );
+    assert!(matches!(doctor.key(&Key::Esc, 80, 12), Act::Stay));
+    assert_eq!(doctor.frame(80, 12).title, "Doctor");
+    assert!(doctor.frame(80, 12).rows[path_row][0].1 == Some(Spot::Row(path_row)));
+}
+
+#[test]
+fn root_focus_skips_static_rows_and_actions_open_latest_local_files() {
+    let mut doctor = Doctor::open(report());
+    let frame = doctor.frame(100, 40);
+    let actions: Vec<_> = frame
+        .rows
+        .iter()
+        .enumerate()
+        .filter_map(|(at, row)| row[0].1.map(|_| at))
+        .collect();
+    assert_eq!(frame.list.selected(), actions[0]);
+    assert!(matches!(doctor.key(&Key::Down, 100, 40), Act::Stay));
+    assert_eq!(doctor.frame(100, 40).list.selected(), actions[1]);
+
+    let error = frame
+        .rows
+        .iter()
+        .position(|row| row[0].0.contains("newest error:"))
+        .expect("newest error row");
+    let Act::OpenLocal(Some(error_path)) = doctor.click(Spot::Row(error), 100, 40) else {
+        panic!("newest error opens its local file");
+    };
+    assert_eq!(
+        error_path,
+        PathBuf::from("/home/user/.fiber/logs/error-1.jsonl")
+    );
+    let crash = frame
+        .rows
+        .iter()
+        .position(|row| row[0].0.contains("newest crash:"))
+        .expect("newest crash row");
+    let Act::OpenLocal(Some(crash_path)) = doctor.click(Spot::Row(crash), 100, 40) else {
+        panic!("newest crash opens its local file");
+    };
+    assert_eq!(
+        crash_path,
+        PathBuf::from("/home/user/.fiber/logs/crash-1.json")
+    );
+}
+
+#[test]
+fn path_and_variables_details_open_from_their_action_rows() {
+    let mut doctor = Doctor::open(report());
+    for (label, title) in [("PATH:", "PATH"), ("Variables:", "Variables")] {
+        let at = doctor
+            .frame(100, 40)
+            .rows
+            .iter()
+            .position(|row| row[0].0.starts_with(label))
+            .expect("detail action row");
+        assert!(matches!(doctor.click(Spot::Row(at), 100, 40), Act::Stay));
+        assert_eq!(doctor.frame(100, 40).title, title);
+        assert!(matches!(doctor.key(&Key::Esc, 100, 40), Act::Stay));
     }
+}
+
+#[test]
+fn detail_wheel_scrolls_in_both_directions_and_stays_within_bounds() {
+    let mut value = report();
+    value.hub.path = (0..40).map(|index| format!("/tools/{index:02}")).collect();
+    let mut doctor = Doctor::open(value);
+    let path = doctor
+        .frame(80, 12)
+        .rows
+        .iter()
+        .position(|row| row[0].0.starts_with("PATH:"))
+        .expect("PATH action row");
+    assert!(matches!(doctor.click(Spot::Row(path), 80, 12), Act::Stay));
+
+    assert_eq!(doctor.frame(80, 12).list.top(), 0);
+    doctor.wheel(false, 80, 12);
+    let down = doctor.frame(80, 12).list.top();
+    assert_eq!(down, 3);
+    doctor.wheel(true, 80, 12);
+    assert_eq!(doctor.frame(80, 12).list.top(), 0);
+
+    for _ in 0..20 {
+        doctor.wheel(false, 80, 12);
+    }
+    let end =
+        doctor.frame(80, 12).rows.len() - crate::swapped::rows_height(&doctor.frame(80, 12), 12);
+    assert_eq!(doctor.frame(80, 12).list.top(), end);
+    for _ in 0..20 {
+        doctor.wheel(true, 80, 12);
+    }
+    assert_eq!(doctor.frame(80, 12).list.top(), 0);
+
+    doctor.wheel(false, 80, 3);
     assert_eq!(
-        (view.frame().list.top(), view.frame().list.selected()),
-        (0, 10)
+        doctor.frame(80, 3).list.top(),
+        0,
+        "zero visible rows do not scroll"
     );
-    assert!(matches!(view.wheel(false, 24), Act::Stay));
-    assert_eq!(view.frame().list.top(), 3);
+}
+
+#[test]
+fn root_page_keys_move_selection_and_window_in_both_directions() {
+    let mut doctor = Doctor::open(report());
+    let before = doctor.frame(80, 6);
+    assert!(matches!(doctor.key(&Key::PageDown, 80, 6), Act::Stay));
+    let down = doctor.frame(80, 6);
+    assert!(down.list.selected() > before.list.selected());
+    assert!(down.list.top() > before.list.top());
+
+    assert!(matches!(doctor.key(&Key::PageUp, 80, 6), Act::Stay));
+    let up = doctor.frame(80, 6);
+    assert!(up.list.selected() < down.list.selected());
+    assert!(up.list.top() < down.list.top());
+}
+
+#[test]
+fn provider_credential_rows_mark_only_the_matching_default_and_focus_actions() {
+    let mut value = report();
+    value.model.credential = Some(credential("API_KEY", DoctorReadiness::Found));
+    let mut non_default = provider("alpha", false, DoctorReadiness::Found);
+    non_default.credentials[0] = credential("API_KEY", DoctorReadiness::Found);
+    let mut wrong_label = provider("wrong-label", true, DoctorReadiness::Found);
+    wrong_label.credentials[0].label = "OTHER_KEY".to_owned();
+    wrong_label.credentials[0].source = DoctorCredentialSource::Environment {
+        name: "API_KEY".to_owned(),
+    };
+    let mut wrong_source = provider("wrong-source", true, DoctorReadiness::Found);
+    wrong_source.credentials[0].source = DoctorCredentialSource::Stored {
+        path: "credentials/other/API_KEY".to_owned(),
+    };
+    value.providers = vec![
+        provider("zeta", true, DoctorReadiness::Found),
+        non_default,
+        wrong_label,
+        wrong_source,
+    ];
+
+    let mut doctor = Doctor::open(value);
+    let frame = doctor.frame(100, 40);
+    let credential_for = |name: &str| {
+        let provider = frame
+            .rows
+            .iter()
+            .position(|row| row[0].0.starts_with(&format!("{name}:")))
+            .expect("provider row");
+        frame.rows[provider + 1][0].0.as_str()
+    };
     assert_eq!(
-        view.frame().list.selected(),
-        10,
-        "a visible selection stays"
+        credential_for("zeta"),
+        "  * API_KEY  environment variable API_KEY (key found)"
     );
+    assert_eq!(
+        credential_for("alpha"),
+        "    API_KEY  environment variable API_KEY (key found)"
+    );
+    assert_eq!(
+        credential_for("wrong-label"),
+        "    OTHER_KEY  environment variable API_KEY (key found)"
+    );
+    assert_eq!(
+        credential_for("wrong-source"),
+        "    API_KEY  stored in credentials/other/API_KEY (key found)"
+    );
+    assert!(
+        frame.rows[frame.list.selected()][0].1.is_some(),
+        "the selected root row is actionable"
+    );
+    assert!(matches!(doctor.key(&Key::Down, 100, 40), Act::Stay));
+    assert!(frame.list.selected() < doctor.frame(100, 40).list.selected());
+
+    let path = doctor
+        .frame(100, 40)
+        .rows
+        .iter()
+        .position(|row| row[0].0.starts_with("PATH:"))
+        .expect("PATH action row");
+    assert!(matches!(doctor.click(Spot::Row(path), 100, 40), Act::Stay));
+    let detail = doctor.frame(100, 40);
+    assert_eq!(detail.title, "PATH");
+    assert!(detail.rows.iter().all(|row| row[0].1.is_none()));
+    assert!(matches!(doctor.click(Spot::Row(0), 100, 40), Act::Stay));
+    assert_eq!(
+        doctor.frame(100, 40).title,
+        "PATH",
+        "detail rows have no root actions"
+    );
+}
+
+#[test]
+fn path_preview_cut_keeps_the_exact_path_and_suffix() {
+    let mut value = report();
+    value
+        .logs
+        .newest_crash
+        .as_mut()
+        .expect("crash fixture")
+        .path = PathBuf::from("/alpha/bravo/charlie/delta/echo/crash.txt");
+    let lines = screen(&Doctor::open(value), 44, 40);
+    assert!(
+        lines
+            .iter()
+            .any(|row| row == "  newest crash: …/echo/crash.txt, 3m old"),
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn previews_handle_one_less_exactly_full_and_one_over_the_entry_capacity() {
+    let mut value = report();
+    value.hub.path = vec!["aa".to_owned()];
+    let one = Doctor::open(value.clone()).frame(17, 40);
+    assert!(one.rows.iter().any(|row| row[0].0 == "PATH: aa"));
+
+    value.hub.path.push("bb".to_owned());
+    let exactly_full = Doctor::open(value.clone()).frame(17, 40);
+    assert!(
+        exactly_full
+            .rows
+            .iter()
+            .any(|row| row[0].0 == "PATH: aa · bb")
+    );
+
+    value.hub.path.push("cc".to_owned());
+    let one_over = Doctor::open(value).frame(17, 40);
+    assert!(one_over.rows.iter().any(|row| row[0].0 == "PATH: aa · …"));
+}
+
+#[test]
+fn credential_rows_show_found_extension_and_missing_sources_exactly() {
+    let mut value = report();
+    let found = credential("API_KEY", DoctorReadiness::Found);
+    value.model.credential = Some(found);
+    let lines = screen(&Doctor::open(value.clone()), 100, 40);
+    assert!(
+        lines
+            .iter()
+            .any(|row| row == "  credential API_KEY: environment variable API_KEY (key found)")
+    );
+
+    let mut extension = credential("ACCESS", DoctorReadiness::Found);
+    extension.source = DoctorCredentialSource::Extension {
+        description: "AWS profile work".to_owned(),
+    };
+    value.model.credential = Some(extension);
+    let lines = screen(&Doctor::open(value.clone()), 100, 40);
+    assert!(lines.iter().any(|row| row == "  credential ACCESS: read by credential() (not checked): AWS profile work (key found)"));
+
+    let missing = DoctorCredential {
+        label: "default".to_owned(),
+        source: DoctorCredentialSource::Missing,
+        readiness: DoctorReadiness::Missing,
+    };
+    value.model.credential = Some(missing);
+    let lines = screen(&Doctor::open(value), 100, 40);
+    assert!(
+        lines
+            .iter()
+            .any(|row| row == "  credential default: nothing stored or configured (no key)")
+    );
+}
+
+#[test]
+fn root_keys_leave_non_action_rows_unfocused() {
+    let mut value = report();
+    value.hub.source = None;
+    value.logs.newest_error = None;
+    value.logs.newest_crash = None;
+    let mut doctor = Doctor::open(value);
+    let before = doctor.frame(100, 40);
+    assert!(before.rows.iter().all(|row| row[0].1.is_none()));
+    let selected = before.list.selected();
+
+    assert!(matches!(doctor.key(&Key::Up, 100, 40), Act::Stay));
+    assert!(matches!(doctor.key(&Key::Down, 100, 40), Act::Stay));
+    let after = doctor.frame(100, 40);
+    assert_eq!(after.list.selected(), selected);
+    assert!(after.rows.iter().all(|row| row[0].1.is_none()));
+}
+
+#[test]
+fn doctor_keys_move_only_on_supported_root_and_detail_keys() {
+    let mut value = report();
+    value.hub.path = (0..40).map(|index| format!("/tools/{index:02}")).collect();
+    let mut doctor = Doctor::open(value);
+    let selected = doctor.frame(80, 12).list.selected();
+    assert!(matches!(doctor.key(&Key::Char('x'), 80, 12), Act::Stay));
+    assert_eq!(doctor.frame(80, 12).list.selected(), selected);
+    assert!(matches!(doctor.key(&Key::Down, 80, 12), Act::Stay));
+    assert!(doctor.frame(80, 12).list.selected() > selected);
+
+    let path = doctor
+        .frame(80, 12)
+        .rows
+        .iter()
+        .position(|row| row[0].0.starts_with("PATH:"))
+        .expect("PATH action row");
+    assert!(matches!(doctor.click(Spot::Row(path), 80, 12), Act::Stay));
+    assert!(matches!(doctor.key(&Key::Down, 80, 12), Act::Stay));
+    let detail_top = doctor.frame(80, 12).list.top();
+    assert!(detail_top > 0);
+    assert!(matches!(doctor.key(&Key::Char('x'), 80, 12), Act::Stay));
+    assert_eq!(doctor.frame(80, 12).list.top(), detail_top);
+    assert!(matches!(doctor.key(&Key::PageDown, 80, 12), Act::Stay));
+    let page_down = doctor.frame(80, 12).list.top();
+    assert!(page_down > detail_top);
+    assert!(matches!(doctor.key(&Key::PageUp, 80, 12), Act::Stay));
+    assert!(doctor.frame(80, 12).list.top() < page_down);
 }

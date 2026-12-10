@@ -9,7 +9,9 @@
     reason = "test code"
 )]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use contract::ErrorCode;
@@ -624,4 +626,256 @@ fn report_child(signalled: bool) {
         let code = report(&signals, crate::failed(ErrorCode::IoFailed, "x"));
         std::process::exit(code);
     });
+}
+
+/// Drives the fake clock for a `finish` under test and rescues it when the
+/// code under test diverges, so a mutant fails the test instead of hanging
+/// the suite. The driver advances the clock to exactly `until` once `finish`
+/// parks (settling the write first when `settle` holds), wakes it, then
+/// watches for the test's return on `returned`. Any divergence — no park, a
+/// wrong park, a bound the advance overshoots, or a `finish` that never
+/// returns — marks `rescued` and releases `finish` through the shared flag,
+/// and the test fails on `rescued`.
+///
+/// No wall-clock bound decides a pass: the advance moves on `finish`'s park
+/// signal and the watch ends on the test's return signal. The patience
+/// bounds only how long a diverged run takes to fail (`docs/testing.md`,
+/// "Waits and timeouts").
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the driver observes process time where a fake clock passes vacuously: every wait ends on the code under test (park, return), and the patience bounds only cap how long a diverged run takes to fail"
+)]
+fn drive_identity_finish(
+    clock: Arc<fakes::clock::FakeClock>,
+    test_thread: std::thread::ThreadId,
+    until: std::time::Instant,
+    done: Arc<(Mutex<bool>, Condvar)>,
+    rescued: Arc<AtomicBool>,
+    returned: mpsc::Receiver<()>,
+    settle: bool,
+) {
+    // Bounded patience for the park: a slow runner only delays the advance,
+    // which moves on the first park whatever the wall clock reads.
+    const ADVANCE_PAUSE: Duration = Duration::from_secs(10);
+    const ADVANCE_PATIENCE: Duration = Duration::from_secs(30);
+    const WATCH_PATIENCE: Duration = Duration::from_secs(25);
+    const RESCUE_ROUND: Duration = Duration::from_secs(10);
+    let patience = std::time::Instant::now();
+    let advanced = loop {
+        // The test may return without `finish` ever parking (a wait the
+        // mutant removed): leaving then keeps no thread behind.
+        if returned.try_recv().is_ok() {
+            return;
+        }
+        let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            clock.try_advance_when_parked(
+                Some(until),
+                Some(test_thread),
+                Duration::from_secs(1),
+                ADVANCE_PAUSE,
+            )
+        }));
+        match attempt {
+            Ok(Ok(_)) => break true,
+            Ok(Err(fakes::clock::Miss::NoPark)) if patience.elapsed() < ADVANCE_PATIENCE => {}
+            _ => break false,
+        }
+    };
+    if advanced {
+        if settle {
+            *support::lock(&done.0) = true;
+        }
+        done.1.notify_all();
+        if returned.recv_timeout(WATCH_PATIENCE).is_ok() {
+            return;
+        }
+    }
+    // Releases a diverged `finish` whatever sense its wait uses: most waits
+    // release on the set flag, an inverted one on the cleared flag. The test
+    // fails on `rescued`, so the rounds only bound a failure's duration.
+    for settled in [true, false, true] {
+        rescued.store(true, Ordering::SeqCst);
+        *support::lock(&done.0) = settled;
+        done.1.notify_all();
+        if returned.recv_timeout(RESCUE_ROUND).is_ok() {
+            return;
+        }
+    }
+}
+
+/// The identity write under test: a log, a workspace nothing reads, and a
+/// frozen clock. The returned guard keeps the directories alive; the worker
+/// is each test's to assemble, past the `finish` seam under test.
+fn identity_write_for_test(
+    name: &str,
+) -> (
+    Arc<super::WorkspaceIdentityWrite>,
+    Arc<fakes::clock::FakeClock>,
+    fakes::TempDir,
+) {
+    use contract::SessionId;
+
+    let home = fakes::TempDir::new(name);
+    let sessions = home.path().join("projects/-p/sessions");
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn contract::clock::Clock> = Arc::clone(&clock) as _;
+    let id = SessionId("s_0123456789abcdef".to_owned());
+    let log = Arc::new(log::Log::create(&sessions, id, Arc::clone(&timed)).unwrap());
+    let workspace = home.path().join("workspace");
+    (
+        Arc::new(super::WorkspaceIdentityWrite::new(log, workspace, timed)),
+        clock,
+        home,
+    )
+}
+
+#[test]
+fn identity_write_finish_waits_for_a_late_worker_instead_of_cancelling_it() {
+    use contract::clock::Clock as _;
+
+    let (write, clock, _home) = identity_write_for_test("main-identity-finish-late");
+
+    // The fake clock is frozen, so this is the same instant `finish`
+    // computes its deadline from below.
+    let until = clock.now() + Duration::from_secs(1);
+    // The driver completes the write only after `finish` parks its
+    // one-second wait, so the wait path runs on every run: replacing the
+    // wait with an immediate cancel leaves the write unfinished. The joined
+    // worker is already done; the driver only moves the fake clock.
+    let worker_clock = Arc::clone(&clock);
+    let done = Arc::new((Mutex::new(false), Condvar::new()));
+    let thread_done = Arc::clone(&done);
+    let rescued = Arc::new(AtomicBool::new(false));
+    let thread_rescued = Arc::clone(&rescued);
+    let (returned_tx, returned_rx) = mpsc::channel();
+    let test_thread = std::thread::current().id();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let parked = std::thread::Builder::new()
+        .name("fiber-test-identity-parked-worker".to_owned())
+        .spawn(|| {})
+        .unwrap();
+    std::thread::Builder::new()
+        .name("fiber-test-identity-driver".to_owned())
+        .spawn(move || {
+            drive_identity_finish(
+                worker_clock,
+                test_thread,
+                until,
+                thread_done,
+                thread_rescued,
+                returned_rx,
+                true,
+            );
+        })
+        .unwrap();
+    *support::lock(&write.worker) = Some(super::IdentityWorker {
+        cancel: Arc::clone(&cancel),
+        done,
+        join: parked,
+    });
+
+    // `finish` returns once the driver settles it: the return itself ends
+    // the test, so no wall-clock wait guards the join and a loaded runner
+    // cannot cut it short.
+    write.finish();
+    // The driver may have left on a diverged run; its exit is recorded in
+    // `rescued`, asserted below.
+    match returned_tx.send(()) {
+        Ok(()) => {}
+        Err(_) => {
+            // The driver already left: `rescued` says whether it diverged.
+        }
+    }
+    assert!(
+        !rescued.load(Ordering::SeqCst),
+        "the late write settled without a rescue"
+    );
+    assert!(
+        !cancel.load(Ordering::SeqCst),
+        "a worker that finishes inside the one-second wait is not cancelled"
+    );
+    assert!(
+        support::lock(&write.worker).is_none(),
+        "finish takes the worker"
+    );
+}
+
+#[test]
+fn identity_write_finish_at_the_exact_second_bound_cancels_without_waiting_again() {
+    use contract::clock::Clock as _;
+
+    let (write, clock, _home) = identity_write_for_test("main-identity-finish-bound");
+
+    // The fake clock is frozen, so this is the same instant `finish`
+    // computes its deadline from below.
+    let until = clock.now() + Duration::from_secs(1);
+    // The driver moves the clock to exactly the deadline while `finish`
+    // parks it, then wakes it with the write still unfinished: `<` leaves
+    // at once, while `<=` waits again. The joined worker is already done;
+    // the driver only moves the fake clock.
+    let worker_clock = Arc::clone(&clock);
+    let done = Arc::new((Mutex::new(false), Condvar::new()));
+    let thread_done = Arc::clone(&done);
+    let rescued = Arc::new(AtomicBool::new(false));
+    let thread_rescued = Arc::clone(&rescued);
+    let (returned_tx, returned_rx) = mpsc::channel();
+    let test_thread = std::thread::current().id();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let parked = std::thread::Builder::new()
+        .name("fiber-test-identity-parked-worker".to_owned())
+        .spawn(|| {})
+        .unwrap();
+    std::thread::Builder::new()
+        .name("fiber-test-identity-driver".to_owned())
+        .spawn(move || {
+            drive_identity_finish(
+                worker_clock,
+                test_thread,
+                until,
+                thread_done,
+                thread_rescued,
+                returned_rx,
+                false,
+            );
+        })
+        .unwrap();
+    *support::lock(&write.worker) = Some(super::IdentityWorker {
+        cancel: Arc::clone(&cancel),
+        done: Arc::clone(&done),
+        join: parked,
+    });
+
+    // `finish` returns without a second wait: the clock reads exactly the
+    // deadline with the write still unfinished, so the return itself ends
+    // the test and a loaded runner cannot cut it short.
+    write.finish();
+    // The driver may have left on a diverged run; its exit is recorded in
+    // `rescued`, asserted below.
+    match returned_tx.send(()) {
+        Ok(()) => {}
+        Err(_) => {
+            // The driver already left: `rescued` says whether it diverged.
+        }
+    }
+    assert!(
+        !rescued.load(Ordering::SeqCst),
+        "the bound settled without a rescue"
+    );
+    assert_eq!(
+        clock.now(),
+        until,
+        "the bound cancels at exactly the deadline, moving no further time"
+    );
+    assert!(
+        !*support::lock(&done.0),
+        "the write is still unfinished when the bound cancels it"
+    );
+    assert!(
+        cancel.load(Ordering::SeqCst),
+        "reaching the one-second bound with no write cancels the worker"
+    );
+    assert!(
+        support::lock(&write.worker).is_none(),
+        "finish takes the worker"
+    );
 }

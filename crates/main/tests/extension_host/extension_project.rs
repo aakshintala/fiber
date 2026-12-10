@@ -101,6 +101,29 @@ fn second_workspace(setup: &Setup) -> PathBuf {
     workspace
 }
 
+struct RunWithoutOptionalWorkspaceIdentity(Run);
+
+impl RunWithoutOptionalWorkspaceIdentity {
+    fn kinds(&self) -> Vec<&str> {
+        // `Run::kinds` also sets aside independently triggered lines.
+        let _identity_free =
+            support::workspace_identity::kinds_without_optional_workspace_identity(&self.0.lines);
+        self.0
+            .kinds()
+            .into_iter()
+            .filter(|kind| *kind != "workspace_identified")
+            .collect()
+    }
+}
+
+impl std::ops::Deref for RunWithoutOptionalWorkspaceIdentity {
+    type Target = Run;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 fn names(run: &Run) -> Vec<&str> {
     run.first("extensions_loaded")["payload"]["extensions"]
         .as_array()
@@ -370,6 +393,7 @@ fn git_worktrees_share_project_scope() {
             );
             let run = ask(&setup, &b, "fake/m");
             assert_eq!(run.code, Some(0));
+            let run = RunWithoutOptionalWorkspaceIdentity(run);
             assert_eq!(run.kinds(), HELLO_KINDS);
             assert_eq!(names(&run), ["acme", "fake"]);
             assert!(!a.join(".fiber").exists());

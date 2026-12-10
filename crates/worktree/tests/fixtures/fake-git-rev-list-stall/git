@@ -1,0 +1,4 @@
+#!/bin/sh
+# A `git` stand-in whose roots read stalls: every invocation sleeps past the
+# injected-clock bound, so `root_commits` records no identity.
+exec sleep 600

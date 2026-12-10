@@ -236,7 +236,8 @@ diagnostics; the budget stays on peak RSS. The keeper benchmark likewise reports
 RssAnon and RssFile with peak RSS as non-gating diagnostics. fsyncs are the session's `fdatasync` calls, counted
 with strace in one more run of the busy turn, which is never a timing or
 memory sample, and log bytes are the size of `events.jsonl`, so both are
-exact.
+exact. Each busy turn carries one background compaction note after its context
+enters the background window, and the row checks count that note separately.
 
 Linux x86_64 gates every pull request, and the backstop on `main` measures
 the same benchmarks. On a pull request the head and base binaries run only

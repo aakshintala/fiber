@@ -48,6 +48,30 @@
       "base_url": "https://api.meta.ai/v1",
       "context_window": 1048576,
       "cost": {
+        "cache_read": 0.002,
+        "input": 0.07,
+        "output": 0.35
+      },
+      "extra_body": {
+        "include": [
+          "reasoning.encrypted_content",
+          "web_search_call.results"
+        ]
+      },
+      "id": "muse-ember-1.1",
+      "input": [
+        "text",
+        "image"
+      ],
+      "max_output_tokens": 524288,
+      "name": "Muse Ember 1.1",
+      "protocol": "openai-responses",
+      "web_search": "web_search"
+    },
+    {
+      "base_url": "https://api.meta.ai/v1",
+      "context_window": 1048576,
+      "cost": {
         "cache_read": 0.15,
         "input": 1.25,
         "output": 4.25
@@ -216,6 +240,10 @@
   "models_dev": {
     "pins": {
       "muse-ember-1.0": [
+        "extra_body",
+        "web_search"
+      ],
+      "muse-ember-1.1": [
         "extra_body",
         "web_search"
       ],

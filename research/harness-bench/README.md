@@ -4,12 +4,42 @@ This directory prepares the Harbor side of a local comparison between Fiber and 
 
 ## Scope and selected tasks
 
+The bullets below record the earlier two-task setup in issue #4697. The full-run scope for #5795 follows them.
+
 The later comparison covers the two public tasks selected in issue #4697:
 
 - `terminal-bench/regex-log`
 - `datacurve/anko-typed-variable-bindings`
 
 This work prepares Harbor only. It does not build a Pier adapter or run any task. The wider 30-task FrontierHarness Eval v1.0 run is later work, after Codex quota allows.
+
+### Full Harbor run for #5795
+
+This run covers the 21 Terminal-Bench tasks assigned to Harbor in FrontierHarness Eval v1.0. Each task runs three times per arm:
+
+- `terminal-bench/build-cython-ext`
+- `terminal-bench/chess-best-move`
+- `terminal-bench/code-from-image`
+- `terminal-bench/constraints-scheduling`
+- `terminal-bench/db-wal-recovery`
+- `terminal-bench/dna-insert`
+- `terminal-bench/extract-elf`
+- `terminal-bench/gcode-to-text`
+- `terminal-bench/git-leak-recovery`
+- `terminal-bench/kv-store-grpc`
+- `terminal-bench/largest-eigenval`
+- `terminal-bench/log-summary-date-ranges`
+- `terminal-bench/merge-diff-arc-agi-task`
+- `terminal-bench/modernize-scientific-stack`
+- `terminal-bench/multi-source-data-merger`
+- `terminal-bench/openssl-selfsigned-cert`
+- `terminal-bench/polyglot-c-py`
+- `terminal-bench/regex-log`
+- `terminal-bench/sanitize-git-repo`
+- `terminal-bench/sqlite-db-truncate`
+- `terminal-bench/vulnerable-secret`
+
+The list comes from `benchmark.json` in FrontierHarness Eval v1.0 at frozen reference `e837a70bd6beb4e72eeeda62dd06e3bd34f6cb63`. The nine DeepSWE tasks belong to #5821 and run through Pier, not these Harbor adapters.
 
 ## Pinned environment
 
@@ -39,6 +69,8 @@ Some Terminal-Bench tasks allow internet (regex-log does), so the trial enforces
 
 Run both harnesses with their sandbox enabled first. If Docker's seccomp profile prevents Landlock inside the task container, run both harnesses with sandboxing disabled and record the reason. This parity check has not been run.
 
+For the #5795 full run, skip the sandbox-on-first probe. That separate measurement belongs to [#4697](https://github.com/aakshintala/fiber/issues/4697). RULING-5795-1 requires both arms to run with the sandbox off; record that off/off parity in the full-run results.
+
 ## Token usage
 
 `read_usage.py` reads Fiber's JSONL event log. It selects `usage_recorded` events, keeps the latest event for each `generation_id`, then sums `input`, `cache_read`, and `output` from the retained events. Missing or malformed token counts print as `unavailable`, not zero. Fiber defines one `usage_recorded` event per model call and the token fields in `docs/events.md:940-961`; the latest-per-generation fold is defined in `docs/events.md` under “Usage and notices.”
@@ -59,6 +91,8 @@ output: 9
 
 ## Trial steps
 
+The steps below document the earlier two-task trial. For #5795, use the full-run procedure below; it covers the 21 listed tasks with three samples per arm and checks quota before each cell.
+
 Do not run these steps until the owner approves Harbor copying `~/.codex/auth.json` into each task container and completes the local logins. This change did not run a login, probe, or trial.
 
 At trial time Harbor's built-in Codex agent copies ~/.codex/auth.json into each task container (mode 600). The copy goes away with the container. This behavior is in Harbor v0.28.0's `harbor/agents/installed/codex.py`.
@@ -76,6 +110,10 @@ At trial time Harbor's built-in Codex agent copies ~/.codex/auth.json into each 
 3. [pending the owner's answer on the auth.json copy (yard console, from surveyor) and the owner's Codex logins] Dry-run one arm-task pair per arm: the adapter's HTTP HEAD probe must see an `HTTP/` reply from `chatgpt.com` and an empty reply from `example.com`, and abort otherwise before any model call. The dry run also catches a step-level `[agent]` shadow, since the probe's control reply aborts before any model call.
 4. [pending the owner's answer on the auth.json copy (yard console, from surveyor) and the owner's Codex logins] From the repository root, run `bash research/harness-bench/run_trials.sh` to run both tasks through Fiber and Harbor's built-in Codex agent, one `harbor run -p <copy>` per arm-task pair against a local copy whose `task.toml` carries that arm's `[agent]` override. The script sets no `[environment]`/`[verifier]` network key and passes no environment/verifier/`--allow-agent-host` flag, so setup and the verifier keep each task's own network.
 5. [pending the owner's answer on the auth.json copy (yard console, from surveyor) and the owner's Codex logins] After each complete trial, record its pass or fail result, token counts, wall time, and arm-task allowlist in the tables below. For Fiber's token counts, run `python3 research/harness-bench/read_usage.py PATH_TO_EVENTS.jsonl`. Do not infer results from incomplete runs.
+
+### Full run for #5795
+
+After the required local logins and a live quota check, switchyard runs `bash research/harness-bench/run_trials.sh`. Set `BENCH_QUOTA_BIN` to the quota script before starting. The runner creates `expected-cells.tsv` for the 126 expected cells and checks quota before every pending Harbor cell. A successful cell is removed from the manifest, so a rerun skips completed cells. At 39% or lower it exits 75 (`EX_TEMPFAIL`) with the remaining manifest retained. A missing or unparsable Weekly line, or a failed quota command, exits nonzero with the remaining manifest retained. Run both arms with the sandbox off. Do not publish a cross-arm comparison until all 126 cells have terminal records.
 
 Note for switchyard's Codex steps: Harbor's built-in codex arm uploads `auth.json` only when `CODEX_FORCE_AUTH_JSON=1` or `CODEX_AUTH_JSON_PATH` is set (`harbor/agents/installed/codex.py:2158-2159`), so set one of them when running the Codex steps in `run_trials.sh`.
 

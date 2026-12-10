@@ -1215,7 +1215,7 @@ fn the_tools_footer_names_keys_and_the_last_row_says_what_the_rebuild_costs() {
     let frame = tools_view(Some(84_000), Some(priced("a/b", Some(3_690_000))));
     assert_eq!(
         frame.footer,
-        "↑↓ move · ←→ switch · Space toggle · Esc close"
+        "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close"
     );
     assert_eq!(
         frame.below.last().map(String::as_str),
@@ -1275,7 +1275,7 @@ fn the_tools_last_row_prices_the_status_model_over_the_preamble() {
     let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(
         frame.footer,
-        "↑↓ move · ←→ switch · Space toggle · Esc close"
+        "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close"
     );
     assert_eq!(
         frame.below.last().map(String::as_str),
@@ -1308,7 +1308,7 @@ fn the_tools_last_row_counts_only_the_session_on_screen() {
     let frame = app.config_view_screen().expect("the view is open");
     assert_eq!(
         frame.footer,
-        "↑↓ move · ←→ switch · Space toggle · Esc close"
+        "↑↓/PgUp/PgDn move · ←→ switch · Space toggle · Esc close"
     );
     assert_eq!(
         frame.below.last().map(String::as_str),
@@ -3106,13 +3106,38 @@ fn a_credential_switch_answer_leaves_the_model_wait_alone() {
     assert_eq!(app.outbox.waiting(&switch_id), None);
 }
 
-/// The wheel over the doctor view scrolls the view's list, never the
-/// conversation under it (`docs/tui.md`, "Swapped views"; see #3578).
+/// The wheel over the doctor view stays within its local report and never
+/// scrolls the conversation under it (`docs/tui.md`, "Swapped views").
 #[test]
-fn wheel_over_doctor_scrolls_the_list_not_the_conversation() {
+fn wheel_over_doctor_stays_with_the_report_not_the_conversation() {
     let mut app = attached(fake());
-    let report = (0..60).map(|n| format!("line {n:02}")).collect::<Vec<_>>();
-    let report = report.join("\n");
+    let report = contract::feedback::DoctorReport {
+        verdict: contract::feedback::DoctorVerdict::Ready,
+        fiber: contract::feedback::DoctorFiber {
+            version: "0.0.1".to_owned(),
+            permissions: Some("auto".to_owned()),
+            mcp_servers: Some(0),
+            user_guide_missing: false,
+        },
+        model: contract::feedback::DoctorModel {
+            name: Some("fake/m".to_owned()),
+            provider: Some("fake".to_owned()),
+            credential: None,
+        },
+        providers: Vec::new(),
+        extensions: Vec::new(),
+        hub: contract::feedback::DoctorHub {
+            state: contract::feedback::DoctorHubState::NotRunning,
+            path: vec!["/usr/bin".to_owned()],
+            variables: Vec::new(),
+            source: Some("hub environment".to_owned()),
+        },
+        logs: contract::feedback::DoctorLogs {
+            directory: PathBuf::from("/home/fiber/logs"),
+            newest_error: None,
+            newest_crash: None,
+        },
+    };
     app.set_doctor(Some(Arc::new(move || Ok(report.clone()))));
     app.set_size(80, 24);
     app.on_wheel(&wheel(10, 5, false));
@@ -3121,25 +3146,23 @@ fn wheel_over_doctor_scrolls_the_list_not_the_conversation() {
     assert!(app.config_view_open(), "the doctor view opened");
     let top = app.top();
     assert!(top.is_some(), "opening keeps the scrolled conversation");
-    for _ in 0..3 {
-        app.on_key(Key::Down, now());
-    }
+    app.on_key(Key::Down, now());
     let frame = app.config_view_screen().expect("the view is open");
-    let before = frame.list.selected();
-    assert!(frame.rows.len() >= before + 4, "the list fits three steps");
-    let shown_top = frame.list.top();
+    let selected = frame.list.selected();
+    assert!(
+        frame
+            .rows
+            .get(selected)
+            .is_some_and(|row| row[0].1.is_some())
+    );
     app.on_wheel(&wheel(10, 5, true));
     assert_eq!(app.top(), top, "the wheel left the conversation");
     let frame = app.config_view_screen().expect("the view is open");
-    assert_eq!(
-        frame.list.top(),
-        shown_top + 3,
-        "one wheel step shifts the visible rows three"
-    );
-    assert_eq!(
-        frame.list.selected(),
-        before,
-        "a selection still on screen stays where it was"
+    assert!(
+        frame
+            .rows
+            .get(frame.list.selected())
+            .is_some_and(|row| row[0].1.is_some())
     );
 }
 

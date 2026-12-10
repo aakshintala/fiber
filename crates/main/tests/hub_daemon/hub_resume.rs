@@ -19,7 +19,7 @@ use std::fs;
 use std::io::{BufReader, ErrorKind};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -158,6 +158,116 @@ impl Setup {
     fn project_key(&self) -> String {
         log::project_key(&worktree::project(&self.workspace()))
     }
+}
+
+fn init_identity_repo(workspace: &Path, content: &str) -> Vec<String> {
+    fs::create_dir_all(workspace).unwrap();
+    fakes::git::git(workspace, &["init", "--quiet"]);
+    fs::write(workspace.join("root.txt"), content).unwrap();
+    fakes::git::git(workspace, &["add", "root.txt"]);
+    fakes::git::git(workspace, &["commit", "--quiet", "-m", "root"]);
+    fakes::git::git(workspace, &["rev-list", "--max-parents=0", "HEAD"])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Starts a fresh ask and holds its provider response until the identity event
+/// proves the background write arrived while the session was alive.
+fn fresh_session_with_workspace_identity(setup: &Setup, server: &ProviderServer) -> String {
+    server.hold();
+    let mut command = setup.fiber_in_workspace(&["ask", "one"]);
+    let (mut child, watchdog) = support::spawn_watched(&mut command);
+    let group = child.id();
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let (err_tx, err_rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut reader = std::io::BufReader::new(stderr);
+        let mut text = String::new();
+        if let Err(error) = std::io::Read::read_to_string(&mut reader, &mut text) {
+            text.push_str(&format!("failed to read child stderr: {error}"));
+        }
+        err_tx.send(text).expect("stderr reader has a receiver");
+    });
+    let (line_tx, lines) = mpsc::channel();
+    thread::spawn(move || {
+        for line in std::io::BufRead::lines(std::io::BufReader::new(stdout)) {
+            if line_tx.send(line.unwrap()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut id = None;
+    let identified = loop {
+        let line = setup
+            .deadline
+            .recv(&lines)
+            .expect("waited for workspace_identified while the session was alive");
+        if support::is_status(&line) {
+            continue;
+        }
+        let line: Value = serde_json::from_str(&line).unwrap();
+        if line["kind"] == "session_started" {
+            id = line["session_id"].as_str().map(str::to_owned);
+        }
+        if line["kind"] == "workspace_identified" {
+            break line;
+        }
+    };
+    let id = id.expect("session_started preceded workspace_identified");
+    assert!(
+        server.await_requests(1, setup.deadline),
+        "the first prompt reached the held provider"
+    );
+    server.release();
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || done.send(child.wait()).unwrap());
+    let status = match setup.deadline.recv(&finished) {
+        Ok(status) => status.unwrap(),
+        Err(_) => support::expired(setup.deadline, group, &finished, "the fresh ask to exit"),
+    };
+    assert!(
+        !fakes::group_alive(group),
+        "the fresh ask left a process in its group behind"
+    );
+    watchdog.stand_down(setup.deadline.cleanup_phase());
+    let stderr = setup
+        .deadline
+        .recv(&err_rx)
+        .expect("waited for stderr to close");
+    assert_eq!(status.code(), Some(0), "stderr: {stderr}");
+    assert_eq!(
+        identified["payload"]["root_commits"],
+        json!(init_identity_repo_roots(&setup.workspace())),
+        "the event records the workspace roots"
+    );
+    let log = setup.log(&id);
+    assert_eq!(
+        log.iter()
+            .filter(|line| line["kind"] == "workspace_identified")
+            .count(),
+        1,
+        "one fresh session records one identity"
+    );
+    let started = log
+        .iter()
+        .position(|line| line["kind"] == "session_started")
+        .unwrap();
+    let identified = log
+        .iter()
+        .position(|line| line["kind"] == "workspace_identified")
+        .unwrap();
+    assert!(started < identified, "identity follows session_started");
+    drop(lines);
+    id
+}
+
+fn init_identity_repo_roots(workspace: &Path) -> Vec<String> {
+    fakes::git::git(workspace, &["rev-list", "--max-parents=0", "HEAD"])
+        .lines()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// A hub the test started, and every session process it starts: each
@@ -1198,6 +1308,160 @@ fn an_auto_archived_worktree_session_resumes_and_is_listed_unarchived() {
             .any(|row| { row["session_id"] == id && row["archived"] != true }),
         "resuming unarchived the row: {rows}"
     );
+    drop(client);
+    hub.lock().unwrap().take().expect("the hub ran").finish();
+}
+
+#[test]
+fn a_hub_resume_into_a_different_repository_is_refused() {
+    let setup = Setup::new_with_fr_root();
+    let workspace = setup.workspace();
+    let recorded_roots = init_identity_repo(&workspace, "original");
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let id = fresh_session_with_workspace_identity(&setup, &server);
+    let before = setup.log(&id);
+
+    fs::remove_dir_all(&workspace).unwrap();
+    let replacement_roots = init_identity_repo(&workspace, "replacement");
+    assert_ne!(
+        replacement_roots, recorded_roots,
+        "the fixture has new roots"
+    );
+
+    let hub = Arc::new(Mutex::new(None));
+    let client = connect_hub(&setup, &hub);
+    client.send(&prompt("c_prompt", &id, "two"));
+    // Either answer the hub can give this command ends the wait: the
+    // refusal on the guarded path, the acceptance when the identity guard
+    // is gone. A mutant that drops the refusal then fails on the
+    // acceptance instead of hanging until the deadline (RULING-5840-1(b)):
+    // the wait ends on the code's own signal, never at a deadline, with
+    // no wall-clock wait and no `set_var` added.
+    let rejected = until_hub(&client, "the different-repository refusal", |line| {
+        line["kind"] == "command_rejected" || acknowledges(line, "c_prompt")
+    });
+    assert_eq!(
+        rejected.len(),
+        1,
+        "no tail precedes the refusal: {rejected:?}"
+    );
+    let rejected = rejected.last().unwrap();
+    assert_eq!(rejected["payload"]["command_id"], "c_prompt");
+    assert_eq!(rejected["payload"]["code"], "io_failed");
+    let message = rejected["payload"]["message"].as_str().unwrap();
+    assert!(
+        message.contains(&workspace.display().to_string()),
+        "{message}"
+    );
+    assert!(
+        message.contains("now holds a different repository"),
+        "{message}"
+    );
+    assert_eq!(server.requests().len(), 1, "the refused prompt never ran");
+    assert_eq!(setup.log(&id), before, "the refusal wrote no session event");
+    assert!(!setup.home().join("run").join(&id).exists());
+    assert!(!setup.hub_log().contains("session_resumed"));
+    drop(client);
+    hub.lock().unwrap().take().expect("the hub ran").finish();
+}
+
+#[test]
+fn a_hub_resume_into_the_same_repository_with_a_later_commit_is_allowed() {
+    let setup = Setup::new_with_fr_root();
+    let workspace = setup.workspace();
+    let roots = init_identity_repo(&workspace, "original");
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let id = fresh_session_with_workspace_identity(&setup, &server);
+    fs::write(workspace.join("later.txt"), "later").unwrap();
+    fakes::git::git(&workspace, &["add", "later.txt"]);
+    fakes::git::git(&workspace, &["commit", "--quiet", "-m", "later"]);
+    assert_eq!(init_identity_repo_roots(&workspace), roots);
+
+    let hub = Arc::new(Mutex::new(None));
+    let client = connect_hub(&setup, &hub);
+    client.send(&subscribe_line("c_sub", &id));
+    let replay = until_hub(&client, "the subscribe acknowledgement", |line| {
+        acknowledges(line, "c_sub")
+    });
+    let sub = support::Subscribed::from_ack(Some(&id), replay.last().unwrap().clone());
+    client.send(&prompt("c_prompt", &id, "two"));
+    let mut resumed = false;
+    let mut prompted = false;
+    let turn = until_hub(&client, "the resumed turn", |line| {
+        resumed |= line["kind"] == "fiber_started" && line["payload"]["resumed"] == true;
+        prompted |= acknowledges(line, "c_prompt");
+        resumed && prompted && line["kind"] == "turn_completed"
+    });
+    assert!(
+        turn.iter()
+            .any(|line| line["kind"] == "text_completed" && line["payload"]["text"] == "Hello."),
+        "{turn:?}"
+    );
+    assert_eq!(
+        server.requests().len(),
+        2,
+        "the resumed prompt reached the provider"
+    );
+    assert_eq!(
+        setup
+            .log(&id)
+            .iter()
+            .filter(|line| line["kind"] == "workspace_identified")
+            .count(),
+        1,
+        "a resume never writes another identity"
+    );
+
+    client.send(&close(&id));
+    until_exited(&client, &setup, Some(&sub));
+    drop(client);
+    hub.lock().unwrap().take().expect("the hub ran").finish();
+}
+
+#[test]
+fn a_hub_resume_with_an_identity_and_deleted_workspace_keeps_no_longer_exists() {
+    let setup = Setup::new_with_fr_root();
+    // The live session records its getcwd, which is canonical: on macOS
+    // `/var` is a symlink to `/private/var`, so the text form mismatches.
+    let workspace = fs::canonicalize(setup.workspace()).unwrap();
+    init_identity_repo(&workspace, "original");
+    let server = ProviderServer::start([hello(), hello()]).unwrap();
+    setup.provider(&server);
+    let id = fresh_session_with_workspace_identity(&setup, &server);
+    let before = setup.log(&id);
+    let hub = Arc::new(Mutex::new(None));
+    let client = connect_hub(&setup, &hub);
+    fs::remove_dir_all(&workspace).unwrap();
+
+    client.send(&prompt("c_prompt", &id, "two"));
+    let rejected = until_hub(&client, "the missing-workspace refusal", |line| {
+        line["kind"] == "command_rejected"
+    });
+    assert_eq!(
+        rejected.len(),
+        1,
+        "no tail precedes the refusal: {rejected:?}"
+    );
+    let rejected = rejected.last().unwrap();
+    assert_eq!(rejected["payload"]["command_id"], "c_prompt");
+    assert_eq!(rejected["payload"]["code"], "io_failed");
+    assert_eq!(
+        rejected["payload"]["message"],
+        format!(
+            "Session {id} could not resume: {} no longer exists",
+            workspace.display()
+        )
+    );
+    assert_eq!(server.requests().len(), 1, "the refused prompt never ran");
+    assert_eq!(
+        setup.log(&id),
+        before,
+        "missing-workspace refusal wrote nothing"
+    );
+    assert!(!setup.home().join("run").join(&id).exists());
+    assert!(!setup.hub_log().contains("session_resumed"));
     drop(client);
     hub.lock().unwrap().take().expect("the hub ran").finish();
 }
