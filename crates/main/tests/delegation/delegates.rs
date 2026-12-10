@@ -11292,7 +11292,9 @@ fn a_parents_delegate_message_draws_a_steer_rule_in_the_delegates_card() {
     parent.release();
     // The parent's turn ends once the message call is answered, and the
     // answer comes after the steer is queued in the delegate's inbox.
-    run.turn_finished(scan_mark);
+    run.wait_screen(scan_mark, "the finished parent turn", |grid| {
+        grid.contents.contains("completed ·")
+    });
     child.release_one();
     assert!(
         child.await_requests(2, setup.deadline),
@@ -11358,7 +11360,9 @@ fn a_siblings_session_message_draws_a_labelled_rule_with_its_name_in_the_delegat
         child.await_requests(2, setup.deadline),
         "both delegates' first steps are in flight"
     );
-    run.turn_finished(scans_mark);
+    run.wait_screen(scans_mark, "the finished parent turn", |grid| {
+        grid.contents.contains("completed ·")
+    });
     let ids = started_delegates(&setup);
     let by_prompt = |prompt: &str| {
         ids.iter()
