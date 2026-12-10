@@ -277,3 +277,6 @@ crates/main/src/switch/read.rs	fiber-5583	grant	2026-12-10T05:00:38Z	roundhouse-
 crates/main/src/switch/read_tests.rs	fiber-5583	grant	2026-12-10T05:00:38Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5583-model-switch-flake	
 .github/workflows/release.yml	fiber-5877	grant	2026-12-10T06:03:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5877-nightly-publish	
 docs/releasing.md	fiber-5877	grant	2026-12-10T06:03:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5877-nightly-publish	
+crates/main/tests/session_turns/rewind.rs	fiber-5880	grant	2026-12-10T06:11:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5880-rewind-snapshots	
+crates/support/src/group_tests.rs	fiber-5880	grant	2026-12-10T06:11:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5880-rewind-snapshots	
+crates/tools/src/shell/hosted_tests.rs	fiber-5880	grant	2026-12-10T06:11:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5880-rewind-snapshots	
