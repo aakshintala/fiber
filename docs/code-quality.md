@@ -118,6 +118,7 @@ the code and the list disagree.
 | Crate | File | Why |
 |---|---|---|
 | `support` | `crates/support/src/group.rs` | `pre_exec` calls `setsid`, and for a `tty` command the `TIOCSCTTY` ioctl on fd 0, between fork and exec; on macOS, `sysctl` with `KERN_PROC_PID` reads the leader start time into a caller-sized buffer |
+| `hub` | `crates/hub/src/nofile.rs` | on macOS, `sysctlbyname` reads `kern.maxfilesperproc` into a caller-sized integer buffer, and the `sysconf(_SC_OPEN_MAX)` fallback queries the process open-file limit without pointers |
 | `tools` | `crates/tools/src/shell/command.rs` | on Linux, `pre_exec` clears close-on-exec on the inherited active hold with `fcntl` and installs the prepared Landlock and seccomp policy between fork and exec; success runs only syscalls and takes no lock, failure aborts spawn |
 | `support` | `crates/support/src/peer.rs` | on macOS, `getsockopt` with `LOCAL_PEERPID` reads the socket peer's pid from a borrowed fd, `proc_pidinfo` with `PROC_PIDT_SHORTBSDINFO` reads one process's parent pid and effective uid, and `sysctl` with `KERN_PROCARGS2` reads its argument vector into a caller-sized buffer |
 | `fakes` | `crates/fakes/src/temp_dir.rs` | on macOS, the test-only temp-dir scan uses `proc_listallpids` to fill a caller-sized pid buffer, `proc_pidinfo` with `PROC_PIDVNODEPATHINFO` to read a process's current directory, and `proc_pidpath` to fill a caller-sized executable-path buffer |
