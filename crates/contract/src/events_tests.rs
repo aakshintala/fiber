@@ -607,6 +607,7 @@ fn samples() -> Vec<(&'static str, Value)> {
         (
             "session_started",
             json!({"workspace": "/w",
+            "env": ["CLIENT_VALUE=from-client"],
             "variables": {"path": "/usr/bin:/bin", "names": ["HOME"], "source": "login_shell"},
             "parent": {"session_id": "s", "delegate_id": "j"},
             "forked_from": {"session_id": "s", "seq": 3},
@@ -2917,7 +2918,7 @@ fn an_old_rewound_line_with_jobs_still_reads() {
 
 #[test]
 fn a_session_started_omits_supervised_when_false_and_round_trips_when_true() {
-    let base = json!({"workspace": "/w",
+    let base = json!({"workspace": "/w", "env": [],
         "variables": {"path": "/usr/bin:/bin", "names": ["HOME"], "source": "login_shell"}});
     let Some(Event::SessionStarted(absent)) = read("session_started", base.clone()).unwrap() else {
         panic!("not a session_started");
