@@ -41,7 +41,7 @@ use extension_harness::{send, until_session, until_session_close};
 use fakes::{ProviderServer, Request, Response, Watchdog};
 use log::Log;
 use serde_json::{Value, json};
-use support::pty::{Grid, Run};
+use support::pty::{Grid, Mark, Run};
 use support::{Deadline, KillGroup, SessionGuard, function_call};
 
 /// Installs provider `name` with model `m` on `protocol` at `url`, with
@@ -8507,8 +8507,8 @@ fn row_focused(grid: &Grid, needle: &str) -> bool {
 /// Shift+Tab focuses the newest conversation item, Tab steps into the
 /// panel's first stop, and Down walks the panel's stops top to bottom.
 fn focus_row(run: &mut Run, needle: &str) {
-    run.write(b"\t");
-    let mut grid = run.wait_screen("the panel takes focus", |grid| {
+    let mut mark = run.write(b"\t");
+    let mut grid = run.wait_screen(mark, "the panel takes focus", |grid| {
         !focused_rows(grid).is_empty()
     });
     for _ in 0..60 {
@@ -8517,8 +8517,8 @@ fn focus_row(run: &mut Run, needle: &str) {
         }
         let before = focused_rows(&grid);
         // Down steps to the next stop, holding at the panel's end.
-        run.write(b"\x1b[B");
-        grid = run.wait_screen("focus steps down", |grid| {
+        mark = run.write(b"\x1b[B");
+        grid = run.wait_screen(mark, "focus steps down", |grid| {
             row_focused(grid, needle) || focused_rows(grid) != before
         });
     }
@@ -8569,7 +8569,7 @@ fn a_finished_delegate_opens_its_replayed_view_from_a_click_and_from_enter() {
     support::recv_answer(&feed, "c_feed", "the registered status feed");
     let mut run = Run::spawn(&setup, 160, 48, &[], &env);
     run.ready();
-    run.write(b"scan the tree\r");
+    let scan_mark = run.write(b"scan the tree\r");
     // The final parent summary carries the last usage that can move the panel.
     support::until(&feed, "the final idle parent summary", |line| {
         line["kind"] == "session_status"
@@ -8579,47 +8579,48 @@ fn a_finished_delegate_opens_its_replayed_view_from_a_click_and_from_enter() {
             && line["payload"]["delegates"] == 0
     });
     // The delegate runs to completion; finished rows start folded.
-    run.wait_screen("the final summary and folded row rendered", |grid| {
-        grid.contents.contains("1 finished ▸")
-            && grid.contents.contains("Hello.")
-            && grid
-                .rows
-                .iter()
-                .any(|row| row.contains("tokens in / out") && row.trim_end().ends_with("10 / 3"))
-    });
-    run.click_where("the finished delegates fold", |grid| {
+    run.wait_screen(
+        scan_mark,
+        "the final summary and folded row rendered",
+        |grid| {
+            grid.contents.contains("1 finished ▸")
+                && grid.contents.contains("Hello.")
+                && grid.rows.iter().any(|row| {
+                    row.contains("tokens in / out") && row.trim_end().ends_with("10 / 3")
+                })
+        },
+    );
+    let fold_mark = run.click_where("the finished delegates fold", |grid| {
         grid.text_at("1 finished ▸")
     });
-    run.wait_screen("the finished delegate row", |grid| {
+    run.wait_screen(fold_mark, "the finished delegate row", |grid| {
         grid.contents.contains(FINISHED_ROW)
     });
     // The click path: the finished Delegates-card row opens the replayed
     // transcript, not the parent's conversation.
-    run.click_where("the finished delegate row", |grid| {
+    let open_mark = run.click_where("the finished delegate row", |grid| {
         grid.text_at(FINISHED_ROW)
     });
-    run.wait_screen("the breadcrumb", |grid| grid.contents.contains("› ◆ scan"));
-    run.wait_screen("the replayed transcript", |grid| {
-        grid.contents.contains(CHILD_TEXT)
+    run.wait_screen(open_mark, "the replayed delegate view", |grid| {
+        grid.contents.contains("› ◆ scan") && grid.contents.contains(CHILD_TEXT)
     });
-    // Esc returns to the conversation with the finished row still there.
-    run.write(b"\x1b[27u");
-    run.wait_screen("the conversation back", |grid| {
+    let return_mark = run.write(b"\x1b[27u");
+    run.wait_screen(return_mark, "the conversation back", |grid| {
         grid.contents.contains(FINISHED_ROW) && !grid.contents.contains(CHILD_TEXT)
     });
     // The keyboard path: Shift+Tab enters navigate mode, Tab steps to the
     // finished row, Enter opens it through the same serial seam.
     run.write(b"\x1b[Z");
     focus_row(&mut run, FINISHED_ROW);
-    run.write(b"\r");
-    run.wait_screen("the replayed transcript again", |grid| {
+    let enter_mark = run.write(b"\r");
+    run.wait_screen(enter_mark, "the replayed transcript again", |grid| {
         grid.contents.contains(CHILD_TEXT)
     });
     // Esc returns to the conversation before quitting: the first Esc
     // clears the navigate focus the Enter path leaves, the second
     // closes the view.
-    run.write(b"\x1b[27u\x1b[27u");
-    run.wait_screen("the conversation back again", |grid| {
+    let return_mark = run.write(b"\x1b[27u\x1b[27u");
+    run.wait_screen(return_mark, "the conversation back again", |grid| {
         grid.contents.contains(FINISHED_ROW) && !grid.contents.contains(CHILD_TEXT)
     });
     drop(feed);
@@ -8744,22 +8745,20 @@ fn delegates_view_lists_every_delegate_and_opens_from_enter() {
     // stays under eight rows, so four delegates scroll.
     let mut run = Run::spawn(&setup, 120, 10, &[], &env);
     run.ready();
-    run.write(b"start the scans\r");
+    let scans_mark = run.write(b"start the scans\r");
     // The session spawns all four delegates first: Enter during the turn
     // would steer it instead of dispatching the command.
     // The announcement prints when the fourth delegate spawns, before the
     // turn's completion rows push it off the shorter viewport: catch each
     // proof on its own frame instead of demanding both on one grid.
-    run.wait_screen("the four spawned delegates", |grid| {
+    run.wait_screen(scans_mark, "the four spawned delegates", |grid| {
         grid.contents.contains("Started 4 delegates")
     });
-    run.wait_screen("the finished turn", |grid| {
-        grid.contents.contains("completed ·")
-    });
+    let _finished_mark = run.turn_finished(scans_mark);
     // The view opens over four running delegates: the gates hold every
     // child, so each row still spins.
-    run.write(b"/delegates\r");
-    let grid = run.wait_screen("the running delegates", |grid| {
+    let list_mark = run.write(b"/delegates\r");
+    let grid = run.wait_screen(list_mark, "the running delegates", |grid| {
         delegates_list_header(grid)
             && grid.contents.contains("scan one")
             && !grid.contents.contains("✓ scan one")
@@ -8771,29 +8770,29 @@ fn delegates_view_lists_every_delegate_and_opens_from_enter() {
     let mut prev = grid.contents;
     let mut downs = 0;
     while downs < 6 && !prev.contains("scan three") {
-        run.write(b"\x1b[B");
+        let movement_mark = run.write(b"\x1b[B");
         downs += 1;
         prev = run
-            .wait_screen("scrolling the delegate list down", |next| {
+            .wait_screen(movement_mark, "scrolling the delegate list down", |next| {
                 next.contents != prev
             })
             .contents;
     }
-    let grid = run.wait_screen("the third running delegate", |grid| {
+    let grid = run.wait_screen(list_mark, "the third running delegate", |grid| {
         delegates_list_header(grid)
             && grid.contents.contains("scan three")
             && !grid.contents.contains("✓ scan three")
     });
     let mut prev = grid.contents;
     for _ in 0..downs {
-        run.write(b"\x1b[A");
+        let movement_mark = run.write(b"\x1b[A");
         prev = run
-            .wait_screen("scrolling the delegate list up", |next| {
+            .wait_screen(movement_mark, "scrolling the delegate list up", |next| {
                 next.contents != prev
             })
             .contents;
     }
-    let grid = run.wait_screen("the first delegate back on top", |grid| {
+    let grid = run.wait_screen(list_mark, "the first delegate back on top", |grid| {
         delegates_list_header(grid)
             && grid.contents.contains("scan one")
             && !grid.contents.contains("✓ scan one")
@@ -8812,8 +8811,8 @@ fn delegates_view_lists_every_delegate_and_opens_from_enter() {
     // Two rows per delegate (`docs/tui.md`, "The panel"): six Downs reach
     // the fourth delegate's first row, scrolling the first delegate's
     // first row out (`docs/tui.md`, "Swapped views").
-    run.write(b"\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B");
-    let grid = run.wait_screen("the fourth delegate scrolled in", |grid| {
+    let scroll_mark = run.write(b"\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B");
+    let grid = run.wait_screen(scroll_mark, "the fourth delegate scrolled in", |grid| {
         delegates_list_header(grid)
             && grid.contents.contains("scan four")
             && !grid.contents.contains("scan one")
@@ -8824,15 +8823,15 @@ fn delegates_view_lists_every_delegate_and_opens_from_enter() {
         grid.contents
     );
     // Enter opens the fourth delegate's live view.
-    run.write(b"\r");
-    run.wait_screen("the fourth delegate's view", |grid| {
+    let view_mark = run.write(b"\r");
+    run.wait_screen(view_mark, "the fourth delegate's view", |grid| {
         grid.rows
             .first()
             .is_some_and(|row| row.contains("Delegate") && row.contains("scan four"))
     });
     // Esc returns to the conversation: the breadcrumb is gone.
-    run.write(b"\x1b[27u");
-    run.wait_screen("the conversation back", |grid| {
+    let return_mark = run.write(b"\x1b[27u");
+    run.wait_screen(return_mark, "the conversation back", |grid| {
         grid.rows
             .first()
             .is_some_and(|row| !row.contains("Delegate"))
@@ -8852,7 +8851,7 @@ fn delegates_view_lists_every_delegate_and_opens_from_enter() {
     // small viewport shows three delegates, so this wait pins only a
     // running late row with no early row still running, plus a finished
     // one; the all-four wait below runs at replay size.
-    run.write(b"/delegates\r");
+    let reopen_mark = run.write(b"/delegates\r");
     // Either late scan may sort first and either early scan may finish
     // first: running sorts in start order, never spawn-call order, so the
     // wait names no scan. Both early scans finished leaves no early row
@@ -8862,10 +8861,12 @@ fn delegates_view_lists_every_delegate_and_opens_from_enter() {
     // before pinning the mixed frame: the small-viewport scroll proof
     // above already ran, and the replay below grows it anyway.
     run.resize(120, 32);
-    run.wait_screen("the reopened delegates at replay size", |grid| {
-        delegates_list_header(grid) && grid.rows.len() == 32
-    });
-    let grid = run.wait_screen("the partial delegates list", |grid| {
+    run.wait_screen(
+        reopen_mark,
+        "the reopened delegates at replay size",
+        |grid| delegates_list_header(grid) && grid.rows.len() == 32,
+    );
+    let grid = run.wait_screen(reopen_mark, "the partial delegates list", |grid| {
         delegates_list_header(grid)
             && ((grid.contents.contains("scan three") && !grid.contents.contains("✓ scan three"))
                 || (grid.contents.contains("scan four") && !grid.contents.contains("✓ scan four")))
@@ -8906,14 +8907,16 @@ fn delegates_view_lists_every_delegate_and_opens_from_enter() {
     // height: grow the viewport before opening the replay, keeping the
     // small-viewport scroll proof above intact.
     run.resize(120, 32);
-    run.wait_screen("the finished delegates at replay size", |grid| {
-        delegates_list_header(grid) && grid.rows.len() == 32
-    });
+    run.wait_screen(
+        reopen_mark,
+        "the finished delegates at replay size",
+        |grid| delegates_list_header(grid) && grid.rows.len() == 32,
+    );
     // The open view morphs to finished rows: done words, no heading, no
     // count. Enter waits until all four finished rows show with no
     // running row left: a running delegate would sort first and take
     // the Enter instead of the first replay (#3490).
-    let grid = run.wait_screen("the finished delegates", |grid| {
+    let grid = run.wait_screen(reopen_mark, "the finished delegates", |grid| {
         delegates_list_header(grid)
             && grid.contents.contains("✓ scan one")
             && grid.contents.contains("✓ scan two")
@@ -8932,23 +8935,23 @@ fn delegates_view_lists_every_delegate_and_opens_from_enter() {
     );
     assert!(grid.contents.contains("done"), "{}", grid.contents);
     // Enter on the first finished row opens its replay.
-    run.write(b"\r");
-    run.wait_screen("the replayed transcript", |grid| {
+    let replay_mark = run.write(b"\r");
+    run.wait_screen(replay_mark, "the replayed transcript", |grid| {
         grid.rows
             .first()
             .is_some_and(|row| row.contains("Delegate") && row.contains("scan one"))
             && grid.contents.contains(CHILD_TEXT)
     });
     // Esc returns to the conversation; the alias opens the same view.
-    run.write(b"\x1b[27u");
-    run.wait_screen("the conversation back again", |grid| {
+    let return_mark = run.write(b"\x1b[27u");
+    run.wait_screen(return_mark, "the conversation back again", |grid| {
         grid.rows
             .first()
             .is_some_and(|row| !row.contains("Delegate"))
             && !grid.contents.contains(CHILD_TEXT)
     });
-    run.write(b"/agents\r");
-    let grid = run.wait_screen("the alias view", |grid| {
+    let alias_mark = run.write(b"/agents\r");
+    let grid = run.wait_screen(alias_mark, "the alias view", |grid| {
         delegates_list_header(grid)
             && grid.contents.contains("✓ scan one")
             && grid.contents.contains("✓ scan two")
@@ -11184,14 +11187,15 @@ fn log_has(path: &Path, kind: &str, needle: &str) -> bool {
 
 /// Opens the delegate row that holds `row` from the typed `/delegates`
 /// view and waits for its live view's breadcrumb.
-fn open_delegate_view(run: &mut Run, row: &str, breadcrumb: &str) {
-    run.write(b"/delegates\r");
-    run.wait_screen("the delegates list", delegates_list_header);
+fn open_delegate_view(run: &mut Run, row: &str, breadcrumb: &str) -> Mark {
+    let list_mark = run.write(b"/delegates\r");
+    run.wait_screen(list_mark, "the delegates list", delegates_list_header);
     focus_row(run, row);
-    run.write(b"\r");
-    run.wait_screen("the delegate's view", |grid| {
+    let view_mark = run.write(b"\r");
+    run.wait_screen(view_mark, "the delegate's view", |grid| {
         grid.contents.contains(breadcrumb)
     });
+    view_mark
 }
 
 /// The terminal's environment: a fake key and truecolour.
@@ -11276,7 +11280,7 @@ fn a_parents_delegate_message_draws_a_steer_rule_in_the_delegates_card() {
         .collect();
     let mut run = Run::spawn(&setup, 160, 48, &[], &env);
     run.ready();
-    run.write(b"scan the tree\r");
+    let scan_mark = run.write(b"scan the tree\r");
     assert!(
         child.await_requests(1, setup.deadline),
         "the delegate's first step is in flight"
@@ -11288,9 +11292,7 @@ fn a_parents_delegate_message_draws_a_steer_rule_in_the_delegates_card() {
     parent.release();
     // The parent's turn ends once the message call is answered, and the
     // answer comes after the steer is queued in the delegate's inbox.
-    run.wait_screen("the finished parent turn", |grid| {
-        grid.contents.contains("completed ·")
-    });
+    run.turn_finished(scan_mark);
     child.release_one();
     assert!(
         child.await_requests(2, setup.deadline),
@@ -11301,8 +11303,9 @@ fn a_parents_delegate_message_draws_a_steer_rule_in_the_delegates_card() {
     fakes::wait_until("the steering_applied line", setup.deadline, move || {
         log_has(&log, "steering_applied", MARK)
     });
-    open_delegate_view(&mut run, "scan", "› ◆ scan");
+    let view_mark = open_delegate_view(&mut run, "scan", "› ◆ scan");
     run.wait_screen(
+        view_mark,
         "the steer rule over its text, no Fiber rule beside it",
         |grid| rule_over_text(grid, "steer", MARK).is_some() && !grid.contents.contains("Fiber ·"),
     );
@@ -11350,14 +11353,12 @@ fn a_siblings_session_message_draws_a_labelled_rule_with_its_name_in_the_delegat
 
     let mut run = Run::spawn(&setup, 160, 48, &[], &terminal_env());
     run.ready();
-    run.write(b"start the scans\r");
+    let scans_mark = run.write(b"start the scans\r");
     assert!(
         child.await_requests(2, setup.deadline),
         "both delegates' first steps are in flight"
     );
-    run.wait_screen("the finished parent turn", |grid| {
-        grid.contents.contains("completed ·")
-    });
+    run.turn_finished(scans_mark);
     let ids = started_delegates(&setup);
     let by_prompt = |prompt: &str| {
         ids.iter()
@@ -11402,8 +11403,9 @@ fn a_siblings_session_message_draws_a_labelled_rule_with_its_name_in_the_delegat
     assert_eq!(applied["payload"]["source"], "session", "{applied}");
     assert_eq!(applied["payload"]["from_session_id"], sender, "{applied}");
 
-    open_delegate_view(&mut run, "scan one", "› ◆ scan");
+    let view_mark = open_delegate_view(&mut run, "scan one", "› ◆ scan");
     run.wait_screen(
+        view_mark,
         "the labelled rule over the sibling's text, not steer",
         |grid| {
             rule_over_text(grid, &sender, MARK2).is_some()
