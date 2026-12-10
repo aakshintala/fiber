@@ -665,8 +665,8 @@ fn journey_model_picker_by_name_switch_answer_quit_from_picker() {
     let notice = run.wait_screen(__pty_mark_7, "the cache-rebuild notice", |screen| {
         shows(screen, "cache_rebuild") && shows(screen, "✕")
     });
-    dismiss_cache_rebuild(&mut run, &notice);
-    run.wait_screen(__pty_mark_7, "the dismissed notice", |screen| {
+    let dismissal_mark = dismiss_cache_rebuild(&mut run, &notice);
+    run.wait_screen(dismissal_mark, "the dismissed notice", |screen| {
         !shows(screen, "cache_rebuild")
     });
     // The next prompt is answered on the chosen model.

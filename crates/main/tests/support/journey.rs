@@ -17,7 +17,7 @@ use std::fs;
 use fakes::{ProviderServer, Response};
 use serde_json::{Value, json};
 
-use super::pty::{Grid, Run};
+use super::pty::{Grid, Mark, Run};
 use super::{Setup, write_json};
 
 /// The spinner glyphs of the working line: braille frames, or `●` under
@@ -305,7 +305,7 @@ pub(crate) fn ctx_size_drawn(screen: &Grid) -> bool {
 /// then its release on the same cell. The notice fades only after ten
 /// seconds of real time, so a journey dismisses it instead.
 #[track_caller]
-pub(crate) fn dismiss_cache_rebuild(run: &mut Run, screen: &Grid) {
+pub(crate) fn dismiss_cache_rebuild(run: &mut Run, screen: &Grid) -> Mark {
     let y = screen
         .rows
         .iter()
@@ -316,7 +316,7 @@ pub(crate) fn dismiss_cache_rebuild(run: &mut Run, screen: &Grid) {
     let x = (0..cols)
         .find(|x| screen.cell(*x, y).symbol == "✕")
         .unwrap_or_else(|| panic!("no ✕ on the notice row in {:?}", screen.rows));
-    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes());
+    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes())
 }
 
 /// Installs a provider `fake` with models `alpha-1` (named
