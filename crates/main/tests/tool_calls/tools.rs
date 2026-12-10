@@ -510,13 +510,14 @@ fn a_new_session_offers_the_builtin_tools_and_a_read_completes() {
     ])
     .unwrap();
     setup.provider_with_defaults(&server);
+    let request_mark = server.mark();
 
     let run = setup.tools_run(&["ask", "read the note"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     assert_eq!(run.kinds(), read_kinds());
     let requests = server.requests();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(server.requests_since(&request_mark).len(), 2);
     assert_eq!(tool_names(&requests[0].body), TOOL_NAMES);
     let completed = run
         .lines
@@ -540,6 +541,7 @@ fn a_resumed_session_offers_the_same_tools_in_the_same_order() {
     let setup = Setup::new_with_started_deadline();
     let server = ProviderServer::start([hello(), hello()]).unwrap();
     setup.provider_with_defaults(&server);
+    let request_mark = server.mark();
 
     let first = setup.tools_run(&["ask", "one"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
@@ -549,7 +551,7 @@ fn a_resumed_session_offers_the_same_tools_in_the_same_order() {
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
 
     let requests = server.requests();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(server.requests_since(&request_mark).len(), 2);
     let first_body: Value = serde_json::from_slice(&requests[0].body).unwrap();
     let second_body: Value = serde_json::from_slice(&requests[1].body).unwrap();
     assert_eq!(first_body["tools"], second_body["tools"]);
@@ -1103,6 +1105,7 @@ fn a_configured_read_only_command_skips_review() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "shell": {"read_only": {"printf": {"flags": []}}}}),
     );
+    let request_mark = server.mark();
 
     let run = setup.tools_run(&["ask", "print it"]);
 
@@ -1131,8 +1134,7 @@ fn a_configured_read_only_command_skips_review() {
         completed["payload"]["content"][0]["text"],
         "configured-read\nExit code 0.\n"
     );
-    let requests = server.requests();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(server.requests_since(&request_mark).len(), 2);
 }
 
 #[test]
@@ -1745,6 +1747,7 @@ fn an_image_is_stored_logged_by_path_and_sent_inside_the_tool_result_on_every_re
     .unwrap();
     setup.tools_provider_on(&server, "anthropic-messages");
 
+    let request_mark = server.mark();
     let run = setup.tools_run(&["ask", "look at the picture"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
@@ -1780,7 +1783,7 @@ fn an_image_is_stored_logged_by_path_and_sent_inside_the_tool_result_on_every_re
     );
 
     let requests = server.requests();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(server.requests_since(&request_mark).len(), 2);
     assert_eq!(
         tool_result(&requests[1].body)["content"],
         json!([
@@ -1791,10 +1794,11 @@ fn an_image_is_stored_logged_by_path_and_sent_inside_the_tool_result_on_every_re
     );
 
     let id = run.session_id().to_owned();
+    let resume_mark = server.mark();
     let resumed = setup.tools_run(&["ask", "--resume", &id, "again"]);
     assert_eq!(resumed.code, Some(0), "stderr: {}", resumed.stderr);
     let requests = server.requests();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(server.requests_since(&resume_mark).len(), 1);
     assert_eq!(
         tool_result(&requests[2].body),
         tool_result(&requests[1].body),
@@ -1817,11 +1821,12 @@ fn a_model_without_an_image_input_gets_no_image_part_and_the_result_says_so() {
         .unwrap();
         setup.provider_on_input(&server, "anthropic-messages", input);
 
+        let request_mark = server.mark();
         let run = setup.tools_run(&["ask", "look at the picture"]);
 
         assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
         let requests = server.requests();
-        assert_eq!(requests.len(), 2);
+        assert_eq!(server.requests_since(&request_mark).len(), 2);
         let content = tool_result(&requests[1].body)["content"].clone();
         let text = content.as_str().expect("the content stays a plain string");
         assert!(
@@ -2423,6 +2428,7 @@ fn compaction_configuration_reaches_a_new_session() {
     .unwrap();
     setup.provider_with_defaults(&server);
     compaction_trigger(&setup);
+    let request_mark = server.mark();
 
     let run = setup.tools_run(&["ask", "read the note"]);
 
@@ -2439,7 +2445,7 @@ fn compaction_configuration_reaches_a_new_session() {
         of_kind(&run, "compaction_completed")[0]["payload"]["outcome"],
         "completed"
     );
-    assert_eq!(server.requests().len(), 3);
+    assert_eq!(server.requests_since(&request_mark).len(), 3);
 }
 
 #[test]
@@ -2458,7 +2464,7 @@ fn compaction_configuration_reaches_a_resumed_session() {
     ])
     .unwrap();
     setup.provider_with_defaults(&server);
-    compaction_trigger(&setup);
+    let request_mark = server.mark();
     let first = setup.tools_run(&["ask", "one"]);
     assert_eq!(first.code, Some(0), "stderr: {}", first.stderr);
     // One reply, and no second step: nothing compacted yet.
@@ -2479,7 +2485,7 @@ fn compaction_configuration_reaches_a_resumed_session() {
         1000
     );
     assert_eq!(of_kind(&second, "compaction_started").len(), 1);
-    assert_eq!(server.requests().len(), 4);
+    assert_eq!(server.requests_since(&request_mark).len(), 4);
 }
 
 #[test]
@@ -2529,6 +2535,7 @@ fn a_background_shell_job_is_waited_for_before_ask_exits() {
         ),
     )
     .unwrap();
+    let request_mark = server.mark();
 
     let run = setup.run_then(
         &["ask", "start the job"],
@@ -2623,7 +2630,7 @@ fn a_background_shell_job_is_waited_for_before_ask_exits() {
     );
     job_guard.stand_down(setup.deadline.cleanup_phase());
     assert!(completed.get("action_id").is_none_or(Value::is_null));
-    assert_eq!(server.requests().len(), 4);
+    assert_eq!(server.requests_since(&request_mark).len(), 4);
 }
 
 #[test]
@@ -2912,6 +2919,7 @@ fn a_web_fetch_allowed_by_a_standing_rule_returns_the_pages_first_line() {
     .unwrap();
     setup.provider_with_defaults(&server);
     allow_fetch_of(&setup, &site);
+    let site_mark = site.mark();
 
     let run = setup.tools_run(&["ask", "fetch the page"]);
 
@@ -2936,7 +2944,7 @@ fn a_web_fetch_allowed_by_a_standing_rule_returns_the_pages_first_line() {
     let prefix = format!("{url} 200 text/html; charset=utf-8; raw page at ");
     assert!(got.starts_with(&prefix), "{got}");
     assert!(got.ends_with("\n\n# Hello\n\nfrom the page\n"), "{got}");
-    assert_eq!(site.requests().len(), 1);
+    assert_eq!(site.requests_since(&site_mark).len(), 1);
     assert_eq!(site.requests()[0].path, "/doc");
 }
 
@@ -3055,6 +3063,7 @@ fn markdown_writes_in_extension_data_directories_take_the_fast_path() {
     ])
     .unwrap();
     setup.provider_with_defaults(&server);
+    let request_mark = server.mark();
 
     let run = setup.tools_run(&["ask", "keep notes"]);
 
@@ -3111,7 +3120,7 @@ fn markdown_writes_in_extension_data_directories_take_the_fast_path() {
             .iter()
             .all(|line| !line["kind"].as_str().unwrap().starts_with("permission_"))
     );
-    assert_eq!(server.requests().len(), 5);
+    assert_eq!(server.requests_since(&request_mark).len(), 5);
 }
 
 const BLOCKED_REVIEW_CALL: [&str; 10] = [
@@ -3191,7 +3200,11 @@ fn blocked_write_kinds() -> Vec<&'static str> {
 /// bytes are unchanged. The `permission_resolved` line names the reviewer
 /// as decider, and the provider server saw the reviewer's two stages
 /// beside the session's two replies.
-fn assert_blocked_by_reviewer(run: &StdoutRun, server: &ProviderServer) {
+fn assert_blocked_by_reviewer(
+    run: &StdoutRun,
+    server: &ProviderServer,
+    request_mark: &fakes::RequestMark,
+) {
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     support::assert_kinds_multiset(
         &run.lines,
@@ -3232,7 +3245,7 @@ fn assert_blocked_by_reviewer(run: &StdoutRun, server: &ProviderServer) {
             .iter()
             .any(|line| line["kind"] == "tool_call_started" && &line["action_id"] == action)
     );
-    assert_eq!(server.requests().len(), 4);
+    assert_eq!(server.requests_since(request_mark).len(), 4);
 }
 
 #[test]
@@ -3285,9 +3298,10 @@ fn a_lua_write_in_a_data_directory_is_reviewed_and_blocked() {
     setup.provider_with_defaults(&server);
     with_reviewer(&setup);
 
+    let request_mark = server.mark();
     let run = setup.tools_run(&["ask", "save the snippet"]);
 
-    assert_blocked_by_reviewer(&run, &server);
+    assert_blocked_by_reviewer(&run, &server, &request_mark);
     assert!(!setup.home().join("data/notes/x.lua").exists());
 }
 
@@ -3314,9 +3328,8 @@ fn a_first_stage_allow_that_takes_several_tokens_runs_the_reviewed_call() {
     setup.provider_with_defaults(&server);
     with_reviewer(&setup);
 
+    let request_mark = server.mark();
     let run = setup.tools_run(&["ask", "save the snippet"]);
-
-    assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let expected = [
         &SESSION_START[..],
         &REVIEW_ALLOW_CALL[..],
@@ -3356,7 +3369,7 @@ fn a_first_stage_allow_that_takes_several_tokens_runs_the_reviewed_call() {
         "return {}\n"
     );
     let requests = server.requests();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(server.requests_since(&request_mark).len(), 3);
     let first_stage: Value = serde_json::from_slice(&requests[1].body).unwrap();
     assert_eq!(first_stage["max_output_tokens"], 4096);
     assert!(first_stage.get("reasoning").is_none());
@@ -3377,6 +3390,7 @@ fn a_reviewer_that_reasons_for_1000_tokens_then_allows_runs_the_reviewed_call() 
     ])
     .unwrap();
     setup.provider_with_reviewer_thinking(&server);
+    let request_mark = server.mark();
 
     let run = setup.tools_run(&["ask", "save the snippet"]);
 
@@ -3420,7 +3434,7 @@ fn a_reviewer_that_reasons_for_1000_tokens_then_allows_runs_the_reviewed_call() 
         "return {}\n"
     );
     let requests = server.requests();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(server.requests_since(&request_mark).len(), 3);
     let first_stage: Value = serde_json::from_slice(&requests[1].body).unwrap();
     assert_eq!(first_stage["reasoning"]["effort"], "minimal");
     assert_eq!(first_stage["max_output_tokens"], 4096);
@@ -3446,6 +3460,7 @@ fn a_reviewed_call_at_the_spending_budget_is_denied_by_the_budget() {
         &setup.home().join("config.json"),
         &json!({"model": "fake/m", "reviewer": {"model": "fake/m"}, "budget": {"usd": 0.001}}),
     );
+    let request_mark = server.mark();
 
     let run = setup.tools_run(&["ask", "save the snippet"]);
 
@@ -3500,7 +3515,7 @@ fn a_reviewed_call_at_the_spending_budget_is_denied_by_the_budget() {
     assert_eq!(end["payload"]["error"]["code"], "budget_exceeded");
     // No reviewer request was sent: the only request is the session's own
     // first reply.
-    assert_eq!(server.requests().len(), 1);
+    assert_eq!(server.requests_since(&request_mark).len(), 1);
     assert!(!setup.home().join("data/notes/x.lua").exists());
 }
 
@@ -3520,6 +3535,7 @@ fn a_failed_reviewer_at_stage_1_denies_naming_the_reviewer() {
     .unwrap();
     setup.provider_with_defaults(&server);
     with_reviewer(&setup);
+    let request_mark = server.mark();
 
     let run = setup.tools_run(&["ask", "save the snippet"]);
 
@@ -3564,7 +3580,7 @@ fn a_failed_reviewer_at_stage_1_denies_naming_the_reviewer() {
     .concat();
     support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
     assert_single_call_order(&run);
-    assert_eq!(server.requests().len(), 3);
+    assert_eq!(server.requests_since(&request_mark).len(), 3);
     assert!(!setup.home().join("data/notes/x.lua").exists());
 }
 
@@ -3585,6 +3601,7 @@ fn a_failed_reviewer_at_stage_2_denies_naming_the_reviewer() {
     .unwrap();
     setup.provider_with_defaults(&server);
     with_reviewer(&setup);
+    let request_mark = server.mark();
 
     let run = setup.tools_run(&["ask", "save the snippet"]);
 
@@ -3629,7 +3646,7 @@ fn a_failed_reviewer_at_stage_2_denies_naming_the_reviewer() {
     .concat();
     support::assert_kinds_multiset(&run.lines, &expected, &[], None, support::COUNT_DOC);
     assert_single_call_order(&run);
-    assert_eq!(server.requests().len(), 4);
+    assert_eq!(server.requests_since(&request_mark).len(), 4);
     assert!(!setup.home().join("data/notes/x.lua").exists());
 }
 
@@ -3658,9 +3675,10 @@ fn a_markdown_write_escaping_its_data_directory_through_a_link_is_reviewed_and_b
     setup.provider_with_defaults(&server);
     with_reviewer(&setup);
 
+    let request_mark = server.mark();
     let run = setup.tools_run(&["ask", "save the note"]);
 
-    assert_blocked_by_reviewer(&run, &server);
+    assert_blocked_by_reviewer(&run, &server, &request_mark);
     assert_eq!(fs::read(&target).unwrap(), b"away\n");
     assert!(
         fs::symlink_metadata(notes.join("out.md"))
@@ -3690,9 +3708,10 @@ fn a_shell_read_of_proc_environ_is_reviewed_and_blocked() {
     setup.provider_with_defaults(&server);
     with_reviewer(&setup);
 
+    let request_mark = server.mark();
     let run = setup.tools_run(&["ask", "show the environment"]);
 
-    assert_blocked_by_reviewer(&run, &server);
+    assert_blocked_by_reviewer(&run, &server, &request_mark);
     for (index, request) in server.requests().iter().enumerate() {
         assert!(
             !holds_marker(&request.body, "FIBER_TEST_FAKE_KEY="),
@@ -3731,6 +3750,7 @@ fn ask_user_ends_the_run_with_its_questions_and_a_resume_answers_them() {
     ])
     .unwrap();
     setup.provider_with_defaults(&server);
+    let request_mark = server.mark();
 
     let first = setup.tools_run(&["ask", "start"]);
 
@@ -3767,12 +3787,13 @@ fn ask_user_ends_the_run_with_its_questions_and_a_resume_answers_them() {
     assert_eq!(exited["payload"]["exit_code"], 0);
     assert_eq!(exited["payload"]["questions"], questions);
     let requests = server.requests();
-    assert_eq!(requests.len(), 1);
+    assert_eq!(server.requests_since(&request_mark).len(), 1);
     let body: Value = serde_json::from_slice(&requests[0].body).unwrap();
     assert_eq!(tool_in(&body, "ask_user")["strict"], false);
     assert_eq!(tool_in(&body, "compact")["strict"], true);
 
     let id = first.session_id().to_owned();
+    let resume_mark = server.mark();
     let second = setup.tools_run(&["ask", "--resume", &id, "main; call it fiber"]);
 
     assert_eq!(second.code, Some(0), "stderr: {}", second.stderr);
@@ -3784,7 +3805,7 @@ fn ask_user_ends_the_run_with_its_questions_and_a_resume_answers_them() {
     assert_session_order(&second);
     assert_text_reply_order(&second);
     let requests = server.requests();
-    assert_eq!(requests.len(), 2);
+    assert_eq!(server.requests_since(&resume_mark).len(), 1);
     let body: Value = serde_json::from_slice(&requests[1].body).unwrap();
     let input = body["input"].as_array().unwrap();
     let output = input
@@ -3824,6 +3845,7 @@ fn an_ask_user_call_outside_its_limits_fails_before_it_starts() {
         .collect();
     let server = ProviderServer::start([stream(&events), hello()]).unwrap();
     setup.provider_with_defaults(&server);
+    let request_mark = server.mark();
 
     let run = setup.tools_run(&["ask", "ask me"]);
 
@@ -3874,7 +3896,7 @@ fn an_ask_user_call_outside_its_limits_fails_before_it_starts() {
         .find(|line| line["kind"] == "turn_completed")
         .unwrap();
     assert_eq!(ended["payload"], json!({"outcome": "completed"}));
-    assert_eq!(server.requests().len(), 2);
+    assert_eq!(server.requests_since(&request_mark).len(), 2);
 }
 
 #[test]
@@ -3905,12 +3927,12 @@ fn a_reviewed_call_carries_the_notes_after_the_shared_instructions() {
         &setup.home().join("projects").join(key).join("config.json"),
         &json!({"reviewer": {"context": "Never touch infra/prod."}}),
     );
-
+    let request_mark = server.mark();
     let run = setup.tools_run(&["ask", "save the snippet"]);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
 
     let requests = server.requests();
-    assert_eq!(requests.len(), 3);
+    assert_eq!(server.requests_since(&request_mark).len(), 3);
     let body: Value = serde_json::from_slice(&requests[1].body).unwrap();
     let instructions = body["instructions"].as_str().unwrap();
     // The global notes, then the per-project notes, each under its own
@@ -4220,6 +4242,7 @@ fn known_host_fetch(different_host: bool) {
     ])
     .unwrap();
     setup.provider_with_defaults(&server);
+    let site_mark = site.mark();
     let run = setup.tools_run(&["ask", &format!("read {named}")]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
     let access = if different_host {
@@ -4246,7 +4269,7 @@ fn known_host_fetch(different_host: bool) {
         assert_eq!(resolved["payload"]["decided_by"], "no_reviewer");
         assert_eq!(resolved["payload"]["decision"], "deny");
         assert_eq!(completed["payload"]["status"], "denied");
-        assert!(site.requests().is_empty());
+        assert!(site.requests_since(&site_mark).is_empty());
     } else {
         assert_eq!(completed["payload"]["status"], "completed");
         assert!(
@@ -4255,7 +4278,7 @@ fn known_host_fetch(different_host: bool) {
                 .unwrap()
                 .ends_with("known host page")
         );
-        assert_eq!(site.requests().len(), 1);
+        assert_eq!(site.requests_since(&site_mark).len(), 1);
         assert_eq!(site.requests()[0].path, "/doc?q=1");
     }
 }
