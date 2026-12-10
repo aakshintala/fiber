@@ -553,27 +553,6 @@
     {
       "base_url": "https://opencode.ai/zen/v1",
       "compat": {
-        "cache_key_header": "x-opencode-session",
-        "max_tokens": true
-      },
-      "context_window": 262144,
-      "cost": {
-        "cache_read": 0,
-        "input": 0,
-        "output": 0
-      },
-      "id": "flint-40b-free",
-      "input": [
-        "text"
-      ],
-      "max_output_tokens": 65536,
-      "name": "Flint 40B Free",
-      "protocol": "openai-completions",
-      "thinking_levels": []
-    },
-    {
-      "base_url": "https://opencode.ai/zen/v1",
-      "compat": {
         "cache_key_header": "x-opencode-session"
       },
       "context_window": 1048576,
@@ -2223,9 +2202,6 @@
         "compat"
       ],
       "deepseek-v4.1-flash-ultra-fast": [
-        "compat"
-      ],
-      "flint-40b-free": [
         "compat"
       ],
       "gemini-3.5-flash": [

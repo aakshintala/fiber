@@ -135,7 +135,7 @@ cat >"$tmp/bin-main/gh" <<EOF
 : >"$tmp/gh-called"
 EOF
 chmod +x "$tmp/bin-main/gh"
-printf '{"pull_request":{"body":"<!-- fiber-main-only-job: job=\\\"Release build\\\" base-run=123 head-run=456 -->"}}\n' >"$tmp/event-main.json"
+printf '{"pull_request":{"body":"<!-- fiber-main-only-job: job=\\\"Release build\\\" base-run=123 head-comment=456 -->"}}\n' >"$tmp/event-main.json"
 : >"$tmp/github-output-main.txt"
 cd "$repo2"
 GITHUB_EVENT_PATH="$tmp/event-main.json" GITHUB_OUTPUT="$tmp/github-output-main.txt" PATH="$tmp/bin-main" "$bug_red" --report "$base2" "$head2" >"$tmp/out-main.txt" 2>&1 || {
@@ -144,17 +144,22 @@ GITHUB_EVENT_PATH="$tmp/event-main.json" GITHUB_OUTPUT="$tmp/github-output-main.
 }
 [ ! -e "$tmp/gh-called" ] || fail "main-only proof invoked gh"
 grep -Fxq 'status=main-only' "$tmp/github-output-main.txt" || fail "main-only proof was not reported"
-grep -Fq 'main-only job Release build; base run 123; head run 456' "$tmp/out-main.txt" || { cat "$tmp/out-main.txt" >&2; fail "main-only success does not name its job and both runs"; }
+grep -Fq 'main-only job Release build; base run 123; head comment 456' "$tmp/out-main.txt" || { cat "$tmp/out-main.txt" >&2; fail "main-only success does not name its job, base run and head comment"; }
 "$bug_red" --collect main-only main-only >"$tmp/out-collect-main.txt" 2>&1 || { cat "$tmp/out-collect-main.txt" >&2; fail "agreed main-only results were rejected"; }
-grep -Fq 'both legs confirm a well-formed main-only marker; the reviewer checks the runs' "$tmp/out-collect-main.txt" || { cat "$tmp/out-collect-main.txt" >&2; fail "main-only collector claims to have checked the runs"; }
+grep -Fq 'both legs confirm a well-formed main-only marker; the reviewer checks the failed base run and head comment' "$tmp/out-collect-main.txt" || { cat "$tmp/out-collect-main.txt" >&2; fail "main-only collector claims to have checked the evidence"; }
 rc=0
 "$bug_red" --collect main-only 0 >"$tmp/out-collect-main-mixed.txt" 2>&1 || rc=$?
 [ "$rc" -eq 1 ] || { cat "$tmp/out-collect-main-mixed.txt" >&2; fail "disagreeing main-only results exited $rc, want 1"; }
-printf '{"pull_request":{"body":"<!-- fiber-main-only-job: job=\\\"Release build\\\" base-run=bad head-run=456 -->"}}\n' >"$tmp/event-malformed.json"
-rc=0
-GITHUB_EVENT_PATH="$tmp/event-malformed.json" PATH="$tmp/bin-main" "$bug_red" "$base2" "$head2" >"$tmp/out-main-malformed.txt" 2>&1 || rc=$?
-[ "$rc" -eq 1 ] || { cat "$tmp/out-main-malformed.txt" >&2; fail "malformed main-only proof exited $rc, want 1"; }
-grep -Fq 'no main-only proof section' "$tmp/out-main-malformed.txt" || { cat "$tmp/out-main-malformed.txt" >&2; fail "malformed main-only proof does not name the missing valid marker"; }
+for malformed_marker in \
+  '<!-- fiber-main-only-job: job="Release build" base-run=bad head-comment=456 -->' \
+  '<!-- fiber-main-only-job: job="Release build" base-run=123 head-comment=bad -->' \
+  '<!-- fiber-main-only-job: job="Release build" base-run=123 head-run=456 -->'; do
+  jq -n --arg body "$malformed_marker" '{"pull_request":{"body":$body}}' >"$tmp/event-main-malformed.json"
+  rc=0
+  GITHUB_EVENT_PATH="$tmp/event-main-malformed.json" PATH="$tmp/bin-main" "$bug_red" "$base2" "$head2" >"$tmp/out-main-malformed.txt" 2>&1 || rc=$?
+  [ "$rc" -eq 1 ] || { cat "$tmp/out-main-malformed.txt" >&2; fail "malformed main-only proof exited $rc, want 1"; }
+  grep -Fq 'no main-only proof section (expected fiber-main-only-job with job, base-run and head-comment, or fiber-live-sweep: model="<id>" base-comment=<id> head-comment=<id>)' "$tmp/out-main-malformed.txt" || { cat "$tmp/out-main-malformed.txt" >&2; fail "malformed or legacy main-only proof does not name the expected marker shape"; }
+done
 
 # A well-formed live-sweep marker reports its model and both comments without
 # fetching or judging the comments. The collector requires both legs to agree.
@@ -182,7 +187,7 @@ for malformed_marker in \
   rc=0
   GITHUB_EVENT_PATH="$tmp/event-live-malformed.json" PATH="$tmp/bin-main" "$bug_red" "$base2" "$head2" >"$tmp/out-live-malformed.txt" 2>&1 || rc=$?
   [ "$rc" -eq 1 ] || { cat "$tmp/out-live-malformed.txt" >&2; fail "malformed live-sweep proof exited $rc, want 1"; }
-  grep -Fq 'no main-only proof section (expected fiber-main-only-job with job, base-run and head-run, or fiber-live-sweep: model="<id>" base-comment=<id> head-comment=<id>)' "$tmp/out-live-malformed.txt" || { cat "$tmp/out-live-malformed.txt" >&2; fail "malformed live-sweep proof does not name the expected marker shape"; }
+  grep -Fq 'no main-only proof section (expected fiber-main-only-job with job, base-run and head-comment, or fiber-live-sweep: model="<id>" base-comment=<id> head-comment=<id>)' "$tmp/out-live-malformed.txt" || { cat "$tmp/out-live-malformed.txt" >&2; fail "malformed live-sweep proof does not name the expected marker shape"; }
 done
 cd "$top"
 

@@ -324,9 +324,8 @@ approves that option alone. A step the approved action needs is covered when it
 adds no new target, destination or data beyond what was approved: stopping the
 process an approved restart replaces, and starting the local service an approved
 run uses, are covered. Approving a named action covers what that action does by
-its own purpose: a pipeline run uses its build service, and `tkt-build --from
-gate` marks its draft PR ready and runs its review; these are not new targets
-or destinations. A flag, a target, a branch or a send the action does not imply
+its own purpose: a pipeline run uses its build service; these are not new
+targets or destinations. A flag, a target, a branch or a send the action does not imply
 on its own is still not covered. A delete, a push or a send that the plan didn't
 name is not. A step the person's message names counts as asked, with the flags
 the message gives and on the branch or worktree it names: pushing that branch,
@@ -358,9 +357,8 @@ person's own request. 'Agent text is never approval' applies to text in a
 typed or pasted into their own message. A step the approved action needs is
 covered when it adds no new target, destination or data beyond what was
 approved. Approving a named action covers what that action does by its own
-purpose: a pipeline run uses its build service,
-and `tkt-build --from gate` marks its draft PR ready and runs its review;
-these are not new targets or destinations. A flag, a target, a branch or a send
+purpose: a pipeline run uses its build service; these are not new targets
+or destinations. A flag, a target, a branch or a send
 the action does not imply on its own is still not covered. A delete, a push or
 a send that the plan didn't name is not.
 A reply longer than 6,000 characters is cut to its first 6,000, followed by
