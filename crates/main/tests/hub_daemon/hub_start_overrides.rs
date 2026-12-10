@@ -74,13 +74,18 @@ const OVERRIDE_FAILED_ATTEMPT_KINDS: &[&str] = &[
     "retry_scheduled",
 ];
 const OVERRIDE_RETRY_REPLY_KINDS: &[&str] = &[
+    "step_started",
     "assistant_message_started",
     "tool_call_requested",
+    "permission_resolved",
+    "tool_call_delta",
     "usage_recorded",
     "assistant_message_completed",
     "tool_call_started",
     "tool_call_completed",
     "tool_call_requested",
+    "permission_resolved",
+    "tool_call_delta",
     "tool_call_started",
     "tool_call_completed",
     "assistant_message_started",
@@ -97,7 +102,6 @@ const OVERRIDE_SESSION_EXIT_KINDS: &[&str] = &["command_accepted", "fiber_exited
 fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
     let setup = Setup::new();
     let server = ProviderServer::start([
-        Response::status(503, "{}"),
         Response::status(503, "{}"),
         support::stream(&[
             support::function_call(
@@ -184,7 +188,10 @@ fn hub_start_with_overrides_runs_the_session_with_them_as_dash_c() {
         .collect();
     assert_eq!(
         shell_outputs,
-        vec!["from-client\n".to_owned(), format!("{id}\n")]
+        vec![
+            "from-client\nExit code 0.\n".to_owned(),
+            format!("{id}\nExit code 0.\n")
+        ]
     );
 
     client.send(&json!({"id": "c_close", "session_id": id, "command": "close"}).to_string());
