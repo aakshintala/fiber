@@ -1657,8 +1657,8 @@ fn gateway_only_picker_shows_the_stable_id() {
 
     let mut tui = support::pty::Run::spawn(&setup, 120, 32, &[], &credentials(&host));
     tui.ready();
-    tui.write(b"/model\r");
-    let picker = tui.wait_screen("the settled Databricks model picker", |grid| {
+    let picker_mark = tui.write(b"/model\r");
+    let picker = tui.wait_screen(picker_mark, "the settled Databricks model picker", |grid| {
         grid.rows.iter().any(|row| row.contains("Type to search"))
             && grid
                 .rows
@@ -1689,8 +1689,8 @@ fn gateway_only_picker_shows_the_stable_id() {
         // settled: the grid the wait above returned
         picker.rows
     );
-    tui.write(b"\x03\x03\r");
-    tui.wait_screen("the restored terminal", |s| {
+    let quit_mark = tui.write(b"\x03\x03\r");
+    tui.wait_screen(quit_mark, "the restored terminal", |s| {
         !s.alternate_screen && !s.hide_cursor
     });
     assert_eq!(tui.wait().status.code(), Some(0));

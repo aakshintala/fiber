@@ -17,7 +17,7 @@ use crate::support;
 use fakes::ProviderServer;
 use serde_json::json;
 use support::Setup;
-use support::pty::{Grid, Run};
+use support::pty::{Grid, Mark, Run};
 
 /// Reads `models_read_done`, `models_applied` and `models_ask_started` lines
 /// from `logs/tui-*` files and reports absent codes and log I/O errors.
@@ -161,11 +161,12 @@ fn catalogue_on_disk(setup: &Setup) -> String {
 #[track_caller]
 fn wait_catalogue(
     run: &mut Run,
+    after: Mark,
     setup: &Setup,
     what: &str,
     done: impl FnMut(&Grid) -> bool,
 ) -> Grid {
-    run.wait_screen_reporting(what, done, || {
+    run.wait_screen_reporting(after, what, done, || {
         format!(
             "{}; {}",
             catalogue_on_disk(setup),
@@ -239,27 +240,33 @@ fn the_picker_matches_a_model_through_its_display_name() {
     // the prompt goes out; the reply stays drawn, so the grid check
     // before the finished title is order-free.
     run.ready();
-    let from = run.output().len();
-    run.write(b"say hi\r");
-    run.wait_screen("the reply", |screen| shows(screen, "Hel"));
-    run.turn_finished(from);
+    let reply_mark = run.write(b"say hi\r");
+    run.wait_screen(reply_mark, "the reply", |screen| shows(screen, "Hel"));
+    run.turn_finished(reply_mark);
     // Ctrl+L opens the picker. The open wait names the picker frame and
     // the catalogue wait names its answered models, so a stall says
     // whether the picker never opened or the catalogue never answered.
     // The answered list proves the key is taken. Both models list before
     // any filter: the negative control. `beta-2` is the catalogue's own
     // row: the panel already names `fake/alpha-1`.
-    run.write(b"\x0c");
+    let picker_mark = run.write(b"\x0c");
     run.wait_screen_reporting(
+        picker_mark,
         "the open picker",
         |screen| shows(screen, "Type to search"),
         || catalogue_on_disk(&setup),
     );
-    let opened_grid = wait_catalogue(&mut run, &setup, "the answered catalogue", |screen| {
-        shows(screen, "Type to search")
-            && shows(screen, "beta-2")
-            && !shows(screen, "Reading the model lists")
-    });
+    let opened_grid = wait_catalogue(
+        &mut run,
+        picker_mark,
+        &setup,
+        "the answered catalogue",
+        |screen| {
+            shows(screen, "Type to search")
+                && shows(screen, "beta-2")
+                && !shows(screen, "Reading the model lists")
+        },
+    );
     let opened = opened_grid.rows.clone();
     assert!(
         opened.iter().any(|row| row.contains("Type to search")),
@@ -277,13 +284,19 @@ fn the_picker_matches_a_model_through_its_display_name() {
     // `alpha-1`: the count names one row of the two installed models,
     // and `beta-2` drops out. The open picker's catalogue above proves
     // the filter is taken.
-    run.write(b"opus 5.5");
-    let filtered_grid = wait_catalogue(&mut run, &setup, "the name-filtered list", |screen| {
-        shows(screen, "1 of 2 models")
-            && shows(screen, "alpha-1")
-            && !shows(screen, "beta-2")
-            && !shows(screen, "Reading the model lists")
-    });
+    let filter_mark = run.write(b"opus 5.5");
+    let filtered_grid = wait_catalogue(
+        &mut run,
+        filter_mark,
+        &setup,
+        "the name-filtered list",
+        |screen| {
+            shows(screen, "1 of 2 models")
+                && shows(screen, "alpha-1")
+                && !shows(screen, "beta-2")
+                && !shows(screen, "Reading the model lists")
+        },
+    );
     let filtered = filtered_grid.rows.clone();
     assert!(
         filtered.iter().any(|row| row.contains("1 of 2 models")),
@@ -299,8 +312,8 @@ fn the_picker_matches_a_model_through_its_display_name() {
     );
     // Quitting is taken in any state; the filtered grid above proves
     // the terminal drew before the quit goes out.
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored terminal", |screen| {
+    let quit_mark = run.write(b"\x03\x03\r");
+    run.wait_screen(quit_mark, "the restored terminal", |screen| {
         !screen.alternate_screen && !screen.hide_cursor
     });
     let finished = run.wait();
