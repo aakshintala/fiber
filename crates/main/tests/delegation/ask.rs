@@ -3237,7 +3237,6 @@ fn a_cached_list_serves_the_model_while_the_refresh_runs_in_the_background() {
         .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(1))
         .unwrap();
     let requests_before = server.mark();
-    let mut after = server.mark();
     let run = setup.run_with_stdin(&["ask", "hi"], None);
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
     let exited = &run.last()["payload"];
@@ -3248,14 +3247,13 @@ fn a_cached_list_serves_the_model_while_the_refresh_runs_in_the_background() {
         ("POST", "/token"),
         ("POST", "/v1/responses"),
     ] {
-        let (_, cursor) = server
+        server
             .await_request(
-                &after,
+                &requests_before,
                 |request| request.method == method && request.path == path,
                 setup.deadline,
             )
             .unwrap_or_else(|| panic!("waited for {method} {path}"));
-        after = cursor;
     }
     let mut paths: Vec<String> = server
         .requests_since(&requests_before)
