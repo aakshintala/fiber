@@ -6,7 +6,10 @@
 //! restoring any difference and reporting it. Execution never holds the
 //! baseline lock, and the baseline stays fixed while any call is active
 //! (`docs/state.md`, "Projects"). A restore that fails keeps the baseline:
-//! the next call fails before spawn until every path restores.
+//! the next call fails before spawn until every path restores. When the
+//! `restore-failed` marker cannot be written, the baseline is renamed to
+//! `baseline.json.failed`, so every session's reusing call finds no baseline
+//! and refuses; the next call with no active holder renames it back.
 //!
 //! The lock order is the short exclusive `baseline.lock`, then the
 //! non-blocking exclusive probe of `active.lock`. A call that finds no
@@ -41,8 +44,9 @@ use contract::clock::Clock;
 
 type PendingBaselines = Arc<Mutex<HashMap<PathBuf, Vec<baseline::Entry>>>>;
 
-/// Failed restores of this session whose marker failed to persist, by state
-/// directory. The only signal a call that reuses the baseline can read.
+/// Failed restores of this session whose marker failed to persist and whose
+/// baseline could not be set aside, by state directory. The only signal a
+/// call that reuses the baseline can read.
 type UnrestoredPaths = Arc<Mutex<HashMap<PathBuf, Vec<RestoreFailure>>>>;
 
 /// One session's handle on the protected paths of its project. The handle
@@ -87,8 +91,9 @@ pub(crate) struct Guard {
     /// Approved writes whose baseline update could not be persisted. Their
     /// in-memory entries keep active calls from restoring stale bytes.
     pending: PendingBaselines,
-    /// A failed restore whose marker could not be written, kept so this
-    /// session's reusing calls still fail closed.
+    /// A failed restore whose marker could not be written and whose baseline
+    /// could not be set aside, kept so this session's reusing calls still
+    /// fail closed.
     unrestored: UnrestoredPaths,
 }
 
@@ -171,7 +176,8 @@ impl ProtectedPaths {
     /// baseline: when no active holder exists, compares the recorded paths
     /// against the baseline, restores any difference, reports it and drops
     /// the baseline once every entry restored. A baseline whose restore
-    /// failed is kept, and the report names the failure. A live baseline is
+    /// failed is kept, and the report names the failure; one set aside as
+    /// `baseline.json.failed` is renamed back first. A live baseline is
     /// left untouched. Returns the handle and the startup report, when a
     /// stale baseline changed a path.
     pub fn open(
@@ -350,7 +356,11 @@ impl ProtectedPaths {
                 // No active holder: recover a stale baseline left by a dead
                 // session, then snapshot fresh. The recovered report joins
                 // the call's own report below. Discovery or capture that
-                // is incomplete fails before spawn.
+                // is incomplete fails before spawn. A baseline set aside by a
+                // failed restore comes back first, under the marker.
+                if let Some(report) = reclaim_failed_baseline(&dir).map_err(setup)? {
+                    return Err(restore_refusal(&report, &failed_baseline(&dir)));
+                }
                 let recovered = match pending_entries(&self.pending, &dir) {
                     Some(entries) => {
                         let report = restore::compare_restore_entries(&entries);
@@ -592,12 +602,14 @@ impl Guard {
                         },
                     };
                     let mut report = report;
-                    if !record_restore_failure(&dir, &mut report) {
+                    if !record_restore_failure(&dir, &mut report)
+                        && std::fs::rename(&dir.baseline, failed_baseline(&dir)).is_err()
+                    {
                         // No marker, so a call that reuses the baseline
                         // while others run could not learn the restore
-                        // failed from a file. The baseline stays untouched:
-                        // it is the only record of the damaged paths, and
-                        // recovery needs it once the cause is fixed. This
+                        // failed from a file. The rename sets the baseline
+                        // aside with every byte, so those calls find none
+                        // and refuse. When the rename fails too, this
                         // session remembers the failure and refuses its own
                         // reusing calls.
                         //
@@ -640,6 +652,9 @@ fn recover(dir: &baseline::StatePaths) -> Result<Option<Report>, io::Error> {
     match active_file.try_lock() {
         Ok(()) => {
             // No holder: the last call died before its end ran.
+            if let Some(report) = reclaim_failed_baseline(dir)? {
+                return Ok(Some(report));
+            }
             let mut report = restore::compare_restore_report(dir)?;
             // A baseline whose restore failed is the only reference for the
             // damaged path: keep it, with the marker that tells calls
@@ -709,6 +724,35 @@ fn record_restore_failure(dir: &baseline::StatePaths, report: &mut Report) -> bo
         message: source.to_string(),
     });
     false
+}
+
+/// Where a baseline goes when its restore failed and the marker could not
+/// be written: beside it, so the rename needs no new space.
+fn failed_baseline(dir: &baseline::StatePaths) -> PathBuf {
+    dir.baseline.with_file_name("baseline.json.failed")
+}
+
+/// Brings a baseline set aside by a failed restore back, with no active
+/// holder and no `baseline.json`. The marker is written first, so the
+/// caller's restore runs under it; a marker that cannot be written leaves
+/// `baseline.json.failed` in place and returns the report that refuses.
+fn reclaim_failed_baseline(dir: &baseline::StatePaths) -> io::Result<Option<Report>> {
+    let failed = failed_baseline(dir);
+    if dir.baseline.exists() || !failed.exists() {
+        return Ok(None);
+    }
+    let mut report = Report {
+        restored: Vec::new(),
+        failed: vec![RestoreFailure {
+            path: "baseline.json.failed".to_owned(),
+            message: "an earlier restore failed and its marker could not be written".to_owned(),
+        }],
+    };
+    if !record_restore_failure(dir, &mut report) {
+        return Ok(Some(report));
+    }
+    std::fs::rename(&failed, &dir.baseline)?;
+    Ok(None)
 }
 
 /// Removes the marker once every path restored. Absent is already removed.

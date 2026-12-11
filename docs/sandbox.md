@@ -118,13 +118,18 @@ a running call has changed is that call's to restore at its end, but once a
 call's restore has failed, Fiber leaves a `restore-failed` file beside the
 baseline and the calls that would reuse it refuse to start in the same way,
 until a call restores every path and removes it. If that file cannot be
-written, the baseline stays as it is, because it is the only record of the
-damaged paths, and the session remembers the failure and refuses its own
-reusing calls. If Fiber can't write its state directory, a failed restore
-can't be carried over to other sessions: a call from another session still reuses
-the baseline.
-Deleting the baseline accepts the live paths: once no confined call is running, the
-next call takes a fresh snapshot and removes the file. While calls are still
+written, Fiber renames the baseline to `baseline.json.failed` in the same
+directory, keeping every byte, so the calls that would reuse it, in any
+session, find no baseline and refuse. The next call with no other call running
+renames it back, writes the `restore-failed` file and restores from it; if the
+file still cannot be written, the call refuses as above, naming
+`baseline.json.failed`, and leaves it in place. If the rename fails too, the
+session remembers the failure and refuses its own reusing calls. If Fiber
+can't write its state directory, a failed restore can't be carried over to
+other sessions: a call from another session still reuses the baseline.
+Deleting the baseline, and `baseline.json.failed` if it exists, accepts the
+live paths: once no confined call is running, the next call takes a fresh
+snapshot and removes the file. While calls are still
 active, a call that finds the baseline missing fails as a missing baseline
 (it cannot reuse one), until they end. An approved
 Fiber `write` or `edit` to a protected path advances the baseline. If that

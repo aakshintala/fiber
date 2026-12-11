@@ -3374,9 +3374,23 @@ fn deleting_the_baseline_while_a_call_is_active_refuses_as_missing_until_it_ends
     );
 }
 
+/// The path a baseline is set aside to when the marker cannot be written.
+fn failed_baseline(baseline: &std::path::Path) -> std::path::PathBuf {
+    baseline.with_file_name("baseline.json.failed")
+}
+
+/// A directory where the marker's temp file goes makes the marker write
+/// fail while no marker exists.
+fn block_marker(baseline: &std::path::Path) -> std::path::PathBuf {
+    let temp = baseline.with_file_name(format!(".restore-failed-{}.tmp", std::process::id()));
+    std::fs::create_dir(&temp).expect("temp path blocked");
+    temp
+}
+
 #[cfg(unix)]
 #[test]
-fn a_marker_that_cannot_be_written_keeps_the_baseline_and_still_fails_a_reusing_call_closed() {
+fn a_marker_that_cannot_be_written_sets_the_baseline_aside_and_fails_another_sessions_reusing_call()
+{
     let repo = fakes::git::repo("fiber-protected-marker-unwritable");
     let home = protected_home(&repo);
     let handle = open_handle(&home, repo.path());
@@ -3387,11 +3401,8 @@ fn a_marker_that_cannot_be_written_keeps_the_baseline_and_still_fails_a_reusing_
     let config = repo.path().join(".git/config");
     let original = std::fs::read(&config).expect("config reads");
     std::fs::write(&config, b"[changed]\n").expect("config changed");
-    // A directory where the marker's temp file goes makes the write fail
-    // while no marker exists.
-    let temp = baseline.with_file_name(format!(".restore-failed-{}.tmp", std::process::id()));
-    std::fs::create_dir(&temp).expect("temp path blocked");
-    let Some(_unlock) = lock_dir(&repo.path().join(".git")) else {
+    let blocker = block_marker(&baseline);
+    let Some(unlock) = lock_dir(&repo.path().join(".git")) else {
         return;
     };
     let report = holder.guard.finish();
@@ -3401,26 +3412,88 @@ fn a_marker_that_cannot_be_written_keeps_the_baseline_and_still_fails_a_reusing_
         "the lost marker is reported: {report:?}"
     );
     assert!(!restore_failed_marker(&baseline).exists());
+    assert!(!baseline.exists(), "the baseline is set aside");
+    assert_eq!(
+        std::fs::read(failed_baseline(&baseline)).expect("set-aside baseline reads"),
+        recorded,
+        "the set-aside baseline keeps every byte"
+    );
+
+    // Another session: no shared memory, only the files. The reuser still
+    // holds the active lock, so this call takes the reuse arm and finds no
+    // baseline.
+    let (other, startup) = ProtectedPaths::open(
+        &home,
+        repo.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("another session opens");
+    assert!(startup.is_none(), "{startup:?}");
+    let refused = begin_call(&other, repo.path())
+        .expect_err("another session's reusing call refuses")
+        .to_string();
+    assert!(refused.contains("missing"), "{refused}");
+
+    // Every holder done and the directory writable: the exclusive call
+    // renames the copy back, restores from it and clears it.
+    drop(reuser.guard);
+    drop(unlock);
+    std::fs::remove_dir(&blocker).expect("blocker removed");
+    let next = begin_call(&other, repo.path()).expect("the exclusive call restores and begins");
+    assert_eq!(
+        next.guard.recovered.restored,
+        vec![".git/config".to_owned()]
+    );
+    assert_eq!(std::fs::read(&config).expect("config reads"), original);
+    assert!(!failed_baseline(&baseline).exists());
+    assert!(!restore_failed_marker(&baseline).exists());
+    let reuse = begin_call(&other, repo.path()).expect("the failure is forgotten");
+    drop((next, reuse));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_baseline_that_cannot_be_set_aside_still_fails_this_sessions_reusing_call() {
+    let repo = fakes::git::repo("fiber-protected-set-aside-fails");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let holder = begin_call(&handle, repo.path()).expect("holder begins");
+    let reuser = begin_call(&handle, repo.path()).expect("a second call reuses the baseline");
+    let baseline = baseline_file(&home);
+    let recorded = std::fs::read(&baseline).expect("baseline reads");
+    let config = repo.path().join(".git/config");
+    let original = std::fs::read(&config).expect("config reads");
+    std::fs::write(&config, b"[changed]\n").expect("config changed");
+    let blocker = block_marker(&baseline);
+    // A non-empty directory at the set-aside path makes the rename fail.
+    let aside = failed_baseline(&baseline);
+    std::fs::create_dir(&aside).expect("set-aside path blocked");
+    std::fs::write(aside.join("occupied"), b"x").expect("set-aside path occupied");
+    let Some(unlock) = lock_dir(&repo.path().join(".git")) else {
+        return;
+    };
+    let report = holder.guard.finish();
+    assert!(failed_paths(&report).contains(&".git/config"), "{report:?}");
     assert_eq!(
         std::fs::read(&baseline).expect("baseline reads"),
         recorded,
-        "the baseline is the only record of the damaged paths and stays intact"
+        "a baseline that cannot be set aside stays intact"
     );
 
-    // The reuser still holds the active lock, so this call takes the reuse
-    // arm. With no marker to read, this session's memory must stop it.
     let refused = begin_call(&handle, repo.path())
-        .expect_err("a failed restore with no marker still refuses a reusing call")
+        .expect_err("this session's memory refuses the reusing call")
         .to_string();
     assert!(
         refused.contains(".git/config") && refused.contains(KEPT_BASELINE_SENTENCE),
         "{refused}"
     );
 
-    // Every holder done and the cause fixed: the exclusive call restores
-    // from the kept baseline, forgets the failure and runs.
     drop(reuser.guard);
-    set_mode(&repo.path().join(".git"), 0o755);
+    drop(unlock);
+    std::fs::remove_dir(&blocker).expect("blocker removed");
+    std::fs::remove_dir_all(&aside).expect("set-aside path cleared");
     let next = begin_call(&handle, repo.path()).expect("the exclusive call restores and begins");
     assert_eq!(
         next.guard.recovered.restored,
@@ -3429,6 +3502,107 @@ fn a_marker_that_cannot_be_written_keeps_the_baseline_and_still_fails_a_reusing_
     assert_eq!(std::fs::read(&config).expect("config reads"), original);
     let other = begin_call(&handle, repo.path()).expect("the failure is forgotten");
     drop((next, other));
+}
+
+/// Leaves a stale baseline set aside: a call begins and its session dies
+/// before the end, then the baseline is renamed as a failed marker write
+/// would leave it. Returns the baseline path.
+fn set_aside_stale_baseline(home: &std::path::Path, repo: &std::path::Path) -> std::path::PathBuf {
+    let handle = open_handle(home, repo);
+    drop(begin_call(&handle, repo).expect("call begins"));
+    let baseline = baseline_file(home);
+    std::fs::rename(&baseline, failed_baseline(&baseline)).expect("baseline set aside");
+    baseline
+}
+
+#[test]
+fn an_exclusive_call_refuses_and_keeps_a_set_aside_baseline_while_the_marker_cannot_be_written() {
+    let repo = fakes::git::repo("fiber-protected-reclaim-begin");
+    let home = protected_home(&repo);
+    let baseline = set_aside_stale_baseline(&home, repo.path());
+    let config = repo.path().join(".git/config");
+    let original = std::fs::read(&config).expect("config reads");
+    std::fs::write(&config, b"[changed]\n").expect("config changed");
+    let handle = ProtectedPaths::deferred(&home, repo.path()).expect("handle opens");
+
+    let blocker = block_marker(&baseline);
+    let refused = begin_call(&handle, repo.path())
+        .expect_err("no marker, no rename back")
+        .to_string();
+    assert!(
+        refused.contains(KEPT_BASELINE_SENTENCE)
+            && refused.contains(&failed_baseline(&baseline).display().to_string()),
+        "the refusal names the set-aside file: {refused}"
+    );
+    assert!(failed_baseline(&baseline).exists());
+    assert!(!baseline.exists());
+
+    std::fs::remove_dir(&blocker).expect("blocker removed");
+    let next = begin_call(&handle, repo.path()).expect("the exclusive call restores and begins");
+    assert_eq!(
+        next.guard.recovered.restored,
+        vec![".git/config".to_owned()]
+    );
+    assert_eq!(std::fs::read(&config).expect("config reads"), original);
+    assert!(!failed_baseline(&baseline).exists());
+    assert!(!restore_failed_marker(&baseline).exists());
+}
+
+#[test]
+fn a_set_aside_baseline_is_not_renamed_back_over_a_present_baseline() {
+    let repo = fakes::git::repo("fiber-protected-reclaim-both");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    drop(begin_call(&handle, repo.path()).expect("call begins"));
+    let baseline = baseline_file(&home);
+    std::fs::write(failed_baseline(&baseline), b"not a baseline").expect("set-aside file written");
+
+    let next = begin_call(&handle, repo.path()).expect("the present baseline is used");
+    drop(next);
+    assert_eq!(
+        std::fs::read(failed_baseline(&baseline)).expect("set-aside file reads"),
+        b"not a baseline"
+    );
+}
+
+#[test]
+fn startup_recovery_restores_from_a_set_aside_baseline_and_keeps_it_while_the_marker_cannot_be_written()
+ {
+    let repo = fakes::git::repo("fiber-protected-reclaim-startup");
+    let home = protected_home(&repo);
+    let baseline = set_aside_stale_baseline(&home, repo.path());
+    let config = repo.path().join(".git/config");
+    let original = std::fs::read(&config).expect("config reads");
+    std::fs::write(&config, b"[changed]\n").expect("config changed");
+    let open = || {
+        ProtectedPaths::open(
+            &home,
+            repo.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
+        )
+        .expect("startup opens")
+        .1
+    };
+
+    let blocker = block_marker(&baseline);
+    let report = open().expect("startup reports the unwritable marker");
+    assert!(
+        failed_paths(&report).contains(&"restore-failed"),
+        "{report:?}"
+    );
+    assert!(failed_baseline(&baseline).exists());
+    assert!(!baseline.exists());
+
+    std::fs::remove_dir(&blocker).expect("blocker removed");
+    let report = open().expect("startup reports the restore");
+    assert_eq!(report.restored, vec![".git/config".to_owned()]);
+    assert!(report.failed.is_empty(), "{report:?}");
+    assert_eq!(std::fs::read(&config).expect("config reads"), original);
+    assert!(!failed_baseline(&baseline).exists());
+    assert!(!baseline.exists(), "a recovered baseline is dropped");
+    assert!(!restore_failed_marker(&baseline).exists());
 }
 
 #[test]
