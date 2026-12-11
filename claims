@@ -925,9 +925,6 @@ crates/tui/src/app/config_views_tests.rs	fiber-5943	plan	2026-12-11T10:13:34Z	ro
 docs/invocation.md	fiber-5943	plan	2026-12-11T10:13:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
 docs/user/doctor.md	fiber-5943	plan	2026-12-11T10:13:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
 docs/user/commands.md	fiber-5943	plan	2026-12-11T10:13:34Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
-crates/extensions/src/manage.rs	fiber-5944	grant	2026-12-11T10:40:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-crates/extensions/tests/git_install.rs	fiber-5944	grant	2026-12-11T10:40:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-docs/extensions.md	fiber-5944	grant	2026-12-11T10:40:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
 crates/support/src/private_fs.rs	fiber-5933	plan	2026-12-11T11:01:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/support/src/private_fs_tests.rs	fiber-5933	plan	2026-12-11T11:01:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/support/src/lib.rs	fiber-5933	plan	2026-12-11T11:01:39Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
@@ -991,3 +988,9 @@ research/site-prototype/index.html:81-82	fiber-5957	plan	2026-12-11T11:54:04Z	ro
 .github/workflows/models-catalog.yml	fiber-5960	grant	2026-12-11T12:00:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5960-catalog-head-repo	
 scripts/test-models-catalog-pr-filter	fiber-5960	grant	2026-12-11T12:00:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5960-catalog-head-repo	
 scripts/test-script-selftests	fiber-5960	grant	2026-12-11T12:00:10Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5960-catalog-head-repo	
+crates/extensions/src/manage.rs:407-407	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
+crates/extensions/src/manage.rs:565-566	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
+crates/extensions/src/manage.rs:669-669	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
+crates/extensions/src/manage.rs:688-689	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
+crates/extensions/tests/git_install.rs:269-270	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
+docs/extensions.md:1931-1932	fiber-5944	plan	2026-12-11T12:04:26Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
