@@ -979,3 +979,9 @@ crates/contract/src/codes.rs	fiber-5933	grant	2026-12-11T11:32:12Z	roundhouse-70
 crates/tui/src/notices.rs	fiber-5933	grant	2026-12-11T11:32:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 research/site-prototype/index.html	fiber-5957	grant	2026-12-11T11:33:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
 docs/testing/fakes.md	fiber-5968	grant	2026-12-11T11:36:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5968-stable-sweep-counts	
+crates/loop/src/history.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
+crates/loop/src/resume.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
+crates/main/src/resume.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
+crates/main/tests/session_turns/resume.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
+crates/loop/tests/resume.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
+docs/model-routing.md	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
