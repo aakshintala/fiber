@@ -965,7 +965,6 @@ crates/main/src/parts.rs	fiber-5933	grant	2026-12-11T11:20:24Z	roundhouse-7010-p
 crates/main/src/hub_command.rs	fiber-5933	grant	2026-12-11T11:20:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/contract/src/codes.rs	fiber-5933	grant	2026-12-11T11:32:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/tui/src/notices.rs	fiber-5933	grant	2026-12-11T11:32:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
-research/site-prototype/index.html	fiber-5957	grant	2026-12-11T11:33:47Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
 docs/testing/fakes.md	fiber-5968	grant	2026-12-11T11:36:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5968-stable-sweep-counts	
 crates/loop/src/history.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
 crates/loop/src/resume.rs	fiber-5969	plan	2026-12-11T11:38:12Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5969-resume-thinking-level	
@@ -978,3 +977,15 @@ crates/loop/src/status.rs:1427-1427	fiber-5959	plan	2026-12-11T11:53:03Z	roundho
 crates/loop/src/status.rs:1436-1436	fiber-5959	plan	2026-12-11T11:53:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5959-reviewer-ref-separator	
 crates/loop/src/status.rs:1463-1463	fiber-5959	plan	2026-12-11T11:53:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5959-reviewer-ref-separator	
 crates/loop/src/status_tests.rs:214-215	fiber-5959	plan	2026-12-11T11:53:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5959-reviewer-ref-separator	
+research/site-prototype/index.html:7-7	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
+research/site-prototype/index.html:22-23	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
+research/site-prototype/index.html:29-29	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
+research/site-prototype/index.html:46-46	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
+research/site-prototype/index.html:48-51	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
+research/site-prototype/index.html:53-53	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
+research/site-prototype/index.html:57-57	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
+research/site-prototype/index.html:59-60	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
+research/site-prototype/index.html:63-64	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
+research/site-prototype/index.html:67-68	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
+research/site-prototype/index.html:71-80	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
+research/site-prototype/index.html:81-82	fiber-5957	plan	2026-12-11T11:54:04Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/site/5957-product-page-1-0	
