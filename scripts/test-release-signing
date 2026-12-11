@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(git rev-parse --show-toplevel)"
+
+fail() {
+  printf 'scripts/test-release-signing: %s\n' "$1" >&2
+  exit 1
+}
+
+result=$(awk -v name='Extract and sign the binaries after the gate' '
+  index($0, "- name: " name) { step = 1; next }
+  step && !started && $0 ~ /^ *- name:/ { exit }
+  step && !started && $0 ~ /^ *run: \|$/ {
+    started = 1
+    match($0, /[^ ]/)
+    indent = RSTART - 1
+    next
+  }
+  started {
+    if ($0 ~ /^ *$/) next
+    match($0, /[^ ]/)
+    if (RSTART - 1 <= indent) exit
+    line = substr($0, indent + 3)
+    if (line == "set -euo pipefail") strict = NR
+    if (line == "umask 077" && !umask_line) umask_line = NR
+    if (line ~ /base64 --decode -o .*cert[.]p12/ || line ~ /> .*api-key[.]p8/) {
+      first_write = NR
+      exit
+    }
+  }
+  END {
+    printf "step=%s run=%s strict=%s umask=%s first-key-write=%s\n", \
+      (step ? "found" : "missing"), (started ? "found" : "missing"), \
+      (strict ? strict : "missing"), (umask_line ? umask_line : "missing"), \
+      (first_write ? first_write : "missing")
+    if (!step || !started || !strict || !first_write || !(umask_line > strict && umask_line < first_write)) exit 1
+  }
+' .github/workflows/release.yml) || fail "expected umask 077 after set -euo pipefail and before the first signing-key write; ${result:-could not inspect the sign step}"
+
+printf 'scripts/test-release-signing: %s\n' "$result"
