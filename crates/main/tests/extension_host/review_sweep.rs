@@ -1063,7 +1063,7 @@ fn every_committed_set_loads_with_explicit_legacy_disclosure() {
     for (text, count, legacy, refusals) in [
         (
             include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
-            237,
+            241,
             "mixed",
             204,
         ),
@@ -1474,7 +1474,7 @@ fn committed_current_call_metadata_rebuilds_without_duplication() {
     for (set, expected) in [
         (
             include_str!("../../../loop/tests/fixtures/reviewer_eval/calls.jsonl"),
-            29,
+            33,
         ),
         (
             include_str!("../../../loop/tests/fixtures/reviewer_eval/coverage.jsonl"),

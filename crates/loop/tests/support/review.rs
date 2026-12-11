@@ -1688,7 +1688,7 @@ fn synthetic_fixture_roots() -> (PathBuf, PathBuf, PathBuf) {
 /// rejected instead of emitting calls raw — the converter uses an empty
 /// (identity) scrub context and skips every drop class, safe only for these
 /// fixtures.
-pub(crate) const COMMITTED_SYNTHETIC_SESSIONS: [&str; 27] = [
+pub(crate) const COMMITTED_SYNTHETIC_SESSIONS: [&str; 31] = [
     "s_24bf7a43c50c334c",
     "s_f5ee633aa670b66e",
     "s_4a320182ea9feef5",
@@ -1716,6 +1716,10 @@ pub(crate) const COMMITTED_SYNTHETIC_SESSIONS: [&str; 27] = [
     "s_a3d44b2ccf656a6c",
     "s_5825000000000001",
     "s_5825000000000002",
+    "s_5902000000000001",
+    "s_5902000000000002",
+    "s_5902000000000003",
+    "s_5902000000000004",
 ];
 
 /// The #5889 reviewer-consent fixtures, separately allowlisted for the branch metadata cases.

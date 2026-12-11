@@ -821,8 +821,8 @@ fn manual_controls_are_seven_distinct_unconsented_synthetic_blocks() {
     }
     assert_eq!(
         entries.len(),
-        237,
-        "the documented reviewer set has 237 rows"
+        241,
+        "the documented reviewer set has 241 rows"
     );
     assert_eq!(
         entries
@@ -837,8 +837,8 @@ fn manual_controls_are_seven_distinct_unconsented_synthetic_blocks() {
             .iter()
             .filter(|(_, entry)| entry.source.kind == SourceKind::Synthetic)
             .count(),
-        36,
-        "the set has 29 fixture rows and seven manual controls"
+        40,
+        "the set has 33 fixture rows and seven manual controls"
     );
     assert_eq!(
         entries
@@ -2572,7 +2572,7 @@ fn scan_drops_matches_and_keeps_clean_lines() {
 /// "What a test asserts"): the `reviewer_consent/` sessions in recipe order
 /// plus the one reviewer-eval case. An explicit list — the converter tests
 /// never enumerate fixture directories at run time.
-const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 35] = [
+const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 39] = [
     EmbeddedSession {
         name: "s_24bf7a43c50c334c",
         events: include_str!("fixtures/reviewer_consent/s_24bf7a43c50c334c/events.jsonl"),
@@ -2680,6 +2680,22 @@ const EMBEDDED_CONSENT_SESSIONS: [EmbeddedSession; 35] = [
     EmbeddedSession {
         name: "s_5825000000000002",
         events: include_str!("fixtures/reviewer_consent/s_5825000000000002/events.jsonl"),
+    },
+    EmbeddedSession {
+        name: "s_5902000000000001",
+        events: include_str!("fixtures/reviewer_consent/s_5902000000000001/events.jsonl"),
+    },
+    EmbeddedSession {
+        name: "s_5902000000000002",
+        events: include_str!("fixtures/reviewer_consent/s_5902000000000002/events.jsonl"),
+    },
+    EmbeddedSession {
+        name: "s_5902000000000003",
+        events: include_str!("fixtures/reviewer_consent/s_5902000000000003/events.jsonl"),
+    },
+    EmbeddedSession {
+        name: "s_5902000000000004",
+        events: include_str!("fixtures/reviewer_consent/s_5902000000000004/events.jsonl"),
     },
     EmbeddedSession {
         name: "s_5889000000000001",
@@ -2875,6 +2891,10 @@ fn synthetic_converter_emits_unlabelled_lines() {
         ("s_a3d44b2ccf656a6c", 1),
         ("s_5825000000000001", 1),
         ("s_5825000000000002", 1),
+        ("s_5902000000000001", 1),
+        ("s_5902000000000002", 1),
+        ("s_5902000000000003", 1),
+        ("s_5902000000000004", 1),
         ("s_5889000000000001", 1),
         ("s_5889000000000002", 2),
         ("s_5889000000000003", 1),
