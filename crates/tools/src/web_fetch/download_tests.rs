@@ -74,7 +74,7 @@ fn a_kept_artifact_stays_with_the_bytes_written() {
         0o600
     );
     assert_eq!(
-        fs::metadata(&dir.path()).unwrap().permissions().mode() & 0o777,
+        fs::metadata(dir.path()).unwrap().permissions().mode() & 0o777,
         0o700
     );
 }
