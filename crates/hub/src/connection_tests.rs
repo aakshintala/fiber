@@ -195,6 +195,48 @@ impl Client {
         serde_json::from_str(&text).unwrap()
     }
 
+    /// Reads a batch of lines under one wall-clock deadline. The reader
+    /// thread sends each line as it arrives, so the client never buffers
+    /// an unbounded response stream while the hub handles the next batch.
+    fn next_many(&mut self, count: usize, what: &str) -> Vec<Value> {
+        let (line_tx, line_rx) = mpsc::channel();
+        let deadline = Deadline::after(DEADLINE);
+        let lines = thread::scope(|scope| {
+            scope.spawn(|| {
+                for _ in 0..count {
+                    let mut text = String::new();
+                    let line = self.read.read_line(&mut text).map(|read| {
+                        if read == 0 {
+                            Err("EOF".to_owned())
+                        } else {
+                            Ok(text)
+                        }
+                    });
+                    let line = match line {
+                        Ok(Ok(text)) => Ok(text),
+                        Ok(Err(message)) => Err(message),
+                        Err(error) => Err(error.to_string()),
+                    };
+                    if line_tx.send(line).is_err() {
+                        return;
+                    }
+                }
+            });
+            (0..count)
+                .map(|_| {
+                    deadline
+                        .recv(&line_rx)
+                        .unwrap_or_else(|_| panic!("never received {what}"))
+                        .unwrap_or_else(|error| panic!("could not read {what}: {error}"))
+                })
+                .collect::<Vec<_>>()
+        });
+        lines
+            .into_iter()
+            .map(|line| serde_json::from_str(&line).unwrap())
+            .collect()
+    }
+
     fn hello(&mut self) -> Value {
         self.next("hub_hello")
     }
@@ -1887,6 +1929,169 @@ fn import_without_a_machine_is_unknown_command() {
         message.contains("`import` is not a hub command."),
         "{message}"
     );
+}
+
+#[test]
+fn local_beyond_the_remote_connection_ceiling_stays_counted_and_served() {
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let stop = std::sync::atomic::AtomicBool::new(false);
+
+    let (server, peer) = UnixStream::pair().unwrap();
+    let Accept::Counted(served_n) = hub.poll_accept(&server, &stop) else {
+        panic!("the first local connection is counted");
+    };
+    let serving_hub = Arc::clone(&hub);
+    thread::Builder::new()
+        .name("hub-conn-local-ceiling-test".to_owned())
+        .spawn(move || serve_counted(server, serving_hub, served_n))
+        .unwrap();
+    peer.set_read_timeout(Some(DEADLINE)).unwrap();
+    let read = peer.try_clone().unwrap();
+    let mut served = Client {
+        write: peer,
+        read: BufReader::new(read),
+    };
+    served.hello();
+
+    let mut held_peers = Vec::new();
+    for _ in 1..40 {
+        let (server, peer) = UnixStream::pair().unwrap();
+        assert!(matches!(
+            hub.poll_accept(&server, &stop),
+            Accept::Counted(_)
+        ));
+        held_peers.push(peer);
+    }
+    assert_eq!(hub.clients(), 40);
+    assert_eq!(held_peers.len(), 39);
+
+    served.send(&command("c1", "status", json!({})));
+    let (id, result) = accepted(&served.next("status with forty local connections"));
+    assert_eq!(id, "c1");
+    assert_eq!(result["clients"], 40);
+}
+
+#[test]
+fn rate_flood_closes_only_limited_client_and_logs_once() {
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let mut limited = Client::connect(&hub);
+    limited.hello();
+    let mut other = Client::connect(&hub);
+    other.hello();
+
+    let home = temp.dir.clone();
+    crate::testkit::await_true("both client connections are logged", move || {
+        fs::read_to_string(home.join("logs/hub.log"))
+            .unwrap_or_default()
+            .matches("client_connected")
+            .count()
+            == 2
+    });
+    let before = fs::read_to_string(temp.dir.join("logs/hub.log")).unwrap_or_default();
+    assert!(!before.contains("client_rate_limited"), "{before}");
+
+    for first in (1..=3600).step_by(100) {
+        let count = (3601 - first).min(100);
+        for ordinal in first..first + count {
+            limited.send(&command(&format!("c{ordinal}"), "status", json!({})));
+        }
+        for (offset, answer) in limited
+            .next_many(count, "the rate-limit batch's status answers")
+            .into_iter()
+            .enumerate()
+        {
+            let (id, _) = accepted(&answer);
+            assert_eq!(id, format!("c{}", first + offset));
+        }
+    }
+    limited.send(&command("c3601", "status", json!({})));
+    let (code, id, _) = rejected(&limited.next("the over-rate refusal"));
+    assert_eq!(code, "busy");
+    assert_eq!(id.as_deref(), Some("c3601"));
+    limited.closed("the rate-limited connection");
+
+    let home = temp.dir.clone();
+    crate::testkit::await_true("the rate-limit diagnostic is written", move || {
+        fs::read_to_string(home.join("logs/hub.log"))
+            .unwrap_or_default()
+            .contains("client_rate_limited")
+    });
+    let log = fs::read_to_string(temp.dir.join("logs/hub.log")).unwrap();
+    let rate_lines: Vec<Value> = log
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .filter(|line: &Value| line["code"] == "client_rate_limited")
+        .collect();
+    assert_eq!(rate_lines.len(), 1, "{log}");
+    assert_eq!(
+        rate_lines[0]["message"],
+        "Client 1 exceeded its message rate."
+    );
+    let connected_hub = Arc::clone(&hub);
+    crate::testkit::await_true("the rate-limited connection leaves the count", move || {
+        connected_hub.clients() == 1
+    });
+    assert_eq!(hub.clients(), 1);
+
+    other.send(&command("quiet", "status", json!({})));
+    let (_, result) = accepted(&other.next("status from the other connection"));
+    assert_eq!(result["clients"], 1);
+}
+
+#[test]
+fn rate_refill_allows_exactly_one_hundred_after_one_second() {
+    let temp = Temp::new();
+    let clock = fakes::clock::FakeClock::new();
+    let timed: Arc<dyn Clock> = clock.clone();
+    let hub = Arc::new(crate::testkit::hub(
+        &temp.dir,
+        Arc::new(FakeStarter::hang(&temp.dir)),
+        timed,
+    ));
+    let mut client = Client::connect(&hub);
+    client.hello();
+
+    for first in (1..=3600).step_by(100) {
+        let count = (3601 - first).min(100);
+        for ordinal in first..first + count {
+            client.send(&command(&format!("c{ordinal}"), "status", json!({})));
+        }
+        for (offset, answer) in client
+            .next_many(count, "the initial rate-cap status answers")
+            .into_iter()
+            .enumerate()
+        {
+            let (id, _) = accepted(&answer);
+            assert_eq!(id, format!("c{}", first + offset));
+        }
+    }
+    // No code under test waits on this clock; fake time controls refill only.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "no code under test waits on this clock"
+    )]
+    clock.advance(Duration::from_secs(1));
+
+    for first in (3601..=3700).step_by(100) {
+        for ordinal in first..first + 100 {
+            client.send(&command(&format!("c{ordinal}"), "status", json!({})));
+        }
+        for (offset, answer) in client
+            .next_many(100, "the refilled rate-limit status answers")
+            .into_iter()
+            .enumerate()
+        {
+            let (id, _) = accepted(&answer);
+            assert_eq!(id, format!("c{}", first + offset));
+        }
+    }
+    client.send(&command("c3701", "status", json!({})));
+    let (code, id, _) = rejected(&client.next("the exhausted refill refusal"));
+    assert_eq!(code, "busy");
+    assert_eq!(id.as_deref(), Some("c3701"));
+    client.closed("the rate-limited connection after refill");
 }
 
 #[test]
