@@ -255,7 +255,9 @@ every gating row, so a break in an unselected row fails there after the
 merge, not on the pull request. Linux arm64 and macOS arm64 are
 measured at each release and reported, never gated: timings differ by about
 20 times between macOS and Linux on I/O, and macOS memory counts system
-frameworks Fiber does not control. Listing with a cold cache is reported,
+frameworks Fiber does not control. Judge a macOS arm64 figure against the
+nightly Apple M1 Virtual baseline recorded below, never against a figure from
+another Mac. Listing with a cold cache is reported,
 never gated. Listing is timed from spawning `fiber sessions --json` in a git
 repository whose project holds 1,000 exited sessions to its output closing,
 with the hub running and one listing before the timed ones. Attaching is timed
@@ -275,6 +277,29 @@ and `frames_1`, `frames_4096` and `frames_64` run in the release-built paging
 jig over the session's `events.jsonl`: parsing each line, folding lines into
 the app in batches of up to 4,096, and drawing one frame, one frame per 4,096
 lines and one per 64 lines.
+
+The macOS arm64 baseline is the release workflow's CI Mac, an Apple M1
+Virtual machine: artifact `benchmarks-macos-arm64-0.0.1-nightly.20261211`,
+release workflow run 48719165566, commit `c3d608f22`. It replaces the #3655
+local run on an Apple M3 Pro (commit `285b11d3`), a different machine, so
+per-cell comparisons between the two do not transfer. Mac rows stay
+reported, never gated, and nothing was over budget. Each figure below is the
+baseline first, then the #3655 run:
+
+- wheel paging median 6.37 vs 4.17 ms, wheel read median 4.02 vs 2.01 ms (5
+  runs each)
+- `paging` jig, single sample per scale at 160 by 48, scale 1: open 110.72 vs
+  84.85, load 1.52 vs 0.77, jump 1.08 vs 0.74, recount 12.47 vs 10.89, append
+  1.86 vs 0.86 ms, peak 18,219,008 vs 18,939,904 bytes
+- scale 16: open 1,996.90 vs 1,287.52, load 2.27 vs 1.51, jump 1.07 vs 0.83,
+  recount 229.71 vs 172.95, append 2.75 vs 0.52 ms, peak 113,393,664 vs
+  107,347,968 bytes
+- binary 24,974,096 vs 24,064,064 bytes (+3.8%), under the 30 MiB cap
+- idle footprint: no sample (the session never started), the same as the
+  #3655 run
+
+Judge a future Mac run against this artifact, and name the machine beside any
+Mac figure recorded in a row.
 
 The live `attach_span_ms` rows come from debug runs of the resume binary.
 `tui.attach_setup` measures from `run_with` entry through the initial
