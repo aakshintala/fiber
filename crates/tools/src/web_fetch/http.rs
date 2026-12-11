@@ -294,10 +294,48 @@ impl<R: Read> Read for Progress<R> {
     }
 }
 
+/// Why one GET failed: the message of what went wrong, and whether it was a
+/// TLS handshake or certificate failure, for the caller to read together
+/// with any stop.
+#[derive(Debug)]
+pub(super) struct Failure {
+    pub(super) message: String,
+    pub(super) tls: bool,
+}
+
+impl Failure {
+    /// The hop was stopped before it sent anything.
+    fn stopped() -> Self {
+        Self {
+            message: "the fetch was stopped".to_owned(),
+            tls: false,
+        }
+    }
+
+    /// The request failed before a response head.
+    fn request(error: &ureq::Error) -> Self {
+        Self {
+            message: error.to_string(),
+            tls: net::tls_failed(error),
+        }
+    }
+
+    /// The body read failed. The message is taken first; ureq's own
+    /// conversion then gives back the error an `io::Error` wraps.
+    fn read(error: io::Error) -> Self {
+        let message = error.to_string();
+        Self {
+            message,
+            tls: net::tls_failed(&ureq::Error::from(error)),
+        }
+    }
+}
+
 impl Hop {
     /// Sends one GET, then runs `read` on the response head and body. The
     /// body is not read unless `read` reads it. A failure is the message of
-    /// what went wrong, for the caller to read together with any stop. When
+    /// what went wrong and whether it was TLS, for the caller to read
+    /// together with any stop. When
     /// the request observes, the hop writes one `web_fetch` line: without
     /// status, headers time or body bytes when no head came back, and with
     /// the status, the headers time and the body bytes read however the
@@ -308,9 +346,9 @@ impl Hop {
         self: &Arc<Self>,
         request: &Get<'_>,
         read: impl FnOnce(Head, &mut dyn Read) -> io::Result<T>,
-    ) -> Result<T, String> {
+    ) -> Result<T, Failure> {
         if self.stopped().is_some() {
-            return Err("the fetch was stopped".to_owned());
+            return Err(Failure::stopped());
         }
         // One agent per hop, so its connector keeps this hop's socket.
         let agent = net::agent(
@@ -332,7 +370,7 @@ impl Hop {
                 if let (Some(observe), Some(start)) = (request.observe.as_ref(), start) {
                     observe_request(observe, start, None, None, 0);
                 }
-                return Err(error.to_string());
+                return Err(Failure::request(&error));
             }
         };
         let headers = request.observe.as_ref().map(|observe| {
@@ -378,7 +416,7 @@ impl Hop {
         {
             observe_request(observe, start, Some(headers), Some(status), body.consumed());
         }
-        result.map_err(|error| error.to_string())
+        result.map_err(Failure::read)
     }
 }
 

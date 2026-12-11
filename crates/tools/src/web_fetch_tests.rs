@@ -1250,6 +1250,28 @@ fn a_refused_connection_is_connection_failed() {
 }
 
 #[test]
+fn a_tls_handshake_failure_is_tls_failed() {
+    let origin = fakes::TlsAlertOrigin::start().unwrap();
+    let output = Rig::new().fetch(&origin.url());
+    assert_eq!(
+        code(&output),
+        Some(ErrorCode::TlsFailed),
+        "{}",
+        fakes::text_of(&output)
+    );
+    assert!(
+        fakes::text_of(&output).starts_with("could not fetch "),
+        "{}",
+        fakes::text_of(&output)
+    );
+    assert!(
+        origin.await_alert(Deadline::after(SIGNAL)),
+        "the origin wrote its alert"
+    );
+    origin.finish(Deadline::after(SIGNAL));
+}
+
+#[test]
 fn a_refused_connection_writes_a_line_without_a_response() {
     let rig = Rig::new();
     let output = rig.fetch(&format!("{}/", fakes::refused::url()));
