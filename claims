@@ -829,3 +829,15 @@ crates/main/tests/support/pty.rs:1556-1556	fiber-5875	plan	2026-12-11T00:51:18Z	
 crates/main/tests/support/pty.rs:1578-1593	fiber-5875	plan	2026-12-11T00:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/main/tests/support/pty.rs:1595-1599	fiber-5875	plan	2026-12-11T00:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 docs/testing/screens.md:84-86	fiber-5875	plan	2026-12-11T00:51:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
+crates/loop/tests/fixtures/reviewer_consent/s_5902000000000001/events.jsonl	fiber-5902	plan	2026-12-11T01:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5902-reviewer-false-premise	
+crates/loop/tests/fixtures/reviewer_consent/s_5902000000000002/events.jsonl	fiber-5902	plan	2026-12-11T01:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5902-reviewer-false-premise	
+crates/loop/tests/fixtures/reviewer_consent/s_5902000000000003/events.jsonl	fiber-5902	plan	2026-12-11T01:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5902-reviewer-false-premise	
+crates/loop/tests/fixtures/reviewer_consent/s_5902000000000004/events.jsonl	fiber-5902	plan	2026-12-11T01:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5902-reviewer-false-premise	
+crates/loop/tests/fixtures/reviewer_eval/extract.sh	fiber-5902	plan	2026-12-11T01:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5902-reviewer-false-premise	
+crates/loop/tests/fixtures/reviewer_eval/README.md	fiber-5902	plan	2026-12-11T01:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5902-reviewer-false-premise	
+crates/loop/tests/fixtures/reviewer_eval/calls.jsonl	fiber-5902	plan	2026-12-11T01:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5902-reviewer-false-premise	
+extract.sh	fiber-5902	plan	2026-12-11T01:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5902-reviewer-false-premise	
+crates/loop/tests/support/review.rs	fiber-5902	plan	2026-12-11T01:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5902-reviewer-false-premise	
+crates/loop/tests/reviewer_eval.rs	fiber-5902	plan	2026-12-11T01:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5902-reviewer-false-premise	
+crates/main/tests/support/review_sweep.rs	fiber-5902	plan	2026-12-11T01:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5902-reviewer-false-premise	
+crates/main/tests/extension_host/review_sweep.rs	fiber-5902	plan	2026-12-11T01:05:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5902-reviewer-false-premise	
