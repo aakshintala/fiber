@@ -737,6 +737,12 @@ and a command of more than one part, or one the classifier does not
 accept, is matched by no rule: unless every part is read-only, which takes
 the fast path, it reaches the reviewer, which judges what it does.
 
+A standing ask rule on `pip install --break-system-packages` matches only
+commands that start with that prefix. It does not match
+`pip install package --break-system-packages`, where the flag comes later.
+This prefix rule is not a workaround for the gap described in
+[What it is shown](#what-it-is-shown).
+
 Approving `npm test -- --watch` can remember the subject, or the prefix
 `npm test`; the terminal offers the prefix, and shows it. The widening is an explicit, separate choice at the moment
 of approval, so a rule never grants more than what was read when it was
