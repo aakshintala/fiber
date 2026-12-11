@@ -573,12 +573,15 @@ pub(crate) fn focus_notice(run: &mut Run, code: &str) -> Mark {
     );
 }
 
-/// The byte and frame boundary observed by a PTY driver. Its fields are
-/// private so callers can obtain one only from a write or a byte match.
+/// The byte boundary and its last complete frame, with a screen-wait floor.
+/// Its fields are private so callers can obtain one only from a write or a byte match.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Mark {
     byte: usize,
     frame: u64,
+    /// The generation screen waits must advance past. Usually `frame`; a
+    /// `turn_finished` mark can include its paired frame in the next wait.
+    screen_after: u64,
 }
 
 impl Mark {
@@ -590,6 +593,14 @@ impl Mark {
     /// The last complete frame at this byte boundary.
     pub(crate) fn frame(self) -> u64 {
         self.frame
+    }
+
+    /// Keeps this byte boundary but lets a screen wait see `frame` itself.
+    fn before_frame(self, frame: u64) -> Self {
+        Self {
+            screen_after: frame.saturating_sub(1),
+            ..self
+        }
     }
 }
 
@@ -837,7 +848,11 @@ impl Shared {
             .rev()
             .find(|snapshot| snapshot.byte_end <= byte)
             .map_or(0, |snapshot| snapshot.frame);
-        Mark { byte, frame }
+        Mark {
+            byte,
+            frame,
+            screen_after: frame,
+        }
     }
 
     /// The last frame drawn after `after_frame` and before `byte`.
@@ -1634,7 +1649,7 @@ impl Run {
             if raw_mode_ready {
                 self.release_pending_input();
             }
-            if after.is_none_or(|mark| frame > mark.frame) && done(&grid) {
+            if after.is_none_or(|mark| frame > mark.screen_after) && done(&grid) {
                 self.release_pending_input();
                 let dump = {
                     let mut shared = self.shared.lock().unwrap();
@@ -1766,8 +1781,10 @@ impl Run {
     /// completed before the title's end when it shows the turn completed;
     /// otherwise pair with the first completed frame at or after the title.
     /// Status-only repaints are skipped, while a frame that positively shows
-    /// a running turn fails at once. All waits share one bound, and a deadline
-    /// failure names the last complete frame.
+    /// a running turn fails at once. The returned mark keeps the title's byte
+    /// boundary and lets the next screen wait inspect the paired frame. All
+    /// waits share one bound, and a deadline failure names the last complete
+    /// frame.
     #[track_caller]
     pub(crate) fn turn_finished(&mut self, from: Mark) -> Mark {
         let wait = self.deadline.start_wait();
@@ -1780,10 +1797,10 @@ impl Run {
                     .filter(|frame| {
                         turn_frame_state(&frame.grid) == Some(TurnFrameState::Completed)
                     })
-                    .map(|_| ());
+                    .map(|frame| frame.frame);
                 let after = end
                     .and_then(|end| shared.first_turn_frame_at_or_after(end, from.frame))
-                    .map(|(frame, state)| (state, frame.grid.contents.clone()));
+                    .map(|(frame, state)| (frame.frame, state, frame.grid.contents.clone()));
                 (
                     end.map(|end| shared.mark_at(end)),
                     before,
@@ -1800,15 +1817,15 @@ impl Run {
             if raw_mode_ready {
                 self.release_pending_input();
             }
-            if let (Some(finished), Some(())) = (finished, before) {
-                return finished;
+            if let (Some(finished), Some(frame)) = (finished, before) {
+                return finished.before_frame(frame);
             }
-            if let (Some(finished), Some((state, frame))) = (finished, after) {
+            if let (Some(finished), Some((frame, state, contents))) = (finished, after) {
                 match state {
-                    TurnFrameState::Completed => return finished,
+                    TurnFrameState::Completed => return finished.before_frame(frame),
                     TurnFrameState::Running => {
                         panic!(
-                            "the first decisive frame after the finished title shows the turn still running:\n{frame}"
+                            "the first decisive frame after the finished title shows the turn still running:\n{contents}"
                         );
                     }
                 }

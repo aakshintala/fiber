@@ -847,7 +847,29 @@ fn the_completed_frame_before_the_finished_title_is_paired_backward() {
         grid.contents.contains("status-only repaint") && !grid.contents.contains("▣ completed")
     });
     drop(terminal);
-    assert_eq!(run.turn_finished(from), title);
+    let finished = run.turn_finished(from);
+    assert_eq!(finished.byte(), title.byte());
+    assert_eq!(finished.frame(), title.frame());
+}
+
+/// A backward-paired mark lets the next screen wait inspect the same completed frame.
+#[test]
+fn a_backward_paired_turn_finished_mark_sees_the_same_completed_screen() {
+    let (mut run, mut terminal, from) = attached_turn_finished_run();
+    terminal
+        .write_all("\x1b[1;1Hreply\x1b[2;1H▣ completed".as_bytes())
+        .unwrap();
+    run.wait_screen(from, "the completed frame before the title", |grid| {
+        grid.contents.contains("▣ completed")
+    });
+    terminal.write_all(FINISHED_TITLE).unwrap();
+    let title = run.wait_bytes(from, FINISHED_TITLE, "the finished title");
+    let finished = run.turn_finished(from);
+    assert_eq!(finished.byte(), title.byte());
+    assert_eq!(finished.frame(), title.frame());
+    run.wait_screen(finished, "the paired completed frame", |grid| {
+        grid.contents.contains("▣ completed")
+    });
 }
 
 /// A completed frame after the title is paired forward, as on macOS under load.
@@ -863,7 +885,12 @@ fn the_completed_frame_after_the_finished_title_is_paired_forward() {
         grid.contents.contains("▣ completed")
     });
     drop(terminal);
-    assert_eq!(run.turn_finished(from), title);
+    let finished = run.turn_finished(from);
+    assert_eq!(finished.byte(), title.byte());
+    assert_eq!(finished.frame(), title.frame());
+    run.wait_screen(finished, "the paired completed frame", |grid| {
+        grid.contents.contains("▣ completed")
+    });
 }
 
 /// A repaint with no turn status does not block the later completed frame.
@@ -883,7 +910,9 @@ fn the_status_only_repaint_between_title_and_completed_frame_is_skipped() {
         grid.contents.contains("▣ completed")
     });
     drop(terminal);
-    assert_eq!(run.turn_finished(from), title);
+    let finished = run.turn_finished(from);
+    assert_eq!(finished.byte(), title.byte());
+    assert_eq!(finished.frame(), title.frame());
 }
 
 /// A frame showing a running line after the title is positive evidence of a later turn.
