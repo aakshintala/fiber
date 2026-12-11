@@ -534,7 +534,6 @@ impl DelegateMessage {
             | ErrorCode::ConfigInvalid
             | ErrorCode::ConfigKeyIgnored
             | ErrorCode::ConnectionFailed
-            | ErrorCode::DeadlineExceeded
             | ErrorCode::ContextOverflow
             | ErrorCode::CredentialFailed
             | ErrorCode::CredentialMissing

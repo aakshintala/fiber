@@ -19,7 +19,7 @@ use std::time::Duration;
 use contract::commands::{Remember, RememberScope, Reply, ReplyAnswer};
 use contract::events::{CacheLifetime, Decision, EventKind, TurnOutcome};
 use contract::inbox::Delivery;
-use contract::provider::{Input, ModelRequest};
+use contract::provider::{CallError, Input, ModelRequest};
 use contract::rules::{Rule, RuleDecision, StandingRules};
 use contract::shapes::{Effect, Failure};
 use contract::tool::Tool;
@@ -3636,12 +3636,21 @@ fn a_callback_deadline_timeout_escalates_without_retry() {
         initial: Duration::ZERO,
         max: Duration::from_millis(60_000),
     });
-    let reviewer = session.reviewer(vec![Scripted::failed(Failure {
-        code: ErrorCode::DeadlineExceeded,
-        message: "host.model: the callback's deadline passed".into(),
-        retry_after_ms: None,
-        provider: None,
-    })]);
+    // The deadline's public code is `timeout`, as a transport timeout's is;
+    // the failure's `should_retry: Some(false)` alone keeps it from retrying.
+    let reviewer = session.reviewer(vec![Scripted {
+        end: Err(CallError::Failed {
+            failure: Failure {
+                code: ErrorCode::Timeout,
+                message: "host.model: the callback's deadline passed".into(),
+                retry_after_ms: None,
+                provider: None,
+            },
+            should_retry: Some(false),
+            usage: Box::new(fakes::unnamed_usage()),
+        }),
+        ..Scripted::text("")
+    }]);
     let answered = on_request(&session, {
         let inbox = session.inbox.clone();
         move |id| inbox.send(reply_delivery(id, allow())).unwrap()
@@ -3655,7 +3664,7 @@ fn a_callback_deadline_timeout_escalates_without_retry() {
         json!({
             "cause": "reviewer_failed",
             "error": {
-                "code": "deadline_exceeded",
+                "code": "timeout",
                 "message": "host.model: the callback's deadline passed",
             },
         })
