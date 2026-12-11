@@ -1424,7 +1424,7 @@ pub(crate) fn person_git(
     };
     let refs = read(&[
         "for-each-ref",
-        "--format=%(HEAD)|%(refname)|%(upstream:remotename)|%(symref)",
+        "--format=%(HEAD)%00%(refname)%00%(upstream:remotename)%00%(symref)",
         "refs/heads",
         "refs/remotes/origin",
     ])?;
@@ -1433,7 +1433,7 @@ pub(crate) fn person_git(
     let mut origin_head = None;
     let mut local_defaults = Vec::new();
     for line in refs.lines() {
-        let mut fields = line.split('|');
+        let mut fields = line.split('\0');
         let head = fields.next().unwrap_or_default();
         let reference = fields.next().unwrap_or_default();
         let remote = fields.next().unwrap_or_default();
@@ -1460,7 +1460,7 @@ pub(crate) fn person_git(
     }
     let origin_head = origin_head.filter(|target| {
         refs.lines()
-            .any(|line| line.split('|').nth(1) == Some(target.as_str()))
+            .any(|line| line.split('\0').nth(1) == Some(target.as_str()))
     });
     Some(contract::events::PersonGit {
         branch: Some(branch),

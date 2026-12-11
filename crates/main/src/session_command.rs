@@ -1098,6 +1098,7 @@ pub(crate) fn assemble_session(
         model: model_quota,
         notice,
     } = switching.quota_readers();
+    crate::keeper::check_keeper_once(&fiber_path)?;
     let delegates = crate::delegates::Delegates::new(
         fiber_path.clone(),
         home.clone(),

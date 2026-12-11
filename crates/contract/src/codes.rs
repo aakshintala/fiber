@@ -136,6 +136,8 @@ codes! {
     InvalidRequest = "invalid_request",
     /// A filesystem failure; the message names the path.
     IoFailed = "io_failed",
+    /// The sibling `fiber-keeper` binary is missing or cannot run at session start.
+    KeeperMissing = "keeper_missing",
     /// The session stayed gone for 2 hours after a crash, so its keeper stopped the job.
     KeeperTimeout = "keeper_timeout",
     /// A log line that cannot be encoded, or does not parse.

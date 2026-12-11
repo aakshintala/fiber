@@ -9,7 +9,7 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use config::{Config, ImportSource};
+use config::{Config, ImportSource, ProviderData};
 use contract::clock::Clock;
 use contract::files::PathLock;
 use extensions::{Providers, SessionExtensions};
@@ -18,8 +18,8 @@ use serde_json::Value;
 use crate::model_lists::model_lists_apart;
 use crate::{CliError, ModelLists, ModelListsError, login_targets};
 
-/// `fiber setup [provider...] [--model <model>] [--thinking <level>]
-/// [--import <source>...] [--completions <shell> | --no-completions]
+/// `fiber setup [provider...] [--model <model>] [--reviewer-model <provider/model>]
+/// [--thinking <level>] [--import <source>...] [--completions <shell> | --no-completions]
 /// [--hub | --no-hub]`: the install questions in one command.
 #[derive(Debug, Default)]
 pub struct SetupFlags {
@@ -28,6 +28,8 @@ pub struct SetupFlags {
     /// The default model, written with
     /// `fiber setup --model <model> --thinking <level>`.
     pub model: Option<String>,
+    /// The model that reviews calls, written verbatim to global `reviewer.model`.
+    pub reviewer_model: Option<String>,
     /// Its thinking level, written with the default model.
     pub thinking: Option<String>,
     /// Sources whose configuration to import, each as `fiber import`
@@ -97,6 +99,16 @@ pub(crate) fn provider_offers(
         project,
         overrides: Vec::new(),
     })?;
+    let env = |name: &str| std::env::var(name).ok();
+    provider_offers_with_config(home, providers, &config, &env)
+}
+
+fn provider_offers_with_config(
+    home: &Path,
+    providers: &Providers,
+    config: &Config,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Vec<ProviderOffer>, CliError> {
     let mut offers = Vec::new();
     for target in login_targets(home)? {
         let name = match target {
@@ -110,12 +122,56 @@ pub(crate) fn provider_offers(
         };
         offers.push(ProviderOffer {
             name,
-            signed_in: config
-                .credentials()
-                .has_credential(data, &|name| std::env::var(name).ok()),
+            signed_in: config.credentials().has_credential(data, env),
         });
     }
     Ok(offers)
+}
+
+/// Whether setup or doctor should report a missing reviewer model: at
+/// least one provider is signed in, and none has a reviewer source. Sources
+/// follow the global, provider, then package order of `routing::reviewer::reference`.
+pub(crate) fn reviewer_model_missing(
+    home: &Path,
+    providers: &Providers,
+    config: &Config,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<bool, CliError> {
+    let offers = provider_offers_with_config(home, providers, config, env)?;
+    let mut signed_in = false;
+    for offer in offers.iter().filter(|offer| offer.signed_in) {
+        signed_in = true;
+        if providers
+            .get(&offer.name)
+            .is_some_and(|provider| reviewer_reference(config, provider).is_some())
+        {
+            return Ok(false);
+        }
+    }
+    Ok(signed_in)
+}
+
+fn reviewer_reference(config: &Config, provider: &ProviderData) -> Option<String> {
+    if let Some(typed) = config
+        .get("reviewer.model", None)
+        .and_then(|(value, _)| value.as_str().map(str::to_owned))
+    {
+        return Some(typed);
+    }
+    let local = [
+        "providers".to_owned(),
+        provider.name.clone(),
+        "reviewer_model".to_owned(),
+    ];
+    if let Some((value, _)) = config.get_segments(&local, None)
+        && let Some(id) = value.as_str()
+    {
+        return Some(format!("{}/{}", provider.name, id));
+    }
+    provider
+        .reviewer_model
+        .as_ref()
+        .map(|id| format!("{}/{}", provider.name, id))
 }
 
 /// The switched-on providers' model references, in provider-name order
@@ -247,7 +303,8 @@ fn run(
         if code != 0 {
             return Ok(code);
         }
-        step_hub(home, flags, clock, None, &mut err)
+        let code = step_hub(home, flags, clock, None, &mut err)?;
+        finish_setup(home, workspace, clock, code, &mut err)
     }
 }
 
@@ -318,7 +375,8 @@ fn run_terminal(
     if code != 0 {
         return Ok(code);
     }
-    step_hub(home, flags, clock, Some(&mut *stdin), err)
+    let code = step_hub(home, flags, clock, Some(&mut *stdin), err)?;
+    finish_setup(home, workspace, clock, code, err)
 }
 
 /// The first step: the installed providers in login-menu order with each
@@ -478,6 +536,20 @@ fn step_model(
     stdin: Option<&mut dyn BufRead>,
     err: &mut dyn Write,
 ) -> Result<i32, CliError> {
+    if let Some(reviewer_model) = flags.reviewer_model.as_deref()
+        && let Err(error) = config::replace_global(
+            home,
+            "reviewer.model",
+            Some(Value::String(reviewer_model.to_owned())),
+        )
+    {
+        writeln!(
+            err,
+            "fiber: setup model failed: writing the reviewer model: {error}"
+        )
+        .map_err(CliError::StandardError)?;
+        return Ok(1);
+    }
     if flags.model.is_some() || flags.thinking.is_some() {
         if let Err(message) = write_model(home, flags.model.as_deref(), flags.thinking.as_deref()) {
             writeln!(err, "fiber: setup model failed: {message}")
@@ -811,6 +883,29 @@ fn display_home(dir: &Path) -> String {
 /// `model`, then `models."<reference>".thinking`. A `--thinking` flag with
 /// no `--model` flag rides on the stored global model; with none stored
 /// there is nothing to attach it to.
+fn finish_setup(
+    home: &Path,
+    workspace: &Path,
+    clock: &Arc<dyn Clock>,
+    code: i32,
+    err: &mut dyn Write,
+) -> Result<i32, CliError> {
+    if code != 0 {
+        return Ok(code);
+    }
+    let (providers, config, _, _) =
+        crate::models::providers_config_and_set(home, workspace, Arc::clone(clock))?;
+    let env = |name: &str| std::env::var(name).ok();
+    if reviewer_model_missing(home, &providers, &config, &env)? {
+        writeln!(
+            err,
+            "no reviewer model is set: run fiber setup --reviewer-model <provider/model>"
+        )
+        .map_err(CliError::StandardError)?;
+    }
+    Ok(code)
+}
+
 fn write_model(home: &Path, model: Option<&str>, thinking: Option<&str>) -> Result<(), String> {
     let reference = match model {
         Some(reference) => {

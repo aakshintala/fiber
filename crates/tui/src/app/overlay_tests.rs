@@ -2281,6 +2281,88 @@ fn install_preview(app: &mut App, all: &[contract::Envelope]) {
     app.install_tail();
 }
 
+#[test]
+fn attach_fold_reuses_empty_preview_pages_for_the_first_tail_response() {
+    let mut seq = 0;
+    let reply = "x".repeat(4_096);
+    let mut lines = turn(&mut seq, "a_m", &reply);
+    lines.extend(turn(&mut seq, "a_m2", &reply));
+    let all = envelopes(&lines);
+    let mut app = reading();
+
+    let args = app.tail_next().expect("the tail read continues");
+    let empty_cache = std::sync::Arc::clone(
+        &app.preview
+            .as_ref()
+            .expect("tail_next seeds the empty preview")
+            .pages
+            .ext
+            .cache,
+    );
+    app.tail_lines(doors(&all, &args));
+    assert!(
+        std::sync::Arc::ptr_eq(
+            &empty_cache,
+            &app.preview
+                .as_ref()
+                .expect("the tail answer builds the candidate")
+                .pages
+                .ext
+                .cache,
+        ),
+        "the first tail response reuses the empty preview's page cache"
+    );
+    assert!(
+        app.tail_next().is_none(),
+        "a two-turn attach probe is contained in one history response"
+    );
+}
+
+#[test]
+fn large_attach_previews_fill_from_one_history_response() {
+    fn fixture(target_bytes: usize) -> (Vec<contract::Envelope>, usize) {
+        let reply = "x".repeat(4_096);
+        let mut seq = 0;
+        let mut lines = Vec::new();
+        let mut log_bytes = 0usize;
+        while log_bytes < target_bytes {
+            let name = format!("a_m{seq}");
+            let next = turn(&mut seq, &name, &reply);
+            for line in &next {
+                let Line::Session(envelope) = line else {
+                    panic!("a session envelope");
+                };
+                log_bytes = log_bytes.saturating_add(
+                    serde_json::to_vec(envelope)
+                        .expect("attach fixture line serializes")
+                        .len()
+                        .saturating_add(1),
+                );
+            }
+            lines.extend(next);
+        }
+        (envelopes(&lines), log_bytes)
+    }
+
+    for target_bytes in [1_048_576, 10_485_760] {
+        let (all, log_bytes) = fixture(target_bytes);
+        assert!(
+            (target_bytes..target_bytes.saturating_add(1_048_576)).contains(&log_bytes),
+            "fixture has {log_bytes} bytes for target {target_bytes}"
+        );
+
+        let mut app = reading();
+        let args = app.tail_next().expect("the tail read starts");
+        let first = doors(&all, &args);
+        assert!(first.len() < all.len(), "history returns one window");
+        app.tail_lines(first);
+        assert!(
+            app.tail_next().is_none(),
+            "the {target_bytes}-byte fixture fills its preview in one history response"
+        );
+    }
+}
+
 /// The attached screen's conversation rows as text.
 fn row_texts(app: &App) -> Vec<String> {
     app.lines().iter().map(ToString::to_string).collect()

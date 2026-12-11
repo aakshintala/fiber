@@ -524,6 +524,7 @@ fn a_refused_message_with_a_driver_code_fails_tool_error_naming_it() {
         (ErrorCode::FromSession, "from_session"),
         (ErrorCode::Timeout, "timeout"),
         (ErrorCode::TlsFailed, "tls_failed"),
+        (ErrorCode::KeeperMissing, "keeper_missing"),
         (ErrorCode::Other("x".into()), "x"),
     ] {
         let rig = rig(vec![SteerReply::rejected(code, "busy")]);

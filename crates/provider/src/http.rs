@@ -150,7 +150,7 @@ pub(crate) fn post_signed(
     let response = result?;
     let (status, should_retry, request_id) = head(&response);
     if !(200..300).contains(&status) {
-        return Err(status_error(response, url, should_retry, status));
+        return Err(status_error(response, url, should_retry, status, secrets));
     }
     Ok((response.into_body().into_reader(), should_retry, request_id))
 }
@@ -345,6 +345,7 @@ fn status_failure(
     should_retry: Option<bool>,
     url: &str,
     meta: &StatusMeta,
+    secrets: &Secrets,
 ) -> Error {
     let retry_after = meta.retry_after.or_else(|| {
         if meta.has_retry_after {
@@ -358,7 +359,14 @@ fn status_failure(
         body,
         retry_after,
         should_retry,
-        url: crate::error::target(url),
+        url: {
+            let (host, path) = sanitized_target(url, secrets);
+            format!(
+                "{}{}",
+                host.as_deref().unwrap_or_default(),
+                path.as_deref().unwrap_or_default()
+            )
+        },
         error_type: meta.error_type.clone(),
     }
 }
@@ -371,6 +379,7 @@ fn status_error(
     url: &str,
     should_retry: Option<bool>,
     status: u16,
+    secrets: &Secrets,
 ) -> Error {
     let meta = status_meta(response.headers());
     // A stalled error body reports `timeout`; `Stalled` keeps the response
@@ -388,7 +397,7 @@ fn status_error(
             String::new()
         }
     };
-    status_failure(status, body, should_retry, url, &meta)
+    status_failure(status, body, should_retry, url, &meta, secrets)
 }
 
 /// The body limit the observed error read shares with the ordinary one:
@@ -512,6 +521,7 @@ pub(crate) fn post_signed_observed(
             url,
             should_retry,
             status,
+            secrets,
             start,
             headers_at,
         ));
@@ -536,6 +546,7 @@ fn observed_status_error(
     url: &str,
     should_retry: Option<bool>,
     status: u16,
+    secrets: &Secrets,
     start: Instant,
     headers_at: Instant,
 ) -> ObservedFailure {
@@ -584,7 +595,7 @@ fn observed_status_error(
     };
     let bytes_read = counted.count();
     ObservedFailure {
-        error: status_failure(status, body, should_retry, url, &meta),
+        error: status_failure(status, body, should_retry, url, &meta, secrets),
         sent: sent(bytes_read),
     }
 }

@@ -40,9 +40,11 @@ A failed model call adds two optional fields:
   a bad key with "Missing Authentication header"), which is why they sit here
   and not in `message`. For an extension provider whose `credential()` or
   `sign()` failed, `message` is the first line of the extension's error and
-  `status` is absent. Before it is stored, every credential value and every
-  header value the credential, `credential()` or `sign()` supplied is replaced
-  with `[redacted]`. Fiber's `message` then names the provider and the function, such as "codex's credential() failed. Run `fiber login codex`." or, for a provider `fiber login` cannot fix, "bedrock's credential() failed.", and a `credential()` that fails at startup adds the same `provider` to `fiber_exited.error`.
+  `status` is absent. Before storing a failure, Fiber replaces every credential
+  value and every header value supplied by `credential()` or `sign()` with
+  `[redacted]`. It also replaces fixed request-header values of 8 or more
+  characters; shorter values and values Fiber builds itself stay. Fiber's
+  `message` then names the provider and the function, such as "codex's credential() failed. Run `fiber login codex`." or, for a provider `fiber login` cannot fix, "bedrock's credential() failed.", and a `credential()` that fails at startup adds the same `provider` to `fiber_exited.error`.
 - A delegate that ends on a failed model call carries that call's `provider` on its `job_completed.error`. What the model is told about the job adds the line `Provider said: <provider.message>` after Fiber's message (`docs/delegates.md`).
 
 A hub `command_rejected` for `delete` with `code: session_held` also carries
@@ -102,6 +104,7 @@ forwarding that pre-session line (see “Before a session exists” here).
 | `usage` | the invocation or its environment is wrong: a bad flag, no prompt with stdin on a terminal, `fiber` without a tty, an empty or relative `FIBER_HOME`, `git` is not installed, `fiber ask --worktree` outside a git repository, or an unknown `--hub` name | 2 |
 | `config_invalid` | invalid JSON, a value of the wrong type (except `providers.databricks.request_tags`, whose invalid value produces one nonfatal `config_invalid` notice and uses the default header), one extension key set under both its full and short name in a configuration or script file (`docs/configuration.md`; `docs/model-routing.md`, "The scripted provider"), or an MCP server marked `required` that declares both `command` and `url` or whose `url` carries a user name or password, or `hub.default` names a missing entry or a stored hub address is invalid | 1 |
 | `io_failed` | a filesystem failure, or a `git` command on a worktree that failed: a log write or fsync, or a configuration or credential file that exists but cannot be read or written; the message names the path; or an import whose `HOME` is relative; or Fiber could not install its signal handlers, and the message starts `signals:`; or the terminal could not start its input reader, and the message starts `terminal:`; or the terminal could not send an image, draw the screen, draw the logo, or take the terminal back, and the message starts `terminal:` | 1 |
+| `keeper_missing` | `fiber-keeper`, installed beside `fiber`, is missing or cannot run before the session starts; run `fiber update` again, or reinstall with `install.sh` | 1 |
 | `log_corrupt` | a log line that cannot be encoded, or one read back that does not parse | 1 |
 | `no_model` | nothing chose a model, an installed provider lacks the named model, or no installed provider has a bare model id (`docs/model-routing.md`, "Naming a model") | 1 |
 | `model_ambiguous` | a bare model id matches models of two or more installed providers; the message lists every match; through the session's bare-id resolution only switched-on providers count and only switched-on matches are listed (`docs/model-routing.md`, "Naming a model") | 1 |
@@ -363,6 +366,7 @@ the lines that carry it.
 | `invalid_arguments` | driver command, hub command, extension call, tool call, notice | the arguments failed the tool's schema or checks, or a driver or hub command's `args` (`docs/invocation.md`, "Driver commands" and "The hub") | event |
 | `invalid_request` | model call, turn | the provider rejected the request for any other reason | — |
 | `io_failed` | exit, driver command, hub command, extension call, tool call, job, diagnostic log, notice | a filesystem failure, or a `git` command on a worktree that failed: a log write or fsync, or a configuration or credential file that exists but cannot be read or written; the message names the path; or a shell call's or job's output could not be written; the message names the path and the end it replaced; or Fiber could not install its signal handlers, and the message starts `signals:`; or the terminal could not start its input reader, and the message starts `terminal:`; or the terminal could not send an image, draw the screen, draw the logo, or take the terminal back, and the message starts `terminal:`; or the hub could not start the worker thread for a file search or a device login, or the file search worker stopped; the message says which; or the hub link dropped before a confirmed stop finished, and the message starts `Not deleted: the hub link dropped` | event |
+| `keeper_missing` | exit | `fiber-keeper` is missing or cannot run when a session starts; the message names the sibling path and says to run `fiber update` again, or reinstall with `install.sh` (`docs/tools.md`, "The keeper") | — |
 | `keeper_timeout` | job | the session stayed gone for 2 hours after a crash, so its keeper stopped the job (`docs/tools.md`, "The keeper") | — |
 | `log_corrupt` | exit, hub command, driver command (`rewind`), job | a log line that cannot be encoded, or one read back that does not parse | — |
 | `login_url` | notice | an extension's `host.oauth.open` or `host.oauth.show` needs a person to finish a login; the message gives the URL to open, and the code to enter for a device-code login | condition |
@@ -391,7 +395,7 @@ the lines that carry it.
 | `orphaned` | job | the job's keeper died before it wrote the job's end, or the session had no keeper (`docs/tools.md`, "The keeper") | — |
 | `output_cap` | job | a job's output file passed 5 GB | — |
 | `output_truncated` | tool call, turn, compaction | a reply was cut off by the output-token limit, so its calls did not run | — |
-| `pairing_failed` | hub connection | a pairing code was wrong, already used or more than 10 minutes old (`docs/invocation.md`, "Remote clients") | — |
+| `pairing_failed` | hub connection | a pairing code was wrong, already used or more than 10 minutes old (`docs/invocation.md`, "Remote clients"), or the hub's attempt limit was reached | — |
 | `path_changed` | tool call | a symbolic link changed between the permission decision and the read or write | — |
 | `paused_too_long` | turn | a reply was still paused (`pause_turn`) after 5 continuations in a row; send the request again or simplify it | — |
 | `provider_unavailable` | model call, turn | a provider server error or overload | — |

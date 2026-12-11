@@ -82,15 +82,15 @@ a 20-thousand-token one fit the same ceiling.
 | Session, memory kept after the busy turn | 16,176 KiB RssAnon | Linux x86_64 | measured | — | — | — | — | — |
 | Session, memory kept after 10 busy turns, each followed by its compaction | the memory kept after the first, plus 1 MiB RssAnon | Linux x86_64 | picked | — | — | — | — | — |
 | Terminal, memory kept after attaching a 10 MiB session | 12,048 KiB RssAnon | Linux x86_64 | measured | — | — | — | — | — |
-| Listing 1,000 sessions in one project, warm cache | 50 ms | Linux x86_64 | picked | 72 ms | 34 ms | 109 ms | 82 % | 74 % |
+| Listing 1,000 sessions in one project, warm cache | 50 ms | Linux x86_64 | picked | 50 ms | 34 ms | — | 82 % | 74 % |
 | `session_list`, waiting for every running session's status | 2 s for the whole call, up to 1,000 running sessions | Linux x86_64 | picked | 1 ms | 1 ms | 72 ms | 0 % | 0 % |
 | Sandbox setup for one confined shell call | 3 ms | Linux x86_64 | measured | — | — | — | — | — |
 | `paging` jig, its session at scale 1 and 160 by 48 | 17,592 KiB peak RSS | Linux x86_64 | measured | — | — | — | — | — |
 | `paging` jig, open pass and first frame | 1,347 ms | Linux x86_64 | measured | 725 ms | 828 ms | 1049 ms | 11 % | 4 % |
-| `paging` jig, slowest frame that loaded pages | 7 ms | Linux x86_64 | measured | 8 ms | 5 ms | 10 ms | 16 % | 4 % |
-| `paging` jig, slowest jump frame | 11 ms | Linux x86_64 | measured | 9 ms | 9 ms | 13 ms | 11 % | 5 % |
+| `paging` jig, slowest frame that loaded pages | 7 ms | Linux x86_64 | measured | 7 ms | 5 ms | 7 ms | 16 % | 4 % |
+| `paging` jig, slowest jump frame | 11 ms | Linux x86_64 | measured | 9 ms | 9 ms | 11 ms | 11 % | 5 % |
 | `paging` jig, slowest re-count at a new width | 123 ms | Linux x86_64 | measured | 67 ms | 77 ms | 106 ms | 16 % | 8 % |
-| `paging` jig, slowest append frame | 3 ms | Linux x86_64 | measured | 7 ms | 4 ms | 6 ms | 56 % | 32 % |
+| `paging` jig, slowest append frame | 3 ms | Linux x86_64 | measured | 3 ms | 4 ms | 3 ms | 56 % | 32 % |
 | `paging` jig at scale 16, slowest re-count at a new width | 24 times the same run's scale-1 re-count | Linux x86_64 | picked | — | — | — | — | — |
 | `paging` jig at scale 16, a search of the whole session with no match | 24 times the same run's scale-1 search | Linux x86_64 | picked | — | — | — | — | — |
 | Terminal, wheel to frame, the `paging` jig's session at scale 1, 160 by 48 | 16 ms | Linux x86_64 | picked | 7 ms | 6 ms | 9 ms | 21 % | 12 % |
@@ -159,9 +159,8 @@ cluster its stored runs reach. The fast class is `AMD EPYC 9V45 96-Core
 Processor`, which gates; the middle class is `Intel(R) Xeon(R)
 Platinum 8370C CPU @ 2.80GHz`, which stays advisory; the slow class is
 `AMD EPYC 7763 64-Core Processor`, which gates; `AMD EPYC 9V74
-80-Core Processor`, which stays advisory; and `Intel(R) Xeon(R) 6975P-C` gates on non-attach rows except session start and the new-session terminal's first
-frame while #5169 and #5170 remain open; attach rows stay advisory until #5132. #5125 will remeasure the two timing
-rows after both issues land and remove this exception. `INTEL(R) XEON(R)
+80-Core Processor`, which stays advisory; and `Intel(R) Xeon(R) 6975P-C` gates
+on non-attach rows; attach rows stay advisory until #5132. `INTEL(R) XEON(R)
 PLATINUM 8573C` has no class, and any other model, an empty string or a missing
 CPU is unknown: all stay advisory, and the comment says why. A model gates
 only with at least 5 stored files; turning another model on later is a pull
@@ -171,7 +170,13 @@ columns, and the ordinary Ceiling cell stays as advisory reference data. A new t
 Except for owner-ruled flat ceilings, each class ceiling is the maximum stored
 sample for that metric across every model in the class, rounded up to the next whole
 millisecond, so it covers every stored sample as well as every per-file
-median. Each tolerance is `100 * (maximum per-file median / minimum per-file
+median. For every gating class (fast, slow, and 6975P-C on non-attach rows),
+the class ceiling is the lower of that value and the row's budget, so no class
+cell accepts a measurement the budget refuses. When a class's own stored
+median for a row is over the row's budget, the ceiling is not raised: the
+class is advisory for that row, its ceiling cell carries `—`, and a ticket
+tracks it. The slow class is advisory for the listing row on that rule
+(#6010). Each tolerance is `100 * (maximum per-file median / minimum per-file
 median - 1)` for the gated model and row, rounded upward to a whole percent:
 fast uses 9V45, slow uses 7763 only, so the advisory 9V74 never widens 7763's
 tolerance. A per-file median under the 1 ms quantum counts as 1 ms,
@@ -256,7 +261,9 @@ every gating row, so a break in an unselected row fails there after the
 merge, not on the pull request. Linux arm64 and macOS arm64 are
 measured at each release and reported, never gated: timings differ by about
 20 times between macOS and Linux on I/O, and macOS memory counts system
-frameworks Fiber does not control. Listing with a cold cache is reported,
+frameworks Fiber does not control. Judge a macOS arm64 figure against the
+nightly Apple M1 Virtual baseline recorded below, never against a figure from
+another Mac. Listing with a cold cache is reported,
 never gated. Listing is timed from spawning `fiber sessions --json` in a git
 repository whose project holds 1,000 exited sessions to its output closing,
 with the hub running and one listing before the timed ones. Attaching is timed
@@ -276,6 +283,29 @@ and `frames_1`, `frames_4096` and `frames_64` run in the release-built paging
 jig over the session's `events.jsonl`: parsing each line, folding lines into
 the app in batches of up to 4,096, and drawing one frame, one frame per 4,096
 lines and one per 64 lines.
+
+The macOS arm64 baseline is the release workflow's CI Mac, an Apple M1
+Virtual machine: artifact `benchmarks-macos-arm64-0.0.1-nightly.20261211`,
+release workflow run 48719165566, commit `c3d608f22`. It replaces the #3655
+local run on an Apple M3 Pro (commit `285b11d3`), a different machine, so
+per-cell comparisons between the two do not transfer. Mac rows stay
+reported, never gated, and nothing was over budget. Each figure below is the
+baseline first, then the #3655 run:
+
+- wheel paging median 6.37 vs 4.17 ms, wheel read median 4.02 vs 2.01 ms (5
+  runs each)
+- `paging` jig, single sample per scale at 160 by 48, scale 1: open 110.72 vs
+  84.85, load 1.52 vs 0.77, jump 1.08 vs 0.74, recount 12.47 vs 10.89, append
+  1.86 vs 0.86 ms, peak 18,219,008 vs 18,939,904 bytes
+- scale 16: open 1,996.90 vs 1,287.52, load 2.27 vs 1.51, jump 1.07 vs 0.83,
+  recount 229.71 vs 172.95, append 2.75 vs 0.52 ms, peak 113,393,664 vs
+  107,347,968 bytes
+- binary 24,974,096 vs 24,064,064 bytes (+3.8%), under the 30 MiB cap
+- idle footprint: no sample (the session never started), the same as the
+  #3655 run
+
+Judge a future Mac run against this artifact, and name the machine beside any
+Mac figure recorded in a row.
 
 The live `attach_span_ms` rows come from debug runs of the resume binary.
 `tui.attach_setup` measures from `run_with` entry through the initial

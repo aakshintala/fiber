@@ -326,6 +326,8 @@ pub(super) struct Preview {
     pub(super) pages: Pages,
     /// The last busy the fold reported.
     pub(super) busy: Option<bool>,
+    /// Whether this candidate has folded any tail lines yet.
+    pub(super) has_folded_lines: bool,
 }
 
 impl App {

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use contract::feedback::{
     DoctorCredential, DoctorCredentialSource, DoctorHubState, DoctorReadiness, DoctorReport,
-    DoctorVerdict,
+    DoctorVerdict, doctor_reviewer_line,
 };
 
 use crate::keys::Key;
@@ -320,6 +320,9 @@ impl Doctor {
             (None, _) => "model: none".to_owned(),
         };
         push(&mut rows, model, Ink::Plain, width);
+        if let Some(line) = doctor_reviewer_line(&self.report.model) {
+            push(&mut rows, line.to_owned(), Ink::Plain, width);
+        }
         if let Some(credential) = &self.report.model.credential {
             push(
                 &mut rows,

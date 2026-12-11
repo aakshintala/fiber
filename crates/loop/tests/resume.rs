@@ -5377,6 +5377,20 @@ fn resumed_folds_model_credential_and_thinking_from_the_last_switch() {
 }
 
 #[test]
+fn resumed_folds_thinking_from_the_latest_preamble_without_a_switch() {
+    let mut history = History::new(vec![]);
+    let Event::PreambleBuilt(mut built) = preamble(None) else {
+        panic!("preamble helper returns PreambleBuilt");
+    };
+    built.thinking = Some("high".into());
+    history.write(Event::PreambleBuilt(built), None);
+    history.freeze();
+
+    let resumed = r#loop::resumed(&history.dir).unwrap();
+    assert_eq!(resumed.thinking.as_deref(), Some("high"));
+}
+
+#[test]
 fn resumed_keeps_the_switch_thinking_as_the_session_choice() {
     let mut history = History::new(vec![]);
     history.write(preamble(Some("work")), None);

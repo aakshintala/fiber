@@ -152,6 +152,7 @@ const GRAMMAR: &[(&str, &[&str], &[&str])] = &[
         &[
             "--provider",
             "--model",
+            "--reviewer-model",
             "--thinking",
             "--import",
             "--completions",

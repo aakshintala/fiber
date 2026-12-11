@@ -2,7 +2,7 @@
 
 Run `fiber` and pick a provider: with nothing configured, the terminal opens sign-in itself, then the model picker (`docs/tui.md`, "First run"). For scripts and machines without a terminal, `fiber login` stays the scriptable route to the same sign-ins.
 
-Fiber signs in per provider. The two sign-ins in the friends release are **codex** (ChatGPT login) and **opencode-go** (OpenCode Go). Muse is a separate provider with its own key. How labels, stored credentials and the reviewer pick work is [Logging in](../model-routing.md), [Credentials](../model-routing.md), and [Keys, tokens and OAuth](../model-routing.md).
+Fiber 1.0.0 ships ten first-party providers: Anthropic, OpenAI, Gemini API, ChatGPT/codex, OpenRouter, OpenCode Go and Zen, Databricks, muse, AWS Bedrock and Google Vertex. Azure is not built yet. Use `fiber login <provider>` for keys from Anthropic, OpenAI, Gemini API, OpenRouter, Databricks and muse. `fiber login opencode-go` stores the `OPENCODE_API_KEY` shared by OpenCode Go and Zen. `fiber login codex` uses the ChatGPT subscription through a browser or, with `--device`, a device code. Bedrock uses an API key or AWS credentials; Vertex uses a Google Cloud CLI token. Neither supports `fiber login`. See [Protocols and providers](../model-routing.md#protocols-and-providers), [Logging in](../model-routing.md#logging-in), and [Keys, tokens and OAuth](../model-routing.md#keys-tokens-and-oauth) for details.
 
 ## codex
 

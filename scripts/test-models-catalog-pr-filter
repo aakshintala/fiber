@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+fail() { echo "test-models-catalog-pr-filter: $1" >&2; exit 1; }
+
+workflow=.github/workflows/models-catalog.yml
+predicate='map(select(.headRepository.nameWithOwner == "aakshintala/fiber")) | .[0].number // empty'
+query="--json number,headRepository --jq '$predicate'"
+fixture='[{"number":11,"headRefName":"models-catalog","headRepository":{"nameWithOwner":"fork/models-catalog-mirror"}},{"number":7,"headRefName":"models-catalog","headRepository":{"nameWithOwner":"aakshintala/fiber"}}]'
+
+old_pr=$(jq -r '.[0].number // empty' <<<"$fixture")
+[ "$old_pr" = 11 ] || fail "unfiltered selection did not pick the fork PR first"
+filtered_pr=$(jq -r "$predicate" <<<"$fixture")
+[ "$filtered_pr" = 7 ] || fail "filtered selection did not keep the upstream PR"
+empty_pr=$(jq -r "$predicate" <<<'[]')
+[ -z "$empty_pr" ] || fail "filtered selection returned a PR for empty input"
+echo "jq fixture: old selection picks fork 11; filtered selection picks upstream 7; empty input stays empty"
+
+selection_count=$(grep -Fc -- "$query" "$workflow" || true)
+[ "$selection_count" -eq 2 ] || fail "expected both workflow selections to use the head-repository filter, found $selection_count"
+echo "workflow: both pull-request selections filter by head repository"

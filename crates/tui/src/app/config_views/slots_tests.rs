@@ -98,6 +98,7 @@ fn doctor_report() -> contract::feedback::DoctorReport {
         model: DoctorModel {
             name: Some("fake/m".to_owned()),
             provider: Some("fake".to_owned()),
+            reviewer_model_missing: false,
             credential: None,
         },
         providers: Vec::new(),

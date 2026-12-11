@@ -4,9 +4,9 @@ A subscription bills nothing per call. Fiber still logs each subscription call w
 
 ## What each provider reports
 
-Where quota comes from, and what the model sees, is [Quota](../model-routing.md) and [Provider quota](../tools.md). For the friends release, codex and opencode-go report percent used per window with reset times; muse reports none. Beyond the friends release, OpenRouter reports credit remaining and the limit for a key with a limit; a key without one reports none.
+Where quota comes from, and what the model sees, is [Quota](../model-routing.md) and [Provider quota](../tools.md). In 1.0.0, ChatGPT/codex reports percent used for its primary and secondary windows, with reset times. OpenCode Go (`opencode-go`) reports percent used for its rolling, weekly and monthly windows, also with reset times; OpenCode Zen and muse report no quota. OpenRouter reports remaining credit and its limit for a key with a limit; a key without one reports no quota.
 
-When a window crosses `quota.notice_at` percent used (default 80), one line naming the provider, the label, the window and its reset time goes into the model's next turn input.
+When a window crosses `quota.notice_at` percent used (default 80), one line naming the provider, credential label and window goes into the model's next turn input. It includes the reset time when the provider reports one.
 
 ## Seeing it yourself
 

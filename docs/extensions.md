@@ -712,6 +712,10 @@ declares, and why, is `docs/model-routing.md`. The file is
 lives beside it in `providers/<name>.lua`, even when the extension also ships
 tools or hooks.
 
+When two extensions register one provider name, neither provides it, a
+`notice` names both, and configuration can leave one out
+(`extensions.\"<name>\".providers.disabled`, `docs/configuration.md`).
+
 A provider may have five pieces of Lua:
 
 - `models()`, which receives `{ key, placeholders }` (`docs/model-routing.md`, "Model discovery") and discovers its models; an entry it deliberately leaves out keeps its place in the list and carries `omit_reason` with the provider's reason
@@ -1928,6 +1932,8 @@ the same result, so there is no lockfile and no solver. A newer version arrives
 only when something raises its minimum.
 
 A git address a person installs by name gets the repository's newest version tag. A repository with no version tag cannot be installed from its git address: the install fails with `extension_not_found`. A local path install needs no tag.
+
+A first-party short name selects the tag that matches the binary's version: `v<fiber version>` from Fiber's repository. The tag can be a pre-release, even when the repository has a newer stable tag. If that tag is absent, the short name follows the git-address rule. Full git addresses, including those to Fiber's repository, and third-party names keep the existing rule.
 
 A version a person installed or updated by name counts as one more minimum,
 and it stays until they remove that extension. So `fiber extension update <name>` on a

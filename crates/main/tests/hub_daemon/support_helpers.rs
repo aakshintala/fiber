@@ -2835,6 +2835,7 @@ mod fiber_binary_tests {
         include_str!("../session_turns/continue_session.rs"),
         include_str!("../session_turns/from_session.rs"),
         include_str!("../session_turns/history_page_failed.rs"),
+        include_str!("../session_turns/keeper_missing.rs"),
         include_str!("../session_turns/main.rs"),
         include_str!("../session_turns/quit_after_completed.rs"),
         include_str!("../session_turns/reload.rs"),

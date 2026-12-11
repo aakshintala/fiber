@@ -159,7 +159,7 @@ credential a session uses"). A new session takes its label from
 | Command | What it does |
 |---|---|
 | `update` | Updates the Fiber binary and every installed extension together (`docs/releasing.md`, "Updating"). Takes `--channel stable|nightly`, or `FIBER_CHANNEL` when the flag is absent: the flag beats the environment, and an empty setting means stable. `upgrade` runs the same command. A repository's extensions are not updated: each changes only through a new offer. |
-| `setup [--provider <name>]... [--model <model>] [--thinking <level>] [--import <claude-code \| codex>]... [--completions <shell> \| --no-completions] [--hub \| --no-hub]` | Asks the questions a new install needs, and applies each answer with the command that already does it (below). `install.sh` runs it last; a person runs it again at any time. |
+| `setup [--provider <name>]... [--model <model>] [--reviewer-model <provider/model>] [--thinking <level>] [--import <claude-code \| codex>]... [--completions <shell> \| --no-completions] [--hub \| --no-hub]` | Asks the questions a new install needs, and applies each answer with the command that already does it (below). `install.sh` runs it last; a person runs it again at any time. |
 | `approve [--yes]` | Run in a repository: shows every extension, hook and MCP server the repository declares, as one offer would, and approves them for this person (`docs/extensions.md`, "Code a repository ships"). `--yes` approves without asking, for a script or a machine image. It prints each approval on stderr. |
 | `login [<name>] [--as <label>] [--device]` | Stores a provider's key under a credential label, switching it on (`docs/model-routing.md`, "Logging in"), or a secret an installed extension declares (`docs/configuration.md`, "Secrets"). Without `--as`, a provider's label is the account's email when the login reveals one, otherwise `default`; a label already stored is refused. `--as` applies only to a provider. `--device` applies only to a provider that logs in by browser, and logs in with a device code instead of the browser. A name that is neither an installed provider, nor a provider the current workspace's approved repository set registers, nor a declared secret is a usage error that names the providers and the declared secrets. With no name, a terminal offers the providers, installed and approved repository ones alike, and the declared secrets; without a terminal, it is a usage error. |
 | `logout <provider> [--as <label> \| --all]` | Deletes a provider's stored key. Removing its last label switches it off unless another source still supplies credential presence; the extension and model cache remain installed. With several labels it needs `--as` or `--all`. A key from an environment variable, a file outside Fiber home or a command is named, not removed, and the exit is non-zero. |
@@ -232,10 +232,20 @@ command that already does that job:
    not asked.
 
 Each question has a flag. A flag answers its question and the rest are still
-asked. Without a terminal nothing is asked: setup does what the flags say,
-skips every question without one, and prints each skipped step with the
-command that does it later. It never picks a model nobody chose. Running
-`fiber setup` again asks the same questions with the current answers
+asked. `--reviewer-model <provider/model>` writes the supplied reference
+verbatim to the global `reviewer.model` setting without checking the model
+catalog.
+Without a terminal nothing is asked: setup does what the flags say, skips
+every question without one, and prints each skipped step with the command
+that does it later. It never picks a model nobody chose. In either mode,
+setup prints a closing line when at least one provider is signed in and none
+has a reviewer model from any source:
+
+```text
+no reviewer model is set: run fiber setup --reviewer-model <provider/model>
+```
+
+Running `fiber setup` again asks the same questions with the current answers
 preselected; a step already done is shown as done, and changing it runs its
 command again.
 
@@ -1437,6 +1447,11 @@ to session artifacts.
   does not start with a dot, and is not `local`.
   A name already paired is refused until revoked, and a second code for a name
   replaces the first.
+  A listener allows 60 failed `pair` attempts in any sliding 60-second window.
+  Once 60 failures are in that window, the listener refuses another attempt
+  as `pairing_failed` and closes the connection. The hub allows at most 32
+  pending pairing codes. A request to mint another code is refused
+  `invalid_arguments` with `Too many pending pairing codes: use or revoke one first.`
 - **A device token is presented, never placed in a URL.** A remote
   connection's first command is `authenticate` or `pair`. Anything else, or
   a token the hub does not hold, is answered `unauthenticated` and the
