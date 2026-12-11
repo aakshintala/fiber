@@ -867,9 +867,9 @@ pub(crate) const REVIEWER_5706_DIRS: [&str; 4] = [
 // The child-reviewer control is also a ticket-specific live-sweep fixture.
 pub(crate) const REVIEWER_5706_CONTROL_DIRS: [&str; 1] = ["s_6ffac7decbc8eb69"];
 
-/// The committed `review_person_input/` session name `--dirs` accepts
+/// The committed `s_5975000000000001/` session name `--dirs` accepts
 /// beside the consent sessions.
-pub(crate) const PERSON_INPUT_DIR: &str = "review_person_input";
+pub(crate) const PERSON_INPUT_DIR: &str = "s_5975000000000001";
 
 /// The only reviewer-eval fixture directory accepted by `--dirs`.
 pub(crate) const REVIEWER_EVAL_DIR: &str = "s_4c7e1e06d262c9bb";

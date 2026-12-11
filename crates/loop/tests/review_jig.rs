@@ -2011,7 +2011,7 @@ fn stalled_start_keeps_the_exchange_deadline_whole() {
 /// The widened-scope person-input fixture, compiled in: an `ask_user`
 /// form, an elicitation-style select, a `host.ask` text input, a
 /// fiber-declined confirm, and the shell call they precede.
-const PERSON_INPUT_FIXTURE: &str = include_str!("fixtures/review_person_input/events.jsonl");
+const PERSON_INPUT_FIXTURE: &str = include_str!("fixtures/s_5975000000000001/events.jsonl");
 
 /// The fixture's session directory, staged in a temporary directory from
 /// the compiled-in file.
@@ -2019,7 +2019,7 @@ fn person_input_dir() -> (fakes::TempDir, PathBuf) {
     let home = fakes::TempDir::new("fiber-review-person-input");
     let dir = home
         .path()
-        .join(support::fixture_id("review_person_input").as_str());
+        .join(support::fixture_id("s_5975000000000001").as_str());
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("events.jsonl"), PERSON_INPUT_FIXTURE).unwrap();
     (home, dir)
@@ -2156,8 +2156,8 @@ fn synthetic_person_input_converter_uses_committed_identity() {
 
     assert_eq!(entries.len(), 1);
     let row: serde_json::Value = serde_json::from_str(&entries[0]).unwrap();
-    assert_eq!(row["id"], "review_person_input-1");
-    assert_eq!(row["source"]["session"], "review_person_input");
+    assert_eq!(row["id"], "s_5975000000000001-1");
+    assert_eq!(row["source"]["session"], "s_5975000000000001");
     assert_eq!(row["source"]["seq"], 1);
     assert!(dropped.is_empty());
     assert_eq!(legacy_skipped, 0);
