@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -17,7 +18,7 @@ use contract::keeper::{
     CommandHost, FromKeeper, HostError, HostEvent, KeptJob, LIFELINE_QUERY_BOUND, Spawn, Started,
     ToKeeper,
 };
-use contract::{JobId, SessionId};
+use contract::{ErrorCode, JobId, SessionId};
 use support::peer::Pid;
 
 pub(crate) const KEEPER_START: Duration = Duration::from_millis(5000);
@@ -232,6 +233,39 @@ fn error(id: &str, io: impl ToString) -> HostError {
         io: io.to_string(),
     }
 }
+
+fn keeper_path(fiber: &Path) -> PathBuf {
+    fiber.with_file_name("fiber-keeper")
+}
+
+fn keeper_message(path: &Path, cause: impl std::fmt::Display) -> String {
+    format!(
+        "fiber-keeper at {}: {cause}; run `fiber update` again, or `install.sh`",
+        path.display()
+    )
+}
+
+fn keeper_missing(path: &Path, cause: impl std::fmt::Display) -> contract::shapes::Failure {
+    contract::shapes::Failure {
+        code: ErrorCode::KeeperMissing,
+        message: keeper_message(path, cause),
+        retry_after_ms: None,
+        provider: None,
+    }
+}
+
+/// Checks the sibling keeper before session assembly writes `fiber_started`.
+pub(crate) fn check_keeper_once(fiber: &Path) -> Result<(), contract::shapes::Failure> {
+    let keeper = keeper_path(fiber);
+    let metadata = std::fs::metadata(&keeper).map_err(|error| keeper_missing(&keeper, error))?;
+    if !metadata.is_file() {
+        return Err(keeper_missing(&keeper, "not a regular file"));
+    }
+    if metadata.permissions().mode() & 0o111 == 0 {
+        return Err(keeper_missing(&keeper, "not executable"));
+    }
+    Ok(())
+}
 impl Host {
     /// Tests only: a host that never started a keeper, so shutdown sends
     /// nothing and no child exists to reap.
@@ -273,7 +307,7 @@ impl Host {
         id: SessionId,
         clock: Arc<dyn Clock>,
     ) -> Arc<Self> {
-        let keeper = fiber.with_file_name("fiber-keeper");
+        let keeper = keeper_path(&fiber);
         Self::new(
             Arc::new(move || {
                 let (stream, child_end) = UnixStream::pair()?;
@@ -286,10 +320,7 @@ impl Host {
                     .stderr(Stdio::null());
                 support::group::detach(&mut command, false);
                 let mut child = command.spawn().map_err(|error| {
-                    io::Error::new(
-                        error.kind(),
-                        format!("fiber-keeper at {}: {error}; run `fiber update` again, or `install.sh`", keeper.display()),
-                    )
+                    io::Error::new(error.kind(), keeper_message(&keeper, error))
                 })?;
                 let Some(lifeline) = child.stdin.take() else {
                     match child.kill() {
