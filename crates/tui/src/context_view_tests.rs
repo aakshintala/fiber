@@ -544,7 +544,7 @@ fn paging_residency_paging_traffic_stays_below_a_third_of_baseline() {
                     .expect("plain result content serializes")
                     .len(),
             ),
-            super::StoredContent::Compressed(_) | super::StoredContent::Empty => None,
+            super::StoredContent::Compressed(..) | super::StoredContent::Empty => None,
         })
         .collect();
     assert!(
