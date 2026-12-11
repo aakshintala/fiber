@@ -84,6 +84,9 @@ pub(crate) struct Hub {
     /// and `stop_keepers`: `None` probes nothing and counts none.
     pub(crate) keeper_probe: Option<Arc<dyn crate::KeeperProbe>>,
     next_client: AtomicU64,
+    /// The per-connection unanswered command trackers, keyed by the
+    /// connection writer used by direct and relayed answer paths.
+    unanswered: Mutex<HashMap<usize, Arc<Mutex<Unanswered>>>>,
     /// The open connections and the idle timer, under one lock.
     conns: Mutex<Conns>,
     /// Woken on every clock move, every change to `conns` and every signal.
@@ -292,39 +295,81 @@ struct Conns {
 }
 
 const MAX_CONNECTIONS: usize = 32;
-const RATE_CAPACITY: u64 = 3600;
-const RATE_REFILL_PER_SEC: u64 = 100;
-const NANOS_PER_SECOND: u128 = 1_000_000_000;
+pub(crate) const MAX_UNANSWERED: usize = 4096;
 
-struct MessageRate {
-    tokens: u64,
-    refilled_at: Instant,
-    fraction: u128,
+#[derive(Clone, Copy)]
+enum TrackedCommand {
+    Ordinary,
+    Feed,
+    Subscribe,
 }
 
-impl MessageRate {
-    fn new(now: Instant) -> Self {
-        Self {
-            tokens: RATE_CAPACITY,
-            refilled_at: now,
-            fraction: 0,
+struct PendingCommand {
+    kind: TrackedCommand,
+    session: Option<String>,
+}
+
+#[derive(Default)]
+struct Unanswered {
+    count: usize,
+    pending: HashMap<String, PendingCommand>,
+    feed: Option<String>,
+    subscriptions: HashMap<String, String>,
+}
+
+impl Unanswered {
+    fn receive(&mut self, id: &str, command: &str, session: Option<&str>) -> bool {
+        if self.count == MAX_UNANSWERED {
+            return false;
+        }
+        let kind = match command {
+            "feed" => TrackedCommand::Feed,
+            "subscribe" => TrackedCommand::Subscribe,
+            _ => TrackedCommand::Ordinary,
+        };
+        self.count += 1;
+        self.pending.insert(
+            id.to_owned(),
+            PendingCommand {
+                kind,
+                session: session.map(str::to_owned),
+            },
+        );
+        true
+    }
+
+    fn answer(&mut self, id: &str, accepted: bool) {
+        let Some(command) = self.pending.remove(id) else {
+            return;
+        };
+        match (command.kind, accepted) {
+            (TrackedCommand::Feed, true) => {
+                if let Some(previous) = self.feed.replace(id.to_owned())
+                    && previous != id
+                {
+                    self.count -= 1;
+                }
+                // The accepted subscription keeps this command's slot.
+            }
+            (TrackedCommand::Subscribe, true) => {
+                if let Some(session) = command.session {
+                    if let Some(previous) = self.subscriptions.insert(session, id.to_owned())
+                        && previous != id
+                    {
+                        self.count -= 1;
+                    }
+                } else {
+                    self.count -= 1;
+                }
+            }
+            _ => self.count -= 1,
         }
     }
 
-    fn take(&mut self, now: Instant) -> bool {
-        let elapsed = now.saturating_duration_since(self.refilled_at);
-        self.refilled_at = now;
-        let accrued = elapsed.as_nanos() * u128::from(RATE_REFILL_PER_SEC);
-        let current = u128::from(self.tokens) * NANOS_PER_SECOND + self.fraction;
-        let capacity = u128::from(RATE_CAPACITY) * NANOS_PER_SECOND;
-        let available = current.saturating_add(accrued).min(capacity);
-        self.tokens = u64::try_from(available / NANOS_PER_SECOND).unwrap_or(RATE_CAPACITY);
-        self.fraction = available % NANOS_PER_SECOND;
-        if self.tokens == 0 {
-            return false;
+    fn stream_closed(&mut self, session: &str) {
+        if self.subscriptions.remove(session).is_some() {
+            self.count -= 1;
         }
-        self.tokens -= 1;
-        true
     }
 }
 
@@ -380,6 +425,7 @@ impl Hub {
             sessions_stopping: AtomicBool::new(false),
             inflight_binds: AtomicUsize::new(0),
             sessions_answering: AtomicUsize::new(0),
+            unanswered: Mutex::new(HashMap::new()),
             conns: Mutex::new(Conns {
                 open: Vec::new(),
                 zero_since,
@@ -472,6 +518,72 @@ impl Hub {
             .filter(|commit| !commit.is_empty())
             .map(str::to_owned);
         self
+    }
+
+    fn writer_key(writer: &Arc<Mutex<UnixStream>>) -> usize {
+        Arc::as_ptr(writer) as usize
+    }
+
+    fn tracker(&self, writer: &Arc<Mutex<UnixStream>>) -> Option<Arc<Mutex<Unanswered>>> {
+        lock(&self.unanswered)
+            .get(&Self::writer_key(writer))
+            .cloned()
+    }
+
+    pub(crate) fn track_command(
+        &self,
+        writer: &Arc<Mutex<UnixStream>>,
+        id: &CommandId,
+        command: &str,
+        session: Option<&str>,
+    ) -> bool {
+        self.tracker(writer)
+            .is_none_or(|tracker| lock(&tracker).receive(&id.0, command, session))
+    }
+
+    pub(crate) fn complete_command(
+        &self,
+        writer: &Arc<Mutex<UnixStream>>,
+        id: &str,
+        accepted: bool,
+    ) {
+        if let Some(tracker) = self.tracker(writer) {
+            lock(&tracker).answer(id, accepted);
+        }
+    }
+
+    /// Records a client-bound response after its write completes, releasing
+    /// the matching unanswered command or subscription slot.
+    pub(crate) fn response_written(
+        &self,
+        writer: &Arc<Mutex<UnixStream>>,
+        kind: HubEventKind,
+        payload: &Map<String, Value>,
+    ) {
+        if kind == HubEventKind::StreamClosed {
+            if let Some(session) = payload.get("session_id").and_then(Value::as_str)
+                && let Some(tracker) = self.tracker(writer)
+            {
+                lock(&tracker).stream_closed(session);
+            }
+            return;
+        }
+        let accepted = match kind {
+            HubEventKind::CommandAccepted => true,
+            HubEventKind::CommandRejected => false,
+            _ => return,
+        };
+        if let Some(id) = payload.get("command_id").and_then(Value::as_str) {
+            self.complete_command(writer, id, accepted);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn unanswered_count(&self) -> usize {
+        lock(&self.unanswered)
+            .values()
+            .map(|tracker| lock(tracker).count)
+            .sum()
     }
 
     /// The open client connections, this connection's asker included.
@@ -829,6 +941,8 @@ fn serve_from(
             return;
         }
     };
+    let tracker = Arc::new(Mutex::new(Unanswered::default()));
+    lock(&hub.unanswered).insert(Hub::writer_key(&writer), tracker);
     // Each registration's own shutdown, cloned from the connection
     // stream before it is read from, without the shared writer mutex:
     // cleanup never clones at the moment it runs. A bridged connection
@@ -845,6 +959,7 @@ fn serve_from(
         shutdown_of(&stream),
     ) else {
         hub.pairing.forget(&hub, &who);
+        lock(&hub.unanswered).remove(&Hub::writer_key(&writer));
         disconnect(&hub, n);
         return;
     };
@@ -906,26 +1021,33 @@ fn serve_from(
         stream.shutdown(Shutdown::Both).unwrap_or(());
         hub.rejoins.unregister(n);
         hub.pairing.forget(&hub, &who);
+        lock(&hub.unanswered).remove(&Hub::writer_key(&writer));
         disconnect(&hub, n);
         return;
     };
     hub.pairing.announce_owed(&hub, &who);
     let mut read = BufReader::new(stream);
     let mut remote = Remote::default();
-    let mut rate = MessageRate::new(hub.clock.now());
     loop {
         match support::framing::read_line(&mut read, line_cap(&hub)) {
             Ok(None) | Err(_) => break,
             Ok(Some(buf)) => {
-                if !rate.take(hub.clock.now()) {
-                    let id = match classify(&buf) {
-                        Ok(command) => Some(command.id),
-                        Err(id) => id,
-                    };
+                let classified = classify(&buf);
+                let over_limit = match &classified {
+                    Ok(command) => !hub.track_command(
+                        &writer,
+                        &command.id,
+                        &command.command,
+                        command.session_id.as_deref(),
+                    ),
+                    Err(_) => false,
+                };
+                if over_limit {
+                    let id = classified.ok().map(|command| command.id);
                     let refusal = rejection(
                         id.as_ref(),
                         &ErrorCode::Busy,
-                        "The hub is receiving messages too quickly.",
+                        "The hub has too many unanswered commands.",
                     );
                     if let Some(web) = web.as_ref() {
                         let bytes = line(&hub, HubEventKind::CommandRejected, refusal);
@@ -939,7 +1061,7 @@ fn serve_from(
                         Severity::Info,
                         None,
                         "client_rate_limited",
-                        &format!("Client {n} exceeded its message rate."),
+                        &format!("Client {n} exceeded its unanswered-command limit."),
                     );
                     break;
                 }
@@ -977,6 +1099,7 @@ fn serve_from(
     }
     hub.feed.attention.unlisten(heard);
     hub.pairing.forget(&hub, &who);
+    lock(&hub.unanswered).remove(&Hub::writer_key(&writer));
     // A first prompt still waiting for this connection's subscription goes
     // out now: the connection will never subscribe. Released once the
     // relays lock is dropped.
@@ -1295,7 +1418,11 @@ fn on_command(
             &line.id,
             crate::prompt_history::answer(&hub.home, &line.args).map(Some),
         ),
-        "feed" => on_feed(&line.id, &line.args, hub, writer, closer, &mut remote.fed),
+        "feed" => {
+            let accepted = line.args.is_empty();
+            on_feed(&line.id, &line.args, hub, writer, closer, &mut remote.fed);
+            hub.complete_command(writer, &line.id.0, accepted);
+        }
         "dismiss" => answer(writer, hub, &line.id, hub.feed.dismiss(&line.args)),
         "recent" => answer(
             writer,
@@ -2317,9 +2444,14 @@ pub(crate) fn send(
     kind: HubEventKind,
     payload: Map<String, Value>,
 ) -> bool {
-    let bytes = line(hub, kind, payload);
-    let mut writer = lock(writer);
-    support::framing::write_line(&mut *writer, &bytes).is_ok()
+    let bytes = line(hub, kind.clone(), payload.clone());
+    let mut guard = lock(writer);
+    let written = support::framing::write_line(&mut *guard, &bytes).is_ok();
+    drop(guard);
+    if written {
+        hub.response_written(writer, kind, &payload);
+    }
+    written
 }
 
 /// Serialises one hub line, without its trailing newline: the port sends
