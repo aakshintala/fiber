@@ -3202,7 +3202,7 @@ fn disk_cached_models_survive_a_failing_refresh() {
 #[test]
 fn a_failing_models_keeps_the_data_files_models() {
     let setup = Setup::new();
-    let mut providers = installed(&setup, &[("acme", provider("acme", &["a"]))]);
+    let mut providers = installed_ext(&setup, "acme", "acme-ext", &[provider("acme", &["a"])]);
     let lua = lua_acme(&setup, "ext", "error(\"boom\")");
     let notices = providers.add_lua(
         "acme-ext",
@@ -3897,7 +3897,7 @@ fn refresh_skips_a_provider_that_did_not_register_models() {
 fn add_lua_without_a_cache_or_a_credential_runs_no_models() {
     let setup = Setup::new();
     let home = setup.home();
-    let mut providers = installed(&setup, &[("acme", provider("acme", &["a"]))]);
+    let mut providers = installed_ext(&setup, "acme", "acme-ext", &[provider("acme", &["a"])]);
     // No cached copy, and the data file's credential names an unset
     // variable: `models()` would fail the test if it ran.
     let lua = lua_bare(&setup, "ext", "acme", "error(\"must not run\")");
@@ -3979,7 +3979,7 @@ fn add_lua_for_a_provider_with_only_cost_keeps_its_data_models_and_its_handle() 
     let home = setup.home();
     let mut data = provider("acme", &["a"]);
     data["credential"] = json!({ "command": ["printf", "key-from-command\n"] });
-    let mut providers = installed(&setup, &[("acme", data)]);
+    let mut providers = installed_ext(&setup, "acme", "acme-ext", &[data]);
     let ext = home.join("ext");
     write(
         &{

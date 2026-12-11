@@ -75,6 +75,9 @@ pub struct Providers {
     /// The extension whose data or `models()` supplied each provider's
     /// current models, by provider name.
     extension_of: BTreeMap<String, String>,
+    /// Provider names already rejected for a registration clash. A later
+    /// admission must not restore the provider or repeat its notice.
+    clashed: BTreeSet<String>,
     /// Each `models()` discovery failure since the last
     /// [`Providers::take_discovery_failures`] drain, in registration
     /// order: one entry per failing registration, each mirroring its
@@ -408,6 +411,32 @@ impl<'a> Found<'a> {
 
 fn is_reported(code: &ErrorCode) -> bool {
     matches!(code, ErrorCode::ModelInvalid | ErrorCode::ModelOmitted)
+}
+
+fn provider_disabled(config: &Config, extension: &str, provider: &str) -> bool {
+    config
+        .list(
+            &format!("extensions.\"{extension}\".providers.disabled"),
+            None,
+        )
+        .iter()
+        .any(|disabled| disabled == provider)
+}
+
+fn provider_clash_notice(provider: &str, owners: &BTreeSet<String>) -> Option<Notice> {
+    let named: Vec<String> = owners.iter().map(|owner| format!("`{owner}`")).collect();
+    let (last, rest) = named.split_last()?;
+    if rest.is_empty() {
+        return None;
+    }
+    Some(Notice {
+        code: ErrorCode::ExtensionFailed,
+        message: format!(
+            "Extensions {} and {last} both register the provider `{provider}`, so neither provides it.",
+            rest.join(", ")
+        ),
+        extension: None,
+    })
 }
 
 impl Providers {
@@ -979,20 +1008,46 @@ impl Providers {
             }
             self.declared.remove(&name);
         }
-        let mut notices = Vec::new();
+        let mut by_name: BTreeMap<String, Vec<(String, Arc<LuaProvider>)>> = BTreeMap::new();
         for (extension, provider) in extensions.lua_providers() {
-            notices.extend(
-                self.add_lua_inner(
-                    extension,
-                    provider,
-                    config,
-                    run,
-                    env,
-                    Some(extensions.home()),
-                )
-                .into_iter()
-                .map(|discovery| discovery.notice),
-            );
+            let name = provider.name().to_owned();
+            if !provider_disabled(config, extension, &name) {
+                by_name
+                    .entry(name)
+                    .or_default()
+                    .push((extension.to_owned(), Arc::clone(provider)));
+            }
+        }
+        let mut notices = Vec::new();
+        for (name, providers) in by_name {
+            if self.clashed.contains(&name) {
+                continue;
+            }
+            let owners: BTreeSet<String> = providers
+                .iter()
+                .map(|(extension, _)| extension.clone())
+                .collect();
+            if owners.len() > 1 {
+                self.clear_clashed(&name);
+                if let Some(notice) = provider_clash_notice(&name, &owners) {
+                    notices.push(notice);
+                }
+                continue;
+            }
+            if let Some((extension, provider)) = providers.into_iter().next() {
+                notices.extend(
+                    self.add_lua_inner(
+                        &extension,
+                        &provider,
+                        config,
+                        run,
+                        env,
+                        Some(extensions.home()),
+                    )
+                    .into_iter()
+                    .map(|discovery| discovery.notice),
+                );
+            }
         }
         notices
     }
@@ -1123,6 +1178,9 @@ impl Providers {
         home: Option<&Path>,
     ) -> Vec<ProviderDiscoveryNotice> {
         let name = provider.name().to_owned();
+        if provider_disabled(config, extension, &name) || self.clashed.contains(&name) {
+            return Vec::new();
+        }
         if name == scripted::SCRIPTED {
             // An undeclared `scripted` fails as undeclared; a declared one
             // keeps the reserved-name notice.
@@ -1144,6 +1202,16 @@ impl Providers {
             return vec![ProviderDiscoveryNotice::without_model(reserved_scripted(
                 extension,
             ))];
+        }
+        if let Some(owner) = self.extension_of.get(&name)
+            && owner != extension
+        {
+            let owners = BTreeSet::from([owner.clone(), extension.to_owned()]);
+            self.clear_clashed(&name);
+            return provider_clash_notice(&name, &owners)
+                .into_iter()
+                .map(ProviderDiscoveryNotice::without_model)
+                .collect();
         }
         self.lua.insert(name.clone(), Arc::clone(provider));
         // Registering through Lua is code in the loop: the provider
@@ -1280,6 +1348,16 @@ impl Providers {
         }
         self.invalidate_models_dev();
         notices
+    }
+
+    fn clear_clashed(&mut self, name: &str) {
+        self.clashed.insert(name.to_owned());
+        self.by_name.remove(name);
+        self.extension_of.remove(name);
+        self.addenda.remove(name);
+        self.unconfigured.remove(name);
+        self.lua.remove(name);
+        self.code_candidates.remove(name);
     }
 
     /// The argument `provider`'s `models()` receives: the session's key,
