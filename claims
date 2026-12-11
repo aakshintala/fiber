@@ -985,3 +985,9 @@ crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhou
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
 docs/testing/fakes.md	fiber-5968	grant	2026-12-11T12:12:29Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5968-stable-sweep-counts	
 crates/cli/src/doctor/doctor_tests.rs	fiber-5943	grant	2026-12-11T12:19:08Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
+crates/provider/src/lib.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
+crates/provider/src/http.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
+crates/provider/src/error.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
+crates/provider/src/http_tests.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
+crates/provider/src/error_tests.rs	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
+docs/errors.md	fiber-5963	plan	2026-12-11T12:29:44Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5963-provider-error-secrets	
