@@ -1648,7 +1648,10 @@ fn recorded(path: &str) -> Error {
             .and_then(Value::as_str)
             .and_then(|wait| wait.parse::<f64>().ok()),
         should_retry: None,
-        url: crate::error::target(value["url"].as_str().unwrap_or_default()),
+        url: joined_target(
+            value["url"].as_str().unwrap_or_default(),
+            &Secrets::default(),
+        ),
         error_type: value["headers"].as_object().and_then(|headers| {
             headers
                 .iter()
@@ -1657,6 +1660,15 @@ fn recorded(path: &str) -> Error {
                 .map(str::to_owned)
         }),
     }
+}
+
+fn joined_target(url: &str, secrets: &Secrets) -> String {
+    let (host, path) = crate::http::sanitized_target(url, secrets);
+    format!(
+        "{}{}",
+        host.as_deref().unwrap_or_default(),
+        path.as_deref().unwrap_or_default()
+    )
 }
 
 /// The body a `documented/` status fixture holds.
@@ -1757,7 +1769,10 @@ fn a_wrong_path_failure_names_the_host_and_path_not_the_query() {
         body: String::new(),
         retry_after: None,
         should_retry: None,
-        url: crate::error::target("https://user:pw@host.test:8080/v1beta/m:gen?key=SECRET#frag"),
+        url: joined_target(
+            "https://user:pw@host.test:8080/v1beta/m:gen?key=SECRET#frag",
+            &Secrets::default(),
+        ),
         error_type: None,
     };
     let message = wrong_key
@@ -1767,8 +1782,14 @@ fn a_wrong_path_failure_names_the_host_and_path_not_the_query() {
         message,
         "p answered HTTP 404 for host.test:8080/v1beta/m:gen. Check the base URL."
     );
-    assert_eq!(crate::error::target("host.test"), "host.test");
-    assert_eq!(crate::error::target("http://host.test?q=1"), "host.test");
+    assert_eq!(
+        joined_target("host.test", &Secrets::default()),
+        "host.test/"
+    );
+    assert_eq!(
+        joined_target("http://host.test?q=1", &Secrets::default()),
+        "host.test/"
+    );
 }
 
 #[test]

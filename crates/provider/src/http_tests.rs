@@ -1628,7 +1628,7 @@ fn status_failure_stores_sanitized_redacted_target() {
             host.expect("target has a host"),
             path.expect("target has a path")
         );
-        let error = super::status_failure(404, String::new(), None, &url, &meta);
+        let error = super::status_failure(404, String::new(), None, &url, &meta, &secrets);
         let super::Error::Status { url: stored, .. } = error else {
             panic!("a non-2xx response is a status failure");
         };

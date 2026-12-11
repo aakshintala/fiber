@@ -61,7 +61,7 @@ pub enum Error {
         retry_after: Option<f64>,
         /// The `x-should-retry` header, when the response carried one.
         should_retry: Option<bool>,
-        /// The host and path the request went to, from [`target`].
+        /// The sanitized host and path the request went to.
         url: String,
         /// The exception AWS named in `X-Amzn-ErrorType`, the part before
         /// its first `:`, such as `ValidationException`: AWS names it
@@ -209,8 +209,12 @@ impl Error {
                 },
                 ErrorCode::InvalidRequest,
             ) => {
-                format!("{provider} answered HTTP 404 for {url}. Check the base URL.")
+                format!(
+                    "{provider} answered HTTP 404 for {}. Check the base URL.",
+                    secrets.redact(url)
+                )
             }
+            (Self::Connection(_), _) => secrets.redact(&format!("{provider} {self}")),
             _ => format!("{provider} {self}"),
         };
         Failure {
@@ -454,17 +458,6 @@ pub(crate) fn stream_failure(error: &Value, code: Option<String>) -> Error {
         return Error::QuotaExceeded(message);
     }
     Error::ReplyFailed { code, message }
-}
-
-/// The host and path of `url`: no scheme, credentials, query or fragment, so
-/// a failure can name where a request went without leaking a key in the
-/// query string.
-pub(crate) fn target(url: &str) -> String {
-    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    let rest = rest.split(['?', '#']).next().unwrap_or(rest);
-    let (authority, path) = rest.find('/').map_or((rest, ""), |i| rest.split_at(i));
-    let host = authority.rsplit('@').next().unwrap_or(authority);
-    format!("{host}{path}")
 }
 
 /// Whether an error body says the provider does not know the model: the
