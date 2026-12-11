@@ -112,15 +112,16 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 results = list(root.rglob("result.json")) if root.exists() else []
-if len(results) != 1:
-    raise SystemExit(1)
-try:
-    result = json.loads(results[0].read_text(encoding="utf-8"))
-except (OSError, json.JSONDecodeError):
-    raise SystemExit(1)
-verifier = result.get("verifier_result")
-if not isinstance(verifier, dict) or not isinstance(verifier.get("rewards"), dict):
-    raise SystemExit(1)
+terminal_count = 0
+for path in results:
+    try:
+        result = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        continue
+    verifier = result.get("verifier_result")
+    if isinstance(verifier, dict) and isinstance(verifier.get("rewards"), dict):
+        terminal_count += 1
+raise SystemExit(0 if terminal_count == 1 else 1)
 PY
 }
 
@@ -206,6 +207,10 @@ run_cell() {
     status=1
   else
     status=$?
+    if has_terminal_result "$jobs_dir"; then
+      remove_completed_cell "$task" "$arm" "$sample"
+      return 0
+    fi
   fi
 
   attempt=1

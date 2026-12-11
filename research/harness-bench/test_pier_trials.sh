@@ -68,17 +68,25 @@ if [[ "${BENCH_PIER_FAIL_ONCE:-}" == "${task##*/}" && ! -e "$BENCH_PIER_FAILED" 
   exit 7
 fi
 printf '{"verifier_result":{"rewards":{"reward":1}}}\n' > "$jobs/trial-1/result.json"
+if [[ "${BENCH_PIER_EXIT_AFTER_TERMINAL_ONCE:-}" == "${task##*/}" && ! -e "$BENCH_PIER_TERMINAL_EXITED" ]]; then
+  : > "$BENCH_PIER_TERMINAL_EXITED"
+  printf '{"job":true}\n' > "$jobs/result.json"
+  exit 7
+fi
 PIER
 chmod 755 "$test_root/quota" "$test_root/pier"
 
 export HOME="$test_root/home"
+export DEEPSWE_TASKS_DIR="$test_root/tasks"
 export TMPDIR="$test_root/tmp"
+test_run_dir="$test_root/tmp/fiber-5821-pier"
 export BENCH_QUOTA_BIN="$test_root/quota"
 export BENCH_QUOTA_COUNT="$test_root/quota-count"
 export BENCH_PIER_BIN="$test_root/pier"
 export BENCH_PIER_RUNS="$test_root/pier-runs"
 export BENCH_PIER_FAILED="$test_root/pier-failed"
-mkdir -p "$HOME/.local/bin" "$TMPDIR" "$HOME/src/ref/deep-swe/tasks"
+export BENCH_PIER_TERMINAL_EXITED="$test_root/pier-terminal-exited"
+mkdir -p "$HOME/.local/bin" "$TMPDIR" "$DEEPSWE_TASKS_DIR"
 : > "$BENCH_PIER_RUNS"
 
 for task in \
@@ -91,11 +99,11 @@ for task in \
   meriyah-explicit-resource-declarations \
   python-statemachine-state-data-scoping \
   scc-bounded-memory-spilling; do
-  mkdir -p "$HOME/src/ref/deep-swe/tasks/$task/environment" \
-    "$HOME/src/ref/deep-swe/tasks/$task/tests"
-  printf 'schema_version = "1.3"\n' > "$HOME/src/ref/deep-swe/tasks/$task/task.toml"
-  printf 'task instructions\n' > "$HOME/src/ref/deep-swe/tasks/$task/instruction.md"
-  printf '#!/bin/sh\nexit 0\n' > "$HOME/src/ref/deep-swe/tasks/$task/tests/test.sh"
+  mkdir -p "$DEEPSWE_TASKS_DIR/$task/environment" \
+    "$DEEPSWE_TASKS_DIR/$task/tests"
+  printf 'schema_version = "1.3"\n' > "$DEEPSWE_TASKS_DIR/$task/task.toml"
+  printf 'task instructions\n' > "$DEEPSWE_TASKS_DIR/$task/instruction.md"
+  printf '#!/bin/sh\nexit 0\n' > "$DEEPSWE_TASKS_DIR/$task/tests/test.sh"
 done
 
 run_runner() {
@@ -126,7 +134,7 @@ first_cell_count=$(grep -Fc 'anko-typed-variable-bindings|pier_fiber_agent:PierF
 [[ "$first_cell_count" == 3 ]]
 
 # Quota one point above the floor also starts a cell.
-rm -rf "$TMPDIR/fiber-5821-pier"
+rm -rf "$test_run_dir"
 : > "$BENCH_PIER_RUNS"
 export BENCH_QUOTA_STOP_AT=2
 export BENCH_QUOTA_PASS_PERCENT=41
@@ -143,11 +151,11 @@ manifest="$TMPDIR/fiber-5821-pier/expected-cells.tsv"
 [[ "$(wc -l < "$manifest" | tr -d ' ')" == 53 ]]
 
 # A terminal result survives a crash before its manifest entry is removed.
-rm -rf "$TMPDIR/fiber-5821-pier"
+rm -rf "$test_run_dir"
 : > "$BENCH_PIER_RUNS"
-mkdir -p "$TMPDIR/fiber-5821-pier/jobs/anko-typed-variable-bindings-fiber-1/trial-1"
+mkdir -p "$test_run_dir/jobs/anko-typed-variable-bindings-fiber-1/trial-1"
 printf '{"verifier_result":{"rewards":{"reward":1}}}\n' > \
-  "$TMPDIR/fiber-5821-pier/jobs/anko-typed-variable-bindings-fiber-1/trial-1/result.json"
+  "$test_run_dir/jobs/anko-typed-variable-bindings-fiber-1/trial-1/result.json"
 export BENCH_QUOTA_STOP_AT=1
 unset BENCH_QUOTA_PASS_PERCENT
 rm -f "$BENCH_QUOTA_COUNT"
@@ -165,7 +173,7 @@ manifest="$TMPDIR/fiber-5821-pier/expected-cells.tsv"
 grep -Fqx $'datacurve/anko-typed-variable-bindings\tcodex\t1' "$manifest"
 
 # An interrupted attempt remains in attempts/ and its cell stays pending.
-rm -rf "$TMPDIR/fiber-5821-pier"
+rm -rf "$test_run_dir"
 : > "$BENCH_PIER_RUNS"
 rm -f "$BENCH_QUOTA_COUNT"
 unset BENCH_QUOTA_STOP_AT
@@ -183,5 +191,24 @@ grep -Fqx $'datacurve/anko-typed-variable-bindings\tfiber\t1' "$manifest"
 run_runner
 [[ ! -s "$manifest" ]]
 [[ -s "$TMPDIR/fiber-5821-pier/jobs/anko-typed-variable-bindings-fiber-1/trial-1/result.json" ]]
+
+# A terminal verifier result counts even if Pier exits nonzero afterward.
+rm -rf "$test_run_dir"
+: > "$BENCH_PIER_RUNS"
+rm -f "$BENCH_QUOTA_COUNT" "$BENCH_PIER_TERMINAL_EXITED"
+export BENCH_QUOTA_STOP_AT=2
+export BENCH_PIER_EXIT_AFTER_TERMINAL_ONCE=anko-typed-variable-bindings
+if run_runner; then
+  printf 'terminal result: expected quota stop after the first completed cell\\n' >&2
+  exit 1
+else
+  status=$?
+fi
+[[ "$status" == 75 ]]
+[[ "$(wc -l < "$BENCH_PIER_RUNS" | tr -d ' ')" == 1 ]]
+manifest="$TMPDIR/fiber-5821-pier/expected-cells.tsv"
+[[ "$(wc -l < "$manifest" | tr -d ' ')" == 53 ]]
+! grep -Fqx $'datacurve/anko-typed-variable-bindings\tfiber\t1' "$manifest"
+grep -Fqx $'datacurve/anko-typed-variable-bindings\tcodex\t1' "$manifest"
 
 printf 'Pier trials: 54-cell manifest, quota stop/resume and retained failed attempt passed\n'
