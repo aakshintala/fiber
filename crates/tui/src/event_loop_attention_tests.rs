@@ -90,6 +90,14 @@ fn running_turn() -> Input {
     )))
 }
 
+fn completed_turn() -> Input {
+    Input::Hub(Line::Session(crate::app::testkit::envelope(
+        "s_aaaaaaaaaaaaaaaa",
+        "turn_completed",
+        serde_json::json!({"outcome": "completed"}),
+    )))
+}
+
 #[test]
 fn finished_attention_does_not_write_before_the_turn_completes() {
     let dir = fakes::TempDir::new("tui-attention-title-running");
@@ -124,10 +132,14 @@ fn the_attention_title_is_written_once_and_restored_after() {
     let path = dir.path().join("tty");
     let tty = File::create(&path).unwrap_or_else(|err| panic!("create: {err}"));
     let (mut lp, _) = new_loop(TestBackend::new(60, 12), Some(tty));
+    lp.app
+        .attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     assert_eq!(
         feed(
             &mut lp,
             vec![
+                running_turn(),
+                completed_turn(),
                 finished(),
                 Input::Hub(Line::Hub(super::tests::hello())),
                 Input::Bytes(b"x".to_vec()),
@@ -161,10 +173,14 @@ fn the_attention_title_is_written_once_and_restored_after() {
 #[test]
 fn a_left_press_anywhere_ends_a_finished_title() {
     let (mut lp, _) = new_loop(TestBackend::new(60, 12), None);
+    lp.app
+        .attach(contract::SessionId("s_aaaaaaaaaaaaaaaa".to_owned()));
     assert_eq!(
         feed(
             &mut lp,
             vec![
+                running_turn(),
+                completed_turn(),
                 finished(),
                 Input::Bytes("\x1b[<0;30;5M\x1b[<0;30;5m".as_bytes().to_vec()),
             ]

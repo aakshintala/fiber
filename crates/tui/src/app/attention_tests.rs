@@ -195,25 +195,25 @@ fn left(session: &str, how: &str) -> Line {
 const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
 
-fn attached_session() -> App {
+fn attached_session(session: &str) -> App {
     let mut app = home(Attention::default());
-    app.attach(session_id());
-    app.on_line(live(SESSION, serde_json::json!({"state": "streaming"})));
+    app.attach(contract::SessionId(session.to_owned()));
+    app.on_line(live(session, serde_json::json!({"state": "streaming"})));
     app
 }
 
-fn turn_started(app: &mut App) {
+fn turn_started(app: &mut App, session: &str) {
     app.on_line(Line::Session(crate::app::testkit::envelope(
-        SESSION,
+        session,
         "turn_started",
         serde_json::json!({"input": [{"type": "message", "source": "driver",
             "content": [{"type": "text", "text": "prompt"}]}]}),
     )));
 }
 
-fn turn_completed(app: &mut App) {
+fn turn_completed(app: &mut App, session: &str) {
     app.on_line(Line::Session(crate::app::testkit::envelope(
-        SESSION,
+        session,
         "turn_completed",
         serde_json::json!({"outcome": "completed"}),
     )));
@@ -221,8 +221,8 @@ fn turn_completed(app: &mut App) {
 
 #[test]
 fn finished_attention_waits_for_the_turn_to_complete() {
-    let mut app = attached_session();
-    turn_started(&mut app);
+    let mut app = attached_session(SESSION);
+    turn_started(&mut app, SESSION);
     let normal = app.title();
     assert_ne!(normal, "✓ fiber · finished");
 
@@ -232,10 +232,51 @@ fn finished_attention_waits_for_the_turn_to_complete() {
 }
 
 #[test]
+fn finished_attention_waits_for_the_latest_turn() {
+    let mut app = attached_session(SESSION);
+    turn_started(&mut app, SESSION);
+    turn_completed(&mut app, SESSION);
+    turn_started(&mut app, SESSION);
+    let normal = app.title();
+
+    app.on_line(attention(SESSION, "finished"));
+
+    assert_eq!(app.title(), normal);
+}
+
+#[test]
+fn finished_attention_does_not_title_a_cut_short_turn() {
+    let mut app = attached_session(SESSION);
+    turn_started(&mut app, SESSION);
+    app.on_line(Line::Session(crate::app::testkit::envelope(
+        SESSION,
+        "fiber_started",
+        serde_json::json!({"version": "0.0.1", "resumed": true}),
+    )));
+    let normal = app.title();
+
+    app.on_line(attention(SESSION, "finished"));
+
+    assert_eq!(app.title(), normal);
+}
+
+#[test]
+fn a_finished_attention_for_another_session_keeps_the_normal_title() {
+    let mut app = attached_session(SESSION);
+    turn_started(&mut app, SESSION);
+    turn_completed(&mut app, SESSION);
+    let normal = app.title();
+
+    app.on_line(attention(OTHER, "finished"));
+
+    assert_eq!(app.title(), normal);
+}
+
+#[test]
 fn finished_attention_titles_after_the_turn_completes() {
-    let mut app = attached_session();
-    turn_started(&mut app);
-    turn_completed(&mut app);
+    let mut app = attached_session(SESSION);
+    turn_started(&mut app, SESSION);
+    turn_completed(&mut app, SESSION);
 
     app.on_line(attention(SESSION, "finished"));
 
@@ -308,7 +349,10 @@ fn it_clears_when_the_session_leaves() {
 
 #[test]
 fn finished_holds_until_a_stroke() {
-    let mut app = home(Attention::default());
+    let mut app = attached_session(SESSION);
+    turn_started(&mut app, SESSION);
+    turn_completed(&mut app, SESSION);
+    let normal = app.title();
     app.on_line(attention(SESSION, "finished"));
     assert_eq!(app.title(), "✓ fiber · finished");
     // An unrelated hub line keeps it.
@@ -319,7 +363,7 @@ fn finished_holds_until_a_stroke() {
         mods: crate::stroke::Mods::NONE,
     };
     app.on_press(stroke, fakes::clock::FakeClock::new().now());
-    assert_eq!(app.title(), "fiber");
+    assert_eq!(app.title(), normal);
 }
 
 #[test]
@@ -338,6 +382,9 @@ fn a_stroke_keeps_a_waiting_title() {
 #[test]
 fn the_latest_attention_wins() {
     let mut app = home(Attention::default());
+    app.attach(contract::SessionId(OTHER.to_owned()));
+    turn_started(&mut app, OTHER);
+    turn_completed(&mut app, OTHER);
     app.on_line(attention(SESSION, "waiting"));
     assert_eq!(app.title(), "! fiber · waiting");
     app.on_line(attention(OTHER, "finished"));
