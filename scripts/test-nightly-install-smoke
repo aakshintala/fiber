@@ -1,0 +1,421 @@
+#!/bin/bash
+# The self-test for the nightly install smoke (`docs/ci.md`, "The nightly
+# install smoke"): `scripts/nightly-install-smoke`, which decides each of
+# the four checks. It runs the script against a stub `fiber` and
+# `fiber-keeper` in a temporary `$HOME/.local/bin`, and drives each check
+# through its pass and every failure it names: the version rules (an exact
+# `fiber --version`, one tolerated `v` on a listed row, a trailing
+# difference, the last row), the first-party row set read from the tree, the
+# reinstall of `hooks`, the doctor's reviewer finding and found-provider
+# guard, and the shell call with its standing rule. Nothing reaches the
+# network. It uses no bash 4 feature: `scripts_self_test_macos` runs it on
+# bash 3.2.
+#
+# Usage: scripts/test-nightly-install-smoke
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+fail() {
+  echo "scripts/test-nightly-install-smoke: $1" >&2
+  exit 1
+}
+
+V=1.1.0-nightly.20261211
+fixture="$PWD/scripts/nightly-install-smoke.json"
+home="$tmp/home"
+bin="$home/.local/bin"
+stub="$tmp/stub"
+
+# The stub reads its answers from files under $STUB_DIR. `ask` stands in
+# for the session: it runs the call only when the global rules file holds
+# an allow rule for exactly the fixture's command, and denies it otherwise,
+# as a session whose reviewer is the same script would not approve it.
+write_stub() {
+  cat >"$bin/fiber" <<'EOF'
+#!/bin/bash
+d=$STUB_DIR
+rc() { if [ -f "$d/rc.$1" ]; then cat "$d/rc.$1"; else echo 0; fi; }
+pwd -P >>"$d/cwds"
+if git rev-parse --git-dir >/dev/null 2>&1; then echo "inside a repository" >>"$d/bad"; fi
+if [ -n "$(ls -A)" ]; then echo "the directory is not empty" >>"$d/bad"; fi
+if IFS= read -r _; then echo "read the input" >>"$d/bad"; fi
+case "$*" in
+  --version)
+    cat "$d/version"
+    exit "$(rc version)"
+    ;;
+  "extension list")
+    cat "$d/list"
+    exit "$(rc list)"
+    ;;
+  "extension install hooks")
+    cat "$d/install_out" >&2
+    if [ -f "$d/list_after" ]; then cp "$d/list_after" "$d/list"; fi
+    exit "$(rc install)"
+    ;;
+  doctor)
+    cat "$d/doctor_out"
+    exit "$(rc doctor)"
+    ;;
+  "config get reviewer.model")
+    cat "$d/config_out"
+    exit "$(rc config)"
+    ;;
+  ask*)
+    printf '%s\n' "$*" >"$d/ask_args"
+    command=$(jq -r '.steps[0].tool_calls[0].arguments.command' "$FIXTURE")
+    status=denied
+    content="denied by the reviewer"
+    if jq -e --arg p "$command" 'select(.decision == "allow" and .tool == "shell" and .prefix == $p)' \
+      "${FIBER_HOME:-$HOME/.fiber}/rules" >/dev/null 2>&1; then
+      status=completed
+      content=$(printf '%s\nExit code 0.\n' "$(sh -c "$command")")
+    fi
+    if [ -f "$d/status" ]; then status=$(cat "$d/status"); fi
+    if [ -f "$d/content" ]; then content=$(cat "$d/content"); fi
+    outcome=completed
+    if [ -f "$d/outcome" ]; then outcome=$(cat "$d/outcome"); fi
+    jq -nc --arg s "$status" --arg c "$content" --arg o "$outcome" '
+      {kind: "session_started", payload: {}},
+      {kind: "tool_call_completed", payload: {content: [{text: $c, type: "text"}], status: $s}}
+    '
+    if [ -f "$d/extra_event" ]; then cat "$d/extra_event"; fi
+    jq -nc --arg o "$outcome" '{kind: "turn_completed", payload: {outcome: $o}}'
+    exit "$(rc ask)"
+    ;;
+  *)
+    echo "unexpected fiber call: $*" >&2
+    exit 99
+    ;;
+esac
+EOF
+  chmod 755 "$bin/fiber"
+  printf '#!/bin/bash\nexit 0\n' >"$bin/fiber-keeper"
+  chmod 755 "$bin/fiber-keeper"
+}
+
+# The rows a fresh install lists: one per directory under providers/ and
+# extensions/ of this tree.
+rows() {
+  local kind dir
+  for kind in providers extensions; do
+    for dir in "$kind"/*/; do
+      printf 'github.com/aakshintala/fiber/%s/%s %s abc1234\n' "$kind" "$(basename "$dir")" "$1"
+    done
+  done
+}
+
+reset() {
+  rm -rf "$home" "$stub"
+  mkdir -p "$bin" "$stub"
+  write_stub
+  printf 'fiber %s (abc1234)\n' "$V" >"$stub/version"
+  rows "$V" >"$stub/list"
+  printf 'fiber: installed github.com/aakshintala/fiber/extensions/hooks\n' >"$stub/install_out"
+  printf '✓ A session can start.\n\nProviders\ndatabricks: key found\n    default  environment variable DATABRICKS_TOKEN (key found)\n\nHub\nhub: not running\n' >"$stub/doctor_out"
+  printf '"scripted/%s" from %s/.fiber/config.json\n' "$fixture" "$home" >"$stub/config_out"
+}
+
+# run <args>: the script's exit code in $rc, its streams in $tmp/out and
+# $tmp/err. The input is a pipe that holds data, so a call that forgot
+# `< /dev/null` reads it and the stub records that.
+run() {
+  rc=0
+  printf 'leak\n' | env -u FIBER_HOME HOME="$home" STUB_DIR="$stub" FIXTURE="$fixture" \
+    bash scripts/nightly-install-smoke "$@" >"$tmp/out" 2>"$tmp/err" || rc=$?
+  if [ -f "$stub/bad" ]; then
+    fail "a stub call broke the rules: $(cat "$stub/bad")"
+  fi
+}
+
+expect_ok() {
+  local name=$1
+  shift
+  run "$@"
+  [ "$rc" -eq 0 ] || fail "$name: exit $rc, wanted 0: $(cat "$tmp/err")"
+  grep -Fxq "nightly-install-smoke: $1: ok" "$tmp/out" || fail "$name: no ok line: $(cat "$tmp/out")"
+}
+
+# expect_fail <name> <message fragment> <args>
+expect_fail() {
+  local name=$1 fragment=$2
+  shift 2
+  run "$@"
+  [ "$rc" -eq 1 ] || fail "$name: exit $rc, wanted 1: $(cat "$tmp/err")"
+  grep -Fq -- "nightly-install-smoke: $1: " "$tmp/err" || fail "$name: no failure line: $(cat "$tmp/err")"
+  grep -Fq -- "$fragment" "$tmp/err" || fail "$name: no '$fragment' in: $(cat "$tmp/err")"
+  if grep -Fq ': ok' "$tmp/out"; then fail "$name: printed ok on a failure"; fi
+}
+
+expect_usage() {
+  local name=$1
+  shift
+  run "$@"
+  [ "$rc" -eq 2 ] || fail "$name: exit $rc, wanted 2"
+  grep -Fq 'usage: scripts/nightly-install-smoke' "$tmp/err" || fail "$name: no usage line: $(cat "$tmp/err")"
+}
+
+# Replace the listing's first or last row's version.
+edit_row() {
+  awk -v which="$1" -v ver="$2" '
+    { line[NR] = $0 }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if ((which == "first" && i == 1) || (which == "last" && i == NR)) {
+          split(line[i], f, " ")
+          print f[1], ver, f[3]
+        } else print line[i]
+      }
+    }
+  ' "$stub/list" >"$stub/list.new"
+  mv "$stub/list.new" "$stub/list"
+}
+
+# --- usage ---------------------------------------------------------------
+reset
+expect_usage "no argument"
+expect_usage "unknown check" nothing "$V"
+expect_usage "missing version" install
+expect_usage "empty version" install ""
+expect_usage "extra argument" install "$V" extra
+
+# --- install -------------------------------------------------------------
+reset
+expect_ok "install passes" install "$V"
+
+reset
+rm "$bin/fiber-keeper"
+expect_fail "install without fiber-keeper" "fiber-keeper is not an executable file" install "$V"
+
+reset
+chmod 644 "$bin/fiber-keeper"
+expect_fail "install with fiber-keeper not executable" "fiber-keeper is not an executable file" install "$V"
+
+reset
+chmod 644 "$bin/fiber"
+expect_fail "install with fiber not executable" "fiber is not an executable file" install "$V"
+
+reset
+printf 'fiber 1.1.0-nightly.20261210 (abc1234)\n' >"$stub/version"
+expect_fail "install at another version" "is 1.1.0-nightly.20261210, not $V" install "$V"
+
+reset
+printf 'fiber %sx (abc1234)\n' "$V" >"$stub/version"
+expect_fail "install at a trailing-different version" "not $V" install "$V"
+
+reset
+printf 'fiber v%s (abc1234)\n' "$V" >"$stub/version"
+expect_fail "install with a v-prefixed fiber --version" "not $V" install "$V"
+
+reset
+printf '%s\n' "$V" >"$stub/version"
+expect_fail "install with a version line that has no fiber prefix" "not 'fiber <version> (<commit>)'" install "$V"
+
+reset
+: >"$stub/list"
+expect_fail "install with an empty listing" "printed nothing" install "$V"
+
+reset
+printf '\n  \n' >"$stub/list"
+expect_fail "install with a blank listing" "printed nothing" install "$V"
+
+reset
+edit_row last 9.9.9
+expect_fail "install with the last row at another version" "is at 9.9.9, not $V" install "$V"
+
+reset
+edit_row first 9.9.9
+expect_fail "install with the first row at another version" "is at 9.9.9, not $V" install "$V"
+
+reset
+edit_row last "v$V"
+expect_ok "install with a v-prefixed last row" install "$V"
+
+reset
+edit_row first "v$V"
+expect_ok "install with a v-prefixed first row" install "$V"
+
+reset
+edit_row last "${V}x"
+expect_fail "install with a row at a trailing-different version" "is at ${V}x, not $V" install "$V"
+
+reset
+edit_row last "v${V}x"
+expect_fail "install with a v-prefixed trailing-different row" "not $V" install "$V"
+
+reset
+edit_row last "vv$V"
+expect_fail "install with a doubly v-prefixed row" "is at vv$V, not $V" install "$V"
+
+reset
+edit_row last "${V%?}"
+expect_fail "install with a row one character short" "not $V" install "$V"
+
+reset
+grep -v 'extensions/hooks ' "$stub/list" >"$stub/list.new"
+mv "$stub/list.new" "$stub/list"
+expect_fail "install with the hooks row missing" "no row for github.com/aakshintala/fiber/extensions/hooks" install "$V"
+
+reset
+grep -v 'providers/databricks ' "$stub/list" >"$stub/list.new"
+mv "$stub/list.new" "$stub/list"
+expect_fail "install with the databricks row missing" "no row for github.com/aakshintala/fiber/providers/databricks" install "$V"
+
+reset
+printf 'github.com/aakshintala/fiber/extensions/hooks\n' >>"$stub/list"
+expect_fail "install with a line that has no version field" "is not '<name> <version> <commit>'" install "$V"
+
+reset
+printf 'github.com/aakshintala/fiber/extensions/hooks %s abc1234 extra\n' "$V" >>"$stub/list"
+expect_fail "install with a line that has a fourth field" "is not '<name> <version> <commit>'" install "$V"
+
+reset
+printf '%s\n' "$V" >>"$stub/list"
+expect_fail "install with a damaged-style line" "is not '<name> <version> <commit>'" install "$V"
+
+reset
+printf 'fiber: nothing\n' >"$stub/list"
+expect_fail "install with a listing of an error line" "is not '<name> <version> <commit>'" install "$V"
+
+reset
+printf '1\n' >"$stub/rc.list"
+expect_fail "install with a failing listing" "fiber extension list exited non-zero" install "$V"
+
+reset
+printf '1\n' >"$stub/rc.version"
+expect_fail "install with a failing fiber --version" "fiber --version exited non-zero" install "$V"
+
+# --- extension -----------------------------------------------------------
+reset
+expect_ok "extension passes" extension "$V"
+[ ! -e "$stub/ask_args" ] || fail "extension ran ask"
+
+reset
+printf '1\n' >"$stub/rc.install"
+expect_fail "extension with a failing install" "fiber extension install hooks exited non-zero" extension "$V"
+
+reset
+printf 'fiber: installed github.com/aakshintala/fiber/extensions/memory\n' >"$stub/install_out"
+expect_fail "extension whose output lacks hooks" "did not report installing hooks" extension "$V"
+
+reset
+printf 'fiber: nothing was installed.\n' >"$stub/install_out"
+expect_fail "extension that installed nothing" "did not report installing hooks" extension "$V"
+
+reset
+rows "$V" | awk '{ if ($1 ~ /extensions\/hooks$/) print $1, "0.0.0", $3; else print }' >"$stub/list_after"
+expect_fail "extension that leaves hooks at another version" "extensions/hooks is at 0.0.0, not $V" extension "$V"
+
+reset
+rows "$V" | grep -v 'extensions/hooks ' >"$stub/list_after"
+expect_fail "extension that leaves no hooks row" "no row for github.com/aakshintala/fiber/extensions/hooks after the install" extension "$V"
+
+reset
+rows "$V" | awk '{ if ($1 ~ /extensions\/hooks$/) print $1, "v" $2, $3; else print }' >"$stub/list_after"
+expect_ok "extension with hooks recorded at the v-prefixed tag" extension "$V"
+
+# --- doctor --------------------------------------------------------------
+reset
+expect_ok "doctor passes" doctor "$V"
+
+reset
+printf '1\n' >"$stub/rc.doctor"
+expect_fail "doctor that exits non-zero" "fiber doctor exited non-zero" doctor "$V"
+
+reset
+# shellcheck disable=SC2016 # the backticks are literal text in the doctor output.
+printf 'Model\nreviewer model is not set: run `fiber setup --reviewer-model <provider/model>`\n\nProviders\ndatabricks: key found\n' >"$stub/doctor_out"
+expect_fail "doctor with a reviewer finding" "has a reviewer finding" doctor "$V"
+
+reset
+printf 'Providers\nanthropic: key found\n' >"$stub/doctor_out"
+expect_fail "doctor that does not show the token provider" "does not show databricks as found" doctor "$V"
+
+reset
+printf 'Providers\ndatabricks: no key\n' >"$stub/doctor_out"
+expect_fail "doctor that shows the token provider without a key" "does not show databricks as found" doctor "$V"
+
+reset
+printf '"scripted/%s/other.json" from x\n' "$PWD" >"$stub/config_out"
+expect_fail "doctor with another reviewer model" "reviewer.model is not scripted/$fixture" doctor "$V"
+
+reset
+printf 'null\n' >"$stub/config_out"
+expect_fail "doctor with no reviewer model" "reviewer.model is not scripted/$fixture" doctor "$V"
+
+reset
+printf '1\n' >"$stub/rc.config"
+expect_fail "doctor with a failing config get" "fiber config get reviewer.model exited non-zero" doctor "$V"
+
+# --- shell ---------------------------------------------------------------
+# The fixture and the marker: the command prints the marker, and its text
+# does not hold it.
+command=$(jq -r '.steps[0].tool_calls[0].arguments.command' "$fixture")
+[ -n "$command" ] || fail "the fixture has no command"
+case $command in
+  *20005945*) fail "the fixture's command text holds the marker" ;;
+esac
+[ "$(sh -c "$command")" = 20005945 ] || fail "the fixture's command does not print 20005945"
+[ "$(jq -r '.steps[0].tool_calls[0].name' "$fixture")" = shell ] || fail "the fixture's first call is not shell"
+
+reset
+expect_ok "shell passes" shell "$V"
+[ "$(wc -l <"$home/.fiber/rules" | tr -d ' ')" -eq 1 ] || fail "shell left $(wc -l <"$home/.fiber/rules") lines in rules"
+[ "$(jq -r '.prefix' "$home/.fiber/rules")" = "$command" ] || fail "the rule's prefix is not the fixture's command"
+[ "$(jq -r '[.decision, .tool] | join(" ")' "$home/.fiber/rules")" = "allow shell" ] || fail "the rule is not an allow rule for shell"
+grep -Fxq 'ask Run the smoke command.' "$stub/ask_args" || fail "shell asked $(cat "$stub/ask_args")"
+
+# A caller's Fiber home is where the rule goes.
+reset
+rc=0
+printf 'leak\n' | env HOME="$home" FIBER_HOME="$tmp/elsewhere" STUB_DIR="$stub" FIXTURE="$fixture" \
+  bash scripts/nightly-install-smoke shell "$V" >"$tmp/out" 2>"$tmp/err" || rc=$?
+[ "$rc" -eq 0 ] || fail "shell with FIBER_HOME: exit $rc: $(cat "$tmp/err")"
+[ -f "$tmp/elsewhere/rules" ] || fail "shell did not write the rule under FIBER_HOME"
+[ ! -e "$home/.fiber/rules" ] || fail "shell wrote the rule under HOME with FIBER_HOME set"
+
+reset
+printf '1\n' >"$stub/rc.ask"
+expect_fail "shell with a failing ask" "fiber ask exited non-zero" shell "$V"
+
+reset
+printf 'failed\n' >"$stub/status"
+printf '20005945\nExit code 1.\n' >"$stub/content"
+expect_fail "shell with a failed call that printed the marker" "or one that did not complete" shell "$V"
+
+reset
+printf 'denied\n' >"$stub/status"
+expect_fail "shell with a denied call" "no completed tool call printed 20005945" shell "$V"
+
+reset
+printf 'no marker here\nExit code 0.\n' >"$stub/content"
+expect_fail "shell whose completed call lacks the marker" "no completed tool call printed 20005945" shell "$V"
+
+reset
+printf '{"kind":"tool_call_completed","payload":{"content":[{"text":"20005945\\nExit code 1.\\n","type":"text"}],"status":"failed"}}\n' >"$stub/extra_event"
+expect_fail "shell with a second call at the marker that failed" "or one that did not complete" shell "$V"
+
+reset
+printf '{"kind":"tool_call_completed","payload":{"content":[{"text":"other\\n","type":"text"}],"status":"failed"}}\n' >"$stub/extra_event"
+expect_ok "shell with a second failed call that did not print the marker" shell "$V"
+
+reset
+printf 'interrupted\n' >"$stub/outcome"
+expect_fail "shell whose turn was interrupted" "no turn completed" shell "$V"
+
+reset
+printf 'failed\n' >"$stub/outcome"
+expect_fail "shell whose turn failed" "no turn completed" shell "$V"
+
+# The rule is what lets the call through: with the ask stub denying a call
+# the rules file does not allow, a run that wrote another prefix fails.
+reset
+mkdir -p "$home/.fiber"
+printf '{"decision":"allow","tool":"shell","prefix":"expr 1 + 1"}\n' >"$home/.fiber/rules"
+expect_ok "shell with an unrelated rule already there" shell "$V"
+[ "$(wc -l <"$home/.fiber/rules" | tr -d ' ')" -eq 2 ] || fail "shell did not append to the existing rules"
+
+echo "scripts/test-nightly-install-smoke: ok"
