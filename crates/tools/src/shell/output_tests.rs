@@ -430,6 +430,32 @@ fn an_inline_artifact_installs_as_the_output_path() {
 }
 
 #[test]
+fn inline_artifact_files_are_private() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = TempDir::new("fiber-output-inline-artifact-private");
+    let shared = Arc::new(Shared::default());
+    note_eof(&shared);
+    let mut moved = parked(Arc::clone(&shared));
+    moved.spill = Some(super::super::spill::Config {
+        dir: dir.path().to_path_buf(),
+        bound: contract::tool::Bound { start: 8, end: 8 },
+        wrap: None,
+        name: None,
+    });
+    let clock = FakeClock::new();
+    let mut carry = Vec::new();
+    finish_inline(moved, &*clock, None, "true", &NoEmit, &mut carry);
+
+    let inner = lock(&shared.inner);
+    let path = inner.output_path.as_ref().expect("private artifact path");
+    assert_eq!(
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[test]
 fn output_file_write_failure_captures_first_path() {
     let dir = TempDir::new("fiber-output-write-failure");
     let path = dir.path().join("output.log");
