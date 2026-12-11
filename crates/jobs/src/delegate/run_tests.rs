@@ -859,6 +859,22 @@ fn zero_wake_storm_coalesces_and_keeps_surrounding_events() {
 }
 
 #[test]
+fn lone_zero_wake_renders_without_a_count() {
+    let clock = FakeClock::new();
+    let mut timeline = Timeline::new();
+    timeline.record(
+        clock.now(),
+        TimelineEventKind::DriverZeroWake { horizon: None },
+    );
+
+    let output = format!("{timeline}");
+    assert!(
+        output.contains("DriverZeroWake") && !output.contains('×'),
+        "a single wake renders bare, with no count: {output}"
+    );
+}
+
+#[test]
 fn zero_wake_run_ends_on_other_record_or_other_horizon() {
     let clock = FakeClock::new();
     let first = Some(clock.now() + Duration::from_secs(1));

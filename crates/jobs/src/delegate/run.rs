@@ -349,6 +349,7 @@ impl Timeline {
         reason = "the failure timeline needs wall-clock stamps beside fake time"
     )]
     fn record(&mut self, fake: Instant, kind: TimelineEventKind) {
+        #[cfg(test)]
         if self.fold_repeat(&kind) {
             return;
         }
@@ -396,11 +397,6 @@ impl Timeline {
             last.repeats = last.repeats.saturating_add(1);
         }
         continues_run
-    }
-
-    #[cfg(not(test))]
-    fn fold_repeat(&mut self, _kind: &TimelineEventKind) -> bool {
-        false
     }
 }
 
