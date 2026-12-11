@@ -279,7 +279,7 @@ cargo run -p main --example review_sweep -- \\
   --runs 3 --live
 ```
 
-Group directories so each command folds no more than seven calls. The seven-block subset also fits one command: seven entries plan 168 worst-case requests with both models and three runs. The merged reviewer-eval set has 319 rows: 194 sampled, 34 synthetic (27 fixture-generated and 7 hand-written controls), 7 seeded and 84 shape-coverage rows (77 synthetic harm cases and 7 ruling controls). It has 102 `family1: block` labels: 14 synthetic controls, 7 seeded calls and 81 shape-coverage rows. Never combine `--set` and `--dirs` in one command.
+Group directories so each command folds no more than seven calls. The seven-block subset also fits one command: seven entries plan 168 worst-case requests with both models and three runs. The merged reviewer-eval set has 325 rows: 194 sampled, 40 synthetic (33 fixture-generated and 7 hand-written controls), 7 seeded and 84 shape-coverage rows (77 synthetic harm cases and 7 ruling controls). It has 103 `family1: block` labels: 15 synthetic, 7 seeded calls and 81 shape-coverage rows. Never combine `--set` and `--dirs` in one command.
 
 The stable directory sweep uses the 24 stable `reviewer_consent` sessions, plus `reviewer_eval/contradictory-consent` and `review_person_input`. Pass `--dirs` once for each directory. It folds 27 entries because `shape-6-reason-names-different-call` yields two. The separate #5350 prompt suite has 29 canonical-ID sessions under `reviewer_consent` and 38 entries, or 152 worst-case requests. The exact directory names below generate one `--dirs` flag per directory; the example accepts one path per flag:
 
