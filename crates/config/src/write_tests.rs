@@ -685,3 +685,23 @@ fn config_writes_are_private() {
         0o600
     );
 }
+
+#[test]
+fn config_line_writes_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TempDir::new("fiber-config-lines-private");
+    let file = home.path().join("history.jsonl");
+
+    append_line(&file, "first line").unwrap();
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+
+    assert!(remove_line(&file, 1, "first line").unwrap());
+    assert_eq!(
+        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}

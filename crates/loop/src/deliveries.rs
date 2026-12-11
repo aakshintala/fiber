@@ -191,8 +191,8 @@ fn write_whole(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if !session.is_dir() {
         return Err(std::io::ErrorKind::NotFound.into());
     }
-    std::fs::create_dir_all(artifacts)?;
-    support::atomic::write_atomic(file, bytes, 0o666)
+    support::private_fs::create_private_dir(artifacts)?;
+    support::atomic::write_atomic(file, bytes, 0o600)
 }
 
 impl Loop {

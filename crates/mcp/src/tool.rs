@@ -474,7 +474,7 @@ fn saved_line(artifacts: &Path, mime_type: &Option<String>, encoded: &Value) -> 
         Err(error) => return format!("Could not save {mime} content: {error}"),
     };
     let name = artifact_name(&bytes);
-    match std::fs::write(artifacts.join(&name), &bytes) {
+    match support::private_fs::write_private_file(&artifacts.join(&name), &bytes) {
         Ok(()) => format!(
             "Saved {mime} content, {} bytes, to artifacts/{name}",
             bytes.len(),

@@ -22,6 +22,10 @@ fn recursive_directories_are_private() {
 
     assert_eq!(mode(&nested), 0o700);
     assert_eq!(mode(&root.path().join("one")), 0o700);
+
+    fs::set_permissions(&nested, fs::Permissions::from_mode(0o775)).unwrap();
+    create_private_dir(&nested).unwrap();
+    assert_eq!(mode(&nested), 0o700);
 }
 
 #[test]

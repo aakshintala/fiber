@@ -9,9 +9,9 @@
 
 mod memory;
 
-use std::fs::{self, DirBuilder, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -22,6 +22,7 @@ use contract::{JobId, SessionId};
 #[cfg(test)]
 pub(crate) use support::duration::duration_ms;
 use support::lock;
+use support::private_fs;
 
 pub use memory::{ResourcesSample, resources_sample};
 
@@ -689,23 +690,22 @@ fn rotate(file: &Path, at: u64) {
 }
 
 fn append(file: &Path, logs: &Path, bytes: &[u8]) {
+    if private_fs::create_private_dir(logs).is_err() {
+        return;
+    }
     let open = || {
         OpenOptions::new()
             .create(true)
             .append(true)
+            .mode(0o600)
             .open(file)
             .and_then(|mut file| file.write_all(bytes))
     };
     if open().is_err() {
-        // The `logs/` directory may be missing: it was never created, or it
-        // was removed while the process runs. Creating it only after a
-        // failed write makes it again on the next line with no flag and no
-        // `mkdir` on the common path; a failure that persists stays silent.
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(logs)
-            .unwrap_or(());
+        // The `logs/` directory may disappear after the private-directory
+        // check. Recreate it after a failed write so the next line can land;
+        // a failure that persists stays silent.
+        private_fs::create_private_dir(logs).unwrap_or(());
         open().unwrap_or(());
     }
 }

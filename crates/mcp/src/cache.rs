@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::server_json::{ListedPrompt, ListedTool};
+use support::private_fs;
 
 /// The cache file version. A file with no `version`, or with any other
 /// version, is a miss.
@@ -127,7 +128,7 @@ pub(crate) fn write(cache: &Path, server: &str, key: &str, lists: &Cached) {
     let Some(path) = path(cache, server) else {
         return;
     };
-    if std::fs::create_dir_all(cache).is_err() {
+    if private_fs::create_private_dir(cache).is_err() {
         return;
     }
     let file = CacheFile {
@@ -138,7 +139,7 @@ pub(crate) fn write(cache: &Path, server: &str, key: &str, lists: &Cached) {
         resources: lists.resources,
     };
     let bytes = serde_json::to_vec(&file).unwrap_or_default();
-    match support::write_atomic(&path, &bytes, 0o666) {
+    match support::write_atomic(&path, &bytes, 0o600) {
         Ok(()) | Err(_) => {}
     }
 }

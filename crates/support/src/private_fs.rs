@@ -3,10 +3,14 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-/// Creates `path` and any missing parents with mode `0700`.
+/// Creates `path` and any missing parents with mode `0700`, tightens the
+/// target if it already exists, and refuses a target owned by another user.
 pub fn create_private_dir(path: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
-    builder.recursive(true).mode(0o700).create(path)
+    builder.recursive(true).mode(0o700).create(path)?;
+    ensure_owned_by_me(path)?;
+    normalize_private_dir(path)?;
+    Ok(())
 }
 
 /// Clears group and other permission bits from `path` without widening it.

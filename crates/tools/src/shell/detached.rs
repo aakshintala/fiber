@@ -4,9 +4,9 @@
 //! session can list and stop. One reaper thread per child owns the `Child`
 //! and calls `wait`; a supervisor owns the registry's single `End`.
 
-use std::fs::{DirBuilder, File, OpenOptions};
+use std::fs::{File, OpenOptions};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -193,10 +193,10 @@ pub(super) fn launch_with_session_env(
 /// Creates the detached log directory and the next free log in it: each
 /// attempt takes one sequence value and opens `d_<fiber-pid>_<n>.log` with
 /// `create_new`, so two concurrent calls never share a file. The directory
-/// is mode 0700 and each file mode 0600; a directory that already exists
-/// keeps its mode.
+/// is mode 0700 and each file mode 0600; an existing directory is tightened
+/// without widening it.
 fn create_log(dir: &Path, fiber_pid: u32, next: &AtomicU64) -> io::Result<(File, PathBuf)> {
-    DirBuilder::new().mode(0o700).recursive(true).create(dir)?;
+    support::private_fs::create_private_dir(dir)?;
     for _ in 0..LOG_ATTEMPTS {
         let n = next.fetch_add(1, Ordering::Relaxed);
         let path = dir.join(format!("d_{fiber_pid}_{n}.log"));

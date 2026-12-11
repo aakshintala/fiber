@@ -26,7 +26,7 @@ pub(crate) fn append_line(file: &Path, line: &str) -> Result<(), ConfigError> {
     }
     current.extend_from_slice(line.as_bytes());
     current.push(b'\n');
-    write_atomic(file, &current, 0o666)
+    write_atomic(file, &current, 0o600)
 }
 
 /// Deletes physical line `line` of `file`, counted from 1, when it still
@@ -70,6 +70,6 @@ pub(crate) fn remove_line(file: &Path, line: usize, text: &str) -> Result<bool, 
             rest.extend_from_slice(other);
         }
     }
-    write_atomic(file, &rest, 0o666)?;
+    write_atomic(file, &rest, 0o600)?;
     Ok(true)
 }

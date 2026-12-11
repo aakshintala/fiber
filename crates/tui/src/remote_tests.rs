@@ -1091,6 +1091,10 @@ fn editor_copies_are_private_exact_and_removed_on_drop() {
         .unwrap();
         assert_eq!(std::fs::read(&copy.temp).unwrap(), text.as_bytes());
         assert_eq!(
+            std::fs::metadata(&copy.temp).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
             std::fs::metadata(&copy.dir).unwrap().permissions().mode() & 0o777,
             0o700
         );
