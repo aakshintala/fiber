@@ -948,7 +948,6 @@ crates/main/tests/session_turns/keeper_missing.rs	fiber-5929	plan	2026-12-11T15:
 docs/errors.md	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
 docs/tools.md	fiber-5929	plan	2026-12-11T15:34:37Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5929-keeper-missing-once	
 crates/main/tests/main_journeys/delegate_steering.rs	fiber-5574	grant	2026-12-11T15:56:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5574-delegate-steering-journey	
-run/fiber-5922-results.md	fiber-5922	grant	2026-12-11T16:02:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5922-busy-turn-rss	
 crates/contract/src/codes.rs:267-268	fiber-5927	plan	2026-12-11T16:30:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 crates/doors/src/error.rs:104-106	fiber-5927	plan	2026-12-11T16:30:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 crates/doors/src/error_tests.rs:47-48	fiber-5927	plan	2026-12-11T16:30:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
