@@ -998,8 +998,6 @@ docs/user/doctor.md:10-11	fiber-5943	plan	2026-12-11T14:53:36Z	roundhouse-7010-p
 .github/workflows/release.yml:696-697	fiber-5964	plan	2026-12-11T14:58:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes-v2	
 scripts/test-release-signing	fiber-5964	plan	2026-12-11T14:58:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes-v2	
 crates/hub/src/lib.rs	fiber-5933	plan	2026-12-11T14:59:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
-docs/user/README.md:11-11	fiber-5989	plan	2026-12-11T15:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
-docs/user/configuration.md	fiber-5989	plan	2026-12-11T15:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
 crates/tui/src/app/attach_fold.rs:35-38	fiber-5919	plan	2026-12-11T15:20:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
 crates/tui/src/app/attach_fold.rs:45-46	fiber-5919	plan	2026-12-11T15:20:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
 crates/tui/src/app/attach_fold.rs:47-48	fiber-5919	plan	2026-12-11T15:20:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
