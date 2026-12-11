@@ -195,6 +195,53 @@ fn left(session: &str, how: &str) -> Line {
 const SESSION: &str = "s_aaaaaaaaaaaaaaaa";
 const OTHER: &str = "s_bbbbbbbbbbbbbbbb";
 
+fn attached_session() -> App {
+    let mut app = home(Attention::default());
+    app.attach(session_id());
+    app.on_line(live(SESSION, serde_json::json!({"state": "streaming"})));
+    app
+}
+
+fn turn_started(app: &mut App) {
+    app.on_line(Line::Session(crate::app::testkit::envelope(
+        SESSION,
+        "turn_started",
+        serde_json::json!({"input": [{"type": "message", "source": "driver",
+            "content": [{"type": "text", "text": "prompt"}]}]}),
+    )));
+}
+
+fn turn_completed(app: &mut App) {
+    app.on_line(Line::Session(crate::app::testkit::envelope(
+        SESSION,
+        "turn_completed",
+        serde_json::json!({"outcome": "completed"}),
+    )));
+}
+
+#[test]
+fn finished_attention_waits_for_the_turn_to_complete() {
+    let mut app = attached_session();
+    turn_started(&mut app);
+    let normal = app.title();
+    assert_ne!(normal, "✓ fiber · finished");
+
+    app.on_line(attention(SESSION, "finished"));
+
+    assert_eq!(app.title(), normal);
+}
+
+#[test]
+fn finished_attention_titles_after_the_turn_completes() {
+    let mut app = attached_session();
+    turn_started(&mut app);
+    turn_completed(&mut app);
+
+    app.on_line(attention(SESSION, "finished"));
+
+    assert_eq!(app.title(), "✓ fiber · finished");
+}
+
 #[test]
 fn waiting_sets_bang_fiber_approval() {
     let mut app = home(Attention::default());
