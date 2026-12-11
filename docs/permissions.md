@@ -641,11 +641,11 @@ whose reason ends in the opposite verdict word.
 
 A reviewer request that fails with a code Fiber retries (`docs/errors.md`,
 "A failed model call": a rate limit, a server error or overload, a dropped
-connection, or a stream that ended early) is sent once more before it counts
-as a failure. The wait before it is `retry.initial_delay_ms`, or the wait
-the provider asked for when that is longer. A wait over `retry.max_delay_ms`
-is not waited, and the failure counts at once. Each stage retries at most
-once, and not at all when `retry.attempts` is 0.
+connection, a timeout, or a stream that ended early) is sent once more before
+it counts as a failure. The wait before it is `retry.initial_delay_ms`, or the
+wait the provider asked for when that is longer. A wait over
+`retry.max_delay_ms` is not waited, and the failure counts at once. Each stage
+retries at most once, and not at all when `retry.attempts` is 0.
 
 There is no risk scale: a number a model assigns is
 only as calibrated as the model, and nothing here reads one.

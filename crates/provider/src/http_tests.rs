@@ -507,7 +507,7 @@ fn a_tls_handshake_failure_reports_tls_failed() {
         None,
     );
     assert!(
-        Deadline::after(HANDSHAKE_WITHIN).recv(&received).is_ok(),
+        Deadline::after(MUST_SUCCEED_WITHIN).recv(&received).is_ok(),
         "the origin sent its TLS alert"
     );
     let error = result.expect_err("the TLS handshake failed");
@@ -531,7 +531,7 @@ fn a_tls_handshake_failure_reports_tls_failed() {
     assert!(failure.provider.is_none(), "no response body arrived");
     fakes::within(
         "the TLS alert server to return",
-        Deadline::after(HANDSHAKE_WITHIN),
+        Deadline::after(MUST_SUCCEED_WITHIN),
         move || origin.join(),
     )
     .unwrap();

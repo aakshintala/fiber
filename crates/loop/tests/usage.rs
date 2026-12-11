@@ -295,7 +295,7 @@ fn a_failed_review_after_its_generation_writes_its_usage() {
     let reviewer = session.reviewer_priced(
         vec![Scripted::failed_after(
             Failure {
-                code: ErrorCode::Timeout,
+                code: ErrorCode::InvalidRequest,
                 message: "the reviewer timed out".into(),
                 retry_after_ms: None,
                 provider: None,

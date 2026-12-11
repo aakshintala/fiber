@@ -675,7 +675,7 @@ fn a_failed_reviewer_call_escalates_with_its_failure() {
         vec![tool.clone() as Arc<dyn Tool>],
     );
     let reviewer = session.reviewer(vec![Scripted::failed(Failure {
-        code: ErrorCode::Timeout,
+        code: ErrorCode::InvalidRequest,
         message: "the reviewer timed out".into(),
         retry_after_ms: None,
         provider: None,
@@ -728,7 +728,7 @@ fn a_failed_reviewer_call_escalates_with_its_failure() {
         requested.payload["escalation"],
         json!({
             "cause": "reviewer_failed",
-            "error": {"code": "timeout", "message": "the reviewer timed out"},
+            "error": {"code": "invalid_request", "message": "the reviewer timed out"},
         })
     );
     // The escalation offers the rule an allow can remember.
@@ -1419,13 +1419,13 @@ fn headless_failures_count_toward_the_block_budget() {
     let reviewer = session.reviewer_limits(
         vec![
             Scripted::failed(Failure {
-                code: ErrorCode::Timeout,
+                code: ErrorCode::InvalidRequest,
                 message: "the reviewer timed out".into(),
                 retry_after_ms: None,
                 provider: None,
             }),
             Scripted::failed(Failure {
-                code: ErrorCode::Timeout,
+                code: ErrorCode::InvalidRequest,
                 message: "the reviewer timed out".into(),
                 retry_after_ms: None,
                 provider: None,
@@ -1518,7 +1518,7 @@ fn a_headless_stage_2_failure_denies_naming_the_reviewer_at_stage_2() {
     let reviewer = session.reviewer(vec![
         Scripted::text("check"),
         Scripted::failed(Failure {
-            code: ErrorCode::Timeout,
+            code: ErrorCode::InvalidRequest,
             message: "the reviewer timed out".into(),
             retry_after_ms: None,
             provider: None,
@@ -1682,7 +1682,7 @@ fn failures_without_an_answer_count_toward_the_consecutive_limit() {
     let tool = shell(None, None);
     let failed = || {
         Scripted::failed(Failure {
-            code: ErrorCode::Timeout,
+            code: ErrorCode::InvalidRequest,
             message: "the reviewer timed out".into(),
             retry_after_ms: None,
             provider: None,
@@ -1778,7 +1778,7 @@ fn failures_without_an_answer_count_toward_the_consecutive_limit() {
         requested[0].payload["escalation"],
         json!({
             "cause": "reviewer_failed",
-            "error": {"code": "timeout", "message": "the reviewer timed out"},
+            "error": {"code": "invalid_request", "message": "the reviewer timed out"},
         })
     );
     // The third call's block reaches the consecutive limit because the two
@@ -1945,7 +1945,7 @@ fn close_taken_during_a_failed_review_names_the_failed_stage_on_later_calls() {
     );
     let failed = || {
         Scripted::failed(Failure {
-            code: ErrorCode::Timeout,
+            code: ErrorCode::InvalidRequest,
             message: "the reviewer timed out".into(),
             retry_after_ms: None,
             provider: None,
@@ -2012,7 +2012,7 @@ fn close_taken_during_a_failed_review_names_the_failed_stage_on_later_calls() {
         requested[0].payload["escalation"],
         json!({
             "cause": "reviewer_failed",
-            "error": {"code": "timeout", "message": "the reviewer timed out"},
+            "error": {"code": "invalid_request", "message": "the reviewer timed out"},
         })
     );
     let resolved: Vec<&Envelope> = lines
@@ -2521,7 +2521,7 @@ fn a_shutdown_that_closes_the_inbox_during_an_escalation_leaves_the_request_pend
     );
     let failed = || {
         Scripted::failed(Failure {
-            code: ErrorCode::Timeout,
+            code: ErrorCode::InvalidRequest,
             message: "the reviewer timed out".into(),
             retry_after_ms: None,
             provider: None,
@@ -2860,7 +2860,7 @@ fn a_headless_reviewer_failure_logs_the_calls_declared_effects() {
     )
     .answerable(false);
     session.reviewer(vec![Scripted::failed(Failure {
-        code: ErrorCode::Timeout,
+        code: ErrorCode::InvalidRequest,
         message: "the reviewer timed out".into(),
         retry_after_ms: None,
         provider: None,
@@ -3558,10 +3558,9 @@ fn an_unreadable_verdict_then_a_transient_failure_retries_then_reads() {
     }
 }
 
-/// A timeout is never retried: one request, and a headless session denies
-/// with the failure.
+/// A timeout retries once, then escalates with the final failure.
 #[test]
-fn a_timeout_is_not_retried() {
+fn a_timeout_retries_once_then_escalates() {
     let tool = shell(None, None);
     let mut session = Session::with_tools(
         vec![
@@ -3570,21 +3569,54 @@ fn a_timeout_is_not_retried() {
         ],
         None,
         vec![tool.clone() as Arc<dyn Tool>],
-    )
-    .answerable(false);
-    let reviewer = session.reviewer(vec![Scripted::failed(Failure {
-        code: ErrorCode::Timeout,
-        message: "the reviewer timed out".into(),
-        retry_after_ms: None,
-        provider: None,
-    })]);
-    let lines = go(&mut session);
-    assert_eq!(reviewer.requests().len(), 1);
+    );
+    let timeout = || {
+        Scripted::failed(Failure {
+            code: ErrorCode::Timeout,
+            message: "the reviewer timed out".into(),
+            retry_after_ms: None,
+            provider: None,
+        })
+    };
+    let reviewer = session.reviewer(vec![timeout(), timeout()]);
+    let answered = on_request(&session, {
+        let inbox = session.inbox.clone();
+        move |id| inbox.send(reply_delivery(id, allow())).unwrap()
+    });
+    session.inbox.send(delivery("go")).unwrap();
+    let clock = Arc::clone(&session.clock);
+    let until = clock.origin() + Duration::from_millis(2_000);
+    let finished = spawn_run(&mut session);
+    assert!(
+        clock.await_parked(until, Deadline::after(support::DEADLINE)),
+        "the timeout retry parks for the first backoff"
+    );
+    clock.advance_when_parked(
+        Some(until),
+        None,
+        Duration::from_millis(2_000),
+        &Deadline::after(support::DEADLINE),
+    );
+    let lines = session.lines();
+    answered.join().unwrap();
+    session.inbox.send(Delivery::Close(ignore())).unwrap();
+    let ran = Deadline::after(support::DEADLINE)
+        .recv(&finished)
+        .expect("run ended in time");
+    assert!(ran.is_ok(), "{ran:?}");
+
+    assert_eq!(reviewer.requests().len(), 2);
+    assert_eq!(
+        line(&lines, "permission_requested").payload["escalation"],
+        json!({
+            "cause": "reviewer_failed",
+            "error": {"code": "timeout", "message": "the reviewer timed out"},
+        })
+    );
     let resolved = line(&lines, "permission_resolved");
-    assert_eq!(resolved.payload["decision"], "deny");
-    assert_eq!(resolved.payload["decided_by"], "reviewer");
-    assert_eq!(resolved.payload["reason"], "the reviewer timed out");
-    assert!(tool.ran().is_empty());
+    assert_eq!(resolved.payload["decision"], "allow");
+    assert_eq!(resolved.payload["decided_by"], "person");
+    assert_eq!(tool.ran().len(), 1);
 }
 
 /// With no attempts configured, a transient failure is never retried.
@@ -4338,7 +4370,7 @@ fn a_cancel_after_prefetch_records_every_send() {
     );
     let reviewer = session.reviewer(vec![
         Scripted::failed(Failure {
-            code: ErrorCode::Timeout,
+            code: ErrorCode::InvalidRequest,
             message: "the reviewer timed out".into(),
             retry_after_ms: None,
             provider: None,

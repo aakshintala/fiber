@@ -731,7 +731,7 @@ fn a_reviewer_call_s_cost_settles_with_no_action() {
     let reviewer = Arc::new(Looked {
         inner: Arc::new(ScriptedProvider::new([Scripted::failed_after(
             Failure {
-                code: ErrorCode::Timeout,
+                code: ErrorCode::InvalidRequest,
                 message: "the reviewer timed out".into(),
                 retry_after_ms: None,
                 provider: None,
