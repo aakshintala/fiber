@@ -330,7 +330,8 @@ fn raise_restores_a_lowered_nofile_limit_when_soft_equals_hard() {
 fn too_long(temp: &Temp) -> PathBuf {
     let pad = listen::SOCKET_PATH_MAX - temp.dir.to_string_lossy().len() - 1 - 8 + 1;
     let home = temp.dir.join("p".repeat(pad));
-    fs::create_dir_all(&home).unwrap();
+    support::private_fs::create_private_dir(&home).unwrap();
+
     home
 }
 
@@ -426,8 +427,7 @@ fn a_run_that_cannot_be_locked_is_io_failed_and_not_logged() {
 #[test]
 fn a_live_hub_on_the_socket_means_exit_0_with_no_error_line() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
-    support::private_fs::normalize_private_dir(&temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let socket = temp.dir.join("run").join("hub");
     let live = UnixListener::bind(&socket).unwrap();
     let result = serve_in(&temp.dir, Mode::OnDemand, || Ok(Duration::from_secs(1)));
@@ -443,7 +443,7 @@ fn a_live_hub_on_the_socket_means_exit_0_with_no_error_line() {
 #[test]
 fn an_installed_hub_with_another_process_on_the_socket_is_io_failed_and_logged() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let socket = temp.dir.join("run").join("hub");
     let live = UnixListener::bind(&socket).unwrap();
     let Err(error) = serve_in(&temp.dir, Mode::Installed, || Ok(Duration::from_secs(1))) else {

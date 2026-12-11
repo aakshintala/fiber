@@ -27,6 +27,7 @@ struct Temp {
 impl Temp {
     fn new() -> Self {
         let (held, dir) = crate::testkit::home("hg");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         Self { dir, held }
     }
 
@@ -116,7 +117,7 @@ fn a_startup_failure_is_an_error_line_with_no_session() {
 #[test]
 fn a_log_of_exactly_10_mib_is_not_rotated() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("logs")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("logs")).unwrap();
     fs::write(temp.log(), vec![b'x'; 10 * 1024 * 1024]).unwrap();
     temp.diag()
         .line(Severity::Info, None, "hub_started", "The hub started.");
@@ -127,7 +128,7 @@ fn a_log_of_exactly_10_mib_is_not_rotated() {
 #[test]
 fn a_log_over_10_mib_is_renamed_before_the_next_write() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("logs")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("logs")).unwrap();
     let old = vec![b'x'; 10 * 1024 * 1024 + 1];
     fs::write(temp.log(), &old).unwrap();
     temp.diag()
@@ -169,7 +170,7 @@ fn concurrent_writes_past_the_limit_lose_no_records() {
     let temp = Temp::new();
     // Fill `hub.log` to just under the limit with countable lines, so the
     // run below rotates exactly once.
-    fs::create_dir_all(temp.dir.join("logs")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("logs")).unwrap();
     let line = "{\"ts\":1700000000000,\"level\":\"info\",\"process\":\"hub\",\
          \"code\":\"hub_started\",\"message\":\"The hub started.\"}\n";
     let prefill = (10 * 1024 * 1024 - 4096) / line.len();
@@ -243,7 +244,7 @@ fn hub_logs_are_tightened_and_new_log_files_are_private() {
 
     let temp = Temp::new();
     let logs = temp.dir.join("logs");
-    fs::create_dir(&logs).unwrap();
+    support::private_fs::create_private_dir(&logs).unwrap();
     fs::set_permissions(&logs, fs::Permissions::from_mode(0o755)).unwrap();
 
     temp.diag()

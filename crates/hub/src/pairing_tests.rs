@@ -16,6 +16,7 @@ struct Setup {
 impl Setup {
     fn new() -> Self {
         let (temp, dir) = crate::testkit::home("pairing");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         let clock = FakeClock::new();
         let mut hub = crate::testkit::hub(
             &dir,
@@ -179,7 +180,7 @@ fn revoke_of_an_unpaired_device_is_not_found() {
 #[test]
 fn revoke_is_io_failed_when_the_device_directory_cannot_be_read() {
     let setup = Setup::new();
-    fs::create_dir_all(setup.hub.home.join("hub")).unwrap();
+    support::private_fs::create_private_dir(&setup.hub.home.join("hub")).unwrap();
     fs::write(setup.hub.home.join("hub/devices"), "obstacle").unwrap();
     let refused = setup
         .hub
@@ -193,7 +194,7 @@ fn revoke_is_io_failed_when_the_device_directory_cannot_be_read() {
 #[test]
 fn revoke_never_reaches_outside_hub_devices() {
     let setup = Setup::new();
-    fs::create_dir_all(setup.hub.home.join("hub")).unwrap();
+    support::private_fs::create_private_dir(&setup.hub.home.join("hub")).unwrap();
     fs::write(setup.hub.home.join("hub/x"), "protected").unwrap();
     assert_eq!(
         setup
@@ -215,7 +216,7 @@ fn revoke_never_reaches_outside_hub_devices() {
 fn a_failed_record_write_is_io_failed_and_the_code_stays_used() {
     let setup = Setup::new();
     let code = setup.mint("phone", &Who::Local);
-    fs::create_dir_all(setup.hub.home.join("hub")).unwrap();
+    support::private_fs::create_private_dir(&setup.hub.home.join("hub")).unwrap();
     fs::write(setup.hub.home.join("hub/devices"), "obstacle").unwrap();
     assert!(matches!(
         setup
@@ -332,7 +333,7 @@ fn a_revoked_connection_attached_late_is_shut_at_once() {
 #[test]
 fn a_hash_only_record_outside_the_name_rule_authenticates() {
     let setup = Setup::new();
-    fs::create_dir_all(setup.hub.home.join("hub/devices")).unwrap();
+    support::private_fs::create_private_dir(&setup.hub.home.join("hub/devices")).unwrap();
     let path = setup.hub.home.join("hub/devices/.phone");
     let text = json!({"token_sha256":devices::sha256_hex(b"token")}).to_string();
     fs::write(&path, &text).unwrap();

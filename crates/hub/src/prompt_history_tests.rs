@@ -29,6 +29,7 @@ struct Home {
 impl Home {
     fn new() -> Self {
         let (held, dir) = crate::testkit::home("hp");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         Self { dir, held }
     }
 

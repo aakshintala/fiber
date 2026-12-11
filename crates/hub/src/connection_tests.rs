@@ -68,6 +68,7 @@ struct Temp {
 impl Temp {
     fn new() -> Self {
         let (held, dir) = crate::testkit::home("hc");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         Self { dir, held }
     }
 
@@ -943,7 +944,7 @@ fn stop_from_a_device_is_accepted_and_records_the_stop() {
     let temp = Temp::new();
     let hub = temp.hub(FakeStarter::hang(&temp.dir));
     let dir = temp.dir.join("hub").join("devices");
-    fs::create_dir_all(&dir).unwrap();
+    support::private_fs::create_private_dir(&dir).unwrap();
     fs::write(
         dir.join("phone"),
         format!(
@@ -994,7 +995,7 @@ fn stop_from_a_device_is_accepted_and_records_the_stop() {
 fn stop_with_sessions_from_a_device_is_accepted() {
     let temp = Temp::new();
     let dir = temp.dir.join("hub").join("devices");
-    fs::create_dir_all(&dir).unwrap();
+    support::private_fs::create_private_dir(&dir).unwrap();
     fs::write(
         dir.join("phone"),
         format!(
@@ -1249,7 +1250,7 @@ fn spawn_keeper_stop(run: &Path, id: &contract::SessionId) {
 #[test]
 fn stop_with_sessions_counts_a_stopped_keeper() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let keeper = contract::SessionId::parse(("s_0000000000000007".to_owned()).as_str())
         .expect("canonical session ID");
     spawn_keeper_stop(&temp.dir.join("run"), &keeper);
@@ -1384,7 +1385,7 @@ fn stop_with_sessions_names_the_survivor_past_the_close_bound() {
 #[test]
 fn stop_keepers_confirms_a_named_keeper_and_keeps_running() {
     let temp = Temp::new();
-    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    support::private_fs::create_private_dir(&temp.dir.join("run")).unwrap();
     let keeper = contract::SessionId::parse(("s_0000000000000007".to_owned()).as_str())
         .expect("canonical session ID");
     spawn_keeper_stop(&temp.dir.join("run"), &keeper);
@@ -2911,7 +2912,7 @@ struct FakeSession {
 
 fn bind_session(home: &Path, sid: &str, reply: Value) -> FakeSession {
     let run = home.join("run");
-    fs::create_dir_all(&run).unwrap();
+    support::private_fs::create_private_dir(&run).unwrap();
     let listener = UnixListener::bind(run.join(sid)).unwrap();
     let received: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let (left_tx, left_rx) = mpsc::channel();
@@ -3118,7 +3119,7 @@ fn session_ids_outside_the_minted_shape_are_session_not_found() {
     // Planted live sockets the hub must never touch: `run/hub` for `"hub"`,
     // `home/x` for `"../x"`, and an absolute path outside `run/`.
     let run = temp.dir.join("run");
-    fs::create_dir_all(&run).unwrap();
+    support::private_fs::create_private_dir(&run).unwrap();
     let hub_socket = UnixListener::bind(run.join("hub")).unwrap();
     let escape = UnixListener::bind(temp.dir.join("x")).unwrap();
     let outside = UnixListener::bind(temp.dir.join("outside.sock")).unwrap();
@@ -5854,7 +5855,7 @@ mod session_refusal_tests {
     fn first_command_rig(script: Script, session: &str) -> (Rig, std::os::unix::net::UnixListener) {
         let rig = Rig::new(script);
         let run = rig._temp.dir.join("run");
-        std::fs::create_dir_all(&run).unwrap();
+        support::private_fs::create_private_dir(&run).unwrap();
         let listener = std::os::unix::net::UnixListener::bind(run.join(session)).unwrap();
         (rig, listener)
     }

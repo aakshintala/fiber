@@ -37,6 +37,7 @@ struct Temp {
 impl Temp {
     fn new() -> Self {
         let (held, dir) = testkit::home("ha");
+        support::private_fs::normalize_private_dir(&dir).unwrap();
         Self {
             dir,
             held,
