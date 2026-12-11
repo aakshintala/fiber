@@ -1050,3 +1050,5 @@ crates/tools/src/shell/spill_tests.rs	fiber-5933	plan	2026-12-11T14:42:51Z	round
 crates/tools/src/shell/background_tests.rs	fiber-5933	plan	2026-12-11T14:42:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/tools/src/web_fetch/download_tests.rs	fiber-5933	plan	2026-12-11T14:42:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/tui/src/remote_tests.rs	fiber-5933	plan	2026-12-11T14:42:51Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
+docs/user/resuming.md	fiber-5990	grant	2026-12-11T14:51:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5990-user-resuming	
+docs/user/README.md	fiber-5990	grant	2026-12-11T14:51:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5990-user-resuming	
