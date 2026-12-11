@@ -1890,6 +1890,338 @@ fn import_without_a_machine_is_unknown_command() {
 }
 
 #[test]
+fn local_beyond_the_remote_connection_ceiling_stays_counted_and_served() {
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let stop = std::sync::atomic::AtomicBool::new(false);
+
+    let (server, peer) = UnixStream::pair().unwrap();
+    let Accept::Counted(served_n) = hub.poll_accept(&server, &stop) else {
+        panic!("the first local connection is counted");
+    };
+    let serving_hub = Arc::clone(&hub);
+    thread::Builder::new()
+        .name("hub-conn-local-ceiling-test".to_owned())
+        .spawn(move || serve_counted(server, serving_hub, served_n))
+        .unwrap();
+    peer.set_read_timeout(Some(DEADLINE)).unwrap();
+    let read = peer.try_clone().unwrap();
+    let mut served = Client {
+        write: peer,
+        read: BufReader::new(read),
+    };
+    served.hello();
+
+    let mut held_peers = Vec::new();
+    for _ in 1..40 {
+        let (server, peer) = UnixStream::pair().unwrap();
+        assert!(matches!(
+            hub.poll_accept(&server, &stop),
+            Accept::Counted(_)
+        ));
+        held_peers.push(peer);
+    }
+    assert_eq!(hub.clients(), 40);
+    assert_eq!(held_peers.len(), 39);
+
+    served.send(&command("c1", "status", json!({})));
+    let (id, result) = accepted(&served.next("status with forty local connections"));
+    assert_eq!(id, "c1");
+    assert_eq!(result["clients"], 40);
+}
+
+#[test]
+fn rate_self_clocked_10_000_commands_are_never_refused() {
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let mut client = Client::connect(&hub);
+    client.hello();
+
+    for ordinal in 1..=10_000 {
+        let id = format!("c{ordinal}");
+        client.send(&command(&id, "status", json!({})));
+        let (answered, _) = accepted(&client.next("the self-clocked status answer"));
+        assert_eq!(answered, id);
+    }
+}
+
+#[test]
+fn rate_pipelined_limit_refuses_4097th_while_other_connection_stays_up() {
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let sid = "s_0123456789abcdef";
+    fs::create_dir_all(temp.dir.join("run")).unwrap();
+    let listener = UnixListener::bind(temp.dir.join("run").join(sid)).unwrap();
+    let (seen_tx, seen_rx) = mpsc::channel::<String>();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    thread::spawn(move || {
+        let Ok((stream, _)) = listener.accept() else {
+            return;
+        };
+        let mut read = BufReader::new(stream.try_clone().unwrap());
+        let mut ids = Vec::new();
+        let mut text = String::new();
+        while ids.len() < crate::connection::MAX_UNANSWERED {
+            text.clear();
+            if read.read_line(&mut text).unwrap_or(0) == 0 {
+                return;
+            }
+            let value: Value = serde_json::from_str(&text).unwrap();
+            let id = value["id"].as_str().unwrap().to_owned();
+            ids.push(id.clone());
+            if seen_tx.send(id).is_err() {
+                return;
+            }
+        }
+        if release_rx.recv().is_err() {
+            return;
+        }
+        let mut write = stream;
+        for id in ids {
+            let line = json!({
+                "kind": "command_accepted",
+                "session_id": sid,
+                "ts": 1,
+                "schema_version": 1,
+                "payload": {"command_id": id},
+            });
+            let mut bytes = serde_json::to_vec(&line).unwrap();
+            bytes.push(b'\n');
+            if write.write_all(&bytes).is_err() {
+                return;
+            }
+        }
+    });
+    let mut limited = Client::connect(&hub);
+    limited.hello();
+    let mut other = Client::connect(&hub);
+    other.hello();
+    for ordinal in 1..=4097 {
+        limited.send(&json!({
+            "id": format!("c{ordinal}"),
+            "session_id": sid,
+            "command": "close",
+            "args": {"now": true},
+        }));
+    }
+    let deadline = Deadline::after(DEADLINE);
+    for ordinal in 1..=crate::connection::MAX_UNANSWERED {
+        let id = deadline
+            .recv(&seen_rx)
+            .unwrap_or_else(|_| panic!("session did not receive command {ordinal}"));
+        assert_eq!(id, format!("c{ordinal}"));
+    }
+    let (code, id, _) = rejected(&limited.next("the 4097th-command refusal"));
+    assert_eq!(code, "busy");
+    assert_eq!(id.as_deref(), Some("c4097"));
+    limited.closed("the over-limit connection");
+    release_tx.send(()).unwrap();
+
+    other.send(&command("quiet", "status", json!({})));
+    let (_, status) = accepted(&other.next("status from the other connection"));
+    assert!(status["running"].as_bool().unwrap());
+    let log = fs::read_to_string(temp.dir.join("logs/hub.log")).unwrap();
+    let diagnostics = log
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|line| line["code"] == "client_rate_limited")
+        .count();
+    assert_eq!(diagnostics, 1, "{log}");
+}
+
+#[test]
+fn rate_relayed_answers_clear_the_unanswered_count() {
+    let temp = Temp::new();
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let hub = temp.hub(starter.clone());
+    let mut client = Client::connect(&hub);
+    client.hello();
+    client.send(&command(
+        "c_start",
+        "start",
+        json!({"workspace": temp.workspace()}),
+    ));
+    let (_, result) = accepted(&client.next("the session start acknowledgement"));
+    let sid = result["session_id"].as_str().expect("started session ID");
+
+    let (forwarded_tx, forwarded_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    *lock(&hub.before_forward) = Some(Box::new(move |buf, _| {
+        let line: Value = serde_json::from_slice(buf).unwrap();
+        let id = line["payload"]["command_id"].as_str().unwrap().to_owned();
+        forwarded_tx.send(id).unwrap_or(());
+        release_rx.recv().unwrap();
+    }));
+    client.send(&json!({
+        "id": "c_relayed",
+        "session_id": sid,
+        "command": "close",
+        "args": {"now": true},
+    }));
+
+    let id = Deadline::after(DEADLINE)
+        .recv(&forwarded_rx)
+        .unwrap_or_else(|_| panic!("the relayed answer did not reach its forward hook"));
+    assert_eq!(id, "c_relayed");
+    assert_eq!(hub.unanswered_count(), 1, "the answer is not written yet");
+
+    release_tx.send(()).unwrap();
+    let (id, _) = accepted(&client.next("the relayed command answer"));
+    assert_eq!(id, "c_relayed");
+    assert_eq!(hub.unanswered_count(), 0, "the answer reached the client");
+
+    let sid = contract::SessionId::parse(sid).expect("canonical session ID");
+    assert!(starter.stop(&sid, DEADLINE), "the fake session stopped");
+}
+
+#[test]
+fn rate_accepted_sessionless_subscribe_clears_the_unanswered_count() {
+    let temp = Temp::new();
+    let hub = temp.hub(FakeStarter::hang(&temp.dir));
+    let (stream, _peer) = UnixStream::pair().unwrap();
+    let writer = Arc::new(Mutex::new(stream));
+    lock(&hub.unanswered).insert(
+        Hub::writer_key(&writer),
+        Arc::new(Mutex::new(crate::connection::Unanswered::default())),
+    );
+
+    let subscribe = command("c_sub", "subscribe", json!({}));
+    let subscribe = classify(&serde_json::to_vec(&subscribe).unwrap())
+        .expect("the session-less subscribe is a valid hub command");
+    assert!(hub.track_command(
+        &writer,
+        &subscribe.id,
+        &subscribe.command,
+        subscribe.session_id.as_deref(),
+    ));
+    assert_eq!(hub.unanswered_count(), 1, "the subscribe was received");
+
+    let answer = json!({"command_id": "c_sub"});
+    hub.response_written(
+        &writer,
+        HubEventKind::CommandAccepted,
+        answer.as_object().unwrap(),
+    );
+    assert_eq!(
+        hub.unanswered_count(),
+        0,
+        "an accepted session-less subscribe releases its slot",
+    );
+}
+
+#[test]
+fn rate_unanswered_subscribe_replacement_counts_exactly_one() {
+    let temp = Temp::new();
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let hub = temp.hub(starter.clone());
+    let mut client = Client::connect(&hub);
+    client.hello();
+    client.send(&command(
+        "c_start",
+        "start",
+        json!({"workspace": temp.workspace()}),
+    ));
+    let (_, result) = accepted(&client.next("the session start acknowledgement"));
+    let sid = result["session_id"].as_str().expect("started session ID");
+
+    client.send(&relayed_subscribe("c_sub1", sid, "summary"));
+    let (id, _) = accepted(&client.next("the first subscribe acknowledgement"));
+    assert_eq!(id, "c_sub1");
+    assert_eq!(hub.unanswered_count(), 1);
+
+    client.send(&relayed_subscribe("c_sub2", sid, "full"));
+    let (id, _) = accepted(&client.next("the replacement subscribe acknowledgement"));
+    assert_eq!(id, "c_sub2");
+    assert_eq!(hub.unanswered_count(), 1);
+
+    let sid = contract::SessionId::parse(sid).expect("canonical session ID");
+    assert!(starter.stop(&sid, DEADLINE), "the fake session stopped");
+}
+
+#[test]
+fn rate_unanswered_count_is_scoped_to_its_writer() {
+    let temp = Temp::new();
+    let starter = FakeStarter::bind_and_hold(&temp.dir);
+    let hub = temp.hub(starter.clone());
+    let mut first = Client::connect(&hub);
+    first.hello();
+    let mut second = Client::connect(&hub);
+    second.hello();
+
+    first.send(&command(
+        "c_start",
+        "start",
+        json!({"workspace": temp.workspace()}),
+    ));
+    let (_, result) = accepted(&first.next("the session start acknowledgement"));
+    let sid = result["session_id"].as_str().expect("started session ID");
+
+    let (forwarded_tx, forwarded_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    *lock(&hub.before_forward) = Some(Box::new(move |buf, _| {
+        let line: Value = serde_json::from_slice(buf).unwrap();
+        let id = line["payload"]["command_id"]
+            .as_str()
+            .expect("forwarded command ID")
+            .to_owned();
+        forwarded_tx.send(id).unwrap_or(());
+        release_rx.recv().unwrap();
+    }));
+    first.send(&json!({
+        "id": "c_shared",
+        "session_id": sid,
+        "command": "close",
+        "args": {"now": true},
+    }));
+    let id = Deadline::after(DEADLINE)
+        .recv(&forwarded_rx)
+        .unwrap_or_else(|_| panic!("the first writer's answer did not reach the forward hook"));
+    assert_eq!(id, "c_shared");
+    assert_eq!(hub.unanswered_count(), 1);
+
+    second.send(&command("c_shared", "status", json!({})));
+    let (id, _) = accepted(&second.next("the second writer's status answer"));
+    assert_eq!(id, "c_shared");
+    assert_eq!(
+        hub.unanswered_count(),
+        1,
+        "the second writer cannot answer the first"
+    );
+
+    release_tx.send(()).unwrap();
+    let (id, _) = accepted(&first.next("the first writer's relayed answer"));
+    assert_eq!(id, "c_shared");
+    assert_eq!(
+        hub.unanswered_count(),
+        0,
+        "the first writer's answer clears its slot"
+    );
+
+    let sid = contract::SessionId::parse(sid).expect("canonical session ID");
+    assert!(starter.stop(&sid, DEADLINE), "the fake session stopped");
+}
+
+#[test]
+fn rate_active_subscriptions_keep_one_slot_until_replaced_or_closed() {
+    let mut unanswered = crate::connection::Unanswered::default();
+    assert!(unanswered.receive("feed1", "feed", None));
+    unanswered.answer("feed1", true);
+    assert_eq!(unanswered.count, 1);
+    assert!(unanswered.receive("feed2", "feed", None));
+    unanswered.answer("feed2", true);
+    assert_eq!(unanswered.count, 1);
+
+    assert!(unanswered.receive("sub1", "subscribe", Some("s_aaaaaaaaaaaaaaaa")));
+    unanswered.answer("sub1", true);
+    assert_eq!(unanswered.count, 2);
+    assert!(unanswered.receive("sub2", "subscribe", Some("s_aaaaaaaaaaaaaaaa")));
+    unanswered.answer("sub2", true);
+    assert_eq!(unanswered.count, 2);
+    unanswered.stream_closed("s_aaaaaaaaaaaaaaaa");
+    assert_eq!(unanswered.count, 1);
+}
+
+#[test]
 fn status_answers_running_version_and_clients() {
     let temp = Temp::new();
     let hub = temp.hub(FakeStarter::hang(&temp.dir));
