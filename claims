@@ -928,7 +928,6 @@ crates/hub/src/pairing_tests.rs	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-
 crates/hub/src/port_pairing_tests.rs	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 docs/errors.md	fiber-5954	plan	2026-12-11T14:52:22Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 crates/hub/src/lib.rs	fiber-5933	plan	2026-12-11T14:59:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
-crates/main/tests/main_journeys/delegate_steering.rs	fiber-5574	grant	2026-12-11T15:56:30Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5574-delegate-steering-journey	
 crates/hub/src/lib_tests.rs	fiber-5933	plan	2026-12-11T17:00:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/hub/src/connection_tests.rs	fiber-5933	plan	2026-12-11T17:00:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 crates/hub/src/*_tests.rs	fiber-5933	plan	2026-12-11T17:00:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
@@ -1314,3 +1313,7 @@ docs/model-routing.md:1464-1464	fiber-5927	plan	2026-12-11T19:29:07Z	roundhouse-
 docs/model-routing.md:1467-1472	fiber-5927	plan	2026-12-11T19:29:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 docs/permissions.md:644-648	fiber-5927	plan	2026-12-11T19:29:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 docs/permissions.md:672-672	fiber-5927	plan	2026-12-11T19:29:07Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+crates/main/tests/main_journeys/delegate_steering.rs:195-198	fiber-5574	plan	2026-12-11T19:58:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5574-delegate-steering-journey	
+crates/main/tests/support/journey.rs:15-16	fiber-5574	plan	2026-12-11T19:58:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5574-delegate-steering-journey	
+crates/main/tests/support/journey.rs:22-23	fiber-5574	plan	2026-12-11T19:58:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5574-delegate-steering-journey	
+crates/main/tests/support/journey.rs:485-486	fiber-5574	plan	2026-12-11T19:58:32Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5574-delegate-steering-journey	
