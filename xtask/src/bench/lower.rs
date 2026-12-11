@@ -125,7 +125,7 @@ pub(super) fn lower(
         if let Some(replacement) = lower_cell(budget, ceiling_cell, &measurements)? {
             replacements.insert(1, replacement);
         }
-        if let Some(column) = release_class_column(budget, *check, Some(cpu)) {
+        if let Some(column) = release_class_column(*check, Some(cpu)) {
             let class_cell = row
                 .get(column)
                 .ok_or_else(|| format!("{budget}: row has no recorded class ceiling"))?;
