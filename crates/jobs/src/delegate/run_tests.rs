@@ -827,6 +827,84 @@ fn runner_started_survives_timeline_eviction() {
     );
 }
 
+#[test]
+fn zero_wake_storm_coalesces_and_keeps_surrounding_events() {
+    let clock = FakeClock::new();
+    let horizon = Some(clock.now() + Duration::from_secs(1));
+    let mut timeline = Timeline::new();
+    timeline.record(clock.now(), TimelineEventKind::WatchLaunched);
+    timeline.record(clock.now(), TimelineEventKind::SocketExitFolded);
+    for _ in 0..300 {
+        timeline.record(clock.now(), TimelineEventKind::DriverZeroWake { horizon });
+    }
+    timeline.record(clock.now(), TimelineEventKind::RunnerStarted);
+
+    let output = format!("{timeline}");
+    assert_eq!(
+        output.matches("DriverZeroWake").count(),
+        1,
+        "the run is one record: {output}"
+    );
+    assert!(
+        output.contains("DriverZeroWake") && output.contains("×300"),
+        "the kept wake counts all 300 wakes: {output}"
+    );
+    for marker in ["WatchLaunched", "SocketExitFolded", "RunnerStarted"] {
+        assert!(
+            output.contains(marker),
+            "the events around the run survive ({marker}): {output}"
+        );
+    }
+    assert_eq!(timeline.events.len(), 4, "the run takes one slot: {output}");
+}
+
+#[test]
+fn lone_zero_wake_renders_without_a_count() {
+    let clock = FakeClock::new();
+    let mut timeline = Timeline::new();
+    timeline.record(
+        clock.now(),
+        TimelineEventKind::DriverZeroWake { horizon: None },
+    );
+
+    let output = format!("{timeline}");
+    assert!(
+        output.contains("DriverZeroWake") && !output.contains('×'),
+        "a single wake renders bare, with no count: {output}"
+    );
+}
+
+#[test]
+fn zero_wake_run_ends_on_other_record_or_other_horizon() {
+    let clock = FakeClock::new();
+    let first = Some(clock.now() + Duration::from_secs(1));
+    let second = Some(clock.now() + Duration::from_secs(2));
+    let mut timeline = Timeline::new();
+    let wake = |horizon| TimelineEventKind::DriverZeroWake { horizon };
+    for kind in [
+        wake(first),
+        wake(first),
+        wake(second),
+        wake(second),
+        TimelineEventKind::WatchLaunched,
+        wake(second),
+    ] {
+        timeline.record(clock.now(), kind);
+    }
+
+    let output = format!("{timeline}");
+    assert_eq!(
+        timeline.events.len(),
+        4,
+        "a new horizon or another record starts a new run: {output}"
+    );
+    assert_eq!(
+        output.matches("×2").count(),
+        2,
+        "each two-wake run counts its own wakes: {output}"
+    );
+}
+
 /// Takes the runner's report with one wall-clock deadline for the whole
 /// wait, failing at the caller's line: `#[track_caller]` reports the
 /// test's line, which the `thread::scope` closure below cannot. `expiry`
