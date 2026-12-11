@@ -1000,3 +1000,8 @@ docs/user/permissions.md	fiber-5958	plan	2026-12-11T13:56:02Z	roundhouse-7010-pl
 docs/permissions.md	fiber-5958	plan	2026-12-11T13:56:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5958-docs-user-drop-the-friends-rel	
 docs/user/reporting.md	fiber-5958	plan	2026-12-11T13:56:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5958-docs-user-drop-the-friends-rel	
 docs/user/README.md	fiber-5958	plan	2026-12-11T13:56:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5958-docs-user-drop-the-friends-rel	
+crates/hub/src/connection.rs	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
+crates/hub/src/connection_tests.rs	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
+crates/hub/src/port_tests.rs	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
+docs/invocation.md	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
+docs/state.md	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
