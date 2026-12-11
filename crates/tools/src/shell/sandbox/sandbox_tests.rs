@@ -2953,6 +2953,376 @@ fn a_stale_baseline_is_recovered_before_a_new_snapshot() {
     );
 }
 
+/// Restores a directory's mode on drop, so a failed assertion never leaves a
+/// temp tree that cannot be deleted.
+#[cfg(unix)]
+struct UnlockOnDrop(std::path::PathBuf);
+
+#[cfg(unix)]
+impl Drop for UnlockOnDrop {
+    fn drop(&mut self) {
+        set_mode(&self.0, 0o755);
+    }
+}
+
+#[cfg(unix)]
+fn set_mode(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("mode set");
+}
+
+/// Locks `dir` read-only so a restore that must unlink inside it fails.
+/// `None` on a privileged runner, which still unlinks through the mode: the
+/// failure cannot be injected there, so the caller's test proves nothing and
+/// stops.
+#[cfg(unix)]
+fn lock_dir(dir: &std::path::Path) -> Option<UnlockOnDrop> {
+    set_mode(dir, 0o555);
+    let guard = UnlockOnDrop(dir.to_path_buf());
+    let probe = dir.join("fiber-lock-probe");
+    if std::fs::write(&probe, b"x").is_ok() {
+        std::fs::remove_file(&probe).expect("probe removed");
+        return None;
+    }
+    Some(guard)
+}
+
+fn begin_call(
+    handle: &ProtectedPaths,
+    workspace: &std::path::Path,
+) -> Result<super::protected::Begin, super::protected::SetupError> {
+    handle.begin(
+        workspace,
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+}
+
+/// The marker a failed restore leaves beside the baseline.
+fn restore_failed_marker(baseline: &std::path::Path) -> std::path::PathBuf {
+    baseline.with_file_name("restore-failed")
+}
+
+/// The refusal sentence a failed protected-path restore ends with, up to the
+/// baseline path.
+const KEPT_BASELINE_SENTENCE: &str = "The protected-path baseline is kept; confined calls fail until every protected path restores. Fix the cause above, or delete";
+
+#[cfg(unix)]
+#[test]
+fn a_failed_restore_fails_the_next_call_closed_and_keeps_the_baseline() {
+    let repo = fakes::git::repo("fiber-protected-failed-restore");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let first = begin_call(&handle, repo.path()).expect("first call begins");
+    let baseline = baseline_file(&home);
+    let recorded = std::fs::read(&baseline).expect("baseline reads");
+    let config = repo.path().join(".git/config");
+    let original = std::fs::read(&config).expect("config reads");
+    std::fs::write(&config, b"[changed]\n").expect("config changed");
+    let Some(_unlock) = lock_dir(&repo.path().join(".git")) else {
+        return;
+    };
+    let report = first.guard.finish();
+    assert_eq!(report.failed.len(), 1, "the unlink fails: {report:?}");
+    assert_eq!(report.failed[0].path, ".git/config");
+    assert_eq!(
+        std::fs::read(&config).expect("config reads"),
+        b"[changed]\n",
+        "the failed restore leaves the change"
+    );
+
+    let refused =
+        begin_call(&handle, repo.path()).expect_err("a failed restore fails the next call closed");
+    assert!(
+        refused.to_string().contains(".git/config"),
+        "the refusal names the path: {refused}"
+    );
+    assert_eq!(
+        std::fs::read(&baseline).expect("baseline reads"),
+        recorded,
+        "the refused call keeps the old baseline"
+    );
+    assert_eq!(
+        std::fs::read(&config).expect("config reads"),
+        b"[changed]\n",
+        "nothing re-snapshotted the changed config"
+    );
+
+    set_mode(&repo.path().join(".git"), 0o755);
+    let third = begin_call(&handle, repo.path()).expect("the third call restores and begins");
+    assert_eq!(
+        third.guard.recovered.restored,
+        vec![".git/config".to_owned()]
+    );
+    assert_eq!(
+        std::fs::read(&config).expect("config reads"),
+        original,
+        "the restore that succeeds writes the old bytes back"
+    );
+    let report = third.guard.finish();
+    assert_eq!(
+        report.restored,
+        vec![".git/config".to_owned()],
+        "the end names the recovered path once"
+    );
+    assert!(report.failed.is_empty(), "{report:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_refusal_names_each_failed_and_each_restored_path() {
+    let repo = fakes::git::repo("fiber-protected-refusal-text");
+    let fiber = repo.path().join(".fiber/keep.txt");
+    std::fs::create_dir_all(fiber.parent().expect("parent")).expect("fiber dir created");
+    std::fs::write(&fiber, b"original").expect("file written");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let first = begin_call(&handle, repo.path()).expect("first call begins");
+    let config = repo.path().join(".git/config");
+    std::fs::write(&config, b"[changed]\n").expect("config changed");
+    std::fs::write(&fiber, b"changed").expect("fiber changed");
+    let Some(_unlock) = lock_dir(&repo.path().join(".git")) else {
+        return;
+    };
+    // The end restores `.fiber` and fails on the config. Change `.fiber`
+    // again after it, so the refused call has a restored path to name.
+    let report = first.guard.finish();
+    assert_eq!(report.restored, vec![".fiber".to_owned()]);
+    assert_eq!(report.failed.len(), 1);
+    std::fs::write(&fiber, b"changed again").expect("fiber changed again");
+
+    let refused = begin_call(&handle, repo.path())
+        .expect_err("a failed restore fails the next call closed")
+        .to_string();
+    assert!(
+        refused.contains(
+            "Protected path .git/config changed while a confined call ran; Fiber could not restore it:"
+        ),
+        "the failed path and its cause: {refused}"
+    );
+    assert!(
+        refused.contains(
+            "Protected path .fiber changed while a confined call ran; Fiber restored it."
+        ),
+        "the restored path: {refused}"
+    );
+    let baseline = baseline_file(&home);
+    assert!(
+        refused.contains(&format!(
+            "{KEPT_BASELINE_SENTENCE} {} to accept the current state",
+            baseline.display()
+        )),
+        "the sentence names both ways out and the real baseline path: {refused}"
+    );
+    assert!(
+        refused.find("Fiber restored it.") < refused.find("could not restore it"),
+        "restored lines precede failed ones: {refused}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn startup_recovery_keeps_a_baseline_whose_restore_failed() {
+    let repo = fakes::git::repo("fiber-protected-startup-failed");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let begin = begin_call(&handle, repo.path()).expect("call begins");
+    let baseline = baseline_file(&home);
+    let recorded = std::fs::read(&baseline).expect("baseline reads");
+    let config = repo.path().join(".git/config");
+    let original = std::fs::read(&config).expect("config reads");
+    std::fs::write(&config, b"[changed]\n").expect("config changed");
+    let Some(_unlock) = lock_dir(&repo.path().join(".git")) else {
+        return;
+    };
+    // A dead call: the guard drops without finishing.
+    drop(begin.guard);
+
+    let (restarted, startup) = ProtectedPaths::open(
+        &home,
+        repo.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("a failed recovery is still a report, not an open error");
+    let report = startup.expect("a stale baseline reports");
+    assert_eq!(report.failed.len(), 1, "{report:?}");
+    assert_eq!(report.failed[0].path, ".git/config");
+    assert!(
+        restore_failed_marker(&baseline).is_file(),
+        "a failed recovery leaves the marker for calls that reuse the baseline"
+    );
+    assert_eq!(
+        std::fs::read(&baseline).expect("the baseline survives"),
+        recorded,
+        "a failed recovery keeps the baseline"
+    );
+    begin_call(&restarted, repo.path()).expect_err("the kept baseline fails the next call closed");
+
+    set_mode(&repo.path().join(".git"), 0o755);
+    let (_, retried) = ProtectedPaths::open(
+        &home,
+        repo.path(),
+        "git",
+        crate::BASELINE_IDENTITY_BOUND,
+        &support::clock::System,
+    )
+    .expect("open recovers");
+    let report = retried.expect("the kept baseline reports again");
+    assert_eq!(report.restored, vec![".git/config".to_owned()]);
+    assert!(report.failed.is_empty(), "{report:?}");
+    assert_eq!(std::fs::read(&config).expect("config reads"), original);
+    assert!(!baseline.exists(), "a recovery that succeeds drops it");
+    assert!(
+        !restore_failed_marker(&baseline).exists(),
+        "a recovery that succeeds drops the marker too"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_new_call_while_a_holder_is_active_refuses_an_unrestored_failure() {
+    let repo = fakes::git::repo("fiber-protected-reuse-refuses");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let holder = begin_call(&handle, repo.path()).expect("holder begins");
+    let reuser = begin_call(&handle, repo.path()).expect("a second call reuses the baseline");
+    let baseline = baseline_file(&home);
+    let recorded = std::fs::read(&baseline).expect("baseline reads");
+    let config = repo.path().join(".git/config");
+    let original = std::fs::read(&config).expect("config reads");
+    std::fs::write(&config, b"[changed]\n").expect("config changed");
+    let Some(_unlock) = lock_dir(&repo.path().join(".git")) else {
+        return;
+    };
+    // A holder that is still running is not broken: its own end restores.
+    let reuse_while_damaged = begin_call(&handle, repo.path());
+    assert!(
+        reuse_while_damaged.is_ok(),
+        "damage mid-call is the holder's to restore: {reuse_while_damaged:?}"
+    );
+    drop(reuse_while_damaged);
+    assert!(
+        !restore_failed_marker(&baseline).exists(),
+        "no restore has failed yet, so there is no marker"
+    );
+
+    let report = holder.guard.finish();
+    assert_eq!(report.failed.len(), 1, "{report:?}");
+    assert!(
+        restore_failed_marker(&baseline).is_file(),
+        "a finish whose restore failed leaves the marker"
+    );
+
+    // The reuser still holds the active lock, so the next call takes the
+    // reuse arm; it must not spawn over the unrestored change.
+    let refused = begin_call(&handle, repo.path())
+        .expect_err("a reusing call refuses after a failed restore")
+        .to_string();
+    assert!(
+        refused.contains("Protected path .git/config changed while a confined call ran;"),
+        "the refusal quotes the marker's report: {refused}"
+    );
+    assert!(
+        refused.contains(&format!(
+            "{KEPT_BASELINE_SENTENCE} {} to accept the current state",
+            baseline.display()
+        )),
+        "the refusal names both ways out: {refused}"
+    );
+    assert_eq!(
+        std::fs::read(&baseline).expect("baseline reads"),
+        recorded,
+        "the reuse arm never writes the baseline"
+    );
+
+    drop(reuser.guard);
+    set_mode(&repo.path().join(".git"), 0o755);
+    let next = begin_call(&handle, repo.path()).expect("the next call restores and begins");
+    assert_eq!(
+        next.guard.recovered.restored,
+        vec![".git/config".to_owned()]
+    );
+    assert_eq!(std::fs::read(&config).expect("config reads"), original);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_full_restore_clears_the_restore_failed_marker() {
+    let repo = fakes::git::repo("fiber-protected-marker-cleared");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let holder = begin_call(&handle, repo.path()).expect("holder begins");
+    let reuser = begin_call(&handle, repo.path()).expect("a second call reuses the baseline");
+    let baseline = baseline_file(&home);
+    let config = repo.path().join(".git/config");
+    let original = std::fs::read(&config).expect("config reads");
+    std::fs::write(&config, b"[changed]\n").expect("config changed");
+    let Some(_unlock) = lock_dir(&repo.path().join(".git")) else {
+        return;
+    };
+    assert_eq!(holder.guard.finish().failed.len(), 1);
+    begin_call(&handle, repo.path()).expect_err("the marker refuses a reusing call");
+    assert!(restore_failed_marker(&baseline).is_file());
+
+    // The cause is fixed and every holder is done: the next call restores
+    // against the old baseline, clears the marker and runs.
+    drop(reuser.guard);
+    set_mode(&repo.path().join(".git"), 0o755);
+    let next = begin_call(&handle, repo.path()).expect("the exclusive call restores and begins");
+    assert_eq!(
+        next.guard.recovered.restored,
+        vec![".git/config".to_owned()]
+    );
+    assert_eq!(std::fs::read(&config).expect("config reads"), original);
+    assert!(
+        !restore_failed_marker(&baseline).exists(),
+        "a full restore removes the marker"
+    );
+    let report = next.guard.finish();
+    assert_eq!(report.restored, vec![".git/config".to_owned()]);
+    assert!(report.failed.is_empty(), "{report:?}");
+    let again = begin_call(&handle, repo.path()).expect("a further call is not refused");
+    assert!(again.guard.recovered.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn deleting_the_baseline_accepts_the_current_state_after_a_failed_restore() {
+    let repo = fakes::git::repo("fiber-protected-way-out");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let first = begin_call(&handle, repo.path()).expect("first call begins");
+    let baseline = baseline_file(&home);
+    let config = repo.path().join(".git/config");
+    std::fs::write(&config, b"[changed]\n").expect("config changed");
+    let Some(_unlock) = lock_dir(&repo.path().join(".git")) else {
+        return;
+    };
+    assert_eq!(first.guard.finish().failed.len(), 1);
+    begin_call(&handle, repo.path()).expect_err("the failed restore refuses the next call");
+    assert!(restore_failed_marker(&baseline).is_file());
+
+    std::fs::remove_file(&baseline).expect("the owner deletes the baseline");
+    let next = begin_call(&handle, repo.path()).expect("a missing baseline is the way out");
+    assert!(
+        next.guard.recovered.is_empty(),
+        "nothing to restore against"
+    );
+    assert!(
+        !restore_failed_marker(&baseline).exists(),
+        "the stray marker goes with the fresh snapshot"
+    );
+    assert_eq!(
+        std::fs::read(&config).expect("config reads"),
+        b"[changed]\n",
+        "the current state is the new reference"
+    );
+    assert!(baseline.is_file(), "a fresh baseline is recorded");
+}
+
 #[test]
 fn colliding_project_slugs_do_not_share_protected_baselines() {
     let root = fakes::TempDir::new("fiber-protected-colliding-project-slugs");
@@ -4316,10 +4686,10 @@ mod protected_mutant_regressions {
 
     #[cfg(unix)]
     #[test]
-    fn duplicate_recovery_and_end_failures_name_the_path_once() {
+    fn a_stale_recovery_failure_fails_begin_and_keeps_the_baseline() {
         use std::os::unix::fs::PermissionsExt as _;
 
-        let workspace = fakes::TempDir::new("fiber-protected-duplicate-failure");
+        let workspace = fakes::TempDir::new("fiber-protected-stale-failure");
         let fiber = workspace.path().join(".fiber");
         std::fs::create_dir(&fiber).expect("fiber dir");
         std::fs::set_permissions(&fiber, std::fs::Permissions::from_mode(0o555))
@@ -4335,6 +4705,7 @@ mod protected_mutant_regressions {
             )
             .expect("first call begins");
         drop(first.guard);
+        let recorded = std::fs::read(baseline_file(&home)).expect("baseline reads");
 
         std::fs::set_permissions(&fiber, std::fs::Permissions::from_mode(0o755))
             .expect("allow unexpected child creation");
@@ -4350,28 +4721,26 @@ mod protected_mutant_regressions {
             return;
         }
 
-        let active = handle
-            .begin(
-                workspace.path(),
-                "git",
-                crate::BASELINE_IDENTITY_BOUND,
-                &support::clock::System,
-            )
-            .expect("stale recovery fails, then fresh snapshot succeeds");
-        assert_eq!(
-            active.guard.recovered.failed.len(),
-            1,
-            "the start failure joins this call's report"
+        let refused = handle.begin(
+            workspace.path(),
+            "git",
+            crate::BASELINE_IDENTITY_BOUND,
+            &support::clock::System,
         );
-        std::fs::set_permissions(&extra, std::fs::Permissions::from_mode(0o000))
-            .expect("make the newly snapshotted child unreadable");
-        let report = active.guard.finish();
-        std::fs::set_permissions(&extra, std::fs::Permissions::from_mode(0o644))
-            .expect("restore child mode");
+        let kept = std::fs::read(baseline_file(&home)).expect("baseline reads");
         std::fs::set_permissions(&fiber, std::fs::Permissions::from_mode(0o755))
             .expect("restore directory mode");
-        assert_eq!(report.failed.len(), 1, "duplicate failure is merged");
-        assert_eq!(report.failed[0].path, ".fiber");
+        let refused = refused.expect_err("a stale recovery failure fails the call closed");
+        assert!(
+            refused
+                .to_string()
+                .contains("Protected path .fiber changed"),
+            "the refusal names the failed path: {refused}"
+        );
+        assert_eq!(
+            kept, recorded,
+            "the unrecorded child never becomes part of the baseline"
+        );
     }
 
     #[cfg(unix)]
