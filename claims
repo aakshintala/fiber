@@ -982,13 +982,6 @@ crates/hub/src/pairing_tests.rs	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse
 crates/hub/src/port_pairing_tests.rs	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
 docs/errors.md	fiber-5953	grant	2026-12-11T13:03:50Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
 .github/workflows/release.yml:696-697	fiber-5964	plan	2026-12-11T13:06:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes	
-crates/cli/src/extension_tests.rs:862-863	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-crates/extensions/src/manage.rs:407-407	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-crates/extensions/src/manage.rs:565-566	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-crates/extensions/src/manage.rs:669-669	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-crates/extensions/src/manage.rs:688-689	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-crates/extensions/tests/git_install.rs:269-270	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
-docs/extensions.md:1931-1932	fiber-5944	plan	2026-12-11T13:15:15Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5944-shortname-nightly-tags	
 docs/user/cost-and-quota.md	fiber-5958	plan	2026-12-11T13:56:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5958-docs-user-drop-the-friends-rel	
 docs/tools.md	fiber-5958	plan	2026-12-11T13:56:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5958-docs-user-drop-the-friends-rel	
 docs/user/first-task.md	fiber-5958	plan	2026-12-11T13:56:02Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5958-docs-user-drop-the-friends-rel	
