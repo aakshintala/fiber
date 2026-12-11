@@ -1162,6 +1162,13 @@ Every client reaches sessions through the hub, the local terminal included.
 - **Hubs never talk to each other.** A client may hold connections to several
   hubs ("Several hubs").
 
+The port accepts 32 remote connections at once, including clients that have not
+authenticated. The 33rd receives `hub_hello`, a `command_rejected` with code
+`busy`, and a websocket close with code 1008 (`busy`). Each connection's token
+bucket holds 3,600 messages and refills at 100 messages per second. An
+over-limit line receives a `command_rejected` with code `busy` and ends that
+connection; a websocket closes with code 1008 (`busy`).
+
 Settled by
 [Remote access: what the hub speaks](https://github.com/aakshintala/fiber/issues/86).
 
