@@ -624,7 +624,7 @@ fn walk_does_not_rehome_an_empty_cmdline_when_the_parent_is_unchanged() {
     assert_incomplete_walk(
         super::walk_ancestors(Pid(100), &read, clock.as_ref(), |_| false, |_| false).unwrap_err(),
         Pid(50),
-        "cmdline",
+        "cmdline_exiting",
         std::io::ErrorKind::InvalidData,
         None,
         1,
@@ -839,33 +839,47 @@ fn stat_reads_the_parent_past_a_tricky_command_name() {
 #[cfg(target_os = "linux")]
 #[test]
 fn stat_classifies_exit_flags_and_dead_states() {
-    let stat = |state: &str, flags: u32| {
-        format!("123 (name ) with ) parens) {state} 567 0 0 0 0 0 {flags}").into_bytes()
+    // `proc_pid_stat(5)`: after the command name come state (3), ppid (4),
+    // pgrp, session, tty_nr, tpgid, flags (9) and minflt (10).
+    let stat = |state: &str, flags: u32, minflt: u32| {
+        format!("123 (name ) with ) parens) {state} 567 0 0 0 0 {flags} {minflt} 0 0").into_bytes()
     };
 
     assert_eq!(
-        super::parse_exit_state(&stat("Z", 0), Pid(123)).unwrap(),
+        super::parse_exit_state(&stat("Z", 0, 0), Pid(123)).unwrap(),
         ExitState::Dead
     );
     assert_eq!(
-        super::parse_exit_state(&stat("X", 0), Pid(123)).unwrap(),
+        super::parse_exit_state(&stat("X", 0, 0), Pid(123)).unwrap(),
         ExitState::Dead
     );
     assert_eq!(
-        super::parse_exit_state(&stat("R", 3), Pid(123)).unwrap(),
+        super::parse_exit_state(&stat("R", 3, 4), Pid(123)).unwrap(),
+        ExitState::Alive,
+        "a minflt with the exit bit set is not the flags field"
+    );
+    assert_eq!(
+        super::parse_exit_state(&stat("R", 0, 4), Pid(123)).unwrap(),
         ExitState::Alive
     );
     assert_eq!(
-        super::parse_exit_state(&stat("R", 4), Pid(123)).unwrap(),
+        super::parse_exit_state(&stat("R", 4, 0), Pid(123)).unwrap(),
+        ExitState::Exiting,
+        "the flags field carries PF_EXITING"
+    );
+    assert_eq!(
+        super::parse_exit_state(&stat("R", 5, 0), Pid(123)).unwrap(),
         ExitState::Exiting
     );
     assert_eq!(
-        super::parse_exit_state(&stat("R", 5), Pid(123)).unwrap(),
-        ExitState::Exiting
+        super::parse_exit_state(b"123 (short) R 1 2 3 4 5 4", Pid(123)).unwrap(),
+        ExitState::Exiting,
+        "flags is the last field this read needs"
     );
     assert_eq!(
-        super::parse_exit_state(b"123 (short) R 1 2 3 4 5 6", Pid(123)).unwrap_err(),
-        expected_read_error(Pid(123), "stat", std::io::ErrorKind::InvalidData, None,)
+        super::parse_exit_state(b"123 (short) R 1 2 3 4 5", Pid(123)).unwrap_err(),
+        expected_read_error(Pid(123), "stat", std::io::ErrorKind::InvalidData, None,),
+        "one field fewer than flags is unreadable"
     );
 }
 
