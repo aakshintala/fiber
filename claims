@@ -1513,3 +1513,15 @@ docs/errors.md:420-420	fiber-5927	plan	2026-12-11T22:31:19Z	roundhouse-7010-plus
 docs/model-routing.md:1464-1464	fiber-5927	plan	2026-12-11T22:31:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 docs/model-routing.md:1467-1472	fiber-5927	plan	2026-12-11T22:31:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 docs/permissions.md:649-653	fiber-5927	plan	2026-12-11T22:31:19Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
+xtask/src/select/test_filter.rs	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
+xtask/src/main.rs:493	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
+xtask/src/test_index_tests.rs:386	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
+test_filter.rs	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
+select.rs	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
+main.rs	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
+test_index_tests.rs	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
+xtask/src/main.rs	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
+xtask/src/test_index_tests.rs	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
+scripts/bug-red	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
+scripts/test-bug-red*	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
+scripts/test-bug-red-cargo	fiber-6029	plan	2026-12-11T22:37:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/6029-bugred-drop	
