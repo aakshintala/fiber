@@ -6365,6 +6365,7 @@ mod session_refusal_tests {
             new_parent: None,
             empty_cmdline: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             reparented: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            faults: ExitFaults::default(),
         };
         *crate::connection::lock(&hub.test_read) = Some(std::sync::Arc::new(timeout_read));
         let mut timeout_client = super::Client::connect(&hub);
@@ -6524,6 +6525,23 @@ mod session_refusal_tests {
         new_parent: Option<support::peer::Pid>,
         empty_cmdline: Arc<std::sync::atomic::AtomicBool>,
         reparented: Arc<std::sync::atomic::AtomicBool>,
+        faults: ExitFaults,
+    }
+
+    /// Optional ways the exit race can read, beyond an empty command line.
+    #[derive(Default)]
+    struct ExitFaults {
+        /// The command-line read fails with `NotFound`, as `/proc/<pid>/cmdline`
+        /// does once the process is gone, instead of reading empty.
+        missing_cmdline: bool,
+        /// Every read of the peer's parent after the first fails.
+        unreadable_reread: bool,
+        /// A `Dead` state read leaves the peer attached to the exiting parent.
+        stays_attached: bool,
+        /// Every state read after the first fails.
+        unreadable_state_after_first: bool,
+        peer_parent_reads: std::sync::atomic::AtomicUsize,
+        state_reads: std::sync::atomic::AtomicUsize,
     }
 
     impl support::peer::ProcessRead for EmptyCmdlineOnExit {
@@ -6542,6 +6560,17 @@ mod session_refusal_tests {
             &self,
             pid: support::peer::Pid,
         ) -> Result<support::peer::Pid, support::peer::ReadError> {
+            if pid == self.peer {
+                let reads = self.faults.peer_parent_reads.fetch_add(1, Ordering::AcqRel);
+                if self.faults.unreadable_reread && reads >= 1 {
+                    return Err(support::peer::ReadError::Unreadable {
+                        pid,
+                        what: "parent",
+                        error_kind: ErrorKind::NotFound,
+                        raw_os_error: Some(3),
+                    });
+                }
+            }
             if pid == self.peer && self.reparented.load(Ordering::Acquire) {
                 Ok(self.new_parent.unwrap_or(self.boundary))
             } else {
@@ -6553,8 +6582,17 @@ mod session_refusal_tests {
             &self,
             pid: support::peer::Pid,
         ) -> Result<support::peer::ExitState, support::peer::ReadError> {
+            let reads = self.faults.state_reads.fetch_add(1, Ordering::AcqRel);
+            if self.faults.unreadable_state_after_first && reads >= 1 {
+                return Err(support::peer::ReadError::Unreadable {
+                    pid,
+                    what: "stat",
+                    error_kind: ErrorKind::NotFound,
+                    raw_os_error: Some(3),
+                });
+            }
             let state = self.reader.exit_state(pid)?;
-            if state == support::peer::ExitState::Dead {
+            if state == support::peer::ExitState::Dead && !self.faults.stays_attached {
                 self.reparented.store(true, Ordering::Release);
             }
             Ok(state)
@@ -6563,11 +6601,16 @@ mod session_refusal_tests {
         fn argv(&self, pid: support::peer::Pid) -> Result<Vec<Vec<u8>>, support::peer::ReadError> {
             let argv = self.reader.argv(pid)?;
             if pid == self.exiting_parent && self.empty_cmdline.load(Ordering::Acquire) {
+                let (error_kind, raw_os_error) = if self.faults.missing_cmdline {
+                    (ErrorKind::NotFound, Some(2))
+                } else {
+                    (ErrorKind::InvalidData, None)
+                };
                 Err(support::peer::ReadError::Unreadable {
                     pid,
                     what: "cmdline",
-                    error_kind: ErrorKind::InvalidData,
-                    raw_os_error: None,
+                    error_kind,
+                    raw_os_error,
                 })
             } else {
                 Ok(argv)
@@ -6615,6 +6658,7 @@ mod session_refusal_tests {
             new_parent: None,
             empty_cmdline: Arc::clone(&empty_cmdline),
             reparented: Arc::clone(&reparented),
+            faults: ExitFaults::default(),
         });
         let walk_read = Arc::clone(&read);
         thread::spawn(move || {
@@ -6735,6 +6779,7 @@ mod session_refusal_tests {
             new_parent: Some(new_parent),
             empty_cmdline,
             reparented: Arc::clone(&reparented),
+            faults: ExitFaults::default(),
         });
         let clock = support::clock::Manual::with_sleep(support::clock::Sleep::Waits);
         let walk_read = Arc::clone(&read);
@@ -6806,6 +6851,7 @@ mod session_refusal_tests {
             new_parent: None,
             empty_cmdline: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             reparented: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            faults: ExitFaults::default(),
         };
         let attribution = attribute_peer_at_boundary(
             Ok(peer),
@@ -6853,6 +6899,7 @@ mod session_refusal_tests {
             new_parent: None,
             empty_cmdline: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             reparented: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            faults: ExitFaults::default(),
         });
         let clock = support::clock::Manual::with_sleep(support::clock::Sleep::Waits);
         let walk_read = Arc::clone(&read);
@@ -6886,6 +6933,233 @@ mod session_refusal_tests {
         };
         assert_eq!(walk.what, "cmdline_exiting");
         assert_eq!(walk.error_kind, ErrorKind::InvalidData);
+    }
+
+    const RACE_PEER: support::peer::Pid = support::peer::Pid(10);
+    const RACE_PARENT: support::peer::Pid = support::peer::Pid(20);
+    const RACE_STALE: support::peer::Pid = support::peer::Pid(30);
+    const RACE_NEW_PARENT: support::peer::Pid = support::peer::Pid(50);
+    const RACE_BOUNDARY: support::peer::Pid = support::peer::Pid(1);
+
+    /// A peer under `RACE_PARENT`, which still lists a stale parent, and a
+    /// replacement `RACE_NEW_PARENT`; every process is the caller's own.
+    fn race_script() -> PeerScript {
+        let own = support::peer::EffectiveUid(1000);
+        PeerScript {
+            current: own,
+            euids: [
+                (RACE_PARENT, own),
+                (RACE_STALE, own),
+                (RACE_NEW_PARENT, own),
+                (RACE_BOUNDARY, support::peer::EffectiveUid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            parents: [
+                (RACE_PEER, RACE_PARENT),
+                (RACE_PARENT, RACE_STALE),
+                (RACE_STALE, RACE_BOUNDARY),
+                (RACE_NEW_PARENT, RACE_BOUNDARY),
+                (RACE_BOUNDARY, support::peer::Pid(0)),
+            ]
+            .into_iter()
+            .collect(),
+            argvs: [RACE_PARENT, RACE_STALE, RACE_NEW_PARENT]
+                .into_iter()
+                .map(|pid| (pid, host_argv()))
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn race_read(
+        script: PeerScript,
+        empty_cmdline: bool,
+        reparented: bool,
+        faults: ExitFaults,
+    ) -> EmptyCmdlineOnExit {
+        EmptyCmdlineOnExit {
+            reader: fakes::process_read::ProcessReadScript::scripted(script),
+            peer: RACE_PEER,
+            exiting_parent: RACE_PARENT,
+            boundary: RACE_BOUNDARY,
+            new_parent: Some(RACE_NEW_PARENT),
+            empty_cmdline: Arc::new(std::sync::atomic::AtomicBool::new(empty_cmdline)),
+            reparented: Arc::new(std::sync::atomic::AtomicBool::new(reparented)),
+            faults,
+        }
+    }
+
+    /// Walks while the parent's command-line read is paused, then marks the
+    /// command line gone (and the peer reparented when `reparent`) before the
+    /// read returns, so the failure follows the controlled release.
+    fn walk_with_cmdline_gone_at_pause(reparent: bool, faults: ExitFaults) -> Attribution {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let (walk_tx, walk_rx) = mpsc::channel();
+        let mut script = race_script();
+        script.pause_first_argv = Some((entered_tx, Mutex::new(release_rx), super::DEADLINE));
+        let read = Arc::new(race_read(script, false, false, faults));
+        let walk_read = Arc::clone(&read);
+        thread::spawn(move || {
+            walk_tx
+                .send(attribute_peer_at_boundary(
+                    Ok(RACE_PEER),
+                    RACE_BOUNDARY,
+                    walk_read.as_ref(),
+                    support::clock::Manual::new().as_ref(),
+                ))
+                .unwrap_or(());
+        });
+
+        fakes::Deadline::after(super::DEADLINE).recv_or_fail(
+            &entered_rx,
+            "the caller walk to pause at the parent's argv read",
+        );
+        read.empty_cmdline.store(true, Ordering::Release);
+        read.reparented.store(reparent, Ordering::Release);
+        release_tx
+            .send(())
+            .expect("the caller walk owns the argv release receiver");
+        fakes::Deadline::after(super::DEADLINE)
+            .recv_or_fail(&walk_rx, "the caller walk to finish after the release")
+    }
+
+    fn incomplete_walk(attribution: Attribution) -> support::peer::IncompleteWalk {
+        let Attribution::Incomplete {
+            walk: Some(walk), ..
+        } = attribution
+        else {
+            panic!("the caller walk must be incomplete with its details");
+        };
+        walk
+    }
+
+    fn assert_exiting_walk(
+        walk: &support::peer::IncompleteWalk,
+        error_kind: ErrorKind,
+        raw_os_error: Option<i32>,
+    ) {
+        assert_eq!(walk.pid, RACE_PARENT);
+        assert_eq!(walk.what, "cmdline_exiting");
+        assert_eq!(walk.error_kind, error_kind);
+        assert_eq!(walk.raw_os_error, raw_os_error);
+        assert_eq!(walk.depth, 1);
+        assert_eq!(walk.child, RACE_PEER);
+    }
+
+    #[test]
+    fn caller_walk_recollects_after_notfound_cmdline_parent_reparents_during_argv_read() {
+        let faults = ExitFaults {
+            missing_cmdline: true,
+            ..ExitFaults::default()
+        };
+        let attribution = walk_with_cmdline_gone_at_pause(true, faults);
+
+        let Attribution::Local {
+            peer_pid,
+            session_process_pids,
+        } = attribution
+        else {
+            panic!("a reparented caller reaches the hub boundary");
+        };
+        assert_eq!(peer_pid, RACE_PEER);
+        assert_eq!(session_process_pids, [RACE_NEW_PARENT]);
+    }
+
+    #[test]
+    fn caller_walk_marks_notfound_parent_reread_failures_as_exiting() {
+        for unreadable_reread in [false, true] {
+            let faults = ExitFaults {
+                missing_cmdline: true,
+                unreadable_reread,
+                ..ExitFaults::default()
+            };
+            let walk = incomplete_walk(walk_with_cmdline_gone_at_pause(false, faults));
+
+            assert_exiting_walk(&walk, ErrorKind::NotFound, Some(2));
+        }
+    }
+
+    #[test]
+    fn exiting_cmdline_marks_dead_parent_reread_failures_as_exiting() {
+        for unreadable_reread in [false, true] {
+            let mut script = race_script();
+            script.exit_states = [(RACE_PARENT, support::peer::ExitState::Dead)]
+                .into_iter()
+                .collect();
+            let read = race_read(
+                script,
+                true,
+                false,
+                ExitFaults {
+                    stays_attached: true,
+                    unreadable_reread,
+                    ..ExitFaults::default()
+                },
+            );
+
+            let walk = incomplete_walk(attribute_peer_at_boundary(
+                Ok(RACE_PEER),
+                RACE_BOUNDARY,
+                &read,
+                support::clock::Manual::new().as_ref(),
+            ));
+
+            assert_exiting_walk(&walk, ErrorKind::InvalidData, None);
+        }
+    }
+
+    #[test]
+    fn exiting_cmdline_stat_error_rereads_parent_after_park() {
+        let mut script = race_script();
+        script.exit_states = [(RACE_PARENT, support::peer::ExitState::Exiting)]
+            .into_iter()
+            .collect();
+        let read = Arc::new(race_read(
+            script,
+            true,
+            false,
+            ExitFaults {
+                unreadable_state_after_first: true,
+                ..ExitFaults::default()
+            },
+        ));
+        let clock = support::clock::Manual::with_sleep(support::clock::Sleep::Waits);
+        let walk_read = Arc::clone(&read);
+        let walk_clock = Arc::clone(&clock);
+        let (walk_tx, walk_rx) = mpsc::channel();
+        thread::spawn(move || {
+            walk_tx
+                .send(attribute_peer_at_boundary(
+                    Ok(RACE_PEER),
+                    RACE_BOUNDARY,
+                    walk_read.as_ref(),
+                    walk_clock.as_ref(),
+                ))
+                .unwrap_or(());
+        });
+
+        let until = clock.now() + Duration::from_millis(5);
+        assert!(clock.await_parked(until, fakes::Deadline::after(super::DEADLINE)));
+        assert_eq!(
+            read.faults.state_reads.load(Ordering::Acquire),
+            1,
+            "the walk parks after the one state read that found the parent exiting"
+        );
+        clock.advance_when_parked(
+            Some(until),
+            None,
+            Duration::from_millis(5),
+            &fakes::Deadline::after(super::DEADLINE),
+        );
+        let walk = incomplete_walk(
+            fakes::Deadline::after(super::DEADLINE)
+                .recv_or_fail(&walk_rx, "the walk to finish after the failed state read"),
+        );
+
+        assert_exiting_walk(&walk, ErrorKind::InvalidData, None);
+        assert_eq!(read.faults.state_reads.load(Ordering::Acquire), 2);
     }
 
     #[test]
