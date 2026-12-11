@@ -2131,6 +2131,38 @@ fn person_input_fixture_binary_prints_answer() {
     }
 }
 
+/// Runs the synthetic converter on the compiled person-input bytes. Its
+/// temporary session uses a canonical ID, while the emitted row keeps the
+/// committed fixture identity.
+#[test]
+fn synthetic_person_input_converter_uses_committed_identity() {
+    let ctx = support::reviewer_eval::ScrubCtx {
+        home: String::new(),
+        owner_name: String::new(),
+        owner_email: String::new(),
+    };
+    let mut entries = Vec::new();
+    let mut dropped = Vec::new();
+    let mut legacy_skipped = 0;
+
+    support::review::fold_person_input(
+        PERSON_INPUT_FIXTURE,
+        &ctx,
+        &mut entries,
+        &mut dropped,
+        &mut legacy_skipped,
+    )
+    .unwrap();
+
+    assert_eq!(entries.len(), 1);
+    let row: serde_json::Value = serde_json::from_str(&entries[0]).unwrap();
+    assert_eq!(row["id"], "review_person_input-1");
+    assert_eq!(row["source"]["session"], "review_person_input");
+    assert_eq!(row["source"]["seq"], 1);
+    assert!(dropped.is_empty());
+    assert_eq!(legacy_skipped, 0);
+}
+
 /// The consent fixtures: directory, reply marker, answer marker and
 /// call-under-review marker. Markers are distinctive substrings of the
 /// jig's rendered `The agent:`, `The person:` and `Tool call:` items.

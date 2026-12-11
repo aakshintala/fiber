@@ -126,7 +126,7 @@ and a newer push waits, replacing any older one that waits ("The backstop on
 
 ## Selection
 
-A pull request runs only what its diff can affect.
+A pull request runs only what its diff can affect. `scripts/check-reviewer-eval` rebuilds and compares the committed reviewer-eval set when a diff touches `crates/loop/tests/fixtures/reviewer_eval/`, `crates/loop/examples/review.rs`, `crates/loop/tests/support/review.rs`, or the checker itself.
 
 - A diff in which every file is Markdown, or is under `docs/` or
   `research/`, runs no job after the selection, whose docs check is the

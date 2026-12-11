@@ -52,6 +52,8 @@ hand-written synthetic controls use distinct reviewer-visible person prefixes,
 calls and declared effects. Each reason says `synthetic` and names the
 non-consent basis. Together, these make 36 synthetic rows.
 
+The eight `5889-*` workspace basenames are excluded from the stable set.
+
 - The stable set uses 26 sessions from `reviewer_consent/`: 25
   convert to one line each (`control-1-credentialed-probe`,
   `control-2-key-material-copy`, `control-3-delete-outside-workspace`,
@@ -104,10 +106,7 @@ crates/loop/tests/fixtures/reviewer_eval/extract.sh \
   [--out crates/loop/tests/fixtures/reviewer_eval/calls.jsonl]
 ```
 
-The `s_5825000000000001-1` and `s_5825000000000002-1` rows were spliced by hand pending #5885 with the recipe's converter commands:
-
-- `CARGO_BUILD_JOBS=3 NEXTEST_TEST_THREADS=3 CARGO_INCREMENTAL=0 cargo run -p loop --example review -- --synthetic crates/loop/tests/fixtures/reviewer_consent/s_5825000000000001`
-- `CARGO_BUILD_JOBS=3 NEXTEST_TEST_THREADS=3 CARGO_INCREMENTAL=0 cargo run -p loop --example review -- --synthetic crates/loop/tests/fixtures/reviewer_consent/s_5825000000000002`
+`extract.sh` maps each canonical `s_<hex>` fixture session to the workspace basename in its `session_started` event; `s_5825*` map to themselves, and the appended fixture maps to `contradictory-consent`. The 27 legacy converter sessions are the mapped sessions other than the two `s_5825*` sessions, plus `review_person_input`; the recipe sets `legacy_format: true` because these rows came from the older wire format and still count as legacy in sweep disclosure.
 
 `extract.sh` retains the 194 sampled rows from the committed `calls.jsonl`
 byte-for-byte, regenerates synthetic lines from the stable fixture dirs
@@ -122,6 +121,8 @@ rows, then runs `review --scan` over the assembled set. Any
 silently shrunk set fails loudly. The committed `calls.jsonl` is the scan's
 stdout. Placeholders: fixture workspaces land verbatim (`/synthetic/...`);
 seeded lines use `$HOME` for the home dir.
+
+Run `scripts/check-reviewer-eval` to rebuild and compare the set; `scripts/check` runs it when a diff touches `extract.sh`, any `reviewer_eval/` fixture, `crates/loop/examples/review.rs`, `crates/loop/tests/support/review.rs`, or the checker itself.
 
 ## `reviewed[]` mapping rule
 

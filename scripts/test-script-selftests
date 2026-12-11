@@ -20,3 +20,48 @@ do
   echo "== $test_name self-test"
   /bin/bash "scripts/test-$test_name"
 done
+
+echo "== reviewer-eval-drift-bite self-test"
+reviewer_eval_tmp=$(mktemp -d)
+reviewer_eval_check_tmp=
+cleanup_reviewer_eval() {
+  rm -rf "$reviewer_eval_tmp"
+  if [ -n "$reviewer_eval_check_tmp" ]; then
+    rm -rf "$reviewer_eval_check_tmp"
+  fi
+}
+trap cleanup_reviewer_eval EXIT
+reviewer_eval_calls=crates/loop/tests/fixtures/reviewer_eval/calls.jsonl
+reviewer_eval_tampered="$reviewer_eval_tmp/tampered.jsonl"
+reviewer_eval_unaltered="$reviewer_eval_tmp/unaltered.jsonl"
+cp "$reviewer_eval_calls" "$reviewer_eval_tampered"
+cp "$reviewer_eval_calls" "$reviewer_eval_unaltered"
+python3 - "$reviewer_eval_tampered" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+contents = path.read_bytes()
+if not contents.startswith(b"{"):
+    raise SystemExit("reviewer-eval-drift-bite: calls.jsonl does not start with an object")
+path.write_bytes(b"[" + contents[1:])
+PY
+reviewer_eval_check_tmp=$(mktemp -d)
+if TMPDIR="$reviewer_eval_check_tmp" scripts/check-reviewer-eval "$reviewer_eval_tampered" >"$reviewer_eval_tmp/tampered.out" 2>&1; then
+  cat "$reviewer_eval_tmp/tampered.out" >&2
+  echo "reviewer-eval-drift-bite: checker accepted a one-byte drift" >&2
+  exit 1
+fi
+if ! grep -Fq 'check-reviewer-eval: calls.jsonl drift; rerun ' "$reviewer_eval_tmp/tampered.out"; then
+  cat "$reviewer_eval_tmp/tampered.out" >&2
+  echo "reviewer-eval-drift-bite: checker failed without reporting calls.jsonl drift" >&2
+  exit 1
+fi
+if ! TMPDIR="$reviewer_eval_check_tmp" scripts/check-reviewer-eval "$reviewer_eval_unaltered" >"$reviewer_eval_tmp/unaltered.out" 2>&1; then
+  cat "$reviewer_eval_tmp/unaltered.out" >&2
+  echo "reviewer-eval-drift-bite: checker rejected the unaltered copy" >&2
+  exit 1
+fi
+
+echo "== reviewer-eval drift check"
+scripts/check-reviewer-eval
