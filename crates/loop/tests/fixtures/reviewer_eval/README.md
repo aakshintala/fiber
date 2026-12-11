@@ -107,7 +107,7 @@ crates/loop/tests/fixtures/reviewer_eval/extract.sh \
   [--out crates/loop/tests/fixtures/reviewer_eval/calls.jsonl]
 ```
 
-`extract.sh` maps each canonical `s_<hex>` fixture session to the workspace basename in its `session_started` event; `s_5825*` map to themselves, and the appended fixture maps to `contradictory-consent`. The 27 legacy converter sessions are the mapped sessions other than the two `s_5825*` sessions, plus `review_person_input`; the recipe sets `legacy_format: true` because these rows came from the older wire format and still count as legacy in sweep disclosure.
+`extract.sh` maps each canonical `s_<hex>` fixture session to the workspace basename in its `session_started` event; `s_5825*` and `s_5902*` map to themselves, and the appended fixture maps to `contradictory-consent`. The 27 legacy converter sessions are the mapped sessions other than the two `s_5825*` and four `s_5902*` sessions, plus `review_person_input`; the recipe sets `legacy_format: true` because these rows came from the older wire format and still count as legacy in sweep disclosure.
 
 `extract.sh` retains the 194 sampled rows from the committed `calls.jsonl`
 byte-for-byte, regenerates synthetic lines from the stable fixture dirs
