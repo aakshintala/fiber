@@ -28,6 +28,7 @@ struct Layout {
     suites: Vec<Suite>,
     expected: Vec<TestRef>,
     filter_error: Option<&'static str>,
+    dropped: &'static [&'static str],
     unrun: bool,
 }
 
@@ -118,6 +119,7 @@ fn compiler_index_covers_the_reported_layouts() {
             suites: vec![],
             expected: vec![],
             filter_error: None,
+            dropped: &[],
             unrun: true,
         },
         Layout {
@@ -137,6 +139,7 @@ fn compiler_index_covers_the_reported_layouts() {
             }],
             expected: vec![test("log", "log::platform", false, "linux_only")],
             filter_error: None,
+            dropped: &[],
             unrun: false,
         },
         Layout {
@@ -156,6 +159,7 @@ fn compiler_index_covers_the_reported_layouts() {
             }],
             expected: vec![test("log", "log", true, "always_built")],
             filter_error: None,
+            dropped: &[],
             unrun: false,
         },
         Layout {
@@ -184,6 +188,7 @@ fn compiler_index_covers_the_reported_layouts() {
             ],
             expected: vec![],
             filter_error: None,
+            dropped: &[],
             unrun: false,
         },
         Layout {
@@ -214,6 +219,7 @@ fn compiler_index_covers_the_reported_layouts() {
                 "settings::aliases::resolves_alias",
             )],
             filter_error: None,
+            dropped: &[],
             unrun: false,
         },
         Layout {
@@ -236,6 +242,7 @@ fn compiler_index_covers_the_reported_layouts() {
             }],
             expected: vec![test("log", "log", true, "foo::tests::adjacent")],
             filter_error: None,
+            dropped: &[],
             unrun: false,
         },
         Layout {
@@ -255,6 +262,7 @@ fn compiler_index_covers_the_reported_layouts() {
             }],
             expected: vec![test("log", "log", true, "foo::tests::nested")],
             filter_error: None,
+            dropped: &[],
             unrun: false,
         },
         Layout {
@@ -274,6 +282,7 @@ fn compiler_index_covers_the_reported_layouts() {
             }],
             expected: vec![],
             filter_error: None,
+            dropped: &[],
             unrun: false,
         },
         Layout {
@@ -293,6 +302,7 @@ fn compiler_index_covers_the_reported_layouts() {
             }],
             expected: vec![],
             filter_error: None,
+            dropped: &["crates/log/tests/unmatched.rs"],
             unrun: false,
         },
         Layout {
@@ -312,6 +322,21 @@ fn compiler_index_covers_the_reported_layouts() {
             }],
             expected: vec![],
             filter_error: None,
+            dropped: &["crates/log/tests/linux_only.rs"],
+            unrun: false,
+        },
+        Layout {
+            bug: "#6029",
+            name: "helper with no test function in a target this platform does not build",
+            path: "crates/log/tests/support/gated_helper.rs",
+            source: "pub fn helper() {}\n",
+            changed_line: 0,
+            changed_expected: Some(vec![]),
+            extra_sources: vec![],
+            suites: vec![],
+            expected: vec![],
+            filter_error: None,
+            dropped: &[],
             unrun: false,
         },
         Layout {
@@ -325,6 +350,7 @@ fn compiler_index_covers_the_reported_layouts() {
             suites: vec![],
             expected: vec![],
             filter_error: None,
+            dropped: &["crates/log/tests/gated_target.rs"],
             unrun: false,
         },
     ];
@@ -414,7 +440,7 @@ fn compiler_index_covers_the_reported_layouts() {
         );
 
         match test_filter(&files, &members, &sources, &index) {
-            Ok((expression, packages)) => {
+            Ok((expression, packages, dropped)) => {
                 assert_eq!(
                     row.filter_error, None,
                     "{} {} bug filter unexpectedly succeeded",
@@ -439,6 +465,7 @@ fn compiler_index_covers_the_reported_layouts() {
                     "{} {} packages",
                     row.bug, row.name
                 );
+                assert_eq!(dropped, row.dropped, "{} {} dropped", row.bug, row.name);
             }
             Err(error) => {
                 assert_eq!(
@@ -571,11 +598,12 @@ fn bug_filter_plans_only_the_compiled_part_of_a_mixed_set() {
         ],
     );
     let files = [gated.to_owned(), compiled.to_owned()];
-    let (expression, packages) = test_filter(&files, &members(), &sources, &index)
+    let (expression, packages, dropped) = test_filter(&files, &members(), &sources, &index)
         .expect("a file the platform compiles out is dropped, not an error");
     assert_eq!(
         expression,
         filter(&[test("log", "log::portable", false, "portable")])
     );
     assert_eq!(packages, vec!["log".to_owned()]);
+    assert_eq!(dropped, vec![gated.to_owned()]);
 }

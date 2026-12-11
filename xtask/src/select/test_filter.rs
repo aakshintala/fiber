@@ -57,29 +57,33 @@ pub(crate) fn unrun_test_files(files: &[String], members: &Members) -> Vec<Strin
 }
 
 /// The nextest filter selecting the changed test files, using their
-/// compiler-reported binaries and test names.
+/// compiler-reported binaries and test names, the packages it runs in, and
+/// the changed test files this platform compiles no test of. Each such file
+/// is dropped from the filter and named, in input order
+/// (`docs/ci.md`, "On every pull request that changes code").
 pub(crate) fn test_filter(
     files: &[String],
     members: &Members,
     sources: &[RustFile],
     index: &TestIndex,
-) -> Result<(String, Vec<String>), String> {
+) -> Result<(String, Vec<String>, Vec<String>), String> {
     let mut tests = Vec::new();
     let mut seen = BTreeSet::new();
     let mut packages = BTreeSet::new();
+    let mut dropped = Vec::new();
     for path in test_files(files, members, sources)? {
-        if index.binaries_for(&path).is_empty() {
+        let selected = if index.binaries_for(&path).is_empty() {
             // The runner did not compile this source file, as with a
-            // platform-gated target. It contributes no tests on this runner.
-            continue;
-        }
-        let selected = super::tests_in_files(std::slice::from_ref(&path), members, sources, index)?;
+            // platform-gated target.
+            Vec::new()
+        } else {
+            super::tests_in_files(std::slice::from_ref(&path), members, sources, index)?
+        };
         if selected.is_empty() {
             // A file whose source declares no test function, as with a
             // helper shared by test binaries, contributes no filter term
-            // (`docs/ci.md`, "On every pull request that changes code").
-            // A file that declares test functions but maps to no indexed
-            // tests is still a selector miss.
+            // and needs no naming. A file that declares test functions the
+            // compiler index maps to no tests is compiled out here.
             let helper = sources
                 .iter()
                 .find(|source| source.path == *path)
@@ -89,10 +93,10 @@ pub(crate) fn test_filter(
                         Ok(false)
                     )
                 });
-            if helper {
-                continue;
+            if !helper {
+                dropped.push(path);
             }
-            return Err(format!("{path}: compiler index maps this file to no tests"));
+            continue;
         }
         for test in selected {
             packages.insert(test.package.clone());
@@ -101,7 +105,11 @@ pub(crate) fn test_filter(
             }
         }
     }
-    Ok((super::filter(&tests), packages.into_iter().collect()))
+    Ok((
+        super::filter(&tests),
+        packages.into_iter().collect(),
+        dropped,
+    ))
 }
 
 /// The compiler-indexed tests in each changed production module, with no
