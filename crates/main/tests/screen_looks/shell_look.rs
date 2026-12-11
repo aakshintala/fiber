@@ -47,11 +47,12 @@ fn attached(setup: &Setup) -> Run {
     );
     let mut run = Run::spawn(setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    run.write(b"go\r");
+    let start_mark = run.write(b"go\r");
     // An idle-session miss carries the hub log: the tail tells whether the
     // hub was slow or failed to start. The wait still fails with its
     // screen.
     run.wait_screen_reporting(
+        start_mark,
         "the idle session",
         |grid| grid.rows.iter().any(|row| row.contains("▣ completed")),
         || {
@@ -104,12 +105,12 @@ fn bang_marks_shell_mode_until_backspace_clears_it() {
     let setup = Setup::new();
     script(&setup);
     let mut run = attached(&setup);
-    run.write(b"!ls");
+    let marker_mark = run.write(b"!ls");
     // The marker: the draft row opens with the `! ` prompt and the
     // box's top-edge row ends with the `shell` label.
     let mut edge = String::new();
     let mut draft = String::new();
-    run.wait_screen("the shell marker", |grid| {
+    run.wait_screen(marker_mark, "the shell marker", |grid| {
         let rows = grid.rows.clone();
         let Some(rule) = rows.iter().position(|row| is_rule_row(row)) else {
             return false;
@@ -133,9 +134,9 @@ fn bang_marks_shell_mode_until_backspace_clears_it() {
     );
     assert!(draft.contains("! !ls"), "shell prompt, got {draft:?}");
     // Backspace over the `!` returns the plain prompt and no label.
-    run.write(b"\x7f\x7f\x7f");
+    let clear_mark = run.write(b"\x7f\x7f\x7f");
     let mut plain = String::new();
-    run.wait_screen("the cleared marker", |grid| {
+    run.wait_screen(clear_mark, "the cleared marker", |grid| {
         let rows = grid.rows.clone();
         let gone = !rows.iter().any(|row| row.contains("shell"));
         let prompt_back = rows.iter().any(|row| row.contains("›"));
@@ -158,11 +159,11 @@ fn bang_run_draws_the_sent_row() {
     let setup = Setup::new();
     script(&setup);
     let mut run = attached(&setup);
-    run.write(b"!echo hi\r");
+    let command_mark = run.write(b"!echo hi\r");
     // The sent row: the command, the sent note, the output verbatim,
     // then the exit status, in that order on consecutive rows.
     let mut snapshot: Vec<String> = Vec::new();
-    run.wait_screen("the sent shell row", |grid| {
+    run.wait_screen(command_mark, "the sent shell row", |grid| {
         let rows = grid.rows.clone();
         let command = rows.iter().position(|row| row.contains("! echo hi"));
         let note = rows
@@ -208,10 +209,10 @@ fn bang_bang_run_draws_the_show_only_row() {
     let setup = Setup::new();
     script(&setup);
     let mut run = attached(&setup);
-    run.write(b"!!echo hi\r");
+    let command_mark = run.write(b"!!echo hi\r");
     // The show-only row: the same shape with the other note.
     let mut snapshot: Vec<String> = Vec::new();
-    run.wait_screen("the show-only shell row", |grid| {
+    run.wait_screen(command_mark, "the show-only shell row", |grid| {
         let rows = grid.rows.clone();
         let command = rows.iter().position(|row| row.contains("! echo hi"));
         let note = rows
@@ -332,32 +333,36 @@ fn streams_before_it_exits(prefix: &str, note: &str) {
     let mut gate = hold(&setup, "hold-4177");
     let mut run = attached(&setup);
     let head = "! printf 'started-4177";
-    run.write(
+    let command_mark = run.write(
         format!(
             "{prefix}printf 'started-4177\\n'; read -r _ < hold-4177; printf 'ended-4177\\n'\r"
         )
         .as_bytes(),
     );
     let mut snapshot: Vec<String> = Vec::new();
-    run.wait_screen("the running row with its streamed output", |grid| {
-        let rows = grid.rows.clone();
-        let done = match in_order(
-            &rows,
-            &[
-                Want::Has(head),
-                Want::Has(note),
-                Want::Is("started-4177"),
-                Want::Is("running"),
-            ],
-        ) {
-            Some(at) => !below(&rows, at[1], "ended-4177"),
-            None => false,
-        };
-        if done {
-            snapshot = rows;
-        }
-        done
-    });
+    run.wait_screen(
+        command_mark,
+        "the running row with its streamed output",
+        |grid| {
+            let rows = grid.rows.clone();
+            let done = match in_order(
+                &rows,
+                &[
+                    Want::Has(head),
+                    Want::Has(note),
+                    Want::Is("started-4177"),
+                    Want::Is("running"),
+                ],
+            ) {
+                Some(at) => !below(&rows, at[1], "ended-4177"),
+                None => false,
+            };
+            if done {
+                snapshot = rows;
+            }
+            done
+        },
+    );
     assert!(
         in_order(
             &snapshot,
@@ -373,7 +378,7 @@ fn streams_before_it_exits(prefix: &str, note: &str) {
     );
     release(&mut gate);
     let mut ended: Vec<String> = Vec::new();
-    run.wait_screen("the ended row", |grid| {
+    run.wait_screen(command_mark, "the ended row", |grid| {
         let rows = grid.rows.clone();
         let done = in_order(
             &rows,
@@ -433,44 +438,47 @@ fn bang_run_during_a_held_tool_call_streams_and_a_second_terminal_sees_it() {
     let mut gate = hold(&setup, "hold-4177");
     let mut middle_gate = hold(&setup, "mid-4177");
     let mut run = attached(&setup);
-    let from = run.output().len();
-    run.write(b"go\r");
+    let start_mark = run.write(b"go\r");
     // The call's group draws collapsed; Ctrl+O opens the ledger, whose
     // row for the call reads `running` while it is held.
-    run.wait_screen("the agent's call group", |grid| {
+    run.wait_screen(start_mark, "the agent's call group", |grid| {
         grid.rows.iter().any(|row| row.contains("Ran 1 command"))
     });
-    run.write(b"\x0f");
-    run.wait_screen("the agent's call running", |grid| {
+    let open_mark = run.write(b"\x0f");
+    run.wait_screen(open_mark, "the agent's call running", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("agent-hold-4177") && row.contains("running"))
     });
     let head = "! printf 'started-4177";
     let note = "sent with your next prompt";
-    run.write(
+    let shell_mark = run.write(
         b"!printf 'started-4177\\n'; read -r _ < hold-4177; printf 'middle-4177\\n'; read -r _ < mid-4177; printf 'ended-4177\\n'\r",
     );
-    run.wait_screen("the running row with its streamed output", |grid| {
-        let rows = grid.rows.clone();
-        match in_order(
-            &rows,
-            &[
-                Want::Has(head),
-                Want::Has(note),
-                Want::Is("started-4177"),
-                Want::Is("running"),
-            ],
-        ) {
-            Some(at) => !below(&rows, at[1], "ended-4177"),
-            None => false,
-        }
-    });
+    run.wait_screen(
+        shell_mark,
+        "the running row with its streamed output",
+        |grid| {
+            let rows = grid.rows.clone();
+            match in_order(
+                &rows,
+                &[
+                    Want::Has(head),
+                    Want::Has(note),
+                    Want::Is("started-4177"),
+                    Want::Is("running"),
+                ],
+            ) {
+                Some(at) => !below(&rows, at[1], "ended-4177"),
+                None => false,
+            }
+        },
+    );
     // A second terminal attaches to the same session mid-run.
     let id = session_id(&setup.home());
     let mut late = Run::spawn(&setup, 160, 48, &["resume", id.as_str()], &TRUECOLOUR);
-    late.ready();
-    late.wait_screen("the second terminal's running row", |grid| {
+    let late_mark = late.ready();
+    late.wait_screen(late_mark, "the second terminal's running row", |grid| {
         in_order(
             &grid.rows,
             &[Want::Has(head), Want::Has(note), Want::Is("running")],
@@ -478,7 +486,7 @@ fn bang_run_during_a_held_tool_call_streams_and_a_second_terminal_sees_it() {
         .is_some()
     });
     release(&mut gate);
-    late.wait_screen("output streamed after attach", |grid| {
+    late.wait_screen(late_mark, "output streamed after attach", |grid| {
         let rows = grid.rows.clone();
         match in_order(
             &rows,
@@ -502,14 +510,14 @@ fn bang_run_during_a_held_tool_call_streams_and_a_second_terminal_sees_it() {
         Want::Is("ended-4177"),
         Want::Has("exit 0"),
     ];
-    late.wait_screen("the full output at shell_command", |grid| {
+    late.wait_screen(late_mark, "the full output at shell_command", |grid| {
         in_order(&grid.rows, &full).is_some() && !has_line(&grid.rows, "running")
     });
-    run.wait_screen("the ended row", |grid| {
+    run.wait_screen(shell_mark, "the ended row", |grid| {
         in_order(&grid.rows, &full).is_some() && !has_line(&grid.rows, "running")
     });
     release(&mut agent_gate);
-    run.turn_finished(from);
+    run.turn_finished(start_mark);
     quit_both(late, run);
 }
 
@@ -518,8 +526,8 @@ fn bang_run_with_only_stderr_shows_it_and_the_exit_status() {
     let setup = Setup::new();
     script(&setup);
     let mut run = attached(&setup);
-    run.write(b"!echo oops-4177 >&2; exit 3\r");
-    run.wait_screen("the stderr row and its exit status", |grid| {
+    let shell_mark = run.write(b"!echo oops-4177 >&2; exit 3\r");
+    run.wait_screen(shell_mark, "the stderr row and its exit status", |grid| {
         in_order(
             &grid.rows,
             &[
@@ -539,8 +547,8 @@ fn bang_run_of_a_missing_command_shows_bash_and_the_exit_status() {
     let setup = Setup::new();
     script(&setup);
     let mut run = attached(&setup);
-    run.write(b"!no-such-command-4177\r");
-    run.wait_screen("bash's complaint and exit 127", |grid| {
+    let shell_mark = run.write(b"!no-such-command-4177\r");
+    run.wait_screen(shell_mark, "bash's complaint and exit 127", |grid| {
         in_order(
             &grid.rows,
             &[
@@ -563,8 +571,8 @@ fn bang_run_that_cannot_start_shows_the_error() {
     // The workspace moves aside, so the command has no directory to run in.
     let aside = setup.root.path().join("w-aside");
     fs::rename(setup.workspace(), &aside).unwrap();
-    run.write(b"!echo hi\r");
-    run.wait_screen("the error row", |grid| {
+    let shell_mark = run.write(b"!echo hi\r");
+    run.wait_screen(shell_mark, "the error row", |grid| {
         in_order(
             &grid.rows,
             &[Want::Has("! echo hi"), Want::Starts("invalid_arguments: ")],
@@ -573,8 +581,8 @@ fn bang_run_that_cannot_start_shows_the_error() {
     });
     // A refused command returns to the draft, which Ctrl+C would clear
     // before it quits: erase it first, and put the workspace back.
-    run.write(&[0x7f; 8]);
-    run.wait_screen("the cleared draft", |grid| {
+    let clear_mark = run.write(&[0x7f; 8]);
+    run.wait_screen(clear_mark, "the cleared draft", |grid| {
         !grid.rows.iter().any(|row| row.contains("!echo hi"))
     });
     fs::rename(&aside, setup.workspace()).unwrap();

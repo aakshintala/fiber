@@ -18,7 +18,7 @@ use crate::support;
 use std::fs;
 
 use serde_json::json;
-use support::pty::{Colour, Grid, Run};
+use support::pty::{Colour, Grid, Mark, Run};
 use support::{Setup, TRUECOLOUR, write_json};
 
 /// The dark theme's added, removed and match colours in truecolour
@@ -56,16 +56,12 @@ fn allow_shell(setup: &Setup) {
     .unwrap();
 }
 
-/// The binary started and prompted, returning the run and the output
-/// length the turn's end is waited on.
-fn started(setup: &Setup) -> (Run, usize) {
+/// The binary started and prompted, returning the run and the Mark the
+/// turn's end is waited on.
+fn started(setup: &Setup) -> (Run, Mark) {
     let mut run = Run::spawn(setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    // Bytes that never reach the cells, such as the window title, are
-    // waited for on the raw output from an offset taken before the input
-    // that causes the bytes (`docs/testing/screens.md`, "Screens").
-    let from = run.output().len();
-    run.write(b"go\r");
+    let from = run.write(b"go\r");
     (run, from)
 }
 
@@ -76,24 +72,28 @@ const FRAME_END: &[u8] = b"\x1b[?2026l";
 /// The close marker is the signal the frame exists
 /// (`docs/testing/screens.md`, "Screens"). `done` is false of the grid
 /// from before the input, so that grid is not the match.
-fn frame_after(run: &mut Run, from: usize, what: &str, done: impl FnMut(&Grid) -> bool) -> Grid {
-    run.wait_bytes(from, FRAME_END, what);
-    run.wait_screen(what, done)
+fn frame_after(
+    run: &mut Run,
+    from: Mark,
+    what: &str,
+    done: impl FnMut(&Grid) -> bool,
+) -> (Grid, Mark) {
+    let _frame_mark = run.wait_bytes(from, FRAME_END, what);
+    (run.wait_screen(from, what, done), from)
 }
 
 /// Answers any approval, then waits for the reply `done`. Enter is read
 /// on the frame after the key, not on the approval frame that asked for it.
-fn finish(run: &mut Run, done: &str) {
+fn finish(run: &mut Run, mut from: Mark, done: &str) {
     loop {
-        let grid = run.wait_screen("approval or done", |grid| {
+        let grid = run.wait_screen(from, "approval or done", |grid| {
             grid.contents.contains("Allow once") || grid.contents.contains(done)
         });
         if grid.contents.contains(done) {
             return;
         }
-        let from = run.output().len();
-        run.write(b"\r");
-        run.wait_bytes(from, FRAME_END, "the frame after the approval");
+        from = run.write(b"\r");
+        let _frame_mark = run.wait_bytes(from, FRAME_END, "the frame after the approval");
     }
 }
 
@@ -146,8 +146,8 @@ fn assert_dim(grid: &Grid, y: u16, start: u16, end: u16, what: &str) {
 }
 
 /// A click at cell (`x`, `y`).
-fn click(run: &mut Run, x: u16, y: u16) {
-    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes());
+fn click(run: &mut Run, x: u16, y: u16) -> Mark {
+    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes())
 }
 
 /// The ledger row whose kind cell reads `kind` followed by `target`.
@@ -199,23 +199,24 @@ fn thought_drawn(bytes: &[u8]) -> bool {
 /// the next Ctrl+O opens the ledger and the thought row is read from the
 /// frame after that key. A ledger the settled turn already shows stays
 /// open: another Ctrl+O would close it.
-fn open_ledger(run: &mut Run) -> (Grid, u16) {
-    let grid = run.wait_screen("the settled turn", |grid| {
+fn open_ledger(run: &mut Run, from: Mark) -> (Grid, u16) {
+    let grid = run.wait_screen(from, "the settled turn", |grid| {
         grid.contents.contains("completed") && (ledger_open(grid) || ledger_closed(grid))
     });
-    let grid = if ledger_open(&grid) {
-        grid
+    let (grid, _mark) = if ledger_open(&grid) {
+        (grid, from)
     } else {
-        let from = run.output().len();
-        run.write(b"\x0f");
-        run.wait_bytes(from, FRAME_END, "the frame after Ctrl+O");
+        let write_mark = run.write(b"\x0f");
+        let _frame_mark = run.wait_bytes(write_mark, FRAME_END, "the frame after Ctrl+O");
         let output = run.output();
-        if thought_drawn(&output[from..]) {
-            run.wait_screen("the open ledger", ledger_open)
+        if thought_drawn(&output[write_mark.byte()..]) {
+            (
+                run.wait_screen(write_mark, "the open ledger", ledger_open),
+                write_mark,
+            )
         } else {
-            let from = run.output().len();
-            run.write(b"\x0f");
-            frame_after(run, from, "the open ledger", ledger_open)
+            let write_mark = run.write(b"\x0f");
+            frame_after(run, write_mark, "the open ledger", ledger_open)
         }
     };
     let y = find_row(&grid.rows, "thought ").expect("the group row");
@@ -225,12 +226,18 @@ fn open_ledger(run: &mut Run) -> (Grid, u16) {
 
 /// Clicks the ledger row (`kind`, `target`) and waits for `marker` on a
 /// frame drawn after the click.
-fn open_call(run: &mut Run, gutter: u16, kind: &str, target: &str, marker: &str) -> Grid {
-    let grid = run.wait_screen("the open ledger", ledger_open);
+fn open_call(
+    run: &mut Run,
+    from: Mark,
+    gutter: u16,
+    kind: &str,
+    target: &str,
+    marker: &str,
+) -> (Grid, Mark) {
+    let grid = run.wait_screen(from, "the open ledger", ledger_open);
     let row = ledger_row(&grid, gutter, kind, target);
-    let from = run.output().len();
-    click(run, gutter + 10, row);
-    frame_after(run, from, "the opened call", |grid| {
+    let click_mark = click(run, gutter + 10, row);
+    frame_after(run, click_mark, "the opened call", |grid| {
         grid.rows.iter().any(|row| row.contains(marker))
     })
 }
@@ -282,12 +289,12 @@ fn an_opened_edit_shows_a_numbered_diff_with_paired_words() {
     );
     config(&setup);
     let (mut run, from) = started(&setup);
-    finish(&mut run, "Done.");
+    finish(&mut run, from, "Done.");
     run.turn_finished(from);
-    let (_grid, gutter) = open_ledger(&mut run);
-    open_call(&mut run, gutter, "edit", "a.txt", "@@ -1 +1 @@");
+    let (_grid, gutter) = open_ledger(&mut run, from);
+    let (_opened, call_mark) = open_call(&mut run, from, gutter, "edit", "a.txt", "@@ -1 +1 @@");
     // The opened diff under the edit's row.
-    let grid = run.wait_screen("the opened diff", |grid| {
+    let grid = run.wait_screen(call_mark, "the opened diff", |grid| {
         grid.rows.iter().any(|row| row.contains("+call bar(a);"))
     });
     let y = find_row(&grid.rows, "thought ").expect("the group row");
@@ -342,10 +349,10 @@ fn an_opened_read_at_an_offset_numbers_from_the_offset() {
     );
     config(&setup);
     let (mut run, from) = started(&setup);
-    finish(&mut run, "Done.");
+    finish(&mut run, from, "Done.");
     run.turn_finished(from);
-    let (_grid, gutter) = open_ledger(&mut run);
-    let grid = open_call(&mut run, gutter, "read", "notes.txt", "N0004");
+    let (_grid, gutter) = open_ledger(&mut run, from);
+    let (grid, _call_mark) = open_call(&mut run, from, gutter, "read", "notes.txt", "N0004");
     let y = find_row(&grid.rows, "thought ").expect("the group row");
     let (left, right) = card_edges(&grid, y, 2);
     let gutter = left + 1;
@@ -374,10 +381,10 @@ fn an_opened_write_shows_its_content_numbered_from_one() {
     );
     config(&setup);
     let (mut run, from) = started(&setup);
-    finish(&mut run, "Done.");
+    finish(&mut run, from, "Done.");
     run.turn_finished(from);
-    let (_grid, gutter) = open_ledger(&mut run);
-    let grid = open_call(&mut run, gutter, "write", "out.txt", "w1");
+    let (_grid, gutter) = open_ledger(&mut run, from);
+    let (grid, _call_mark) = open_call(&mut run, from, gutter, "write", "out.txt", "w1");
     let y = find_row(&grid.rows, "thought ").expect("the group row");
     let (left, right) = card_edges(&grid, y, 2);
     let row = find_row(&grid.rows, "w1").expect("the written text");
@@ -406,15 +413,15 @@ fn an_opened_shell_grep_shows_matches_grouped_by_path() {
     config(&setup);
     allow_shell(&setup);
     let (mut run, from) = started(&setup);
-    finish(&mut run, "Done.");
+    finish(&mut run, from, "Done.");
     run.turn_finished(from);
-    let (_grid, gutter) = open_ledger(&mut run);
-    let grid = open_call(&mut run, gutter, "search", "grep", "needle one");
+    let (_grid, gutter) = open_ledger(&mut run, from);
+    let (grid, _call_mark) = open_call(&mut run, from, gutter, "search", "grep", "needle one");
     let y = find_row(&grid.rows, "thought ").expect("the group row");
     let (left, right) = card_edges(&grid, y, 2);
     // The grouped path rows draw the path bold: holding the frame with
     // both bold rows never reads the command line naming both files.
-    let grid = run.wait_screen("the grouped paths", |grid| {
+    let grid = run.wait_screen(from, "the grouped paths", |grid| {
         ["m1.txt", "m2.txt"]
             .iter()
             .all(|path| find_path_row_below(grid, left, right, 0, path).is_some())
@@ -485,15 +492,15 @@ fn a_shell_rg_opens_as_shell() {
     config(&setup);
     allow_shell(&setup);
     let (mut run, from) = started(&setup);
-    finish(&mut run, "Done.");
+    finish(&mut run, from, "Done.");
     run.turn_finished(from);
-    let (_grid, gutter) = open_ledger(&mut run);
+    let (_grid, gutter) = open_ledger(&mut run, from);
     let kind = if command.starts_with("rg") {
         "search"
     } else {
         "shell"
     };
-    let grid = open_call(&mut run, gutter, kind, command, "$ ");
+    let (grid, _call_mark) = open_call(&mut run, from, gutter, kind, command, "$ ");
     let y = find_row(&grid.rows, "thought ").expect("the group row");
     let (left, right) = card_edges(&grid, y, 2);
     let row = find_row(&grid.rows, "$ ").expect("the command row");
@@ -527,10 +534,17 @@ fn a_failing_shell_shows_its_headline_then_exit_one_in_removed() {
     config(&setup);
     allow_shell(&setup);
     let (mut run, from) = started(&setup);
-    finish(&mut run, "Done.");
+    finish(&mut run, from, "Done.");
     run.turn_finished(from);
-    let (_grid, gutter) = open_ledger(&mut run);
-    let grid = open_call(&mut run, gutter, "shell", "echo out", "$ echo out; exit 1");
+    let (_grid, gutter) = open_ledger(&mut run, from);
+    let (grid, _call_mark) = open_call(
+        &mut run,
+        from,
+        gutter,
+        "shell",
+        "echo out",
+        "$ echo out; exit 1",
+    );
     let y = find_row(&grid.rows, "thought ").expect("the group row");
     let (left, right) = card_edges(&grid, y, 2);
     let call = ledger_row(&grid, left + 1, "shell", "echo out");
@@ -580,10 +594,10 @@ fn a_killed_shell_shows_killed_by_a_signal() {
     config(&setup);
     allow_shell(&setup);
     let (mut run, from) = started(&setup);
-    finish(&mut run, "Done.");
+    finish(&mut run, from, "Done.");
     run.turn_finished(from);
-    let (_grid, gutter) = open_ledger(&mut run);
-    let grid = open_call(&mut run, gutter, "shell", "kill -KILL", "killed by");
+    let (_grid, gutter) = open_ledger(&mut run, from);
+    let (grid, _call_mark) = open_call(&mut run, from, gutter, "shell", "kill -KILL", "killed by");
     let rows: Vec<String> = grid.rows.clone();
     assert!(rows.iter().any(|row| row.contains("$ kill -KILL $$")));
     let killed: Vec<u16> = (0..48)
@@ -623,12 +637,12 @@ fn an_extension_tool_with_json_content_shows_it_indented() {
     );
     config(&setup);
     let (mut run, from) = started(&setup);
-    finish(&mut run, "Done.");
+    finish(&mut run, from, "Done.");
     run.turn_finished(from);
-    let (_grid, gutter) = open_ledger(&mut run);
+    let (_grid, gutter) = open_ledger(&mut run, from);
     // The call's empty arguments name no target: its row is the
     // turn's only "other" one.
-    let grid = open_call(&mut run, gutter, "other", "", "\"c\": true");
+    let (grid, _call_mark) = open_call(&mut run, from, gutter, "other", "", "\"c\": true");
     let expected = [
         "{",
         "  \"a\": {",
@@ -687,12 +701,12 @@ fn the_changed_files_view_draws_a_gutter_and_reverse_video_words() {
     );
     config(&setup);
     let (mut run, from) = started(&setup);
-    finish(&mut run, "Done.");
+    finish(&mut run, from, "Done.");
     run.turn_finished(from);
     // The click waits until the turn's close and the usage figures share
     // the grid with the file row: that is the last panel data.
     // `docs/tui.md`, "The panel" promises the changed-files +N and −N figures.
-    let grid = run.wait_screen("the changed files card", |grid| {
+    let grid = run.wait_screen(from, "the changed files card", |grid| {
         grid.contents.contains("completed")
             && grid.contents.contains("tokens in / out")
             && grid.contents.contains("0 / 0")
@@ -711,9 +725,8 @@ fn the_changed_files_view_draws_a_gutter_and_reverse_video_words() {
         .expect("the file row");
     let row = row_text(&grid, y);
     let at = row.find("f.txt").expect("the file row");
-    let from = run.output().len();
-    click(&mut run, at as u16 + 2, y);
-    let grid = frame_after(&mut run, from, "the file diff", |grid| {
+    let click_mark = click(&mut run, at as u16 + 2, y);
+    let (grid, _frame_mark) = frame_after(&mut run, click_mark, "the file diff", |grid| {
         grid.rows.iter().any(|row| row.contains("+call bar(a);"))
     });
     // No diff headers draw.
@@ -768,10 +781,10 @@ fn the_more_row_is_dim_and_clicking_it_opens_the_whole_call() {
     );
     config(&setup);
     let (mut run, from) = started(&setup);
-    finish(&mut run, "Done.");
+    finish(&mut run, from, "Done.");
     run.turn_finished(from);
-    let (_grid, gutter) = open_ledger(&mut run);
-    let grid = open_call(&mut run, gutter, "read", "a.txt", "… 5 more lines");
+    let (_grid, gutter) = open_ledger(&mut run, from);
+    let (grid, _call_mark) = open_call(&mut run, from, gutter, "read", "a.txt", "… 5 more lines");
     let y = find_row(&grid.rows, "thought ").expect("the group row");
     let (left, right) = card_edges(&grid, y, 2);
     let gutter = left + 1;
@@ -779,9 +792,8 @@ fn the_more_row_is_dim_and_clicking_it_opens_the_whole_call() {
     assert_dim(&grid, more, gutter + 8, right - 1, "the more row");
     // The more row opens the whole call, without the inline line cap.
     // The opened lines are read from a frame after the click.
-    let from = run.output().len();
-    click(&mut run, gutter + 10, more);
-    let grid = frame_after(&mut run, from, "the call view opens", |grid| {
+    let click_mark = click(&mut run, gutter + 10, more);
+    let (grid, _frame_mark) = frame_after(&mut run, click_mark, "the call view opens", |grid| {
         grid.rows.iter().any(|row| row.contains("A0025"))
     });
     assert!(grid.rows.iter().any(|row| row.contains("Read  a.txt")));
@@ -834,11 +846,10 @@ fn open_ledger_leaves_a_ledger_an_earlier_frame_already_showed() {
     let (mut run, from) = started(&setup);
     // Asking draws the ledger with the open mark, so a closed toggle is
     // not what shows the group. One Ctrl+O then leaves `group.open` set.
-    run.wait_screen("the held shell's group", |grid| {
+    run.wait_screen(from, "the held shell's group", |grid| {
         grid.rows.iter().any(|row| row.contains("thought once"))
     });
-    let toggled = run.output().len();
-    run.write(b"\x0f");
+    let toggled = run.write(b"\x0f");
     frame_after(
         &mut run,
         toggled,
@@ -846,9 +857,9 @@ fn open_ledger_leaves_a_ledger_an_earlier_frame_already_showed() {
         ledger_open,
     );
     std::io::Write::write_all(&mut release, b"go\n").unwrap();
-    finish(&mut run, "Done.");
+    finish(&mut run, from, "Done.");
     run.turn_finished(from);
-    let (grid, gutter) = open_ledger(&mut run);
+    let (grid, gutter) = open_ledger(&mut run, from);
     assert!(
         ledger_open(&grid),
         "the thought row is on the helper's grid"

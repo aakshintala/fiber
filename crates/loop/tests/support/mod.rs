@@ -1758,6 +1758,16 @@ impl Session {
         self.provider.requests()
     }
 
+    /// The current end of the session's request log.
+    pub(crate) fn request_mark(&self) -> fakes::ScriptedRequestMark {
+        self.provider.request_mark()
+    }
+
+    /// Requests recorded after `mark`, in call order.
+    pub(crate) fn requests_since(&self, mark: fakes::ScriptedRequestMark) -> Vec<ModelRequest> {
+        self.provider.requests_since(mark)
+    }
+
     /// Every line emitted since the last call, ephemeral ones included,
     /// through the next `turn_completed`.
     #[track_caller]

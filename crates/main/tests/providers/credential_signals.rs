@@ -674,11 +674,11 @@ fn sigterm_to_the_terminal_while_a_picker_read_runs_exits_143_and_kills_its_grou
         &format!("sleep 600 & echo $$ > '{}'; wait", fifo.display()),
     );
     let mut run = Run::spawn(&setup, 120, 32, &[], &[("TERM", "xterm-256color")]);
-    run.ready();
+    let _ready_mark = run.ready();
     // Ctrl+L opens the picker, whose catalogue read is asked through the
     // process's shared reads.
-    run.write(b"\x0c");
-    run.wait_screen("the open picker", picker_open);
+    let picker_mark = run.write(b"\x0c");
+    run.wait_screen(picker_mark, "the open picker", picker_open);
     let pgid = ready.wait(setup.deadline)[0];
     let group = Watchdog::group(pgid);
     fakes::kill_pid(run.id(), "TERM").unwrap();
@@ -704,11 +704,11 @@ fn sighup_to_the_terminal_while_a_picker_read_runs_exits_129_and_kills_its_group
         &format!("sleep 600 & echo $$ > '{}'; wait", fifo.display()),
     );
     let mut run = Run::spawn(&setup, 120, 32, &[], &[("TERM", "xterm-256color")]);
-    run.ready();
+    let _ready_mark = run.ready();
     // Ctrl+L opens the picker, whose catalogue read is asked through the
     // process's shared reads.
-    run.write(b"\x0c");
-    run.wait_screen("the open picker", picker_open);
+    let picker_mark = run.write(b"\x0c");
+    run.wait_screen(picker_mark, "the open picker", picker_open);
     let pgid = ready.wait(setup.deadline)[0];
     let group = Watchdog::group(pgid);
     fakes::kill_pid(run.id(), "HUP").unwrap();
@@ -791,18 +791,18 @@ fn queued_picker_read_restarts_without_its_asked_mark_2738() {
     config["diagnostics"] = json!({"level": "debug"});
     support::write_json(&config_path, &config);
     let mut run = Run::spawn(&setup, 120, 32, &[], &[("TERM", "xterm-256color")]);
-    run.ready();
+    let _ready_mark = run.ready();
     // Ctrl+L opens the picker, whose catalogue read is asked through the
     // process's shared reads.
-    run.write(b"\x0c");
-    run.wait_screen("the open picker", picker_open);
+    let picker_mark = run.write(b"\x0c");
+    run.wait_screen(picker_mark, "the open picker", picker_open);
     let first = ready.wait(setup.deadline)[0];
     // Ctrl+R queues a wider read behind the hanging one; the typed query
     // proves the loop handled the refresh first, since it handles its
     // inputs in order.
-    run.write(b"\x12");
-    run.write(b"x");
-    run.wait_screen("the picker's filter query", |screen| {
+    let refresh_mark = run.write(b"\x12");
+    let query_mark = run.write(b"x");
+    run.wait_screen(query_mark, "the picker's filter query", |screen| {
         picker_query_shown(screen, "x")
     });
     // Killing the first read's group answers it with an error and starts
@@ -856,7 +856,11 @@ fn queued_picker_read_restarts_without_its_asked_mark_2738() {
     let second_group = Watchdog::group(second);
     // The restarted read hangs in its credential command with no mark:
     // this wait reaches its deadline while the bug stands.
-    run.wait_screen("the picker's asked catalogue read", picker_read_asked);
+    run.wait_screen(
+        refresh_mark,
+        "the picker's asked catalogue read",
+        picker_read_asked,
+    );
     fakes::kill_pid(run.id(), "HUP").unwrap();
     let exited = run.wait();
     assert_eq!(exited.status.code(), Some(129));

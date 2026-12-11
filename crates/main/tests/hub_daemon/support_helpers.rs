@@ -1430,13 +1430,16 @@ fn wait_screen_panics_with_the_checked_grid_and_names_the_deadline_left() {
     let main = fs::File::from(terminal.main);
     let mut terminal_side = terminal.terminal;
     let mut run = Run::attach(main, 80, 24, deadline);
-    // The marker goes through the run's own terminal: the reader
-    // publishes it to the output but holds the grid behind the sync
-    // block, so the grid stays stale while the output advances.
-    let from = run.output().len();
+    // Publish one frame and keep its mark. The later newline advances the
+    // grid beyond that mark; the synchronized marker then advances only
+    // output, leaving the grid stale for the marked wait's check.
+    terminal_side.write_all(b"baseline").unwrap();
+    let mark = run.wait_bytes_any(b"baseline", "the baseline marker");
+    terminal_side.write_all(b"\n").unwrap();
+    run.wait_bytes(mark, b"\n", "the next complete frame");
     terminal_side.write_all(SYNC_BEGIN).unwrap();
     terminal_side.write_all(b"marker").unwrap();
-    run.wait_bytes(from, b"marker", "the fed marker");
+    run.wait_bytes(mark, b"marker", "the fed marker");
     assert!(
         !run.screen().contents.contains("marker"),
         "the grid stays stale behind the sync block"
@@ -1467,7 +1470,7 @@ fn wait_screen_panics_with_the_checked_grid_and_names_the_deadline_left() {
     );
     let shared = std::sync::Arc::clone(&run.shared);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        run.wait_screen("the never-arriving needle", |grid| {
+        run.wait_screen(mark, "the never-arriving needle", |grid| {
             assert!(
                 !grid.contents.contains("marker"),
                 "the checked grid is still stale"
@@ -1525,9 +1528,14 @@ fn wait_screen_panics_with_the_checked_grid_and_names_the_deadline_left() {
 fn wait_screen_leading_puts_the_lead_before_the_wait_and_the_screen() {
     let clock = Box::leak(Box::new(fakes::clock::FakeClock::new()));
     let deadline = Deadline::on(&**clock);
-    let terminal = open(80, 24);
+    let mut terminal = open(80, 24);
     let main = fs::File::from(terminal.main);
     let mut run = Run::attach(main, 80, 24, deadline);
+    terminal
+        .terminal
+        .write_all(b"screen wait baseline")
+        .unwrap();
+    let mark = run.wait_bytes_any(b"screen wait baseline", "the baseline marker");
     // No code under test waits on the clock here; the clock only ages the Deadline (ruling 6179406086).
     #[allow(
         clippy::disallowed_methods,
@@ -1542,7 +1550,7 @@ fn wait_screen_leading_puts_the_lead_before_the_wait_and_the_screen() {
             .unwrap_or_default()
     };
     let led = panic_text(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-        || run.wait_screen_leading("the needle", |_| false, || "the lead; ".to_owned()),
+        || run.wait_screen_leading(mark, "the needle", |_| false, || "the lead; ".to_owned()),
     )));
     assert!(
         led.starts_with("the lead; waited until the deadline for the needle (deadline had "),
@@ -1553,7 +1561,7 @@ fn wait_screen_leading_puts_the_lead_before_the_wait_and_the_screen() {
         "the deadline and the screen dump follow: {led:?}"
     );
     let plain = panic_text(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-        || run.wait_screen("the needle", |_| false),
+        || run.wait_screen(mark, "the needle", |_| false),
     )));
     assert!(
         plain.starts_with("waited until the deadline for the needle (deadline had "),

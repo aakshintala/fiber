@@ -644,9 +644,10 @@ fn a_vendor_session_with_a_scripted_reviewer_reads_no_scripted_credential() {
     setup.provider(&server);
     script(&setup, "r.json", &json!({"steps": [{"text": "allow"}]}));
     reviewed_by_script(&setup, json!({"model": "fake/m"}));
+    let request_mark = server.mark();
     let run = fiber(&setup, &["ask", "hi"]);
     assert_eq!(run.code, Some(0), "{}", run.stderr);
-    assert_eq!(server.requests().len(), 2);
+    assert_eq!(server.requests_since(&request_mark).len(), 2);
     let models: Vec<&str> = run
         .of("usage_recorded")
         .iter()

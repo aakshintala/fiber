@@ -103,17 +103,19 @@ fn context_after_cd_shows_the_total_against_the_inherited_window() {
     );
     // The first frame draws the input line; its title proves the input
     // reader runs before the prompt goes out.
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_1 = run.ready();
     // The prompt starts the old session in the launch workspace.
-    let from = run.output().len();
-    run.write(b"say hi\r");
-    run.turn_finished(from);
+    let __pty_mark_2 = run.write(b"say hi\r");
+    let __pty_mark_3 = run.turn_finished(__pty_mark_2);
     // The terminal emits a complete frame after `/cd`; the log gate
     // confirms the move ended the old session with `moved`.
-    let cd_from = run.output().len();
-    run.write(b"/cd ../c\r");
-    run.wait_bytes(cd_from, b"\x1b[?2026l", "the completed frame after `/cd`");
+    let __pty_mark_4 = run.write(b"/cd ../c\r");
+    let __pty_mark_5 = run.wait_bytes(
+        __pty_mark_4,
+        b"\x1b[?2026l",
+        "the completed frame after `/cd`",
+    );
     let (old, child) = until_moved(&setup);
     assert_ne!(old, child, "the move names a new session");
     // The switched terminal answers `/pwd` with the target workspace, as
@@ -124,38 +126,46 @@ fn context_after_cd_shows_the_total_against_the_inherited_window() {
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    let pwd_from = run.output().len();
-    run.write(b"/pwd\r");
+    let __pty_mark_6 = run.write(b"/pwd\r");
     run.wait_bytes(
-        pwd_from,
+        __pty_mark_6,
         recorded.as_bytes(),
         "the attached child's workspace notice",
     );
-    run.wait_screen("the attached child's workspace notice", |grid| {
-        grid.contents.contains(&recorded)
-    });
+    run.wait_screen(
+        __pty_mark_6,
+        "the attached child's workspace notice",
+        |grid| grid.contents.contains(&recorded),
+    );
     // One answered prompt in the moved child, whose log holds usage but
     // no `preamble_built` of its own.
-    let from = run.output().len();
-    run.write(b"say hi after cd\r");
-    run.turn_finished(from);
+    let __pty_mark_7 = run.write(b"say hi after cd\r");
+    let __pty_mark_8 = run.turn_finished(__pty_mark_7);
     // The breakdown shows the total against the inherited window, not
     // the first-request placeholder.
-    run.write(b"/context\r");
-    run.wait_screen("the context total against the inherited window", |grid| {
-        grid.contents.contains("Largest tool results")
-            && grid.contents.contains("of the 100k window")
-            && grid.contents.contains("tokens")
-            && !grid
-                .contents
-                .contains("The context shows after the session's first request.")
-            && !grid.contents.contains("automatic compaction")
-            && !grid.contents.contains("compaction 70k")
-    });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the primary screen with the resume line", |grid| {
-        !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
-    });
+    let __pty_mark_9 = run.write(b"/context\r");
+    run.wait_screen(
+        __pty_mark_9,
+        "the context total against the inherited window",
+        |grid| {
+            grid.contents.contains("Largest tool results")
+                && grid.contents.contains("of the 100k window")
+                && grid.contents.contains("tokens")
+                && !grid
+                    .contents
+                    .contains("The context shows after the session's first request.")
+                && !grid.contents.contains("automatic compaction")
+                && !grid.contents.contains("compaction 70k")
+        },
+    );
+    let __pty_mark_10 = run.write(b"\x03\x03\r");
+    run.wait_screen(
+        __pty_mark_10,
+        "the primary screen with the resume line",
+        |grid| {
+            !grid.alternate_screen && !grid.hide_cursor && grid.contents.contains("fiber resume")
+        },
+    );
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }

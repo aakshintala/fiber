@@ -25,7 +25,7 @@ use fakes::{ProviderServer, Response};
 use insta::assert_snapshot;
 use serde_json::json;
 use support::journey::grid_text;
-use support::pty::{Cell, Colour, Grid, Run};
+use support::pty::{Cell, Colour, Grid, Mark, Run};
 use support::{Setup, TRUECOLOUR, write_json};
 
 /// A turn card's background in truecolour.
@@ -63,24 +63,24 @@ fn allow(setup: &Setup) {
 
 /// The binary started and prompted, returning the run and the output
 /// length the turn's end is waited on.
-fn started(setup: &Setup) -> (Run, usize) {
+fn started(setup: &Setup) -> (Run, Mark) {
     let mut run = Run::spawn(setup, 160, 48, &[], &TRUECOLOUR);
     run.ready();
-    run.write(b"go\r");
-    let from = run.output().len();
+    let from = run.write(b"go\r");
     (run, from)
 }
 
 /// Answers any approval, then waits for the reply `done`.
-fn finish(run: &mut Run, done: &str) {
+fn finish(run: &mut Run, from: Mark, done: &str) {
+    let mut mark = from;
     loop {
-        let grid = run.wait_screen("approval or done", |grid| {
+        let grid = run.wait_screen(mark, "approval or done", |grid| {
             grid.contents.contains("Allow once") || grid.contents.contains(done)
         });
         if grid.contents.contains(done) {
             return;
         }
-        run.write(b"\r");
+        mark = run.write(b"\r");
     }
 }
 
@@ -100,8 +100,8 @@ fn first_output_number(grid: &Grid) -> Option<u16> {
 }
 
 /// A click at cell (`x`, `y`).
-fn click(run: &mut Run, x: u16, y: u16) {
-    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes());
+fn click(run: &mut Run, x: u16, y: u16) -> Mark {
+    run.write(format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1).as_bytes())
 }
 
 /// The ledger row whose kind cell reads `kind` followed by `target`.
@@ -148,13 +148,13 @@ fn open_ledger(run: &mut Run) -> (Grid, u16) {
     // Each fixture's one scripted call produces `THOUGHT` or
     // `FETCH_THOUGHT`; wait for its row before Ctrl+O, which is dropped
     // when there is no thought to open.
-    run.wait_screen("the scripted call's thought", |grid| {
+    run.wait_screen_any("the scripted call's thought", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains(THOUGHT) || row.contains(FETCH_THOUGHT))
     });
-    run.write(b"\x0f");
-    let grid = run.wait_screen("the open ledger", |grid| {
+    let __pty_mark_5 = run.write(b"\x0f");
+    let grid = run.wait_screen(__pty_mark_5, "the open ledger", |grid| {
         grid.rows.iter().any(|row| row.contains("+ Thought: Doing"))
     });
     let y = find_row(&grid.rows, "thought ").expect("the group row");
@@ -164,12 +164,12 @@ fn open_ledger(run: &mut Run) -> (Grid, u16) {
 
 /// Clicks the ledger row (`kind`, `target`) and waits for `marker`.
 fn open_call(run: &mut Run, gutter: u16, kind: &str, target: &str, marker: &str) -> Grid {
-    let grid = run.wait_screen("the open ledger", |grid| {
+    let grid = run.wait_screen_any("the open ledger", |grid| {
         grid.rows.iter().any(|row| row.contains("+ Thought: Doing"))
     });
     let row = ledger_row(&grid, gutter, kind, target);
     click(run, gutter + 10, row);
-    run.wait_screen("the opened call", |grid| {
+    run.wait_screen_any("the opened call", |grid| {
         grid.rows.iter().any(|row| row.contains(marker))
     })
 }
@@ -181,10 +181,10 @@ fn open_call(run: &mut Run, gutter: u16, kind: &str, target: &str, marker: &str)
 /// position in that grid is final. The row and click coordinates derive
 /// from that same grid.
 fn open_view_by_click(run: &mut Run) -> Grid {
-    run.wait_screen("the more row", |grid| {
+    run.wait_screen_any("the more row", |grid| {
         grid.rows.iter().any(|row| row.contains("more lines"))
     });
-    let grid = run.wait_screen("the settled opened call", |grid| {
+    let grid = run.wait_screen_any("the settled opened call", |grid| {
         grid.rows.iter().any(|row| row.contains("more lines"))
             && grid.contents.contains("completed")
     });
@@ -233,7 +233,7 @@ fn a_cut_shell_call_pages_to_the_end_with_both_markers() {
     config(&setup);
     allow(&setup);
     let (mut run, from) = started(&setup);
-    finish(&mut run, "Done.");
+    finish(&mut run, from, "Done.");
     run.turn_finished(from);
     let (_grid, gutter) = open_ledger(&mut run);
     open_call(&mut run, gutter, "shell", "awk", "exit 0");
@@ -243,7 +243,7 @@ fn a_cut_shell_call_pages_to_the_end_with_both_markers() {
     // Following pages to the end: the resume marker draws at the tail.
     // (The head page's end marker pages out of the three-page window, as
     // scrolling back up shows.)
-    let grid = run.wait_screen("the settled call view", |grid| {
+    let grid = run.wait_screen_any("the settled call view", |grid| {
         settled_call_view(&grid.rows)
     });
 
@@ -253,8 +253,7 @@ fn a_cut_shell_call_pages_to_the_end_with_both_markers() {
     // the ledger's thought behind the view never does.
     scoped_search(&mut run, "1 of 1");
     // `y` copies the call's whole output text as the tool returned it.
-    let from = run.output().len();
-    run.write(b"y");
+    let from = run.write(b"y");
     assert_eq!(copied_text(&mut run, from), shell_output());
     // Scrolling back up shows the head page's end marker again.
     let grid = scrolled_to_end_marker(&mut run, grid);
@@ -267,7 +266,7 @@ fn a_cut_shell_call_pages_to_the_end_with_both_markers() {
     // Esc returns with the call's row still focused: Enter opens the
     // view again.
     esc_keeps_call_focus(&mut run, "── the model's view resumes ──");
-    run.write(b"\x03\x03\r");
+    let __pty_mark_7 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -481,16 +480,16 @@ fn any_marked(grid: &Grid) -> bool {
 /// rescan lands. Both fixtures contain `TAIL` only in the output, so
 /// the count stays one even though the shell command is also in the view.
 fn scoped_search(run: &mut Run, hit: &str) {
-    run.write(b"\x06TAIL");
-    let grid = run.wait_screen("the scoped tail hit", |grid| {
+    let __pty_mark_8 = run.write(b"\x06TAIL");
+    let grid = run.wait_screen(__pty_mark_8, "the scoped tail hit", |grid| {
         tail_row_marked(grid) && grid.rows.iter().any(|row| row.contains(hit))
     });
     assert!(
         grid.rows.iter().any(|row| row.contains(hit)),
         "the tail hit counts {hit}"
     );
-    run.write(b"\x7f\x7f\x7f\x7fDoing");
-    let grid = run.wait_screen("the scoped miss", |grid| {
+    let __pty_mark_9 = run.write(b"\x7f\x7f\x7f\x7fDoing");
+    let grid = run.wait_screen(__pty_mark_9, "the scoped miss", |grid| {
         !any_marked(grid) && grid.rows.iter().any(|row| row.contains("no matches"))
     });
     assert!(
@@ -499,8 +498,8 @@ fn scoped_search(run: &mut Run, hit: &str) {
     );
     // Esc closes the find bar; the view stays open on its footer, and
     // the next `y` copies instead of typing into the bar.
-    run.write(b"\x1b[27u");
-    run.wait_screen("the closed find bar", |grid| {
+    let __pty_mark_10 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_10, "the closed find bar", |grid| {
         grid.rows.iter().any(|row| {
             row.contains("↑↓/PgUp/PgDn scroll · Ctrl+F search · y copy call · Esc close")
         })
@@ -539,13 +538,16 @@ fn base64_decode(text: &str) -> Vec<u8> {
 }
 
 /// The clipboard text the child wrote through OSC 52 after `from`.
-fn copied_text(run: &mut Run, from: usize) -> String {
+fn copied_text(run: &mut Run, from: Mark) -> String {
     let start = run.wait_bytes(from, b"\x1b]52;c;", "the OSC 52 copy");
     // The wait ends at the needle's end, so the payload stops one byte
     // before the closing bell.
-    let end = run.wait_bytes(start, b"\x07", "the end of the OSC 52 copy") - 1;
+    let end = run
+        .wait_bytes(start, b"\x07", "the end of the OSC 52 copy")
+        .byte()
+        - 1;
     let output = run.output();
-    let payload = std::str::from_utf8(&output[start..end]).unwrap();
+    let payload = std::str::from_utf8(&output[start.byte()..end]).unwrap();
     String::from_utf8(base64_decode(payload)).unwrap()
 }
 
@@ -563,9 +565,9 @@ fn scrolled_to_end_marker(run: &mut Run, grid: Grid) -> Grid {
         }
         // The first PageUp moves selection to the top of the visible
         // window; the second scrolls that window upward.
-        run.write(b"\x1b[5~");
-        run.write(b"\x1b[5~");
-        grid = run.wait_screen("the scrolled view", |grid| {
+        let __pty_mark_11 = run.write(b"\x1b[5~");
+        let __pty_mark_12 = run.write(b"\x1b[5~");
+        grid = run.wait_screen(__pty_mark_12, "the scrolled view", |grid| {
             grid.rows
                 .iter()
                 .any(|row| row.contains("── end of the model's view ──"))
@@ -579,8 +581,8 @@ fn scrolled_to_end_marker(run: &mut Run, grid: Grid) -> Grid {
 /// Closes the view with Esc and proves the call's row kept focus:
 /// Enter opens the view again on its `marker`.
 fn esc_keeps_call_focus(run: &mut Run, marker: &str) {
-    run.write(b"\x1b[27u");
-    let grid = run.wait_screen("the opened call after Esc", |grid| {
+    let __pty_mark_13 = run.write(b"\x1b[27u");
+    let grid = run.wait_screen(__pty_mark_13, "the opened call after Esc", |grid| {
         grid.rows.iter().any(|row| row.contains("more lines"))
     });
     let row = find_row(&grid.rows, "more lines").expect("the more row after Esc");
@@ -588,15 +590,15 @@ fn esc_keeps_call_focus(run: &mut Run, marker: &str) {
         (0..grid.size().0).any(|x| grid.cell(x, row).inverse),
         "the call row stays focused after Esc: {grid:?}"
     );
-    run.write(b"\r");
+    let __pty_mark_14 = run.write(b"\r");
     // Enter reopens the view on the focused call row: its top row
     // draws first, then following pages to the tail marker.
-    run.wait_screen("the reopened view", |grid| {
+    run.wait_screen(__pty_mark_14, "the reopened view", |grid| {
         grid.rows.iter().any(|row| {
             row.contains("↑↓/PgUp/PgDn scroll · Ctrl+F search · y copy call · Esc close")
         })
     });
-    run.wait_screen("the reopened tail", |grid| {
+    run.wait_screen(__pty_mark_14, "the reopened tail", |grid| {
         grid.rows.iter().any(|row| row.contains(marker))
     });
 }
@@ -654,7 +656,7 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
     config(&setup);
     allow(&setup);
     let (mut run, from) = started(&setup);
-    finish(&mut run, "F0800");
+    finish(&mut run, from, "F0800");
     run.turn_finished(from);
     // Scroll the conversation up until its thought row shows: each step
     // must move the rows, so a step that would sit on the top clamp fails
@@ -662,35 +664,39 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
     // above the viewport, the first filler row's downward motion proves the
     // step moved the rows. The marker itself is recorded after the call
     // opens below.
-    let mut prev = run.wait_screen("the conversation before the wheel", |grid| {
+    let mut prev = run.wait_screen_any("the conversation before the wheel", |grid| {
         find_row(&grid.rows, "F0800").is_some() && find_row(&grid.rows, THOUGHT).is_none()
     });
     let mut scrolled = false;
     for _ in 0..6 {
-        run.write(WHEEL_UP);
-        let grid = run.wait_screen("the thought row scrolling into view", |next| {
-            match (
-                find_row(&prev.rows, THOUGHT),
-                find_row(&next.rows, THOUGHT),
-                find_row(&prev.rows, FILLER_FIRST),
-                find_row(&next.rows, FILLER_FIRST),
-            ) {
-                // The thought row arrived, or it moved down on screen.
-                (None, Some(_), _, _) => true,
-                (Some(before), Some(after), _, _) if after > before => true,
-                // The thought row left the viewport: fail the wait instead
-                // of masking a focus loss behind filler motion.
-                (Some(_), None, _, _) => false,
-                // Still hidden, but the first filler row moved down, arrived
-                // from above, or left below: each proves the wheel step moved
-                // the rows toward the thought row.
-                (None, None, Some(before), Some(after)) if after > before => true,
-                (None, None, None, Some(_)) | (None, None, Some(_), None) => true,
-                // No movement on screen: fail the wait instead of settling
-                // short at the top clamp.
-                _ => false,
-            }
-        });
+        let __pty_mark_15 = run.write(WHEEL_UP);
+        let grid = run.wait_screen(
+            __pty_mark_15,
+            "the thought row scrolling into view",
+            |next| {
+                match (
+                    find_row(&prev.rows, THOUGHT),
+                    find_row(&next.rows, THOUGHT),
+                    find_row(&prev.rows, FILLER_FIRST),
+                    find_row(&next.rows, FILLER_FIRST),
+                ) {
+                    // The thought row arrived, or it moved down on screen.
+                    (None, Some(_), _, _) => true,
+                    (Some(before), Some(after), _, _) if after > before => true,
+                    // The thought row left the viewport: fail the wait instead
+                    // of masking a focus loss behind filler motion.
+                    (Some(_), None, _, _) => false,
+                    // Still hidden, but the first filler row moved down, arrived
+                    // from above, or left below: each proves the wheel step moved
+                    // the rows toward the thought row.
+                    (None, None, Some(before), Some(after)) if after > before => true,
+                    (None, None, None, Some(_)) | (None, None, Some(_), None) => true,
+                    // No movement on screen: fail the wait instead of settling
+                    // short at the top clamp.
+                    _ => false,
+                }
+            },
+        );
         if find_row(&grid.rows, THOUGHT).is_some() {
             scrolled = true;
             break;
@@ -717,8 +723,8 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
         let mut prev = opened;
         let mut found = None;
         for _ in 0..6 {
-            run.write(WHEEL_DOWN);
-            let next = run.wait_screen("the more row scrolling into view", |next| {
+            let mark = run.write(WHEEL_DOWN);
+            let next = run.wait_screen(mark, "the more row scrolling into view", |next| {
                 prev.rows != next.rows
             });
             if next.rows.iter().any(|row| row.contains("more lines")) {
@@ -733,13 +739,13 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
     // more row below misses, so the view never opens.
     // settled: the turn finished (turn_finished); the loop appends the no_model notice before the escalation it explains (reviewer.rs no_model_notice), so it is drawn by now or never
     let grid = if find_row(&grid.rows, "no_model").is_some() {
-        run.click_where("the reviewer notice dismiss cross", |frame| {
+        let mark = run.click_where("the reviewer notice dismiss cross", |frame| {
             let notice_row = find_row(&frame.rows, "no_model")?;
             let notice_text = row_text(frame, notice_row);
             let dismiss_x = notice_text.find('✕')? as u16;
             Some((dismiss_x, notice_row))
         });
-        run.wait_screen("the dismissed notice", |grid| {
+        run.wait_screen(mark, "the dismissed notice", |grid| {
             grid.rows.iter().all(|row| !row.contains("no_model"))
         })
     } else {
@@ -755,17 +761,17 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
     let row = find_row(&grid.rows, "more lines").expect("the more row");
     let text = row_text(&grid, row);
     let x = text.find("more lines").unwrap_or(20) as u16 + 1;
-    click(&mut run, x, row);
+    let view_mark = click(&mut run, x, row);
     // The view follows to the resume marker at the tail.
-    run.wait_screen("the call's view", |grid| {
+    run.wait_screen(view_mark, "the call's view", |grid| {
         grid.rows
             .iter()
             .any(|row| row.contains("── the model's view resumes ──"))
     });
     // Two PageUps move from the held tail window toward the call's head.
     let marker = "── end of the model's view ──";
-    run.write(b"\x1b[5~");
-    run.write(b"\x1b[5~");
+    let __pty_mark_17 = run.write(b"\x1b[5~");
+    let __pty_mark_18 = run.write(b"\x1b[5~");
     // PageUp moves one screen of the view's visible rows
     // (`docs/tui.md`, "Rules"), not one terminal screen. Here the 48-row
     // terminal leaves 41 view rows after the five-row input box and the
@@ -775,6 +781,7 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
     // Keep this value independent of the grid being checked.
     let settled = 36;
     run.wait_screen(
+        __pty_mark_18,
         "the paged-up view settles on output 036 with its end marker",
         |grid| {
             first_output_number(grid) == Some(settled)
@@ -786,10 +793,10 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
     // page replies cannot change which surface owns this coordinate.
     // Three steps move nine displayed rows, eight of them numbered output
     // rows because the first step passes the end marker.
-    run.write(WHEEL_DOWN);
-    run.write(WHEEL_DOWN);
-    run.write(WHEEL_DOWN);
-    let grid = run.wait_screen("the wheeled view", |grid| {
+    let __pty_mark_19 = run.write(WHEEL_DOWN);
+    let __pty_mark_20 = run.write(WHEEL_DOWN);
+    let __pty_mark_21 = run.write(WHEEL_DOWN);
+    let grid = run.wait_screen(__pty_mark_21, "the wheeled view", |grid| {
         first_output_number(grid) == Some(settled + 8)
     });
     assert_eq!(
@@ -799,8 +806,8 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
     );
     // Esc returns to the opened call with its row still focused: the
     // conversation's scroll is exactly where the wheel found it.
-    run.write(b"\x1b[27u");
-    let grid = run.wait_screen("the opened call after Esc", |grid| {
+    let __pty_mark_22 = run.write(b"\x1b[27u");
+    let grid = run.wait_screen(__pty_mark_22, "the opened call after Esc", |grid| {
         grid.rows.iter().any(|row| row.contains("more lines"))
     });
     assert_eq!(
@@ -808,7 +815,7 @@ fn wheel_over_a_call_view_scrolls_the_view_not_the_conversation() {
         top_marker,
         "the wheel over the view left the conversation's scroll"
     );
-    run.write(b"\x03\x03\r");
+    let __pty_mark_23 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -874,7 +881,7 @@ fn a_head_only_fetch_cut_pages_with_one_marker() {
     config(&setup);
     allow_fetch(&setup, &site);
     let (mut run, from) = started(&setup);
-    finish(&mut run, "Done.");
+    finish(&mut run, from, "Done.");
     run.turn_finished(from);
     let (_grid, gutter) = open_ledger(&mut run);
     // The inline call opens on its more row: the 90-line body exceeds the
@@ -885,7 +892,7 @@ fn a_head_only_fetch_cut_pages_with_one_marker() {
     // end through `artifact_page`, where the tail lands with no resume
     // marker: only the head was kept.
     open_view_by_click(&mut run);
-    let grid = run.wait_screen("the call's view", |grid| {
+    let grid = run.wait_screen_any("the call's view", |grid| {
         grid.rows.iter().any(|row| row.contains("TAIL"))
     });
     assert_view_chrome(&grid, "Fetch", &url, false);
@@ -897,8 +904,7 @@ fn a_head_only_fetch_cut_pages_with_one_marker() {
     // ledger's thought behind the view counts never.
     scoped_search(&mut run, "1 of 1");
     // `y` copies the call's whole output text as the tool returned it.
-    let from = run.output().len();
-    run.write(b"y");
+    let from = run.write(b"y");
     assert_eq!(copied_text(&mut run, from), fetch_output(&url, &body));
     // Scrolling back up shows the head page's end marker, and no resume
     // marker: the cut kept the head only.
@@ -919,7 +925,7 @@ fn a_head_only_fetch_cut_pages_with_one_marker() {
     // Esc returns with the call's row still focused: Enter opens the
     // view again.
     esc_keeps_call_focus(&mut run, "TAIL");
-    run.write(b"\x03\x03\r");
+    let __pty_mark_25 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }

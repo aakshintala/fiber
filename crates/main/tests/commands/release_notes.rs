@@ -54,8 +54,8 @@ fn terminal(setup: &support::Setup, proxy: &fakes::ConnectProxy) -> support::pty
 /// Quits to a clean exit: the primary screen is back and the process
 /// ends 0.
 fn quit(mut run: support::pty::Run) {
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored terminal", |grid| {
+    let __pty_mark_1 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_1, "the restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let finished = run.wait();
@@ -76,12 +76,12 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
     let proxy = fakes::ConnectProxy::start().unwrap();
     let setup = support::Setup::new();
     let mut run = terminal(&setup, &proxy);
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
-    run.wait_bytes(0, support::pty::MOTION, "mouse motion enabled");
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_2 = run.ready();
+    let __pty_mark_3 = run.wait_bytes_any(support::pty::MOTION, "mouse motion enabled");
     let baseline = proxy.connects().len();
-    run.write(b"/release-notes\r");
-    let no_notes = run.wait_screen("the no-notes view", |grid| {
+    let __pty_mark_4 = run.write(b"/release-notes\r");
+    let no_notes = run.wait_screen(__pty_mark_4, "the no-notes view", |grid| {
         grid.contents.contains("No notes for this version")
             && !rows_with(grid, contract::releases::RELEASES).is_empty()
     });
@@ -92,14 +92,12 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
         "the releases url draws"
     );
     // Esc returns to home; reopening shows the view again.
-    run.write(b"\x1b[27u");
-    run.wait_screen("home again", |grid| {
+    let __pty_mark_5 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_5, "home again", |grid| {
         !grid.contents.contains("Release notes")
     });
-    let from = run.output().len();
-    run.write(b"/release-notes\r");
-    run.wait_bytes(from, FRAME_END, "the reopened frame");
-    run.wait_screen("the reopened view", |grid| {
+    let __pty_mark_6 = run.write(b"/release-notes\r");
+    run.wait_screen(__pty_mark_6, "the reopened view", |grid| {
         grid.contents.contains("No notes for this version")
             && grid.rows.first().is_some_and(|header| {
                 header.contains("Release notes")
@@ -108,11 +106,9 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
             })
             && grid.rows.iter().any(|row| row.contains("Esc close"))
     });
-    // The `FRAME_END` close marker above is the click's readiness signal
-    // (`docs/testing/screens.md`, "Screens"): it proves the reopened
-    // frame drew after the input, and the wait checks its title and footer
-    // before the pointer input.
-    run.click_where("the release-notes Esc close footer", |grid| {
+    // The settled grid proves the reopened frame drew after the input and
+    // checks its title and footer before the pointer input.
+    let close_mark = run.click_where("the release-notes Esc close footer", |grid| {
         let (y, row) = grid
             // settled: "the reopened view" checks this footer; click_where frame-locks the target.
             .rows
@@ -123,16 +119,16 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
         let x = u16::try_from(row[..start].chars().count()).ok()?;
         Some((x, u16::try_from(y).ok()?))
     });
-    run.wait_screen("the closed view", |grid| {
+    run.wait_screen(close_mark, "the closed view", |grid| {
         !grid.contents.contains("Release notes")
     });
     // A child-backed resize keeps the view reachable.
-    run.write(b"/release-notes\r");
-    run.wait_screen("the view before resize", |grid| {
+    let __pty_mark_8 = run.write(b"/release-notes\r");
+    run.wait_screen(__pty_mark_8, "the view before resize", |grid| {
         grid.contents.contains("No notes for this version")
     });
     run.resize(100, 28);
-    let resized = run.wait_screen("the view after resize", |grid| {
+    let resized = run.wait_screen(__pty_mark_8, "the view after resize", |grid| {
         grid.contents.contains("No notes for this version")
             && !rows_with(grid, contract::releases::RELEASES).is_empty()
     });
@@ -164,11 +160,6 @@ fn release_notes_show_the_stub_view_with_the_url_and_make_no_request() {
 /// A long-notes source at the exact running version, with a tail
 /// sentinel per entry: bullets, a paragraph and an unbroken url.
 static SYNTHETIC: &str = "# Changelog\n\n## 0.0.1\n\n### New features\n\n- First synthetic bullet, long enough to wrap several times across the narrow screen, ending with the sentinel synthetic-bullet-one-tail.\n- Second synthetic bullet, also long enough to wrap several times across the narrow screen, ending with the sentinel synthetic-bullet-two-tail.\n\nA synthetic paragraph running long enough to wrap across several rows at this width, ending with the sentinel synthetic-para-tail.\n\nhttps://example.com/synthetic/long/path/with/no/spaces/that/the/wrapper/must/split/ending-with-synthetic-url-tail\n";
-
-/// A completed frame's end: synchronized output's close marker, which the
-/// TUI brackets every frame with. Waiting for it after an input proves the
-/// frame drew instead of matching a stale grid.
-const FRAME_END: &[u8] = b"\x1b[?2026l";
 
 /// Reads hub lines until `feed` and `recent` both arrived: home's
 /// one-shot startup burst, sent once the link is up. Bounded by the
@@ -267,17 +258,17 @@ fn synthetic_long_notes_wrap_and_page_on_a_narrow_pty() {
             done.send(code).unwrap_or(());
         })
         .unwrap();
-    run.wait_screen("the first frame", |grid| grid.contents.contains("›"));
-    run.ready();
+    run.wait_screen_any("the first frame", |grid| grid.contents.contains("›"));
+    let __pty_mark_9 = run.ready();
     // Home's one-shot `feed` and `recent` burst: only the test's own
     // actions may write after it.
     wait_home_burst(&mut hub, deadline);
-    run.write(b"/release-notes\r");
-    run.wait_screen("the notes view", |grid| {
+    let __pty_mark_10 = run.write(b"/release-notes\r");
+    run.wait_screen(__pty_mark_10, "the notes view", |grid| {
         grid.contents.contains("Release notes")
     });
     // The bullet draws its accent marker with hanging continuations.
-    let mut prev = run.wait_screen("the wrapped bullet", |grid| {
+    let mut prev = run.wait_screen(__pty_mark_10, "the wrapped bullet", |grid| {
         grid.rows.iter().any(|row| row.contains("• "))
             && grid.rows.iter().any(|row| row.starts_with("  "))
     });
@@ -296,21 +287,21 @@ fn synthetic_long_notes_wrap_and_page_on_a_narrow_pty() {
             if prev.rows.join("").contains(tail) {
                 break;
             }
-            run.write(b"\x1b[6~");
-            run.write(b"\x1b[6~");
-            prev = run.wait_screen("the page frame", |next| {
+            let __pty_mark_11 = run.write(b"\x1b[6~");
+            let __pty_mark_12 = run.write(b"\x1b[6~");
+            prev = run.wait_screen(__pty_mark_12, "the page frame", |next| {
                 next.rows != prev.rows || next.rows.join("").contains(tail)
             });
         }
         assert!(prev.rows.join("").contains(tail), "paging reaches {tail}");
     }
     // Esc returns home; reopening shows the view again.
-    run.write(b"\x1b[27u");
-    run.wait_screen("home again", |grid| {
+    let __pty_mark_13 = run.write(b"\x1b[27u");
+    run.wait_screen(__pty_mark_13, "home again", |grid| {
         !grid.contents.contains("Release notes")
     });
-    run.write(b"/release-notes\r");
-    run.wait_screen("the reopened view", |grid| {
+    let __pty_mark_14 = run.write(b"/release-notes\r");
+    run.wait_screen(__pty_mark_14, "the reopened view", |grid| {
         // Reopening starts at the top: the first bullet's tail shows
         // with no paging.
         grid.contents.contains("synthetic-bullet-one-tail")
@@ -323,8 +314,8 @@ fn synthetic_long_notes_wrap_and_page_on_a_narrow_pty() {
         "the notes sent nothing to the hub: {:?}",
         String::from_utf8_lossy(&hub_bytes)
     );
-    run.write(b"\x03\x03\r");
-    run.wait_screen("the restored terminal", |grid| {
+    let __pty_mark_15 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_15, "the restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     let code = deadline

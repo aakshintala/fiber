@@ -53,9 +53,8 @@ fn configure(setup: &Setup) {
 fn turn(setup: &Setup) -> Run {
     let mut run = Run::spawn(setup, 160, 48, &[], &[]);
     run.ready(); // Existing mode/first-frame signal, not a grid match.
-    let from = run.output().len();
-    run.write(b"run the tool\r");
-    run.turn_finished(from);
+    let __pty_mark_1 = run.write(b"run the tool\r");
+    let __pty_mark_2 = run.turn_finished(__pty_mark_1);
     run
 }
 
@@ -63,8 +62,8 @@ fn turn(setup: &Setup) -> Run {
 /// earlier byte was read, so the assertions below see the keystroke's
 /// final state.
 fn marked(run: &mut Run, marker: &str) -> support::pty::Grid {
-    run.write(marker.as_bytes());
-    run.wait_screen("the typed marker", |grid| {
+    let __pty_mark_3 = run.write(marker.as_bytes());
+    run.wait_screen(__pty_mark_3, "the typed marker", |grid| {
         grid.rows.iter().any(|row| row.contains(marker))
     })
 }
@@ -72,12 +71,12 @@ fn marked(run: &mut Run, marker: &str) -> support::pty::Grid {
 fn quit(mut run: Run, marker: &str) {
     // The marker sits in the draft: one Ctrl+C clears it, and the usual
     // sequence quits from the empty box.
-    run.write(b"\x03");
-    run.wait_screen("cleared draft", |grid| {
+    let __pty_mark_4 = run.write(b"\x03");
+    run.wait_screen(__pty_mark_4, "cleared draft", |grid| {
         !grid.rows.iter().any(|row| row.contains(marker))
     });
-    run.write(b"\x03\x03\r");
-    run.wait_screen("restored terminal", |grid| {
+    let __pty_mark_5 = run.write(b"\x03\x03\r");
+    run.wait_screen(__pty_mark_5, "restored terminal", |grid| {
         !grid.alternate_screen && !grid.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));
@@ -93,7 +92,7 @@ fn run_binding_suppresses_toggle_ledgers_without_notice() {
         "fiber.key('ctrl+o', { timeout = 100, run = function() return true end })",
     );
     let mut run = turn(&setup);
-    run.write(b"\x0f");
+    let __pty_mark_6 = run.write(b"\x0f");
     let grid = marked(&mut run, "zz");
     // Ledgers stay closed: the tool output draws only in the ledger rows
     // the toggle would open.
@@ -129,7 +128,7 @@ fn unbound_key(with_extension: bool) {
         );
     }
     let mut run = turn(&setup);
-    run.write(b"\x19");
+    let __pty_mark_7 = run.write(b"\x19");
     let grid = marked(&mut run, "zz");
     assert!(
         grid.rows.iter().any(|row| row.contains("Complete.")),

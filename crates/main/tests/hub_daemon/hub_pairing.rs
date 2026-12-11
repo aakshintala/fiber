@@ -82,7 +82,7 @@ fn hub_pair_on_a_terminal_draws_a_qr_code() {
         ],
         &[],
     );
-    let grid = terminal.wait_screen("the code and the QR quiet zone", |grid| {
+    let grid = terminal.wait_screen_any("the code and the QR quiet zone", |grid| {
         let text = &grid.contents;
         let first = text.lines().next().unwrap_or("").trim();
         first.len() == 10

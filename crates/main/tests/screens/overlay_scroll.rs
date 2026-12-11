@@ -34,16 +34,16 @@ fn feedback_fallback_scrolls_to_the_last_row_with_fixed_title_and_footer() {
     let setup = setup();
     let mut run = Run::spawn(&setup, 80, 24, &[], &[("TERM", "xterm-256color")]);
     // The end of the first frame proves the input reader is running.
-    run.ready();
+    let __pty_mark_1 = run.ready();
 
     let description = "a".repeat(8192);
     let mut paste = Vec::with_capacity(description.len().saturating_add(32));
     paste.extend_from_slice(b"\x1b[200~/feedback ");
     paste.extend_from_slice(description.as_bytes());
     paste.extend_from_slice(b"\x1b[201~\r");
-    run.write(&paste);
+    let __pty_mark_2 = run.write(&paste);
 
-    run.wait_screen("feedback at the top of its body", |screen| {
+    run.wait_screen(__pty_mark_2, "feedback at the top of its body", |screen| {
         screen.rows.iter().any(|row| row.contains("Feedback"))
             && screen.rows.iter().any(|row| row.contains("Wrote"))
             && screen
@@ -62,8 +62,8 @@ fn feedback_fallback_scrolls_to_the_last_row_with_fixed_title_and_footer() {
     });
 
     // Page repeatedly without sleeping; each stroke is a regular TUI key.
-    run.write(&b"\x1b[6~".repeat(64));
-    run.wait_screen("the final feedback body row", |screen| {
+    let __pty_mark_3 = run.write(&b"\x1b[6~".repeat(64));
+    run.wait_screen(__pty_mark_3, "the final feedback body row", |screen| {
         screen.rows.iter().any(|row| row.contains("Feedback"))
             && screen
                 .rows
@@ -82,14 +82,18 @@ fn feedback_fallback_scrolls_to_the_last_row_with_fixed_title_and_footer() {
             })
     });
 
-    run.write(b"\x1b[27u");
-    run.wait_screen("feedback closes with an empty draft", |screen| {
-        !screen.rows.iter().any(|row| row.contains("Feedback"))
-            && !screen.rows.iter().any(|row| row.contains("[Pasted text"))
-            && !screen.rows.iter().any(|row| row.contains("/feedback"))
-    });
-    run.write(b"/quit\r");
-    run.wait_screen("the terminal is restored", |screen| {
+    let __pty_mark_4 = run.write(b"\x1b[27u");
+    run.wait_screen(
+        __pty_mark_4,
+        "feedback closes with an empty draft",
+        |screen| {
+            !screen.rows.iter().any(|row| row.contains("Feedback"))
+                && !screen.rows.iter().any(|row| row.contains("[Pasted text"))
+                && !screen.rows.iter().any(|row| row.contains("/feedback"))
+        },
+    );
+    let __pty_mark_5 = run.write(b"/quit\r");
+    run.wait_screen(__pty_mark_5, "the terminal is restored", |screen| {
         !screen.alternate_screen && !screen.hide_cursor
     });
     assert_eq!(run.wait().status.code(), Some(0));

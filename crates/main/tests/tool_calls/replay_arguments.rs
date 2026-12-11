@@ -440,6 +440,7 @@ fn malformed_tool_arguments_replay_as_an_empty_object_with_the_raw_text_quoted()
             .unwrap();
     setup.replay_arguments_provider_on(&server, "anthropic-messages");
 
+    let request_mark = server.mark();
     let run = setup.replay_arguments_run(&["ask", "call it"]);
 
     assert_eq!(run.code, Some(0), "stderr: {}", run.stderr);
@@ -486,7 +487,7 @@ fn malformed_tool_arguments_replay_as_an_empty_object_with_the_raw_text_quoted()
     // Two requests: one round-trip per step (`docs/loop.md`, "One step");
     // the failed call continues the turn ("Tool calls that do not run"), so
     // the text step sends the second request ("Ending a turn").
-    assert_eq!(requests.len(), 2);
+    assert_eq!(server.requests_since(&request_mark).len(), 2);
     let body: Value = serde_json::from_slice(&requests[1].body).unwrap();
     assert_eq!(messages_tool_use(&body)["input"], json!({}));
     let result = messages_tool_result(&body);
@@ -496,6 +497,7 @@ fn malformed_tool_arguments_replay_as_an_empty_object_with_the_raw_text_quoted()
 
     // A resume replays the same bytes without rewriting the log.
     let id = run.session_id().to_owned();
+    let resume_mark = server.mark();
     let resumed = setup.replay_arguments_run(&["ask", "--resume", &id, "again"]);
     assert_eq!(resumed.code, Some(0), "stderr: {}", resumed.stderr);
     // The process boundary, preamble, reply and exit positions are the
@@ -504,9 +506,9 @@ fn malformed_tool_arguments_replay_as_an_empty_object_with_the_raw_text_quoted()
     support::assert_kinds_multiset(&resumed.lines, &expected, &[], None, support::COUNT_DOC);
     assert_resumed_text_order(&resumed.lines);
     let requests = server.requests();
-    // Three requests: the resume's one step sends one more (`docs/loop.md`,
-    // "One step"), replaying the same bytes ("What the model is sent").
-    assert_eq!(requests.len(), 3);
+    // One request in this resumed turn: the resume's one step sends one more
+    // (`docs/loop.md`, "One step"), replaying the same bytes ("What the model is sent").
+    assert_eq!(server.requests_since(&resume_mark).len(), 1);
     let body: Value = serde_json::from_slice(&requests[2].body).unwrap();
     assert_eq!(messages_tool_use(&body)["input"], json!({}));
     assert!(
@@ -737,6 +739,7 @@ fn malformed_converse_tool_input_replays_as_an_empty_object_with_the_raw_text_qu
         ("AWS_REGION", host.as_str()),
     ];
 
+    let request_mark = server.mark();
     let run = setup.run_with_env(
         &[
             "ask",
@@ -788,7 +791,7 @@ fn malformed_converse_tool_input_replays_as_an_empty_object_with_the_raw_text_qu
     // Two requests: one round-trip per step (`docs/loop.md`, "One step");
     // the failed call continues the turn ("Tool calls that do not run"), so
     // the text step sends the second request ("Ending a turn").
-    assert_eq!(requests.len(), 2);
+    assert_eq!(server.requests_since(&request_mark).len(), 2);
     let body: Value = serde_json::from_slice(&requests[1].body).unwrap();
     assert_eq!(converse_tool_use(&body)["toolUse"]["input"], json!({}));
     let result = converse_tool_result(&body);
@@ -803,6 +806,7 @@ fn malformed_converse_tool_input_replays_as_an_empty_object_with_the_raw_text_qu
 
     // A resume replays the same bytes without rewriting the log.
     let id = run.session_id().to_owned();
+    let resume_mark = server.mark();
     let resumed = setup.run_with_env(&["ask", "--resume", &id, "again"], &env);
     assert_eq!(resumed.code, Some(0), "stderr: {}", resumed.stderr);
     // Complete ordered kinds: a resumed process writes no `session_started`,
@@ -813,9 +817,9 @@ fn malformed_converse_tool_input_replays_as_an_empty_object_with_the_raw_text_qu
     support::assert_kinds_multiset(&resumed.lines, &expected, &[], None, support::COUNT_DOC);
     assert_resumed_text_order(&resumed.lines);
     let requests = server.requests();
-    // Three requests: the resume's one step sends one more (`docs/loop.md`,
-    // "One step"), replaying the same bytes ("What the model is sent").
-    assert_eq!(requests.len(), 3);
+    // One request in this resumed turn: the resume's one step sends one more
+    // (`docs/loop.md`, "One step"), replaying the same bytes ("What the model is sent").
+    assert_eq!(server.requests_since(&resume_mark).len(), 1);
     let body: Value = serde_json::from_slice(&requests[2].body).unwrap();
     assert_eq!(converse_tool_use(&body)["toolUse"]["input"], json!({}));
     assert!(

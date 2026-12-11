@@ -531,20 +531,21 @@ pub(crate) fn notice_step(row: &[bool]) -> Option<&'static [u8]> {
 /// waiting for the focus look to move each time. Returns only when the
 /// row carrying `code` has its second cell reversed, so the box spans
 /// the row past the grip and Enter opens it; never writes Enter, so it
-/// never dismisses. Every wait goes through `wait_screen` under the
-/// run's one deadline.
+/// never dismisses. Returns the Mark for the last focus input so callers
+/// can wait on its resulting screen. Every wait goes through
+/// `wait_screen` under the run's one deadline.
 #[track_caller]
-pub(crate) fn focus_notice(run: &mut Run, code: &str) {
+pub(crate) fn focus_notice(run: &mut Run, code: &str) -> Mark {
     assert!(
         !code.is_empty(),
         "focus_notice needs a non-empty notice code"
     );
-    let mut grid = run.wait_screen("the notice row", |grid| grid.contents.contains(code));
+    let mut grid = run.wait_screen_any("the notice row", |grid| grid.contents.contains(code));
     let before = reversed_cells(&grid);
     // The input cursor is reversed too; wait for Tab to move the focus,
     // not for that existing cursor to satisfy the focus predicate.
-    run.write(b"\x1b[Z");
-    grid = run.wait_screen("a focused row", |next| reversed_cells(next) != before);
+    let mut mark = run.write(b"\x1b[Z");
+    grid = run.wait_screen(mark, "a focused row", |next| reversed_cells(next) != before);
     let (_, rows) = grid.size();
     for _ in 0..=rows {
         let y = u16::try_from(
@@ -558,16 +559,46 @@ pub(crate) fn focus_notice(run: &mut Run, code: &str) {
         let (cols, _) = grid.size();
         let row: Vec<bool> = (0..cols).map(|x| grid.cell(x, y).inverse).collect();
         let Some(key) = notice_step(&row) else {
-            return;
+            return mark;
         };
-        run.write(key);
+        mark = run.write(key);
         let before = reversed_cells(&grid);
-        grid = run.wait_screen("the focus moved", |next| reversed_cells(next) != before);
+        grid = run.wait_screen(mark, "the focus moved", |next| {
+            reversed_cells(next) != before
+        });
     }
     panic!(
         "the focus walk reached no notice row carrying {code}; screen:\n{}",
         grid.contents
     );
+}
+
+/// The byte and frame boundary observed by a PTY driver. Its fields are
+/// private so callers can obtain one only from a write or a byte match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Mark {
+    byte: usize,
+    frame: u64,
+}
+
+impl Mark {
+    /// The byte where this mark ends, for boundary assertions in tests.
+    pub(crate) fn byte(self) -> usize {
+        self.byte
+    }
+
+    /// The last complete frame at this byte boundary.
+    pub(crate) fn frame(self) -> u64 {
+        self.frame
+    }
+}
+
+/// A completed terminal frame and the output boundary that published it.
+#[derive(Clone)]
+struct FrameSnapshot {
+    byte_end: usize,
+    frame: u64,
+    grid: Grid,
 }
 
 /// What the reader shares with the test: every byte read from the master
@@ -586,6 +617,10 @@ pub(crate) struct Shared {
     sync_tail: Vec<u8>,
     pending_size: Option<(u16, u16)>,
     ended: bool,
+    /// The frame generation advances only when a complete grid is published.
+    frame: u64,
+    /// Complete frame history, needed to pair a title match with its frame.
+    frames: Vec<FrameSnapshot>,
     /// The output length at the last grid snapshot: the bytes a
     /// replay needs to reach the snapshotted grid.
     snapshot_len: usize,
@@ -612,13 +647,19 @@ impl Shared {
         Self {
             output: Vec::new(),
             parser,
-            grid,
+            grid: grid.clone(),
             queries: Vec::new(),
             graphics,
             sync_open: false,
             sync_tail: Vec::new(),
             pending_size: None,
             ended: false,
+            frame: 0,
+            frames: vec![FrameSnapshot {
+                byte_end: 0,
+                frame: 0,
+                grid: grid.clone(),
+            }],
             snapshot_len: 0,
             dump_len: None,
             needle: None,
@@ -673,31 +714,37 @@ impl Shared {
         }
         let closes = self.sync_through(bytes);
         let mut parsed = 0;
-        if self.retained.is_none()
-            && let Some(needle) = self.needle.clone()
-        {
-            for close in closes {
-                self.parser.process(&bytes[parsed..close]);
-                parsed = close;
-                let grid = Grid::of(&self.parser);
-                if grid.contents.contains(&needle) {
-                    self.retained = Some(grid);
-                    break;
-                }
+        for close in &closes {
+            self.parser.process(&bytes[parsed..*close]);
+            parsed = *close;
+            let grid = Grid::of(&self.parser);
+            if self.retained.is_none()
+                && self
+                    .needle
+                    .as_ref()
+                    .is_some_and(|needle| grid.contents.contains(needle))
+            {
+                self.retained = Some(grid.clone());
             }
+            self.publish_frame(self.output.len() + *close, grid);
         }
         self.parser.process(&bytes[parsed..]);
         self.output.extend_from_slice(bytes);
-        if !self.sync_open {
+        if closes.is_empty() && !self.sync_open {
+            self.publish_frame(self.output.len(), Grid::of(&self.parser));
+        } else if !self.sync_open && !closes.is_empty() {
+            // Bytes after the last close can contain output but no frame;
+            // keep the boundary at the close that produced the grid.
             self.grid = Grid::of(&self.parser);
-            self.snapshot_len = self.output.len();
-            if let Some(path) = std::env::var_os("LOOK_DIFF_GRID") {
-                let end = self
-                    .dump_len
-                    .unwrap_or(self.snapshot_len)
-                    .min(self.output.len());
-                drop(std::fs::write(path, &self.output[..end]));
-            }
+        }
+        if !self.sync_open
+            && let Some(path) = std::env::var_os("LOOK_DIFF_GRID")
+        {
+            let end = self
+                .dump_len
+                .unwrap_or(self.snapshot_len)
+                .min(self.output.len());
+            drop(std::fs::write(path, &self.output[..end]));
         }
     }
 
@@ -730,6 +777,59 @@ impl Shared {
     /// The grid rebuilt from the output so far: whole frames only.
     pub(crate) fn grid(&self) -> Grid {
         self.grid.clone()
+    }
+
+    /// The current frame generation.
+    pub(crate) fn frame(&self) -> u64 {
+        self.frame
+    }
+
+    /// A Mark for the exact end of `needle`, if it is present at or after
+    /// `from`. Callers cannot create a Mark from a byte offset alone.
+    pub(crate) fn match_mark(&self, from: Mark, needle: &[u8]) -> Option<Mark> {
+        exact_end(&self.output, from.byte, needle).map(|end| self.mark_at(end))
+    }
+
+    /// A Mark for the exact end of `needle`, if it is present from stream start.
+    pub(crate) fn match_mark_any(&self, needle: &[u8]) -> Option<Mark> {
+        exact_end(&self.output, 0, needle).map(|end| self.mark_at(end))
+    }
+
+    /// A Mark for the current published output boundary.
+    fn mark(&self) -> Mark {
+        self.mark_at(self.output.len())
+    }
+
+    /// A Mark for a match boundary paired with the last complete frame at it.
+    fn mark_at(&self, byte: usize) -> Mark {
+        let frame = self
+            .frames
+            .iter()
+            .rev()
+            .find(|snapshot| snapshot.byte_end <= byte)
+            .map_or(0, |snapshot| snapshot.frame);
+        Mark { byte, frame }
+    }
+
+    /// The grid paired with `frame`, if that frame has been published.
+    fn grid_at_frame(&self, frame: u64) -> Option<&Grid> {
+        self.frames
+            .iter()
+            .rev()
+            .find(|snapshot| snapshot.frame == frame)
+            .map(|snapshot| &snapshot.grid)
+    }
+
+    /// Publishes a complete frame at its output boundary.
+    fn publish_frame(&mut self, byte_end: usize, grid: Grid) {
+        self.frame += 1;
+        self.grid = grid.clone();
+        self.snapshot_len = byte_end;
+        self.frames.push(FrameSnapshot {
+            byte_end,
+            frame: self.frame,
+            grid,
+        });
     }
 
     /// Every byte published so far.
@@ -1220,7 +1320,8 @@ impl Run {
     /// wait observes their prompt. It panics naming the typing on failure,
     /// holding no lock.
     #[track_caller]
-    pub(crate) fn write(&mut self, bytes: &[u8]) {
+    pub(crate) fn write(&mut self, bytes: &[u8]) -> Mark {
+        let mark = self.shared.lock().unwrap().mark();
         let raw_mode_ready = has_raw_mode_ready(&self.shared.lock().unwrap().output);
         if raw_mode_ready {
             self.release_pending_input();
@@ -1231,6 +1332,7 @@ impl Run {
         } else {
             self.pending_input.extend_from_slice(bytes);
         }
+        mark
     }
 
     /// Sends queued input once a readiness signal is observed: the TUI's
@@ -1288,8 +1390,8 @@ impl Run {
         &mut self,
         what: &str,
         find: impl FnMut(&Grid) -> Option<(u16, u16)>,
-    ) {
-        self.mouse_where(what, find, click_bytes);
+    ) -> Mark {
+        self.mouse_where(what, find, click_bytes)
     }
 
     /// Clicks, drags or hovers at the point `find` locates in the frame
@@ -1302,8 +1404,8 @@ impl Run {
         what: &str,
         find: impl FnMut(&Grid) -> Option<(u16, u16)>,
         encode: impl Fn((u16, u16)) -> Vec<u8>,
-    ) {
-        self.mouse_where_paused(what, find, encode, |_| {});
+    ) -> Mark {
+        self.mouse_where_paused(what, find, encode, |_| {})
     }
 
     /// [`Run::mouse_where`] with the pause point the proof tests own: the
@@ -1320,7 +1422,7 @@ impl Run {
         mut find: impl FnMut(&Grid) -> Option<(u16, u16)>,
         encode: impl Fn((u16, u16)) -> Vec<u8>,
         mut pause: impl FnMut(Pause),
-    ) {
+    ) -> Mark {
         let wait = self.deadline.start_wait();
         let start_left = wait.left();
         loop {
@@ -1385,6 +1487,7 @@ impl Run {
                     panic!("the terminal writer is held, so the click was not sent");
                 }
             };
+            let mark = guard.mark();
             let write = dispatch(&writer, &bytes, wait.within(wait.left() / 2));
             // A probe guard, if one were ever acquired, is dropped at once.
             let frame_lock_held = self.shared.try_lock().is_err();
@@ -1392,7 +1495,7 @@ impl Run {
             drop(guard);
             pause(Pause::Dispatched { frame_lock_held });
             match write {
-                Ok(()) => return,
+                Ok(()) => return mark,
                 Err(error) => panic!("waited until the deadline for {what}: {error}"),
             }
         }
@@ -1431,8 +1534,19 @@ impl Run {
     /// the last check saw, never a fresh read, and names how much of the
     /// wait's own bound remained when the wait began.
     #[track_caller]
-    pub(crate) fn wait_screen(&mut self, what: &str, done: impl FnMut(&Grid) -> bool) -> Grid {
-        self.wait_screen_leading(what, done, String::new)
+    pub(crate) fn wait_screen(
+        &mut self,
+        after: Mark,
+        what: &str,
+        done: impl FnMut(&Grid) -> bool,
+    ) -> Grid {
+        self.wait_screen_leading(after, what, done, String::new)
+    }
+
+    /// Explicit first-frame exception for screens with no causal input mark.
+    #[track_caller]
+    pub(crate) fn wait_screen_any(&mut self, what: &str, done: impl FnMut(&Grid) -> bool) -> Grid {
+        self.wait_screen_inner(None, what, done, String::new)
     }
 
     /// [`Run::wait_screen`] whose failure panic starts with `lead()`, so a
@@ -1444,6 +1558,18 @@ impl Run {
     #[track_caller]
     pub(crate) fn wait_screen_leading(
         &mut self,
+        after: Mark,
+        what: &str,
+        done: impl FnMut(&Grid) -> bool,
+        lead: impl FnOnce() -> String,
+    ) -> Grid {
+        self.wait_screen_inner(Some(after), what, done, lead)
+    }
+
+    #[track_caller]
+    fn wait_screen_inner(
+        &mut self,
+        after: Option<Mark>,
         what: &str,
         mut done: impl FnMut(&Grid) -> bool,
         lead: impl FnOnce() -> String,
@@ -1451,19 +1577,20 @@ impl Run {
         let wait = self.deadline.start_wait();
         let start_left = wait.left();
         loop {
-            let (grid, ended, snapshot_len, raw_mode_ready) = {
+            let (grid, ended, snapshot_len, frame, raw_mode_ready) = {
                 let shared = self.shared.lock().unwrap();
                 (
                     shared.grid.clone(),
                     shared.ended,
                     shared.snapshot_len,
+                    shared.frame,
                     has_raw_mode_ready(&shared.output),
                 )
             };
             if raw_mode_ready {
                 self.release_pending_input();
             }
-            if done(&grid) {
+            if after.is_none_or(|mark| frame > mark.frame) && done(&grid) {
                 self.release_pending_input();
                 let dump = {
                     let mut shared = self.shared.lock().unwrap();
@@ -1507,12 +1634,13 @@ impl Run {
     #[track_caller]
     pub(crate) fn wait_screen_reporting(
         &mut self,
+        after: Mark,
         what: &str,
         mut done: impl FnMut(&Grid) -> bool,
         extra: impl FnOnce() -> String,
     ) -> Grid {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.wait_screen(what, &mut done)
+            self.wait_screen(after, what, &mut done)
         }));
         match result {
             Ok(grid) => grid,
@@ -1541,7 +1669,18 @@ impl Run {
     /// mode-enable sequences, are waited for here instead of on the
     /// grid.
     #[track_caller]
-    pub(crate) fn wait_bytes(&mut self, from: usize, needle: &[u8], what: &str) -> usize {
+    pub(crate) fn wait_bytes(&mut self, from: Mark, needle: &[u8], what: &str) -> Mark {
+        self.wait_bytes_inner(from.byte, needle, what)
+    }
+
+    /// Explicit stream-start byte wait for setup markers that precede a causal write.
+    #[track_caller]
+    pub(crate) fn wait_bytes_any(&mut self, needle: &[u8], what: &str) -> Mark {
+        self.wait_bytes_inner(0, needle, what)
+    }
+
+    #[track_caller]
+    fn wait_bytes_inner(&mut self, from: usize, needle: &[u8], what: &str) -> Mark {
         assert!(!needle.is_empty(), "a byte wait names its bytes");
         let wait = self.deadline.start_wait();
         loop {
@@ -1553,7 +1692,7 @@ impl Run {
                 self.release_pending_input();
             }
             if let Some(end) = exact_end(&output, from, needle) {
-                return end;
+                return self.shared.lock().unwrap().mark_at(end);
             }
             if ended {
                 panic!("the terminal ended while waiting for {what}");
@@ -1575,28 +1714,27 @@ impl Run {
     /// retains input until that reader starts. The title itself is not the
     /// readiness signal.
     #[track_caller]
-    pub(crate) fn ready(&mut self) -> usize {
-        self.wait_bytes(0, TITLE, "the end of the first frame")
+    pub(crate) fn ready(&mut self) -> Mark {
+        self.wait_bytes_any(TITLE, "the end of the first frame")
     }
 
-    /// The turn that started after offset `from` finished: the finished
-    /// title on the raw output at or after `from` first, then the
-    /// `completed` paint on the grid. Either marker may arrive first:
-    /// the grid and the output both accumulate, so the pair stays
-    /// order-free (see #1775). The title wait is the per-turn
-    /// gate: it searches from `from`, so `from` must be taken after the
-    /// previous turn's title reached this terminal, or an earlier
-    /// turn's title matches first (see #2211). The paint wait only
-    /// confirms the close drew; the grid keeps an earlier turn's
-    /// paint, so it never proves which turn finished. A caller
-    /// proving one turn's durable events reads the session log under
-    /// its deadline after this returns.
+    /// The turn started from `from` finished: the finished-title bytes and
+    /// their paired frame come from the same loop cycle. The title marks the
+    /// end of the finished turn, so this checks that frame immediately for
+    /// `completed` and never waits for a later paint.
     #[track_caller]
-    pub(crate) fn turn_finished(&mut self, from: usize) {
-        self.wait_bytes(from, FINISHED_TITLE, "the finished title");
-        self.wait_screen("the completed turn", |grid| {
-            grid.contents.contains("completed")
-        });
+    pub(crate) fn turn_finished(&mut self, from: Mark) -> Mark {
+        let finished = self.wait_bytes(from, FINISHED_TITLE, "the finished title");
+        let shared = self.shared.lock().unwrap();
+        let grid = shared
+            .grid_at_frame(finished.frame)
+            .unwrap_or_else(|| panic!("the finished title has no paired complete frame"));
+        assert!(
+            grid.contents.contains("completed"),
+            "the frame paired with the finished title does not show completed: {}",
+            grid.contents
+        );
+        finished
     }
 
     /// Resizes the terminal to `cols` by `rows`: the size is recorded

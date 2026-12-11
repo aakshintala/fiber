@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 
 use fakes::ProviderServer;
 use serde_json::json;
-use support::pty::{Colour, Grid, Run};
+use support::pty::{Colour, Grid, Mark, Run};
 use support::{
     SessionGuard, Setup, Socket, TRUECOLOUR, close_session, connect_hub, hello, start_session,
     write_json,
@@ -131,10 +131,17 @@ fn hint_lift_checks(grid: &Grid, raised: &Colour, flat: &Colour) -> (bool, bool,
 /// deadline and fast-fail path; the report leads the one failure panic, so
 /// it comes first, then the wait's name, then the screen dump.
 #[track_caller]
-fn wait_hint_lifted(run: &mut Run, raised: &Colour, flat: &Colour) -> Grid {
+fn wait_hint_lifted(
+    run: &mut Run,
+    after: Mark,
+    first_bg_before_mark: Option<Colour>,
+    raised: &Colour,
+    flat: &Colour,
+) -> Grid {
     let last = std::cell::Cell::new((false, false, false));
-    let first_bg = std::cell::Cell::new(None);
+    let first_bg = std::cell::Cell::new(first_bg_before_mark);
     run.wait_screen_leading(
+        after,
         "the hint and the lifted first card",
         |grid| {
             first_bg.set(first_card_bg(grid));
@@ -242,7 +249,7 @@ fn start_two(setup: &Setup, control: &Socket) -> (String, String, SessionGuard, 
 /// before this runs, so the hub exits on its own and the wait reaps it
 /// too.
 fn finish_run(mut run: Run) {
-    run.write(b"\x03\x03\r");
+    let __pty_mark_1 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -286,12 +293,12 @@ fn rail_focus_lifts_moves_switches_and_widens_home() {
     let (control, _) = connect_hub(&setup, &hub);
     let (first, second, launch_guard, other_guard) = start_two(&setup, &control);
     let mut run = Run::spawn(&setup, 160, 48, &["resume", first.as_str()], &TRUECOLOUR);
-    run.ready();
+    let __pty_mark_2 = run.ready();
     // Both cards draw with tints of their own: each card's tint differs
     // from the rail region's background, read from the header row's
     // third-column cell on the same grid, so an un-lifted frame whose
     // card cell still shows the rail slab cannot pass as ready.
-    let grid = run.wait_screen("the rail with both cards", |grid| {
+    let grid = run.wait_screen(__pty_mark_2, "the rail with both cards", |grid| {
         if !(grid.contents.contains("first live") && grid.contents.contains("second live")) {
             return false;
         }
@@ -315,15 +322,15 @@ fn rail_focus_lifts_moves_switches_and_widens_home() {
     assert_ne!(raised, flat, "the on-screen card's tint");
 
     // ← focuses the on-screen card: the hint shows and its bg lifts.
-    run.write(b"\x1b[D");
-    let grid = wait_hint_lifted(&mut run, &raised, &flat);
+    let __pty_mark_3 = run.write(b"\x1b[D");
+    let grid = wait_hint_lifted(&mut run, __pty_mark_3, None, &raised, &flat);
     let plus_flat = plus_bg(&grid);
     let done_flat = done_bg(&grid);
 
     // ↓ moves the lift to the next group's "+" stop: the hint stays,
     // neither card lifts, and the "+" cell lifts.
-    run.write(b"\x1b[B");
-    run.wait_screen("the lifted second plus", |grid| {
+    let __pty_mark_4 = run.write(b"\x1b[B");
+    run.wait_screen(__pty_mark_4, "the lifted second plus", |grid| {
         grid.contents.contains(HINT_MIDDLE)
             && tint(grid, "first live") == raised
             && tint(grid, "second live") == flat
@@ -332,8 +339,8 @@ fn rail_focus_lifts_moves_switches_and_widens_home() {
 
     // ↓ moves the lift to the group's "0 ✓" stop: the hint stays,
     // neither card lifts, and the "✓" cell lifts.
-    run.write(b"\x1b[B");
-    run.wait_screen("the lifted zero count", |grid| {
+    let __pty_mark_5 = run.write(b"\x1b[B");
+    run.wait_screen(__pty_mark_5, "the lifted zero count", |grid| {
         grid.contents.contains(HINT_MIDDLE)
             && tint(grid, "first live") == raised
             && tint(grid, "second live") == flat
@@ -342,29 +349,29 @@ fn rail_focus_lifts_moves_switches_and_widens_home() {
     });
 
     // ↓ moves the lift to the second card.
-    run.write(b"\x1b[B");
-    run.wait_screen("the lifted second card", |grid| {
+    let __pty_mark_6 = run.write(b"\x1b[B");
+    run.wait_screen(__pty_mark_6, "the lifted second card", |grid| {
         tint(grid, "second live") == lifted(&flat) && tint(grid, "first live") == raised
     });
 
     // Enter switches to the focused card: its tint turns raised, the
     // first card's turns flat, and the hint goes with the focus.
-    run.write(b"\r");
-    run.wait_screen("switched to the second session", |grid| {
+    let __pty_mark_7 = run.write(b"\r");
+    run.wait_screen(__pty_mark_7, "switched to the second session", |grid| {
         !grid.contents.contains(HINT_MIDDLE)
             && tint(grid, "second live") == raised
             && tint(grid, "first live") == flat
     });
 
     // ← focuses the on-screen card again; ← widens home with its row.
-    run.write(b"\x1b[D");
-    run.wait_screen("the hint back on the second card", |grid| {
+    let __pty_mark_8 = run.write(b"\x1b[D");
+    run.wait_screen(__pty_mark_8, "the hint back on the second card", |grid| {
         grid.contents.contains(HINT_MIDDLE) && tint(grid, "second live") == lifted(&raised)
     });
-    run.write(b"\x1b[D");
+    let __pty_mark_9 = run.write(b"\x1b[D");
     // ← ← widened home with the second session's row: the foot names
     // the back key.
-    let home = run.wait_screen("home with both sessions live", |grid| {
+    let home = run.wait_screen(__pty_mark_9, "home with both sessions live", |grid| {
         grid.contents.contains(HOME_COUNTS)
     });
     assert!(
@@ -375,30 +382,32 @@ fn rail_focus_lifts_moves_switches_and_widens_home() {
 
     // → goes back to the second session; ← ← widens home again, so
     // the Enter step below is unchanged.
-    run.write(b"\x1b[C");
-    run.wait_screen("the second session back on screen", |grid| {
+    let __pty_mark_10 = run.write(b"\x1b[C");
+    run.wait_screen(__pty_mark_10, "the second session back on screen", |grid| {
         rail_drawn(grid) && tint(grid, "second live") == raised
     });
-    run.write(b"\x1b[D");
-    run.write(b"\x1b[D");
-    run.wait_screen("home with both sessions live", |grid| {
+    let __pty_mark_11 = run.write(b"\x1b[D");
+    let __pty_mark_12 = run.write(b"\x1b[D");
+    run.wait_screen(__pty_mark_12, "home with both sessions live", |grid| {
         grid.contents.contains(HOME_COUNTS)
     });
 
     // Enter re-opens the focused row, the second session. Typing keeps
     // the box's focus: ← moves the cursor, X lands between a and b, and
     // with no rail focus there is no hint and no lifted card.
-    run.write(b"\r");
-    run.wait_screen("the second session resumed", |grid| {
+    let __pty_mark_13 = run.write(b"\r");
+    run.wait_screen(__pty_mark_13, "the second session resumed", |grid| {
         rail_drawn(grid) && tint(grid, "second live") == raised
     });
-    run.write(b"ab");
-    run.write(b"\x1b[D");
-    run.write(b"X");
+    let __pty_mark_14 = run.write(b"ab");
+    let __pty_mark_15 = run.write(b"\x1b[D");
+    let __pty_mark_16 = run.write(b"X");
     // The block cursor covers the cell it sits on, so → moves it off
     // the b before the draft reads whole.
-    run.write(b"\x1b[C");
-    let grid = run.wait_screen("aXb in the box", |grid| grid.contents.contains("aXb"));
+    let __pty_mark_17 = run.write(b"\x1b[C");
+    let grid = run.wait_screen(__pty_mark_17, "aXb in the box", |grid| {
+        grid.contents.contains("aXb")
+    });
     assert!(
         !grid.contents.contains(HINT_MIDDLE),
         "no hint without focus"
@@ -409,11 +418,13 @@ fn rail_focus_lifts_moves_switches_and_widens_home() {
     }
 
     // ⌥R hides the rail; with the draft cleared, ← goes home.
-    run.write(b"\x1br");
-    run.wait_screen("the hidden rail", |grid| !rail_drawn(grid));
-    run.write(b"\x03");
-    run.write(b"\x1b[D");
-    run.wait_screen("home again", |grid| grid.contents.contains(HOME_COUNTS));
+    let __pty_mark_18 = run.write(b"\x1br");
+    run.wait_screen(__pty_mark_18, "the hidden rail", |grid| !rail_drawn(grid));
+    let __pty_mark_19 = run.write(b"\x03");
+    let __pty_mark_20 = run.write(b"\x1b[D");
+    run.wait_screen(__pty_mark_20, "home again", |grid| {
+        grid.contents.contains(HOME_COUNTS)
+    });
 
     close_two(&setup, &server, &first, &second, launch_guard, other_guard);
     drop(control);
@@ -441,21 +452,21 @@ fn rail_header_draws_the_hub_total_for_seeded_exits() {
     let (control, _) = connect_hub(&setup, &hub);
     let (first, second, launch_guard, other_guard) = start_two(&setup, &control);
     let mut run = Run::spawn(&setup, 160, 48, &["resume", first.as_str()], &TRUECOLOUR);
-    run.ready();
-    run.wait_screen("the rail with a two-exit total", |grid| {
+    let __pty_mark_21 = run.ready();
+    run.wait_screen(__pty_mark_21, "the rail with a two-exit total", |grid| {
         rail_drawn(grid) && grid.contents.contains("2 ✓") && grid.contents.contains("0 ✓")
     });
     // ← focuses the on-screen card, ↓ moves to the launch project's
     // "+" stop, ↓ again to its "2 ✓" stop.
-    run.write(b"\x1b[D");
-    run.wait_screen("the hint on the first card", |grid| {
+    let __pty_mark_22 = run.write(b"\x1b[D");
+    run.wait_screen(__pty_mark_22, "the hint on the first card", |grid| {
         grid.contents.contains(HINT_MIDDLE)
     });
-    run.write(b"\x1b[B");
-    run.write(b"\x1b[B");
+    let __pty_mark_23 = run.write(b"\x1b[B");
+    let __pty_mark_24 = run.write(b"\x1b[B");
     // Enter opens home on the first exited row, newest first.
-    run.write(b"\r");
-    let home = run.wait_screen("home on the first seeded exit", |grid| {
+    let __pty_mark_25 = run.write(b"\r");
+    let home = run.wait_screen(__pty_mark_25, "home on the first seeded exit", |grid| {
         grid.contents.contains("exited · 2") && grid.contents.contains("seeded exit two")
     });
     // `docs/tui.md`, "The session list" (up to three exited rows, newest first; counts from the scoped total).
@@ -486,16 +497,16 @@ fn rail_focus_bolds_the_focused_card_without_colour() {
     let (first, second, launch_guard, other_guard) = start_two(&setup, &control);
     let env: Vec<(&str, &str)> = [("NO_COLOR", "1")].into_iter().chain(TRUECOLOUR).collect();
     let mut run = Run::spawn(&setup, 160, 48, &["resume", first.as_str()], &env);
-    run.ready();
-    run.wait_screen("the rail with both cards", |grid| {
+    let __pty_mark_26 = run.ready();
+    run.wait_screen(__pty_mark_26, "the rail with both cards", |grid| {
         rail_drawn(grid)
             && grid.contents.contains("first live")
             && grid.contents.contains("second live")
     });
     // ← focuses the on-screen card: its │ sides go bold and lose their
     // dim, while the other card's sides stay dim and unbold.
-    run.write(b"\x1b[D");
-    run.wait_screen("the focused card's bold box", |grid| {
+    let __pty_mark_27 = run.write(b"\x1b[D");
+    run.wait_screen(__pty_mark_27, "the focused card's bold box", |grid| {
         let Some(focused_row) = card_row_at(grid, "first live") else {
             return false;
         };
@@ -526,12 +537,12 @@ fn rail_focus_bolds_the_focused_card_without_colour() {
     // Back home before the teardown: closing a session only releases
     // its process once no terminal stays attached. The next test names
     // the false hint-and-lift condition on a spent deadline (see #2707).
-    run.write(b"\x1b[D");
-    run.wait_screen("the cleared focus", |grid| {
+    let __pty_mark_28 = run.write(b"\x1b[D");
+    run.wait_screen(__pty_mark_28, "the cleared focus", |grid| {
         !grid.contents.contains(HINT_MIDDLE)
     });
-    run.write(b"\x1b[D");
-    run.wait_screen("home with both sessions live", |grid| {
+    let __pty_mark_29 = run.write(b"\x1b[D");
+    run.wait_screen(__pty_mark_29, "home with both sessions live", |grid| {
         grid.contents.contains(HOME_COUNTS)
     });
 
@@ -542,10 +553,10 @@ fn rail_focus_bolds_the_focused_card_without_colour() {
 }
 
 /// The hint-and-lift wait names the false condition when its deadline is
-/// spent: an empty grid reports all three false, and a grid holding only
-/// the hint reports the hint true with both tints false, so the next
-/// sighting says which condition failed. Both waits start on a fake clock
-/// advanced past the waits bound, so they expire at once with no sleep
+/// spent: no hint or lifted cards means all three conditions are false. A grid
+/// with only the hint reports it as true, with both tints false, so the next
+/// sighting says which condition failed. Both waits use a fake clock advanced
+/// past the bound, so they expire at once without sleeping
 /// (`docs/testing.md`, "Waits and timeouts").
 #[test]
 fn hint_lift_reports_which_condition_was_false_on_a_spent_deadline() {
@@ -553,9 +564,14 @@ fn hint_lift_reports_which_condition_was_false_on_a_spent_deadline() {
 
     let raised = Colour::Rgb(10, 20, 30);
     let flat = Colour::Rgb(40, 50, 60);
-    // An empty grid: all three conditions false.
+    // A grid with no hint or lifted cards: all three conditions false.
     let clock = Box::leak(Box::new(fakes::clock::FakeClock::new()));
     let deadline = support::Deadline::on(&**clock);
+    let terminal = support::pty::open(80, 24);
+    let main = std::fs::File::from(terminal.main);
+    let mut run = Run::attach(main, 80, 24, deadline);
+    let mark = run.write(b"baseline");
+    run.wait_bytes(mark, b"baseline", "the echoed baseline");
     // No code under test waits on the clock here; the clock only ages the Deadline (ruling 6179406086).
     #[allow(
         clippy::disallowed_methods,
@@ -566,11 +582,8 @@ fn hint_lift_reports_which_condition_was_false_on_a_spent_deadline() {
         deadline.left().is_zero(),
         "the wait starts with no time left"
     );
-    let terminal = support::pty::open(80, 24);
-    let main = std::fs::File::from(terminal.main);
-    let mut run = Run::attach(main, 80, 24, deadline);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        wait_hint_lifted(&mut run, &raised, &flat)
+        wait_hint_lifted(&mut run, mark, None, &raised, &flat)
     }));
     let message = result
         .unwrap_err()
@@ -625,9 +638,10 @@ fn hint_lift_reports_which_condition_was_false_on_a_spent_deadline() {
     let main = std::fs::File::from(terminal.main);
     let mut run = Run::attach(main, 80, 24, deadline);
     let mut terminal_side = terminal.terminal;
-    let from = run.output().len();
+    terminal_side.write_all(b"baseline").unwrap();
+    let mark = run.wait_bytes_any(b"baseline", "the baseline marker");
     terminal_side.write_all(HINT_MIDDLE.as_bytes()).unwrap();
-    run.wait_bytes(from, HINT_MIDDLE.as_bytes(), "the fed hint");
+    run.wait_bytes(mark, HINT_MIDDLE.as_bytes(), "the fed hint");
     // No code under test waits on the clock here; the clock only ages the Deadline (ruling 6179406086).
     #[allow(
         clippy::disallowed_methods,
@@ -639,7 +653,7 @@ fn hint_lift_reports_which_condition_was_false_on_a_spent_deadline() {
         "the second wait starts with no time left"
     );
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        wait_hint_lifted(&mut run, &raised, &flat)
+        wait_hint_lifted(&mut run, mark, None, &raised, &flat)
     }));
     let message = result
         .unwrap_err()
@@ -694,11 +708,14 @@ fn spent_wait_message_with_a_painted_first_card(raised: &Colour, flat: &Colour) 
     let main = std::fs::File::from(terminal.main);
     let mut run = Run::attach(main, 80, 24, deadline);
     let mut terminal_side = terminal.terminal;
-    let from = run.output().len();
     terminal_side
         .write_all(b"\x1b[48;2;1;2;3m  first live\x1b[0m")
         .unwrap();
-    run.wait_bytes(from, b"first live\x1b[0m", "the fed card");
+    let painted = run.wait_screen_any("the fed card's paint", |grid| {
+        grid.contents.contains("first live") && first_card_bg(grid).is_some()
+    });
+    let first_bg = first_card_bg(&painted);
+    let mark = run.wait_bytes_any(b"first live\x1b[0m", "the fed card");
     // No code under test waits on the clock here; the clock only ages the Deadline (ruling 6179406086).
     #[allow(
         clippy::disallowed_methods,
@@ -706,7 +723,7 @@ fn spent_wait_message_with_a_painted_first_card(raised: &Colour, flat: &Colour) 
     )]
     clock.advance(support::WAITS);
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        wait_hint_lifted(&mut run, raised, flat)
+        wait_hint_lifted(&mut run, mark, first_bg, raised, flat)
     }));
     result
         .unwrap_err()

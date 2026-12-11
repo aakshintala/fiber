@@ -57,12 +57,11 @@ fn light_run() -> (Setup, Run, Grid) {
     // The end of the first frame proves the input reader runs before
     // the prompt goes out.
     run.ready();
-    let from = run.output().len();
-    run.write(b"show light\r");
+    let start_mark = run.write(b"show light\r");
     // The reply stays drawn, so the grid check before the finished
     // title is order-free.
-    let screen = run.wait_screen("the light turn", light_drawn);
-    run.turn_finished(from);
+    let screen = run.wait_screen(start_mark, "the light turn", light_drawn);
+    run.turn_finished(start_mark);
     assert!(light_drawn(&screen), "the finished light turn");
     (setup, run, screen)
 }
@@ -237,10 +236,9 @@ fn no_color_run() -> (Setup, Run) {
     // The end of the first frame proves the input reader runs before
     // the prompt goes out.
     run.ready();
-    let from = run.output().len();
-    run.write(b"say hi\r");
-    run.wait_screen("the reply", |screen| shows(screen, "Hel"));
-    run.turn_finished(from);
+    let start_mark = run.write(b"say hi\r");
+    run.wait_screen(start_mark, "the reply", |screen| shows(screen, "Hel"));
+    run.turn_finished(start_mark);
     (setup, run)
 }
 
@@ -439,17 +437,17 @@ fn no_color_boxes_every_surface_on_the_final_frame() {
     let (_setup, mut run) = no_color_run();
     // Ctrl+N reaches home, and a second scripted session brings the
     // rail; the test waits for that rail.
-    let home_from = run.output().len();
-    run.write(b"\x0e");
-    run.wait_screen("home", |screen| screen.cell(150, 20).bg == Colour::Default);
-    run.wait_bytes(home_from, HOME_TITLE, "the home title");
-    let from = run.output().len();
-    run.write(b"again\r");
+    let home_mark = run.write(b"\x0e");
+    run.wait_screen(home_mark, "home", |screen| {
+        screen.cell(150, 20).bg == Colour::Default
+    });
+    let _home_title = run.wait_bytes(home_mark, HOME_TITLE, "the home title");
+    let again_mark = run.write(b"again\r");
     // The reply stays drawn, so the grid check before the finished
     // title is order-free; the rail holds the reply card.
-    run.wait_screen("the reply", |screen| shows(screen, "Hel"));
-    run.turn_finished(from);
-    let screen = run.wait_screen("the rail card's box", rail_boxed);
+    run.wait_screen(again_mark, "the reply", |screen| shows(screen, "Hel"));
+    let finished_mark = run.turn_finished(again_mark);
+    let screen = run.wait_screen(finished_mark, "the rail card's box", rail_boxed);
     assert!(rail_boxed(&screen), "incomplete rail card box");
     // The turn's card is a thin dim box on the default colours, with the
     // reply readable inside: corners and fills above and below it.

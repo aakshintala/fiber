@@ -46,7 +46,7 @@ fn rail_shown_saved(setup: &Setup) -> Option<bool> {
 /// is gone before this runs, so the hub exits on its own and the wait
 /// reaps it too.
 fn quit(mut run: Run) {
-    run.write(b"\x03\x03\r");
+    let __pty_mark_1 = run.write(b"\x03\x03\r");
     let finished = run.wait();
     assert_eq!(finished.status.code(), Some(0));
 }
@@ -79,16 +79,16 @@ fn the_rail_choice_persists_across_launches() {
 
     // The rail shows beside the one session.
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
-    run.ready();
-    run.write(b"go\r");
-    let grid = run.wait_screen("the reply and the rail", |grid| {
+    let __pty_mark_2 = run.ready();
+    let __pty_mark_3 = run.write(b"go\r");
+    let grid = run.wait_screen(__pty_mark_3, "the reply and the rail", |grid| {
         grid.contents.contains("Hello.") && rail_shown(&grid.rows)
     });
     assert!(rail_shown(&grid.rows), "the rail shows by default");
 
     // ⌥R hides it.
-    run.write(ALT_R);
-    run.wait_screen("the hidden rail", |grid| {
+    let __pty_mark_4 = run.write(ALT_R);
+    run.wait_screen(__pty_mark_4, "the hidden rail", |grid| {
         grid.contents.contains("Hello.") && !rail_shown(&grid.rows)
     });
     drop(watch);
@@ -100,17 +100,21 @@ fn the_rail_choice_persists_across_launches() {
     // The next launch starts hidden, on a fresh hub.
     let (watch, _) = connect_hub(&setup, &hub);
     let mut run = Run::spawn(&setup, 160, 48, &[], &TRUECOLOUR);
-    run.ready();
-    run.write(b"go\r");
-    let grid = run.wait_screen("the reply", |grid| grid.contents.contains("Hello."));
+    let __pty_mark_5 = run.ready();
+    let __pty_mark_6 = run.write(b"go\r");
+    let grid = run.wait_screen(__pty_mark_6, "the reply", |grid| {
+        grid.contents.contains("Hello.")
+    });
     assert!(
         !rail_shown(&grid.rows),
         "the rail stays hidden across launches"
     );
 
     // `/rail` shows it again.
-    run.write(b"/rail\r");
-    run.wait_screen("the shown rail", |grid| rail_shown(&grid.rows));
+    let __pty_mark_7 = run.write(b"/rail\r");
+    run.wait_screen(__pty_mark_7, "the shown rail", |grid| {
+        rail_shown(&grid.rows)
+    });
     drop(watch);
     quit(run);
     assert_eq!(rail_shown_saved(&setup), Some(true));
