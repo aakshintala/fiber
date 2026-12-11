@@ -41,6 +41,11 @@ use contract::clock::Clock;
 
 type PendingBaselines = Arc<Mutex<HashMap<PathBuf, Vec<baseline::Entry>>>>;
 
+/// Failed restores of this session whose marker and baseline invalidation
+/// both failed to persist, by state directory. The last signal a call that
+/// reuses the baseline can read.
+type UnrestoredPaths = Arc<Mutex<HashMap<PathBuf, Vec<RestoreFailure>>>>;
+
 /// One session's handle on the protected paths of its project. The handle
 /// carries only Fiber home; the project is derived from the workspace of
 /// each call, so calls from another registered worktree of the same
@@ -54,6 +59,7 @@ pub struct ProtectedPaths {
     #[cfg(any(target_os = "linux", test))]
     deferred_identity: bool,
     pending: PendingBaselines,
+    unrestored: UnrestoredPaths,
 }
 
 /// What `begin` hands the call: the guard that owns the end-of-call
@@ -82,6 +88,9 @@ pub(crate) struct Guard {
     /// Approved writes whose baseline update could not be persisted. Their
     /// in-memory entries keep active calls from restoring stale bytes.
     pending: PendingBaselines,
+    /// A failed restore that no file could record, kept so this session's
+    /// reusing calls still fail closed.
+    unrestored: UnrestoredPaths,
 }
 
 /// What changed while a confined call ran: the shared protected-path
@@ -142,6 +151,14 @@ fn pending_entries(
     baseline::belongs_to_project(&entries, &dir.identity_marker).then_some(entries)
 }
 
+fn unrestored_lock(
+    unrestored: &Mutex<HashMap<PathBuf, Vec<RestoreFailure>>>,
+) -> MutexGuard<'_, HashMap<PathBuf, Vec<RestoreFailure>>> {
+    unrestored
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn set_pending(pending: &PendingBaselines, dir: &Path, entries: Vec<baseline::Entry>) {
     pending_lock(pending).insert(dir.to_path_buf(), entries);
 }
@@ -190,6 +207,7 @@ impl ProtectedPaths {
                     #[cfg(any(target_os = "linux", test))]
                     deferred_identity: false,
                     pending: Arc::default(),
+                    unrestored: Arc::default(),
                 }),
                 None,
             ));
@@ -204,6 +222,7 @@ impl ProtectedPaths {
                 #[cfg(any(target_os = "linux", test))]
                 deferred_identity: false,
                 pending: Arc::default(),
+                unrestored: Arc::default(),
             }),
             recovered,
         ))
@@ -243,6 +262,7 @@ impl ProtectedPaths {
             #[cfg(any(target_os = "linux", test))]
             deferred_identity: true,
             pending: Arc::default(),
+            unrestored: Arc::default(),
         }))
     }
 
@@ -276,6 +296,7 @@ impl ProtectedPaths {
                 .unwrap_or_else(|_| workspace.to_path_buf()),
             deferred_identity,
             pending: Arc::default(),
+            unrestored: Arc::default(),
         }
     }
 
@@ -351,6 +372,7 @@ impl ProtectedPaths {
                     return Err(restore_refusal(&recovered, &dir.baseline));
                 }
                 clear_restore_failure(&dir).map_err(setup)?;
+                unrestored_lock(&self.unrestored).remove(&dir.dir);
                 let entries = baseline::snapshot_with_identity(workspace, &dir.identity)
                     .map_err(|message| SetupError { message })?;
                 baseline::write_baseline(&dir.baseline, &entries).map_err(setup)?;
@@ -362,6 +384,7 @@ impl ProtectedPaths {
                         active: active_file,
                         recovered,
                         pending: self.pending.clone(),
+                        unrestored: self.unrestored.clone(),
                     },
                 }
             }
@@ -404,6 +427,15 @@ impl ProtectedPaths {
                 if let Some(failed) = read_restore_failure(&dir) {
                     return Err(restore_refusal(&failed, &dir.baseline));
                 }
+                // A failure no file could record is still known here.
+                let unrestored = unrestored_lock(&self.unrestored).get(&dir.dir).cloned();
+                if let Some(failed) = unrestored {
+                    let report = Report {
+                        restored: Vec::new(),
+                        failed,
+                    };
+                    return Err(restore_refusal(&report, &dir.baseline));
+                }
                 active_file.lock_shared().map_err(setup)?;
                 drop(baseline_file);
                 Begin {
@@ -415,6 +447,7 @@ impl ProtectedPaths {
                             failed: Vec::new(),
                         },
                         pending: self.pending.clone(),
+                        unrestored: self.unrestored.clone(),
                     },
                 }
             }
@@ -518,6 +551,7 @@ impl Guard {
             active,
             recovered,
             pending,
+            unrestored,
         } = self;
         let end = match baseline::open_lock(&dir.baseline_lock) {
             Ok(file) => {
@@ -564,7 +598,13 @@ impl Guard {
                         // while others run would never learn the restore
                         // failed. Emptying the baseline makes that call fail
                         // closed, as an unpersisted approved write does. A
-                        // baseline already missing refuses on its own.
+                        // baseline already missing refuses on its own. When
+                        // neither write lands, only this session's memory
+                        // can refuse.
+                        //
+                        // debt: a call in another session still reuses the
+                        // baseline; upgrade when state gains a second
+                        // channel that survives a read-only directory.
                         match baseline::invalidate_baseline(&dir.baseline) {
                             Err(source) if source.kind() != io::ErrorKind::NotFound => {
                                 report.failed.push(RestoreFailure {
@@ -573,6 +613,8 @@ impl Guard {
                                         "stale baseline could not be invalidated: {source}"
                                     ),
                                 });
+                                unrestored_lock(&unrestored)
+                                    .insert(dir.dir.clone(), report.failed.clone());
                             }
                             _ => {}
                         }

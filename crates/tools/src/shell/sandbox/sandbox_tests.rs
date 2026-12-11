@@ -3410,6 +3410,67 @@ fn a_marker_that_cannot_be_written_still_fails_a_reusing_call_closed() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_restore_failure_no_file_can_record_still_fails_this_sessions_reusing_call() {
+    let repo = fakes::git::repo("fiber-protected-nothing-persists");
+    let home = protected_home(&repo);
+    let handle = open_handle(&home, repo.path());
+    let holder = begin_call(&handle, repo.path()).expect("holder begins");
+    let reuser = begin_call(&handle, repo.path()).expect("a second call reuses the baseline");
+    let baseline = baseline_file(&home);
+    let config = repo.path().join(".git/config");
+    let original = std::fs::read(&config).expect("config reads");
+    std::fs::write(&config, b"[changed]\n").expect("config changed");
+    // The temp path blocks the marker; a read-only baseline blocks emptying
+    // it. The old baseline stays readable and valid on disk.
+    let temp = baseline.with_file_name(format!(".restore-failed-{}.tmp", std::process::id()));
+    std::fs::create_dir(&temp).expect("temp path blocked");
+    set_mode(&baseline, 0o444);
+    if std::fs::OpenOptions::new()
+        .write(true)
+        .open(&baseline)
+        .is_ok()
+    {
+        return;
+    }
+    let Some(_unlock) = lock_dir(&repo.path().join(".git")) else {
+        return;
+    };
+    let report = holder.guard.finish();
+    assert!(failed_paths(&report).contains(&".git/config"), "{report:?}");
+    assert!(
+        failed_paths(&report).contains(&"restore-failed"),
+        "{report:?}"
+    );
+    assert!(
+        failed_paths(&report).contains(&"baseline.json"),
+        "{report:?}"
+    );
+    assert!(!restore_failed_marker(&baseline).exists());
+    assert!(
+        std::fs::metadata(&baseline).expect("baseline stats").len() > 0,
+        "the baseline is still the old, readable one"
+    );
+
+    let refused = begin_call(&handle, repo.path())
+        .expect_err("memory refuses the reusing call")
+        .to_string();
+    assert!(
+        refused.contains(".git/config") && refused.contains(KEPT_BASELINE_SENTENCE),
+        "{refused}"
+    );
+
+    // Every holder done and the cause fixed: the exclusive call restores,
+    // forgets the failure and runs.
+    drop(reuser.guard);
+    set_mode(&repo.path().join(".git"), 0o755);
+    let next = begin_call(&handle, repo.path()).expect("the exclusive call restores and begins");
+    assert_eq!(std::fs::read(&config).expect("config reads"), original);
+    let other = begin_call(&handle, repo.path()).expect("the failure is forgotten");
+    drop((next, other));
+}
+
 #[test]
 fn colliding_project_slugs_do_not_share_protected_baselines() {
     let root = fakes::TempDir::new("fiber-protected-colliding-project-slugs");
