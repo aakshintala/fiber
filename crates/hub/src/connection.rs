@@ -530,7 +530,7 @@ impl Hub {
             .cloned()
     }
 
-    pub(crate) fn track_command(
+    fn track_command(
         &self,
         writer: &Arc<Mutex<UnixStream>>,
         id: &CommandId,
@@ -541,12 +541,7 @@ impl Hub {
             .is_none_or(|tracker| lock(&tracker).receive(&id.0, command, session))
     }
 
-    pub(crate) fn complete_command(
-        &self,
-        writer: &Arc<Mutex<UnixStream>>,
-        id: &str,
-        accepted: bool,
-    ) {
+    fn complete_command(&self, writer: &Arc<Mutex<UnixStream>>, id: &str, accepted: bool) {
         if let Some(tracker) = self.tracker(writer) {
             lock(&tracker).answer(id, accepted);
         }

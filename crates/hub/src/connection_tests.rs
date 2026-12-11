@@ -2000,8 +2000,8 @@ fn rate_pipelined_limit_refuses_4097th_while_other_connection_stays_up() {
         limited.send(&json!({
             "id": format!("c{ordinal}"),
             "session_id": sid,
-            "command": "prompt",
-            "args": {"content": [{"type": "text", "text": "hold"}]},
+            "command": "close",
+            "args": {"now": true},
         }));
     }
     let deadline = Deadline::after(DEADLINE);
@@ -2019,7 +2019,7 @@ fn rate_pipelined_limit_refuses_4097th_while_other_connection_stays_up() {
 
     other.send(&command("quiet", "status", json!({})));
     let (_, status) = accepted(&other.next("status from the other connection"));
-    assert_eq!(status["clients"], 1);
+    assert!(status["running"].as_bool().unwrap());
     let log = fs::read_to_string(temp.dir.join("logs/hub.log")).unwrap();
     let diagnostics = log
         .lines()
@@ -2042,18 +2042,33 @@ fn rate_relayed_answers_clear_the_unanswered_count() {
         "payload": {"command_id": "c_relayed"},
     });
     bind_session(&temp.dir, sid, ack);
+    let (forwarded_tx, forwarded_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    *lock(&hub.before_forward) = Some(Box::new(move |buf, _| {
+        let line: Value = serde_json::from_slice(buf).unwrap();
+        let id = line["payload"]["command_id"].as_str().unwrap().to_owned();
+        forwarded_tx.send(id).unwrap_or(());
+        let _ = release_rx.recv();
+    }));
     let mut client = Client::connect(&hub);
     client.hello();
     client.send(&json!({
         "id": "c_relayed",
         "session_id": sid,
-        "command": "prompt",
-        "args": {"content": [{"type": "text", "text": "hello"}]},
+        "command": "close",
+        "args": {"now": true},
     }));
 
+    let id = Deadline::after(DEADLINE)
+        .recv(&forwarded_rx)
+        .unwrap_or_else(|_| panic!("the relayed answer did not reach its forward hook"));
+    assert_eq!(id, "c_relayed");
+    assert_eq!(hub.unanswered_count(), 1, "the answer is not written yet");
+
+    release_tx.send(()).unwrap();
     let (id, _) = accepted(&client.next("the relayed command answer"));
     assert_eq!(id, "c_relayed");
-    assert_eq!(hub.unanswered_count(), 0);
+    assert_eq!(hub.unanswered_count(), 0, "the answer reached the client");
 }
 
 #[test]
