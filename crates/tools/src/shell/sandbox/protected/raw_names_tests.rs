@@ -290,3 +290,44 @@ fn raw_names_a_v1_baseline_left_by_an_older_fiber_is_restored_and_rewritten_as_v
     assert_eq!(rewritten["version"], 2, "the next begin writes version 2");
     drop(begin.guard.finish());
 }
+
+/// The `InvalidData` message `read_baseline` gives for `entry`.
+fn read_error_for(label: &str, entry: serde_json::Value) -> String {
+    let root = fakes::TempDir::new(label);
+    let file = root.path().join("baseline.json");
+    let baseline = serde_json::json!({ "version": 2, "entries": [entry] });
+    std::fs::write(&file, baseline.to_string()).expect("baseline written");
+    let error = read_baseline(&file).expect_err("a wrong-typed name is refused");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    error.to_string()
+}
+
+#[test]
+fn raw_names_a_wrong_typed_path_is_refused_naming_the_two_forms() {
+    let message = read_error_for(
+        "fiber-raw-names-bad-path",
+        serde_json::json!({"path": 5, "display": ".fiber", "kind": "Missing"}),
+    );
+
+    assert!(
+        message.contains("expected a string or an array of bytes"),
+        "{message}"
+    );
+}
+
+#[test]
+fn raw_names_wrong_typed_children_are_refused_naming_the_two_forms() {
+    let message = read_error_for(
+        "fiber-raw-names-bad-children",
+        serde_json::json!({
+            "path": "/ws/.fiber",
+            "display": ".fiber",
+            "kind": {"Dir": {"mode": 493, "children": 5}},
+        }),
+    );
+
+    assert!(
+        message.contains("expected an array of [name, kind] pairs or an object of names"),
+        "{message}"
+    );
+}
