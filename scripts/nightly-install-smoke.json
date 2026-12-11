@@ -1,0 +1,1 @@
+{"steps":[{"tool_calls":[{"name":"shell","arguments":{"command":"expr 20000000 + 5945"}}]},{"text":"Smoke done."}]}

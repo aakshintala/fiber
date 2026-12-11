@@ -16,7 +16,8 @@ for test_name in \
   bug-red \
   class-data \
   measure-process-tree \
-  models-catalog-pr-filter
+  models-catalog-pr-filter \
+  nightly-install-smoke
 do
   echo "== $test_name self-test"
   /bin/bash "scripts/test-$test_name"
