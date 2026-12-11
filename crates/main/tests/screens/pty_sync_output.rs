@@ -367,6 +367,31 @@ fn a_finished_title_mark_pairs_with_its_complete_frame() {
     assert_eq!(run.turn_finished(from), finished);
 }
 
+/// A title mark inside one reader chunk pairs with the last frame completed
+/// before its bytes, not a later frame completed in that same chunk.
+#[test]
+fn a_finished_title_mark_pairs_with_its_preceding_frame_in_one_chunk() {
+    let mut shared = support::pty::Shared::new(20, 5);
+    shared.publish(b"before");
+    let from = shared
+        .match_mark_any(b"before")
+        .expect("the preceding output has a mark");
+    let output = [
+        frame("completed"),
+        support::pty::FINISHED_TITLE.to_vec(),
+        frame("later"),
+    ]
+    .concat();
+    shared.publish(&output);
+
+    let finished = shared
+        .match_mark(from, support::pty::FINISHED_TITLE)
+        .expect("the finished title follows the completed frame");
+    assert_eq!(finished.frame(), from.frame() + 1);
+    assert_eq!(shared.frame(), finished.frame() + 1);
+    assert!(shared.grid().contents.contains("later"));
+}
+
 /// Completion is checked on the title's paired frame, not by waiting for
 /// an unrelated later paint.
 #[test]
