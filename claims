@@ -998,10 +998,6 @@ crates/hub/src/pairing_tests.rs:748-749	fiber-5953	plan	2026-12-11T14:16:33Z	rou
 crates/hub/src/port_pairing_tests.rs:170-171	fiber-5953	plan	2026-12-11T14:16:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
 docs/errors.md:389-389	fiber-5953	plan	2026-12-11T14:16:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
 docs/invocation.md:1439-1440	fiber-5953	plan	2026-12-11T14:16:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
-docs/prompt-cache.md	fiber-5967	grant	2026-12-11T14:27:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/diag/5967-resume-cache-miss	
-docs/events.md	fiber-5967	grant	2026-12-11T14:27:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/diag/5967-resume-cache-miss	
-docs/model-routing.md	fiber-5967	grant	2026-12-11T14:27:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/diag/5967-resume-cache-miss	
-docs/invocation.md	fiber-5967	grant	2026-12-11T14:27:18Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/diag/5967-resume-cache-miss	
 crates/loop/tests/fixtures/review_person_input/events.jsonl:1-13	fiber-5975	plan	2026-12-11T14:27:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
 crates/loop/tests/fixtures/reviewer_eval/README.md:88-88	fiber-5975	plan	2026-12-11T14:27:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
 crates/loop/tests/fixtures/reviewer_eval/README.md:110-110	fiber-5975	plan	2026-12-11T14:27:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5975-person-input-session-id	
