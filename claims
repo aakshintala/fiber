@@ -16,11 +16,6 @@ crates/main/tests/*.rs	fiber-5875	plan	2026-12-10T11:18:35Z	roundhouse-7010-plus
 crates/main/tests/providers/	fiber-5875	plan	2026-12-10T11:18:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/main/tests/tool_calls/	fiber-5875	plan	2026-12-10T11:18:35Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5875-mark-waits	
 crates/loop/tests/compaction.rs	fiber-5896	grant	2026-12-10T17:23:25Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/test/5896-compaction-extra-request	
-crates/fakes/Cargo.toml:16-16	fiber-5913	plan	2026-12-11T09:28:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/toolchain/1.100.1	
-crates/fakes/Cargo.toml:18-19	fiber-5913	plan	2026-12-11T09:28:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/toolchain/1.100.1	
-crates/tools/src/shell/sed.rs:161-164	fiber-5913	plan	2026-12-11T09:28:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/toolchain/1.100.1	
-docs/ci.md:743-743	fiber-5913	plan	2026-12-11T09:28:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/toolchain/1.100.1	
-rust-toolchain.toml:2-2	fiber-5913	plan	2026-12-11T09:28:52Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/toolchain/1.100.1	
 research/harness-bench/pier.md	fiber-5821	plan	2026-12-11T09:34:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/5821-deepswe-pier	
 research/harness-bench/pier_fiber_agent.py	fiber-5821	plan	2026-12-11T09:34:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/5821-deepswe-pier	
 config.json	fiber-5821	plan	2026-12-11T09:34:59Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/bench/5821-deepswe-pier	
