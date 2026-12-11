@@ -1929,6 +1929,8 @@ only when something raises its minimum.
 
 A git address a person installs by name gets the repository's newest version tag. A repository with no version tag cannot be installed from its git address: the install fails with `extension_not_found`. A local path install needs no tag.
 
+A first-party short name selects the tag that matches the binary's version: `v<fiber version>` from Fiber's repository. The tag can be a pre-release, even when the repository has a newer stable tag. If that tag is absent, the short name follows the git-address rule. Full git addresses, including those to Fiber's repository, and third-party names keep the existing rule.
+
 A version a person installed or updated by name counts as one more minimum,
 and it stays until they remove that extension. So `fiber extension update <name>` on a
 dependency keeps the newer version, and the same installed set always gives
