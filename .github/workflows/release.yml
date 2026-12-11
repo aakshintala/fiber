@@ -694,6 +694,7 @@ jobs:
           APPSTORE_API_PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          umask 077
           archive="$RUNNER_TEMP/unsigned/fiber-aarch64-apple-darwin.tar.gz"
           bindir="$RUNNER_TEMP/sign"
           keychain="$RUNNER_TEMP/release.keychain-db"
