@@ -266,3 +266,16 @@ fn lock_wait_on_a_run_that_is_a_regular_file_is_io_failed_naming_it() {
         "{error:?}"
     );
 }
+
+#[test]
+fn an_existing_run_directory_is_tightened_before_locking() {
+    let temp = Temp::new();
+    let run = temp.dir.join("run");
+    fs::create_dir(&run).unwrap();
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let held = lock(&temp.dir).unwrap().expect("the hub takes the lock");
+
+    assert_eq!(mode(&run), 0o700);
+    drop(held);
+}

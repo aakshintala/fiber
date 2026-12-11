@@ -239,7 +239,7 @@ fn symlinks_are_copied_as_links_without_reading_through() {
 }
 
 #[test]
-fn the_top_directory_is_private_and_file_modes_are_kept() {
+fn the_top_directory_is_private_and_copied_file_modes_are_private() {
     let root = fakes::TempDir::new("log-export-modes");
     let dir = session(root.path(), "s_1", FIRST.as_bytes());
     let artifact = dir.join("artifacts/a_1.txt");
@@ -254,11 +254,31 @@ fn the_top_directory_is_private_and_file_modes_are_kept() {
         0o700
     );
     assert_eq!(
+        fs::metadata(target.join("events.jsonl"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+    assert_eq!(
+        fs::metadata(target.join("artifacts"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+    assert_eq!(
         fs::metadata(target.join("artifacts/a_1.txt"))
             .unwrap()
             .permissions()
             .mode()
             & 0o777,
+        0o600
+    );
+    assert_eq!(
+        fs::metadata(artifact).unwrap().permissions().mode() & 0o777,
         0o640
     );
 }

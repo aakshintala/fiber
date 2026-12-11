@@ -236,3 +236,25 @@ fn at_the_default_level_the_stop_comes_without_resources() {
     let line: serde_json::Value = serde_json::from_str(temp.text().trim_end()).unwrap();
     assert_eq!(line["code"], "hub_stopped");
 }
+
+#[test]
+fn hub_logs_are_tightened_and_new_log_files_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = Temp::new();
+    let logs = temp.dir.join("logs");
+    fs::create_dir(&logs).unwrap();
+    fs::set_permissions(&logs, fs::Permissions::from_mode(0o755)).unwrap();
+
+    temp.diag()
+        .line(Severity::Info, None, "hub_started", "The hub started.");
+
+    assert_eq!(
+        fs::metadata(&logs).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        fs::metadata(temp.log()).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}

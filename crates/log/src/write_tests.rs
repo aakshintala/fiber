@@ -1878,3 +1878,23 @@ fn open_replays_the_rate_and_appends_leave_it() {
         .unwrap();
     assert_eq!(opened.replayed_rate().rate().tokens(12), Some(11));
 }
+
+#[test]
+fn session_events_and_artifacts_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let sessions = fakes::TempDir::new("log-private-modes");
+    let id = SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID");
+    let log = Log::create(sessions.path(), id, fakes::clock::FakeClock::new()).unwrap();
+    let events = log.dir().join("events.jsonl");
+    assert_eq!(
+        fs::metadata(events).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+
+    let (_, artifact) = log.write_artifact("private.txt", b"artifact").unwrap();
+    assert_eq!(
+        fs::metadata(artifact).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}

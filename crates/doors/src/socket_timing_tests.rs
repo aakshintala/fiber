@@ -514,3 +514,21 @@ fn open_within_legacy_open(temp: &Temp) -> Result<Session, crate::SessionError> 
     });
     Deadline::after(DEADLINE).recv(&rx).expect("open returns")
 }
+
+#[test]
+fn bind_tightens_an_existing_run_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = Temp::new();
+    let run = temp.home.join("run");
+    fs::create_dir(&run).unwrap();
+    fs::set_permissions(&run, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let (_, listener) = crate::socket::bind(&temp.home, &temp.dir).unwrap();
+
+    assert_eq!(
+        fs::metadata(run).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    drop(listener);
+}

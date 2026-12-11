@@ -1801,6 +1801,28 @@ mod tests {
     }
 
     #[test]
+    fn claude_import_writes_private_home_files() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let fixture = Fixture::new();
+        claude_source(&fixture.source());
+        fixture.run(ImportSource::ClaudeCode).unwrap();
+
+        for path in [
+            fixture.home().join("CLAUDE.md"),
+            fixture.home().join("config.json"),
+            fixture.home().join("import-claude-code.json"),
+        ] {
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600,
+                "{} must be private",
+                path.display()
+            );
+        }
+    }
+
+    #[test]
     fn claude_import_lands_every_mapped_item() {
         let fixture = Fixture::new();
         claude_source(&fixture.source());

@@ -670,3 +670,18 @@ fn replace_global_on_a_valid_document_keeps_unknown_and_sibling_keys() {
     let removed = replace_global(&home, "providers.other.reviewer_model", None).unwrap();
     assert_eq!(removed, None);
 }
+
+#[test]
+fn config_writes_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = TempDir::new("fiber-config-private");
+    let file = home.path().join("config.json");
+
+    write_root(&file, &json!({"mcp": {"servers": {}}})).unwrap();
+
+    assert_eq!(
+        fs::metadata(file).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}

@@ -69,6 +69,14 @@ fn a_kept_artifact_stays_with_the_bytes_written() {
     artifact.write(b"second");
     assert_eq!(artifact.keep().ok(), Some(path.display().to_string()));
     assert_eq!(fs::read(&path).unwrap(), b"first second");
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        fs::metadata(&dir.path()).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
 }
 
 #[test]

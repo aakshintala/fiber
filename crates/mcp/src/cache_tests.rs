@@ -131,6 +131,29 @@ fn the_key_moves_with_secret_references_never_values() {
 }
 
 #[test]
+fn cache_files_and_directories_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TempDir::new("fiber-mcp-cache-mode");
+    let cache = dir.path().join("mcp");
+    let declaration = key("fx", &[], &env(&[]), &secrets(&[]));
+    write(&cache, "fx", &declaration, &cached());
+
+    assert_eq!(
+        std::fs::metadata(&cache).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        std::fs::metadata(cache.join("fx.json"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
+}
+
+#[test]
 fn a_write_then_a_read_returns_both_lists() {
     let dir = TempDir::new("fiber-mcp-cache");
     let cache = dir.path().join("mcp");
