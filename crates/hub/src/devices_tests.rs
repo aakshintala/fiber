@@ -170,7 +170,7 @@ fn write_leaves_only_the_record_mode_0600() {
     use std::os::unix::fs::PermissionsExt as _;
     let temp = Temp::new();
     fs::create_dir_all(temp.devices()).unwrap();
-    fs::set_permissions(&temp.devices(), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(temp.devices(), fs::Permissions::from_mode(0o755)).unwrap();
     let record = Record {
         name: "phone".to_owned(),
         paired_at: 10,

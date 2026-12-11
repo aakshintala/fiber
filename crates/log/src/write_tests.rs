@@ -1880,6 +1880,22 @@ fn open_replays_the_rate_and_appends_leave_it() {
 }
 
 #[test]
+fn existing_sessions_directory_is_tightened_before_creating_a_session() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let sessions = fakes::TempDir::new("log-private-sessions-directory");
+    fs::set_permissions(sessions.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    let id = SessionId::parse("s_77ceec1a9c3f6d4a").expect("canonical session ID");
+
+    let _log = Log::create(sessions.path(), id, fakes::clock::FakeClock::new()).unwrap();
+
+    assert_eq!(
+        fs::metadata(sessions.path()).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+}
+
+#[test]
 fn session_events_and_artifacts_are_private() {
     use std::os::unix::fs::PermissionsExt;
 

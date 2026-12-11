@@ -52,7 +52,7 @@ pub fn export(dir: &Path, target: &Path) -> Result<(), Error> {
 /// copied, so every artifact a copied line names already exists.
 fn write_export(complete: &[u8], dir: &Path, target: &Path, excluded: &Path) -> Result<(), Error> {
     let events = target.join(EVENTS);
-    fs::write(&events, complete).map_err(io_at(&events))?;
+    support::private_fs::write_private_file(&events, complete).map_err(io_at(&events))?;
     copy_artifacts(&dir.join(ARTIFACTS), &target.join(ARTIFACTS), excluded)
 }
 
@@ -66,7 +66,7 @@ fn copy_artifacts(source: &Path, target: &Path, excluded: &Path) -> Result<(), E
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(io_at(source)(e)),
     };
-    fs::create_dir(target).map_err(io_at(target))?;
+    support::private_fs::create_private_dir(target).map_err(io_at(target))?;
     let Some(entries) = entries else {
         return Ok(());
     };
@@ -86,7 +86,7 @@ fn copy_artifacts(source: &Path, target: &Path, excluded: &Path) -> Result<(), E
             }
             copy_artifacts(&from, &to, excluded)?;
         } else {
-            fs::copy(&from, &to).map_err(|e| io_at(&from)(e))?;
+            support::private_fs::copy_private(&from, &to).map_err(|e| io_at(&from)(e))?;
         }
     }
     Ok(())

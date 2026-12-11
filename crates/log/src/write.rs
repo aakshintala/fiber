@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -107,21 +107,25 @@ impl Log {
         let mut fsyncs = 0;
         // Each new directory's entry is fsynced in its parent, so a crash
         // cannot lose a directory that a later fsynced line lives in.
+        let sessions_existed = sessions.exists();
         let missing: Vec<&Path> = sessions.ancestors().take_while(|d| !d.exists()).collect();
         for new in missing.iter().rev() {
             make_dir(new, true, &mut fsyncs)?;
         }
+        if sessions_existed {
+            make_dir(sessions, true, &mut fsyncs)?;
+        }
         make_dir(&dir, false, &mut fsyncs)?;
         let artifacts = dir.join(ARTIFACTS);
-        DirBuilder::new()
-            .mode(0o700)
-            .create(&artifacts)
-            .map_err(io_at(&artifacts))?;
+        support::private_fs::create_private_dir(&artifacts).map_err(io_at(&artifacts))?;
+        support::private_fs::ensure_owned_by_me(&artifacts).map_err(io_at(&artifacts))?;
+        support::private_fs::normalize_private_dir(&artifacts).map_err(io_at(&artifacts))?;
         let lock = lock(&dir, &id, clock.as_ref(), &std::process::id().to_string())?;
         let path = dir.join(EVENTS);
         let events = OpenOptions::new()
             .append(true)
             .create_new(true)
+            .mode(0o600)
             .open(&path)
             .map_err(io_at(&path))?;
         sync_dir(&dir, &mut fsyncs)?;
@@ -514,7 +518,7 @@ impl Log {
                 "an artifact's name is one plain file name",
             )));
         }
-        fs::write(&path, bytes).map_err(io_at(&path))?;
+        support::private_fs::write_private_file(&path, bytes).map_err(io_at(&path))?;
         Ok((format!("{ARTIFACTS}/{name}"), path))
     }
 
@@ -884,11 +888,17 @@ fn keep_latest(latest: &mut BTreeMap<String, Envelope>, line: &Envelope) {
 /// fsyncs its entry in its parent. `exists_ok` lets another process have
 /// made it first.
 fn make_dir(dir: &Path, exists_ok: bool, fsyncs: &mut u64) -> Result<(), Error> {
-    DirBuilder::new()
-        .recursive(exists_ok)
-        .mode(0o700)
-        .create(dir)
-        .map_err(io_at(dir))?;
+    if exists_ok {
+        support::private_fs::create_private_dir(dir).map_err(io_at(dir))?;
+    } else {
+        DirBuilder::new()
+            .recursive(false)
+            .mode(0o700)
+            .create(dir)
+            .map_err(io_at(dir))?;
+    }
+    support::private_fs::ensure_owned_by_me(dir).map_err(io_at(dir))?;
+    support::private_fs::normalize_private_dir(dir).map_err(io_at(dir))?;
     sync_dir(dir.parent().unwrap_or(dir), fsyncs)
 }
 

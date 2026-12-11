@@ -1,9 +1,9 @@
 //! A session's socket at `run/<session_id>` (`docs/state.md`, "What each part holds"):
 //! binding it, and telling a live one from a dead process's.
 
-use std::fs::{self, DirBuilder, Permissions};
+use std::fs::{self, Permissions};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
@@ -38,11 +38,9 @@ pub fn bind(home: &Path, dir: &Path) -> Result<(PathBuf, UnixListener), SessionE
     check_socket_path(home, &name.to_string_lossy())?;
     let run = home.join("run");
     let socket = run.join(name);
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&run)
-        .map_err(|e| io_failed(&run, e))?;
+    support::private_fs::create_private_dir(&run).map_err(|error| io_failed(&run, error))?;
+    support::private_fs::ensure_owned_by_me(&run).map_err(|error| io_failed(&run, error))?;
+    support::private_fs::normalize_private_dir(&run).map_err(|error| io_failed(&run, error))?;
     match UnixStream::connect(&socket) {
         Ok(_) => {
             return Err(SessionError::SocketHeld {
