@@ -193,8 +193,8 @@ pub(super) fn launch_with_session_env(
 /// Creates the detached log directory and the next free log in it: each
 /// attempt takes one sequence value and opens `d_<fiber-pid>_<n>.log` with
 /// `create_new`, so two concurrent calls never share a file. The directory
-/// is mode 0700 and each file mode 0600; an existing directory is tightened
-/// without widening it.
+/// is created mode 0700 and each file mode 0600; existing directory
+/// permissions are left unchanged.
 fn create_log(dir: &Path, fiber_pid: u32, next: &AtomicU64) -> io::Result<(File, PathBuf)> {
     support::private_fs::create_private_dir(dir)?;
     for _ in 0..LOG_ATTEMPTS {

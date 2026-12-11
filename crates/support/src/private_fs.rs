@@ -3,13 +3,12 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-/// Creates `path` and any missing parents with mode `0700`, tightens the
-/// target if it already exists, and refuses a target owned by another user.
+/// Creates `path` and any missing parents with mode `0700`, leaving
+/// existing directory permissions unchanged.
 pub fn create_private_dir(path: &Path) -> io::Result<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true).mode(0o700).create(path)?;
     ensure_owned_by_me(path)?;
-    normalize_private_dir(path)?;
     Ok(())
 }
 
@@ -87,6 +86,7 @@ pub fn normalize_startup_tree(home: &Path) -> io::Result<Vec<PathBuf>> {
         home.join("logs"),
         home.join("crashes"),
         home.join("hub/devices"),
+        home.join("detached"),
     ];
     let mut changed = Vec::new();
     for directory in directories {

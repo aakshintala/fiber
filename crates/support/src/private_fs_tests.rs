@@ -25,7 +25,7 @@ fn recursive_directories_are_private() {
 
     fs::set_permissions(&nested, fs::Permissions::from_mode(0o775)).unwrap();
     create_private_dir(&nested).unwrap();
-    assert_eq!(mode(&nested), 0o700);
+    assert_eq!(mode(&nested), 0o775);
 }
 
 #[test]
@@ -120,10 +120,12 @@ fn startup_normalization_reports_only_existing_directories_that_changed() {
     let run = home.join("run");
     let logs = home.join("logs");
     let devices = home.join("hub/devices");
+    let detached = home.join("detached");
+    fs::create_dir_all(&detached).unwrap();
     fs::create_dir_all(&run).unwrap();
     fs::create_dir_all(&logs).unwrap();
     fs::create_dir_all(&devices).unwrap();
-    for directory in [&home, &run, &logs, &devices] {
+    for directory in [&home, &run, &logs, &devices, &detached] {
         fs::set_permissions(directory, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
@@ -131,9 +133,15 @@ fn startup_normalization_reports_only_existing_directories_that_changed() {
 
     assert_eq!(
         changed,
-        vec![home.clone(), run.clone(), logs.clone(), devices.clone()]
+        vec![
+            home.clone(),
+            run.clone(),
+            logs.clone(),
+            devices.clone(),
+            detached.clone()
+        ]
     );
-    for directory in [&home, &run, &logs, &devices] {
+    for directory in [&home, &run, &logs, &devices, &detached] {
         assert_eq!(mode(directory), 0o700);
     }
     assert!(normalize_startup_tree(&home).unwrap().is_empty());

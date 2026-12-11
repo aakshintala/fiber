@@ -690,7 +690,10 @@ fn rotate(file: &Path, at: u64) {
 }
 
 fn append(file: &Path, logs: &Path, bytes: &[u8]) {
-    if private_fs::create_private_dir(logs).is_err() {
+    if private_fs::create_private_dir(logs)
+        .and_then(|()| private_fs::normalize_private_dir(logs))
+        .is_err()
+    {
         return;
     }
     let open = || {
@@ -705,7 +708,9 @@ fn append(file: &Path, logs: &Path, bytes: &[u8]) {
         // The `logs/` directory may disappear after the private-directory
         // check. Recreate it after a failed write so the next line can land;
         // a failure that persists stays silent.
-        private_fs::create_private_dir(logs).unwrap_or(());
+        private_fs::create_private_dir(logs)
+            .and_then(|()| private_fs::normalize_private_dir(logs))
+            .unwrap_or(false);
         open().unwrap_or(());
     }
 }
