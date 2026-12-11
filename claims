@@ -1000,7 +1000,6 @@ scripts/test-release-signing	fiber-5964	plan	2026-12-11T14:58:45Z	roundhouse-701
 crates/hub/src/lib.rs	fiber-5933	plan	2026-12-11T14:59:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5933-file-modes	
 docs/user/README.md:11-11	fiber-5989	plan	2026-12-11T15:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
 docs/user/configuration.md	fiber-5989	plan	2026-12-11T15:12:06Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5989-user-configuration	
-docs/permissions.md	fiber-5994	grant	2026-12-11T15:14:58Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5994-permissions-gap	
 docs/user/extensions.md	fiber-5992	grant	2026-12-11T15:15:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5992-user-page	
 docs/user/README.md	fiber-5992	grant	2026-12-11T15:15:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5992-user-page	
 crates/tui/src/app/attach_fold.rs:35-38	fiber-5919	plan	2026-12-11T15:20:21Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5919-paging-open	
@@ -1094,3 +1093,5 @@ docs/model-routing.md:1464-1464	fiber-5927	plan	2026-12-11T15:32:23Z	roundhouse-
 docs/model-routing.md:1467-1472	fiber-5927	plan	2026-12-11T15:32:23Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/net/5927-error-codes	
 docs/user/README.md:11-11	fiber-5991	plan	2026-12-11T15:32:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5991-user-mcp	
 docs/user/mcp.md	fiber-5991	plan	2026-12-11T15:32:56Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5991-user-mcp	
+docs/permissions.md:321-321	fiber-5994	plan	2026-12-11T15:32:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5994-permissions-gap	
+docs/permissions.md:734-735	fiber-5994	plan	2026-12-11T15:32:46Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/docs/5994-permissions-gap	
