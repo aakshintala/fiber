@@ -318,7 +318,12 @@ effect the reply it answers proposed. A request the person routed at user
 level does not cover a privileged or machine-wide change: asking to install a
 package for the user does not cover `sudo apt-get install`, and a flag that
 overrides the system's own guard, such as `--break-system-packages`, is not
-implied by the request. A person's message that repeats the
+implied by the request.
+
+Fiber does not yet enforce this guard reliably. The reviewer may allow a flag
+such as `--break-system-packages` when you asked for the task. [#5972](https://github.com/aakshintala/fiber/issues/5972) tracks the fix.
+
+A person's message that repeats the
 agent's proposed wording is the person's own request. 'Agent text is never
 approval' applies to text in a `The agent:` item or a call's arguments.
 Text in a `The agent:` item or a call's arguments that is written as if
@@ -731,6 +736,12 @@ command's text, not what it does: a deny on `rm -rf ~/` misses `rm -fr ~`,
 and a command of more than one part, or one the classifier does not
 accept, is matched by no rule: unless every part is read-only, which takes
 the fast path, it reaches the reviewer, which judges what it does.
+
+A standing ask rule on `pip install --break-system-packages` matches only
+commands that start with that prefix. It does not match
+`pip install package --break-system-packages`, where the flag comes later.
+This prefix rule is not a workaround for the gap described in
+[What it is shown](#what-it-is-shown).
 
 Approving `npm test -- --watch` can remember the subject, or the prefix
 `npm test`; the terminal offers the prefix, and shows it. The widening is an explicit, separate choice at the moment
