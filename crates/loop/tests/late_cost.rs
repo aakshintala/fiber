@@ -726,18 +726,28 @@ fn a_reviewer_call_s_cost_settles_with_no_action() {
         ],
         None,
         vec![tool as Arc<dyn contract::tool::Tool>],
-    );
+    )
+    .retry(r#loop::Retry {
+        attempts: 3,
+        initial: Duration::ZERO,
+        max: Duration::from_millis(60_000),
+    });
     let (lookup, seen) = lookup(Some(0.125));
     let reviewer = Arc::new(Looked {
-        inner: Arc::new(ScriptedProvider::new([Scripted::failed_after(
-            Failure {
-                code: ErrorCode::InvalidRequest,
-                message: "the reviewer timed out".into(),
-                retry_after_ms: None,
-                provider: None,
-            },
-            call_usage("gen_review"),
-        )])),
+        // The send and its one retry both time out.
+        inner: Arc::new(ScriptedProvider::new(
+            ["gen_review", "gen_review_retry"].map(|generation| {
+                Scripted::failed_after(
+                    Failure {
+                        code: ErrorCode::Timeout,
+                        message: "the reviewer timed out".into(),
+                        retry_after_ms: None,
+                        provider: None,
+                    },
+                    call_usage(generation),
+                )
+            }),
+        )),
         lookup,
         hook: Box::new(|_| {}),
         calls: AtomicUsize::new(0),
@@ -778,6 +788,7 @@ fn a_reviewer_call_s_cost_settles_with_no_action() {
                 "usage_recorded",
                 "assistant_message_completed",
                 "usage_recorded",
+                "usage_recorded",
                 "permission_requested",
                 "permission_resolved",
                 "tool_call_started",
@@ -793,16 +804,36 @@ fn a_reviewer_call_s_cost_settles_with_no_action() {
         fakes::event_kinds::COUNT_DOC,
     );
     answered.join().unwrap();
-    let review = usage_lines(&lines)
+    let reviews: Vec<Envelope> = ["gen_review", "gen_review_retry"]
         .into_iter()
-        .find(|l| l.payload["generation_id"] == "gen_review")
-        .unwrap()
-        .clone();
+        .map(|generation| {
+            usage_lines(&lines)
+                .into_iter()
+                .find(|l| l.payload["generation_id"] == generation)
+                .unwrap()
+                .clone()
+        })
+        .collect();
     settle(&session.clock, start + AFTER);
-    assert_eq!(seen.calls(), ["gen_review"]);
+    assert_eq!(seen.calls(), ["gen_review", "gen_review_retry"]);
     let lines = next_turn(&mut session);
-    assert!(review.action_id.is_none());
-    assert_late_record_first(&lines, &review, 0.125);
+    // The send's and the retry's late records open the next turn, each at
+    // the settled cost.
+    fakes::event_kinds::assert_kinds_multiset(
+        &(kinds(&lines)),
+        &[&[EventKind::UsageRecorded][..], &LATE_NEXT_KINDS[..]].concat(),
+        &[],
+        None,
+        fakes::event_kinds::COUNT_DOC,
+    );
+    for (late, review) in lines.iter().zip(&reviews) {
+        assert!(review.action_id.is_none());
+        assert_eq!(late.turn_id, review.turn_id);
+        assert_eq!(late.action_id, review.action_id);
+        let mut want = review.payload.clone();
+        want["cost"] = json!(0.125);
+        assert_eq!(late.payload, want);
+    }
 }
 
 /// Moves the clock to `to` once the loop thread parks at `park`, and wakes

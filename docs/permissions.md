@@ -674,7 +674,7 @@ questions stops reading them.
 **A reviewer that fails is a block, never an allow.** A verdict that cannot
 be read, after the argument repair in `docs/tools.md` ("Before a call runs"),
 is asked for once more with the error attached. An unreachable provider
-after its one retry ("Its verdict"), the reviewer's deadline passing, a verdict still unreadable on that second ask, a missing
+after its one retry ("Its verdict"), a timeout, a verdict still unreadable on that second ask, a missing
 credential: each escalates to a human, and blocks where no answer is possible ("Headless"). There is no
 path on this page where an error results in an action running.
 
