@@ -884,3 +884,7 @@ docs/performance.md	fiber-5918	grant	2026-12-11T09:38:24Z	roundhouse-7010-plus-1
 xtask/src/bench/judge.rs	fiber-5918	grant	2026-12-11T09:38:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
 xtask/src/bench/lower.rs	fiber-5918	grant	2026-12-11T09:38:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
 xtask/src/bench_tests.rs	fiber-5918	grant	2026-12-11T09:38:24Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/perf/5918-6975pc-gates	
+docs/releasing.md	fiber-5928	grant	2026-12-11T09:47:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
+scripts/release-pack	fiber-5928	grant	2026-12-11T09:47:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
+crates/main/tests/commands/release_pack.rs	fiber-5928	grant	2026-12-11T09:47:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
+crates/extensions/src/resolve_tests.rs	fiber-5928	grant	2026-12-11T09:47:20Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/release/5928-version-1.0.0	
