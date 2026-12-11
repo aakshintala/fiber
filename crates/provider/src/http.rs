@@ -373,11 +373,9 @@ fn status_error(
     status: u16,
 ) -> Error {
     let meta = status_meta(response.headers());
-    // A stalled error body is a dropped connection, retried as one,
-    // keeping the `x-should-retry` header's effect: a timeout becomes
-    // `Stalled`, carrying the veto when the headers sent one. Any
-    // other read failure keeps today's empty body and the status's
-    // code.
+    // A stalled error body reports `timeout`; `Stalled` keeps the response
+    // shape and the `x-should-retry` veto. Any other read failure keeps
+    // today's empty body and the status's code.
     let body = match response.into_body().read_to_string() {
         Ok(body) => body,
         Err(error) => {

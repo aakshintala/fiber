@@ -193,13 +193,14 @@ pub fn timed_out(error: &ureq::Error) -> bool {
 /// enabled rustls stack.
 #[must_use]
 pub fn tls_failed(error: &ureq::Error) -> bool {
-    match error {
-        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => true,
-        ureq::Error::Io(error) => error
-            .get_ref()
-            .is_some_and(|source| source.is::<rustls::Error>()),
-        _ => false,
-    }
+    matches!(error, ureq::Error::Tls(_) | ureq::Error::Rustls(_))
+        || matches!(
+            error,
+            ureq::Error::Io(error)
+                if error
+                    .get_ref()
+                    .is_some_and(|source| source.is::<rustls::Error>())
+        )
 }
 
 /// One call's handle on its socket: keeping the handle lets another thread

@@ -201,6 +201,32 @@ type Posted = (
     crate::redact::Secrets,
 );
 
+/// Maps a body read the way the provider's stream readers do: timed-out
+/// reads are `timeout`, while other read failures are `connection_failed`.
+fn body_read_error(error: std::io::Error) -> crate::Error {
+    if error.kind() == std::io::ErrorKind::TimedOut {
+        crate::Error::Timeout(error.to_string())
+    } else {
+        crate::Error::Connection(error.to_string())
+    }
+}
+
+#[test]
+fn body_read_errors_distinguish_timeouts_from_connection_failures() {
+    for (error, code) in [
+        (
+            std::io::Error::new(std::io::ErrorKind::TimedOut, "deadline"),
+            contract::ErrorCode::Timeout,
+        ),
+        (
+            std::io::Error::new(std::io::ErrorKind::ConnectionReset, "reset"),
+            contract::ErrorCode::ConnectionFailed,
+        ),
+    ] {
+        assert_eq!(body_read_error(error).code(), code);
+    }
+}
+
 /// One `post_signed` over `route` on its own thread under [`MUST_SUCCEED_WITHIN`],
 /// its body read to a `String` on success: without the wait a held call
 /// outlives the test, which fails naming the call. `cancel` stays alive in
@@ -234,7 +260,7 @@ fn called(
                     let mut text = String::new();
                     match std::io::Read::read_to_string(&mut stream, &mut text) {
                         Ok(_) => Ok((text, flag)),
-                        Err(err) => Err(crate::Error::Connection(err.to_string())),
+                        Err(err) => Err(body_read_error(err)),
                     }
                 }
                 Err(err) => Err(err),
@@ -993,10 +1019,12 @@ fn a_stream_stalled_mid_body_fails_the_read_and_closes_the_socket() {
     let cancel: std::sync::Arc<super::Cancel> = std::sync::Arc::default();
     let result =
         posted_limited(format!("{}/v1", server.url()), stall_limits(), &cancel).map(|_| ());
+    let error = result.expect_err("the stalled stream fails its body read");
     assert!(
-        matches!(result, Err(crate::Error::Connection(_))),
-        "a stalled stream fails the read: {result:?}"
+        matches!(&error, crate::Error::Timeout(_)),
+        "a stalled stream reports a timeout: {error:?}"
     );
+    assert_eq!(error.code(), contract::ErrorCode::Timeout);
     assert!(
         server.await_closed(1, Deadline::after(REQUEST_WITHIN)),
         "the server saw the socket close while the call's cancel is still alive"
@@ -1004,7 +1032,7 @@ fn a_stream_stalled_mid_body_fails_the_read_and_closes_the_socket() {
 }
 
 #[test]
-fn a_stalled_error_body_is_a_dropped_connection_not_a_status() {
+fn a_stalled_error_body_is_a_timeout_not_a_status() {
     let server = fakes::ProviderServer::start([fakes::Response::stall(500, "{", 1000)]).unwrap();
     let result = posted_limited(
         format!("{}/v1", server.url()),
@@ -1013,7 +1041,7 @@ fn a_stalled_error_body_is_a_dropped_connection_not_a_status() {
     )
     .map(|_| ());
     let Err(crate::Error::Stalled { should_retry, .. }) = &result else {
-        panic!("a stalled 500 is a dropped connection, not a status: {result:?}");
+        panic!("a stalled 500 reports a timeout, not a status: {result:?}");
     };
     assert_eq!(*should_retry, None);
     assert_eq!(result.unwrap_err().code(), contract::ErrorCode::Timeout);
@@ -1589,7 +1617,7 @@ fn a_stalled_error_body_keeps_status_and_bytes() {
         panic!("a stalled 500 unexpectedly succeeded");
     };
     let crate::Error::Stalled { .. } = &failed.error else {
-        panic!("a stalled 500 is a dropped connection: {:?}", failed.error);
+        panic!("a stalled 500 reports a timeout: {:?}", failed.error);
     };
     let Some(dispatched) = failed.sent else {
         panic!("the stalled failure reports no send");
@@ -1625,10 +1653,7 @@ fn a_stalled_text_error_body_counts_the_bytes_already_read() {
         panic!("a stalled text 500 unexpectedly succeeded");
     };
     let crate::Error::Stalled { .. } = &failed.error else {
-        panic!(
-            "a stalled text 500 is a dropped connection: {:?}",
-            failed.error
-        );
+        panic!("a stalled text 500 reports a timeout: {:?}", failed.error);
     };
     let Some(dispatched) = failed.sent else {
         panic!("the stalled failure reports no send");
