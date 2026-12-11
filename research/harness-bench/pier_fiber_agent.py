@@ -33,7 +33,6 @@ from fiber_agent import (
     extension_install_command,
     host_config_staging_path,
     probe_commands,
-    probe_control_command,
     resolve_credential_label,
     run_guarded_git_identity,
 )
@@ -51,6 +50,27 @@ if TYPE_CHECKING:
 
 
 FIBER_HOME_ENV = "FIBER_HOME"
+
+
+def _proxy_connect_probe_command(host: str) -> str:
+    """Ask Pier's authenticated egress proxy to tunnel to one host."""
+    return (
+        "timeout 10 bash -c '"
+        "proxy=\"${HTTPS_PROXY:-${https_proxy:-}}\"; "
+        "proxy=${proxy#http://}; "
+        "auth=${proxy%@*}; "
+        "endpoint=${proxy#*@}; "
+        "proxy_host=${endpoint%:*}; "
+        "proxy_port=${endpoint##*:}; "
+        "auth=$(printf \"%s\" \"$auth\" | base64 | tr -d \"\\r\\n\"); "
+        "exec 3<>\"/dev/tcp/$proxy_host/$proxy_port\"; "
+        f"printf \"CONNECT {host}:443 HTTP/1.1\\r\\n"
+        f"Host: {host}:443\\r\\n"
+        "Proxy-Authorization: Basic %s\\r\\n"
+        "Proxy-Connection: keep-alive\\r\\n\\r\\n\" \"$auth\" >&3; "
+        "IFS= read -r response <&3; printf \"%s\" \"$response\""
+        "'"
+    )
 
 
 class PierFiberAgent(BaseAgent):
@@ -191,28 +211,36 @@ class PierFiberAgent(BaseAgent):
             f"> {EVENTS_CONTAINER_PATH}"
         )
 
-    async def _check_allowlist(self, environment: BaseEnvironment) -> None:
+    async def _check_allowlist(
+        self, environment: BaseEnvironment
+    ) -> dict[str, str] | None:
+        agent_env = environment.agent_process_env(None)
         for command in probe_commands()[:2]:
-            result = await environment.exec(command=command)
+            result = await environment.exec(command=command, env=agent_env)
             if result.return_code != 0:
                 raise RuntimeError("fiber allowlist probe failed before the model call")
 
-        allow_result = await environment.exec(command=probe_commands()[2])
+        allow_result = await environment.exec(
+            command=_proxy_connect_probe_command(ALLOWLIST_HOST), env=agent_env
+        )
         allow_reply = getattr(allow_result, "stdout", None) or ""
-        control_result = await environment.exec(command=probe_control_command())
+        control_result = await environment.exec(
+            command=_proxy_connect_probe_command(CONTROL_HOST), env=agent_env
+        )
         control_reply = getattr(control_result, "stdout", None) or ""
         if not isinstance(allow_reply, str):
             allow_reply = str(allow_reply)
         if not isinstance(control_reply, str):
             control_reply = str(control_reply)
-        if not allow_reply.lstrip().startswith("HTTP/"):
+        if not allow_reply.lstrip().startswith("HTTP/1.1 200 "):
             raise RuntimeError(
-                f"fiber allowlist probe received no HTTP reply from {ALLOWLIST_HOST}"
+                f"fiber allowlist probe received no allowed CONNECT reply from {ALLOWLIST_HOST}"
             )
-        if control_reply.strip():
+        if not control_reply.lstrip().startswith("HTTP/1.1 403 "):
             raise RuntimeError(
-                f"fiber allowlist probe reached control host {CONTROL_HOST}"
+                f"fiber allowlist probe did not block control host {CONTROL_HOST}"
             )
+        return agent_env
 
     async def _capture_usage(self, environment, context) -> None:
         events_output = self._events_output()
@@ -242,10 +270,11 @@ class PierFiberAgent(BaseAgent):
     ) -> None:
         if not self.model_name:
             raise RuntimeError("Fiber model name is required")
-        await self._check_allowlist(environment)
+        agent_env = await self._check_allowlist(environment)
         try:
             result = await environment.exec(
-                command=self.command_for(instruction, self.model_name)
+                command=self.command_for(instruction, self.model_name),
+                env=agent_env,
             )
         except Exception:
             try:

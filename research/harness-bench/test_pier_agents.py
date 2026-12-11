@@ -366,7 +366,7 @@ class PierFiberRunTest(unittest.TestCase):
                 events_content=events,
                 probe_return_code=1,
                 allowlist_reply="HTTP/1.1 200 OK\\r\\n",
-                control_reply="",
+                control_reply="HTTP/1.1 403 Forbidden\\r\\n",
             )
             self.addCleanup(environment.cleanup)
             context = types.SimpleNamespace(
@@ -382,6 +382,31 @@ class PierFiberRunTest(unittest.TestCase):
                 ADAPTER.PierFiberAgent.command_for("fix the task", "codex/gpt-6-luna"),
                 environment.commands,
             )
+
+    def test_run_uses_pier_filtered_proxy_for_probe_and_agent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            agent, _secret = self._fixture(Path(temp))
+            environment = FiberPierEnvironment(
+                allowlist_reply="HTTP/1.1 200 Connection established\\r\\n",
+            )
+            self.addCleanup(environment.cleanup)
+            context = types.SimpleNamespace(
+                n_input_tokens=None, n_cache_tokens=None, n_output_tokens=None
+            )
+
+            asyncio.run(agent.run("fix the task", environment, context))
+
+            self.assertTrue(
+                any("CONNECT chatgpt.com:443" in command for command in environment.commands)
+            )
+            self.assertTrue(
+                any("CONNECT example.com:443" in command for command in environment.commands)
+            )
+            self.assertEqual(
+                environment.exec_envs,
+                [environment.agent_process_env(None)] * len(environment.exec_envs),
+            )
+            self.assertNotIn("proxy-test-token", "\\n".join(environment.commands))
 
     def test_missing_usage_counts_remain_unavailable(self):
         events = (
@@ -406,7 +431,7 @@ class PierFiberRunTest(unittest.TestCase):
         for return_code in (-1, 0, 1):
             with self.subTest(return_code=return_code), tempfile.TemporaryDirectory() as temp:
                 agent, _secret = self._fixture(Path(temp))
-                environment = FakeEnvironment(return_code=return_code)
+                environment = FiberPierEnvironment(return_code=return_code)
                 self.addCleanup(environment.cleanup)
                 context = types.SimpleNamespace(
                     n_input_tokens=None, n_cache_tokens=None, n_output_tokens=None
@@ -460,11 +485,34 @@ class PierFiberRunTest(unittest.TestCase):
 
 class FiberPierEnvironment(FakeEnvironment):
     def __init__(self, *, events_content=b"", probe_return_code=0, **kwargs):
+        kwargs.setdefault(
+            "allowlist_reply", "HTTP/1.1 200 Connection established\\r\\n"
+        )
         super().__init__(**kwargs)
         self.events_content = events_content
         self.probe_return_code = probe_return_code
+        self.proxy_control_reply = self.control_reply or (
+            "HTTP/1.1 403 Forbidden\\r\\n" if not self.control_reachable else ""
+        )
+        self.exec_envs = []
 
-    async def exec(self, *, command):
+    def agent_process_env(self, env):
+        return {"HTTPS_PROXY": "http://agent:proxy-test-token@pier-egress-proxy:8080"}
+
+    async def exec(self, *, command, env=None):
+        self.exec_envs.append(env)
+        if "CONNECT chatgpt.com:443" in command:
+            self.commands.append(command)
+            return types.SimpleNamespace(
+                return_code=self.probe_return_code,
+                stdout=self.allowlist_reply,
+                stderr="",
+            )
+        if "CONNECT example.com:443" in command:
+            self.commands.append(command)
+            return types.SimpleNamespace(
+                return_code=0, stdout=self.proxy_control_reply, stderr=""
+            )
         result = await super().exec(command=command)
         if "/dev/tcp/chatgpt.com/80" in command:
             return types.SimpleNamespace(
