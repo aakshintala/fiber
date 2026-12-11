@@ -678,7 +678,7 @@ fn setup_entry(
     let flags = ::cli::SetupFlags {
         provider: args.provider,
         model: args.model,
-        reviewer_model: None,
+        reviewer_model: args.reviewer_model,
         thinking: args.thinking,
         import: args
             .import
