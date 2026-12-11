@@ -712,6 +712,10 @@ declares, and why, is `docs/model-routing.md`. The file is
 lives beside it in `providers/<name>.lua`, even when the extension also ships
 tools or hooks.
 
+When two extensions register one provider name, neither provides it, a
+`notice` names both, and configuration can leave one out
+(`extensions.\"<name>\".providers.disabled`, `docs/configuration.md`).
+
 A provider may have five pieces of Lua:
 
 - `models()`, which receives `{ key, placeholders }` (`docs/model-routing.md`, "Model discovery") and discovers its models; an entry it deliberately leaves out keeps its place in the list and carries `omit_reason` with the provider's reason
