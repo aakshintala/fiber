@@ -1005,3 +1005,4 @@ crates/hub/src/connection_tests.rs	fiber-5954	grant	2026-12-11T14:03:27Z	roundho
 crates/hub/src/port_tests.rs	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 docs/invocation.md	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 docs/state.md	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
+research/compaction/provider.md	fiber-5701	grant	2026-12-11T14:07:17Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/research/5701	
