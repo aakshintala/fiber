@@ -120,8 +120,10 @@ baseline and the calls that would reuse it refuse to start in the same way,
 until a call restores every path and removes it. If that file cannot be
 written, Fiber empties the baseline instead, so those calls refuse too. If it
 cannot empty the baseline either, the session remembers the failure and refuses
-its own reusing calls; a call from another session still reuses the baseline.
-Deleting the baseline accepts the live paths: once no call is active, the
+its own reusing calls. If Fiber can't write its state directory, a failed restore
+can't be carried over to other sessions: a call from another session still reuses
+the baseline.
+Deleting the baseline accepts the live paths: once no confined call is running, the
 next call takes a fresh snapshot and removes the file. While calls are still
 active, a call that finds the baseline missing fails as a missing baseline
 (it cannot reuse one), until they end. An approved

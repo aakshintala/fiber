@@ -605,6 +605,8 @@ impl Guard {
                         // debt: a call in another session still reuses the
                         // baseline; upgrade when state gains a second
                         // channel that survives a read-only directory.
+                        // Trigger: a report of a read-only Fiber state
+                        // directory.
                         match baseline::invalidate_baseline(&dir.baseline) {
                             Err(source) if source.kind() != io::ErrorKind::NotFound => {
                                 report.failed.push(RestoreFailure {
