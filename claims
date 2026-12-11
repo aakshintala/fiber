@@ -937,7 +937,6 @@ research/site-prototype/index.html:81-82	fiber-5957	plan	2026-12-11T11:54:04Z	ro
 crates/loop/prompt/reviewer.md	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
 crates/loop/src/reviewer_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
 crates/loop/src/prompt_tests.rs	fiber-5972	grant	2026-12-11T12:09:03Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5972-reviewer-guard-override	
-.github/workflows/release.yml:696-697	fiber-5964	plan	2026-12-11T13:06:55Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes	
 crates/hub/src/connection.rs	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 crates/hub/src/connection_tests.rs	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 crates/hub/src/port_tests.rs	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
@@ -945,7 +944,6 @@ docs/invocation.md	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:
 docs/state.md	fiber-5954	grant	2026-12-11T14:03:27Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5954-hub-rate-limits	
 crates/hub/src/spawn.rs	fiber-5961	grant	2026-12-11T14:11:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5961-group-signal-reuse	
 crates/hub/src/spawn_tests.rs	fiber-5961	grant	2026-12-11T14:11:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5961-group-signal-reuse	
-scripts/test-release-signing	fiber-5964	grant	2026-12-11T14:12:01Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes-v2	
 crates/hub/src/pairing.rs:4-4	fiber-5953	plan	2026-12-11T14:16:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
 crates/hub/src/pairing.rs:29-30	fiber-5953	plan	2026-12-11T14:16:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
 crates/hub/src/pairing.rs:134-135	fiber-5953	plan	2026-12-11T14:16:33Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5953-pairing-limits	
@@ -1087,3 +1085,5 @@ docs/invocation.md:235-238	fiber-5943	plan	2026-12-11T14:53:36Z	roundhouse-7010-
 docs/user/commands.md:27-27	fiber-5943	plan	2026-12-11T14:53:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
 docs/user/commands.md:577-585	fiber-5943	plan	2026-12-11T14:53:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
 docs/user/doctor.md:10-11	fiber-5943	plan	2026-12-11T14:53:36Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5943-headless-reviewer-model	
+.github/workflows/release.yml:696-697	fiber-5964	plan	2026-12-11T14:58:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes-v2	
+scripts/test-release-signing	fiber-5964	plan	2026-12-11T14:58:45Z	roundhouse-7010-plus-1:/srv/lanes/fiber-worktrees/fix/5964-signing-key-modes-v2	
